@@ -1178,10 +1178,17 @@ vec3 sunFace(vec3 o,vec3 d){
   return vec3(0);
 }
 #include "dust.glsl"
+#ifdef GLASS
+#include "photons.glsl"
+#endif
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
   bool specular=true,clear=true;
+#ifdef GLASS
+  // The last matte surface has counted the light thrown by glass.
+  bool caught=false;
+#endif
   float medium=1.,travel=0.;
   // Chance of the last bounce direction, or -1 when only a bounce can find it.
   float found=-1.;
@@ -1216,6 +1223,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         }
         d=dustTurn(d,c.lean,sequence(dim+29u));
         specular=clear=false;found=-1.;
+#ifdef GLASS
+        caught=false;
+#endif
         continue;
       }
     }
@@ -1297,6 +1307,11 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       geo=vec4(s.n,s.t);
       // Roughness is in [0,1]. Tag water separately to preserve its slope guide.
       guide=vec4(max(vec3(.06),s.diffuse+fr*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));
+#ifdef GLASS
+      // Clear glass counts as water in long exposures. What shines through it
+      // is sharp, and the wide filter would smear it into dotted squares.
+      if(s.eta>0.&&total>=64)guide.w+=2.;
+#endif
     }
     if(peak(s.emission)>0.){
       if(k==0) guide=vec4(1,1,1,-1);
@@ -1323,6 +1338,12 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         }
       }
     }
+#ifdef GLASS
+    if(s.eta<=0.)Lr+=T*landed(s,v,nv,travel);
+    if(caught&&s.eta>0.){
+      // This light has been counted where it landed.
+    }else
+#endif
     if(k==0){
       for(int j=0;j<F.nLamps;j++)
         Lr+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
@@ -1392,6 +1413,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       if(top) T*=s.coat*clearFresnel(vec3(s.coatF0),hv).x*mask*sum/coat;
       else T*=reflectance(s,hv)*manyBounces(s.f0,back)*mask*(1.-coat)*sum/ws;
       specular=alpha<.22;
+#ifdef GLASS
+      caught=!specular&&!top;
+#endif
       found=(top?coat:ws)/sum*reflectionDensity(alpha,sat(dot(s.n,h)),nv);
     } else {
       float a=TAU*r.x;
@@ -1405,6 +1429,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       }
       T*=s.diffuse*(1.-kept)*(1.-coat)*sum/wd;
       specular=false;
+#ifdef GLASS
+      caught=true;
+#endif
       found=wd/sum*sqrt(1.-r.y)/PI*(s.sheet>0.?(dot(d,s.g)<0.?s.sheet:1.-s.sheet):1.);
     }
     if(peak(abs(T))<.002)break;
@@ -1431,6 +1458,9 @@ vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
   return color*trans+scatter+beamGlow(eye,ray,depth,330u);
 }
 void main(){
+#ifdef PHOTONS
+  shoot();
+#else
   ivec2 px=ivec2(gl_GlobalInvocationID.xy); px.y+=y0;
   if(px.x>=F.W||px.y>=F.H)return;
   int id=px.y*F.W+px.x;
@@ -1513,5 +1543,5 @@ void main(){
   }
   if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
   else {acc[id]+=sum;aux[id]+=geo;aux2[id]+=guide;}
+#endif
 }
-

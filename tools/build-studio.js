@@ -20,11 +20,11 @@ const localCandidates=[
 const localGlslang=localCandidates.find(p=>fs.existsSync(p));
 const compiler=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:localGlslang)||'glslc';
 const isGlslang=/glslang/i.test(path.basename(compiler));
-for(const shader of ['studio','post']){
-  const base='film/shaders/'+shader;
+for(const [shader,from=shader,...extra] of [['studio'],['post'],['glass','studio','-DGLASS'],['photons','studio','-DGLASS','-DPHOTONS']]){
+  const base='film/shaders/'+from,out='film/shaders/'+shader+'.spv';
   const args=isGlslang
-    ? ['-V','--target-env','vulkan1.2','-Ifilm/shaders',base+'.comp','-o',base+'.spv']
-    : ['--target-env=vulkan1.2','-O','-I','film/shaders',base+'.comp','-o',base+'.spv'];
+    ? ['-V','--target-env','vulkan1.2','-Ifilm/shaders',...extra,base+'.comp','-o',out]
+    : ['--target-env=vulkan1.2','-O','-I','film/shaders',...extra,base+'.comp','-o',out];
   run(compiler,args);
 }
 // The project targets .NET 11. Build against .NET 10 when that is the newest SDK present.

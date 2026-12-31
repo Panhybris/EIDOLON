@@ -66,7 +66,7 @@ async function main(args){
   // Long exposures are cached by renderer and scene, so a repeat run is quick.
   const cache=path.join(root,'film/out/gauntlet');
   const build=crypto.createHash('sha256');
-  for(const f of [bin,...['studio.spv','post.spv'].map(s=>path.join(path.dirname(bin),'shaders',s)),path.join(path.dirname(bin),'eidolon-film.dll')])if(fs.existsSync(f))build.update(fs.readFileSync(f));
+  for(const f of [bin,...['studio.spv','post.spv','glass.spv','photons.spv'].map(s=>path.join(path.dirname(bin),'shaders',s)),path.join(path.dirname(bin),'eidolon-film.dll')])if(fs.existsSync(f))build.update(fs.readFileSync(f));
   const id=build.digest('hex').slice(0,16),marks=best(log),results=[];
   let device='unknown';
   try{
