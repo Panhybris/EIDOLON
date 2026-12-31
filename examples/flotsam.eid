@@ -1,0 +1,36 @@
+// Crates, a buoy and a stone meet the sea. Water pressure on the real shape
+// decides what floats, how it tilts and what sinks.
+on start {
+  studio_begin(1280, 720, 24, 120)
+  studio_sky("ffffff", 26, 0.03, 32, 4)
+  studio_day(film_num("sun", 38), 60, 0.1, film_num("light", 0.3))
+  studio_grade(1.25, 1.08, 0.02, 0.2, 0.02)
+  studio_paint("0a2a33", 0.05, 0, 0, 0)
+  studio_surface("water")
+  for i in 0..18 {
+    let l = 5*pow(0.80, i)
+    studio_wave(0.012*l, l, 100+55*sin(i*2.4), 137.5*i)
+  }
+  studio_sea(0, 0, 0, 300, 300, 511)
+  studio_tide(20, 9.81)
+  studio_chop(0.7, 0.3)
+  studio_paint("8a5a33", 0.7, 0, 0, 0)
+  studio_surface("wood")
+  studio_box(-0.9, 1.4, 0, 0.6, 0.6, 0.6, 0.02)
+  studio_body(450, 0.5, 0.1)
+  studio_float(1)
+  studio_box(-0.55, 2.6, 0.15, 0.5, 0.5, 0.5, 0.02)
+  studio_body(300, 0.5, 0.1)
+  studio_spin(1, 0.4, 2)
+  studio_float(1)
+  studio_paint("c23a1c", 0.35, 0, 0.4, 0)
+  studio_ball(0.75, 1.0, 0.3, 0.3)
+  studio_body(250, 0.4, 0.2)
+  studio_float(1)
+  studio_paint("6b6966", 0.8, 0, 0, 0)
+  studio_ball(0.2, 1.9, 0.6, 0.18)
+  studio_body(2600, 0.6, 0.1)
+  studio_float(1)
+  studio_lens(0, 0, 0.95, 4.6, 0, 0.15, 0, 34, 4.6, 5.6, 24)
+  studio_lens(5, 0.5, 0.85, 4.4, 0, 0.1, 0, 34, 4.4, 5.6, 24)
+}

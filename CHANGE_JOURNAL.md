@@ -1,0 +1,292 @@
+# Change journal
+
+Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
+
+## 2026-12-31 · Two lines of work joined
+
+- **What.** The people, crowds, body camera and speed work made on the desktop now live in one version with the exact light, breaking walls, sea and clouds from this repository. Both started from the same commit and had grown apart.
+- **New in the live view.** People with bones and four face movements, crowds that share poses, light bounced through whole rooms, wet asphalt, a camera that stops at walls, lens effects, and hints when an agent writes `&&`, `||`, `acos` or `on update`.
+- **How clashes were settled.** Measured metals and wet asphalt both used material number 16. Metals keep 16, wet asphalt is 17. Lamps in the live view use SiHTIR, and the fabric sheen now reaches lamp light too. Edge smoothing runs first, then the lens.
+- **Fault found and fixed.** The live view decided what is skin by colour. Brown paint, wood and leather got skin wrinkles and a red glow. Skin is now only what is called skin: the `skin` preset, or a glTF material with skin in its name.
+- **Proof.** `test/live_character_gi.js --gpu` compares brown boxes with a box declared as skin. It fails on the version before and passes now. Score 96.8, 20 of 21 rounds, none worse.
+- **Checks.** All 29 processor tests pass. All 11 graphics tests pass. Those for sky, clouds, dust, editor, film, sound, studio, workshop, materials and splats ran before the skin repair, which only touches the live view.
+- **Speed.** RTX 5050 Laptop, 1280x720, 1 ray, average of two runs, desktop version against joined: two people 3.93 and 3.44 ms, courtyard 4.76 and 4.82 ms, 400 people 9.19 and 8.63 ms.
+- **Not good enough yet.** The people look like game figures, not like photographs: stiff hair ribbons, smooth clothes, flat skin. The crowd glides in a standing pose instead of walking. With 400 people the first few pictures are slow, up to about 150 ms. Over 1500 pictures the average is 5.82 ms and p99 9.00 ms.
+- **Undo.** Revert the merge commit.
+- **For the owner.** Nothing from either side was lost. Status: verified by numbers and pictures, waiting for your eyes.
+
+## 2026-12-31 · Clouds with volume, first version
+
+- **What.** `studio_clouds(cover, base, wind, heading, seed)` fills the sky with fair-weather clouds that have depth. They drift with the wind and throw shadows. `examples/fair_weather.eid` shows them.
+- **How.** The shape is built puff on puff over a flat base. Light travels from droplet to droplet inside it. The water, 0.5 g per cubic metre in droplets of 7 micrometres, is a typical value I chose, not a measurement of one cloud.
+- **Fault found and fixed.** Light under a cloud of depth 10 was 16% too dark. The short cut for light after its third turn changed to a thinner cloud one step too late. The check was not changed.
+- **Proof.** `test/clouds.js --gpu` compares a flat layer with light counted droplet by droplet. Shadow within 0.3%. Light below depth 2, 10 and 40: -1.0%, 2.0%, -1.9%.
+- **Checks.** 25 processor tests pass. Graphics tests for clouds, dust and air pass. Live p99 4.98 ms. Score 96.8, 20 of 21 rounds. The studio, materials, live character and splat graphics tests were not run again after this change. The compiled program for films without glass or clouds is identical byte for byte.
+- **Not good enough yet.** Clouds are grainy at 64 rays a pixel. They still look soft and a little like cotton wool. Clouds are not in the live view. Light that comes back from the ground is an estimate. No real photo has been compared.
+- **Undo.** Revert the commit.
+- **For the owner.** Picture: `gauntlet/pictures/2026-12-31-clouds.jpg`. Status: light verified by numbers, look waiting for your eyes.
+
+## 2026-12-31 · The sea no longer depends on luck
+
+- **What.** The strength of the ripples on windy seas is now set on purpose. The look stays the one approved before.
+- **Why.** In `detailMaterial` the slope of the water had no starting value. It kept what the ray before had left there, so ripples piled up from one to eight or more times their size within a batch of rays. The size of a batch follows the speed of the graphics card, so another card, or a busy one, drew another sea. A change elsewhere could also bring out dark stripes, as the last round did.
+- **How it was found.** With one ray in a batch the old and the repaired picture have the same water to the last bit. With eight they differ on 69% of pixels.
+- **How.** The slope starts at zero. Rays take turns to meet water one to eight times as steep as the drawn ripple. That is the same spread as before, but fixed.
+- **Tried and dropped.** One fixed strength, from 1 to 6 times, and the strength measured at sea (Cox and Munk, 1954). Low ones lose the sparkles. High ones tear the near water into flat patches.
+- **Proof.** Bright spots cover 1.92% of the open sea against 1.85% before, and 38.6% of the storm against 37.4%. Contrast 0.125 and 0.125, 0.189 and 0.190. Correlation with the approved pictures 0.97 and 0.99.
+- **Checks.** 24 processor and 6 graphics runs pass. Score 96.8, 20 of 21 rounds. Live p99 4.93 and 4.90 ms.
+- **How it could still be wrong.** The spread is chosen by eye. It is wider than the slopes measured at sea. A comparison with licensed footage of a real sea should replace it.
+- **Undo.** Revert the commit.
+- **For the owner.** The sea looks as you approved it, and now it does so on every computer. Status: verified by numbers.
+
+## 2026-12-31 · Light shines through glass and water
+
+- **What.** Light now passes through glass and clear water and lands behind them. A glass ball gathers a lamp into a bright spot, tinted glass colours its shadow, and ripples draw bright moving lines on the floor of a pool.
+- **Why.** All glass threw a solid black shadow. A ray that starts at the eye almost never finds a lamp through glass.
+- **How.** Before each group of samples, 4 million rays leave the lamps towards the glass and are followed until they land (photon mapping, Jensen, 1996). The eye's rays count what landed within about a pixel and a half. Code: `film/shaders/photons.glsl`, `Aim` and `Shoot` in `Render.cs`.
+- **Proof.** New scored round, Focused light, added in its own commit before the fix. Seven exact answers, each confirmed by a second method. Error 100% before, 1.1% after. Score with the new round 92.2 before, 96.8 after.
+- **Also.** Sparkles on clear water no longer smear into dotted squares in long exposures.
+- **Unchanged.** Scenes with glass use a shader of their own. The shader for all other scenes is the same file to the last byte. Two sea films were compared pixel by pixel: no difference.
+- **Speed.** The pool takes 5.7 s a frame at 1280x720 and 256 samples, against 3.5 s before. Live p99 5.36 and 5.22 ms, against 5.52 and 5.55.
+- **Checks.** 24 processor and 6 graphics runs pass. 20 of 21 rounds pass. Game budget still fails, at 4.9%.
+- **Old fault found, not yet fixed.** On windy seas the ripple slope in `detailMaterial` starts from a value that was never set. The look of the sea depends on what the driver leaves there. A first version of this change brought out dark stripes. Starting from zero removes the sparkles, and about four times the present slope comes closest to the approved look.
+- **How it could still be wrong.** No real pool was compared. Light from the sky and from glowing objects is not sent through glass this way, only light from lamps and the sun. The open sea stays opaque. A few white dots remain inside glass balls, and tiles are a little grainy at 256 samples. The live view does not use this yet.
+- **Legal.** Written from the paper. No code was copied. The later progressive method is not used.
+- **New example.** `examples/pool.eid`.
+- **Undo.** Revert the commit.
+- **For the owner.** Glass and water now throw light, not only shadow. Picture: `gauntlet/pictures/2026-12-31-glass-light.jpg`. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Mortar, mixed bricks and real dust
+
+- **What.** Brick walls now have mortar in the joints and bricks of slightly different colours. When a wall breaks, mortar stays on some faces of the bricks, and every crack throws dust that drifts, hangs and settles.
+- **Why.** Light shone through empty joints, all bricks looked the same, and a wall burst without any dust. All three gave the picture away.
+- **How the dust moves.** `film/tools/studio/dust.js` weighs the cracks of each step and lets go grains of about 25 thousandths of a millimetre. Air is solved on a grid (Navier-Stokes without friction, after Stam, 1999). Grains are carried, sink by Stokes' law and drag the air with them. The ball and every brick push the air.
+- **How the dust looks.** `film/shaders/dust.glsl` follows each ray of light until it meets a grain (Woodcock, 1965). It then goes on in a new direction (Henyey and Greenstein, 1941). Dust shades the wall and itself.
+- **Proof of the light.** Light through dust of depth 0.3, 1.5 and 4 is 0.0%, 0.1% and 0.6% off the exponential law. White dust in even white light vanishes, as it must. The shadow of a cloud is 0.1% off, the glow of thin dust 0.5%.
+- **Proof of the motion.** A pinch of dust sinks at the Stokes speed of 4.9 cm/s within 4%. Thirty grams fall together, over four times faster. No weight is lost. The test wall lets go 226 grams.
+- **Unchanged.** Films without walls give identical files, and two of them were compared pixel by pixel: no difference. Score 96.8. Live p99 5.52 and 5.55 ms, against 5.45 before, which is within the noise.
+- **Speed.** Dust adds 32 s to `rubble.eid`, after a rewrite that made it 2.6 times faster.
+- **Checks.** 20 dust answers, 24 processor and 6 graphics runs pass.
+- **My own estimates.** How much dust a crack makes (a skin of 5 thousandths of a millimetre on each side), the mix of grain sizes, how far forward dust throws light, and how much paler powder is than brick. No measurement stands behind these four. Change the amount with `studio_dust`.
+- **How it could still be wrong.** No filmed wall was compared. Dust does not yet rise again when a brick lands in it, and none stays visible on the ground. Bricks scraping along each other make none. Against the sky the dust is still a little grainy at 256 samples.
+- **Legal.** The solver's patent (US 6,266,071) is listed as expired. No code was copied.
+- **Undo.** Revert the commit.
+- **For the owner.** The wall now looks built, and breaks in a cloud of brick dust. Picture: `gauntlet/pictures/2026-12-31-wall-dust.jpg`. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Hard blows punch through a wall
+
+- **What.** A fast heavy ball now goes through a brick wall. Bricks in its way shatter, the bricks above drop in, cracks run down in steps and side panels topple. A slow ball still cracks the wall into big panels.
+- **Why.** The wall answered as if every load had all the time in the world to spread. A 134 kg ball at 25 m/s bounced off, and at 40 m/s it came back even faster.
+- **How.** `Structure.blow` in `breaking.js` gives every brick its weight and looks at the first 4 millionths of a second, then twice that, and so on up to 2 thousandths. Early on only the joints near the blow feel it. One implicit step in time each, `(K + M / t^2) x = P`. The ball's own weight and the give of the contact (Hertz, 1882) set the push. Lasting loads use a running mean over the time the wall needs to sway (Rayleigh). A step now runs again until nothing more breaks.
+- **Proof against theory.** Pull the end of a long bar at speed v and the stress is density x sound speed x v. The bar must tear at 0.3536 m/s. It tears at 0.3556 m/s.
+- **Proof against tests.** Published wall tests found that the damaged area shrinks as the blow gets faster. Here one blow at 1 m/s opens 10 joints within 18 cm, and at 25 m/s 6 joints within 12 cm.
+- **Proof on the ball.** In at 25 m/s, out at about 19 to 20 m/s. Weight stays the same to 1 part in 100,000, and motion to 1 in a million.
+- **Arguing against it.** Energy never rises, checked at every step at 3, 9 and 25 m/s. Halving the time step changes the ball's exit speed by 4 to 9%.
+- **Speed.** The motion of `breach.eid` takes 33 s, against 20 s after the last round and 31 s before it. `rubble.eid`, with over a thousand pieces, takes 73 s. Live p99 is unchanged.
+- **Checks.** 33 breaking answers, 23 processor and 5 graphics runs pass. Score 96.8.
+- **How it could still be wrong.** No filmed wall test was matched frame by frame. How a sharp corner gives way is a guess of 2 cm roundness. A piece caught between ball and wall is given the speed of the fastest body around. Pieces under 2 cm are left out until the dust round.
+- **New example.** `examples/rubble.eid`.
+- **Undo.** Revert the commit.
+- **For the owner.** The ball goes through the wall and the wall falls apart like a real one. Picture: `gauntlet/pictures/2026-12-31-wall-punch.jpg`. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Bricks that break into rough pieces
+
+- **What.** A brick, and every piece of one, now has its own strength. It snaps when a blow bends it too far, and splits when it is pressed between two points. The pieces are irregular, have rough broken faces and can break again.
+- **How.** `film/tools/studio/shards.js` cuts a block in two with a flat crack, then cuts a part again, and so on. `breaking.js` finds the bending along the block from all contacts and its own inertia, and picks the weakest section. Films with moving bodies now run the whole motion first and draw afterwards, because only then is it known which bricks broke.
+- **Proof.** `test/breaking.js`, 27 answers. Bending matches the exact answers for a beam that floats: struck in the middle, at the end, and on two supports. 300 bricks gave pieces with 6.44 faces and 8.87 corners on average. 556 real rock fragments had 6.63 and 8.93. The pieces fill the brick to 12 digits. Mass, momentum and spin survive each crack to about 1 part in 100,000.
+- **Test drops.** Dropped flat, a brick stays whole. Dropped on an edge it breaks from about 60 cm.
+- **Speed.** The stress calculation skips joints that carry no load. Same answer to the last bit, about twice as fast. The motion of `breach.eid` takes 20 s instead of 31 s.
+- **Unchanged.** `breakthrough.eid` and `flotsam.eid` give identical files. Score 96.8, live p99 5.51 ms.
+- **Numbers taken from others.** 3% of a blow goes into cracks (a calibrated rockfall model at 5 to 10 m/s). One square metre of crack in brick takes 50 J (published models use 20 to 80). Bricks take 1.29 times more in bending than in tension (measured). The two-point formula is quoted from memory of Hiramatsu and Oka, 1966. The paper itself was not opened.
+- **How it could still be wrong.** No film of a real brick was compared. All bricks are equally strong, and real ones differ. A perfectly flat fall never breaks a brick here. The energy of a crack is not taken from the speed of the pieces.
+- **Found on the way.** A 134 kg ball at 90 km/h bounces off the wall. It should go through. The wall answers as if the load had time to spread. This was so before, and is the next round.
+- **Also open.** Mortar is not drawn, so light shows through the joints. No dust yet.
+- **Undo.** Revert the commit.
+- **For the owner.** Bricks now snap, chip and crumble instead of staying perfect blocks. Picture: `gauntlet/pictures/2026-12-31-broken-bricks.jpg`. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · The language checks units
+
+- **What.** Metres, kilograms, seconds and the rest now follow every step of a formula: times, divide, squares, roots, functions, constants, lists and film commands. A wrong mix is refused with a plain sentence. A right one is converted by itself. A unit can also stand as a type: `fn fall(h: m) -> s`.
+- **Why.** All physics here rests on SI units, but only simple sums were checked. Two answers were silently wrong. Kinetic energy came out 256 times too big beside a value in joules, because games keep lengths in points. `5m²` was read as 25 square metres.
+- **How.** `src/units.js` keeps the powers of metre, kilogram, second, kelvin and mole for each value while compiling. Nothing is added to the running program except a conversion where one is needed. Films now count in metres, so `45cm` works in them.
+- **Proof.** `test/units.js`. 400 random formulas give the SI answer, worked out separately, to 9 digits. 400 random wrong mixes are all refused. Of 14 typical mistakes the old compiler refused 2 and the new one 14. Picture: `gauntlet/pictures/2026-12-31-units.jpg`, the same film with sizes in cm, old above, new below.
+- **Nothing else moved.** The 8 examples that are not films compile to the same bytes as before. The 14 film examples build exactly the same scene, compared number by number.
+- **Checks.** 22 processor and 5 graphics test runs pass and all examples compile. Score 96.8 before and after. Live p99 5.50 ms. The largest example compiles in 85 ms, 73 before.
+- **How it could still be wrong.** A value that starts without a unit is not checked: `let total = 0` accepts anything later, so write `let total: m = 0`. Fields of structs and properties of objects cannot state a unit yet. Old point-based lines such as `x += 50 * t` are still allowed on purpose. `N/m` must be written `20N / 1m`, because `m` may be a variable.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Mixing up a length and a weight now stops with a clear message instead of giving a wrong picture. Status: verified.
+
+## 2026-12-31 · The sun's round disc, and lamp shine that was 60% too weak
+
+- **What.** Two changes. With `studio_day` the camera now sees the sun itself, at its true size. Lamp reflections on metal, plastic and gloss are back at full strength.
+- **Why.** The sky had a glow but no sun. While checking the sun in a mirror, only about 40% of its light came back. A sparkle effect made for water was also being applied to every other surface, since commit `456971d`. No round tested lamp reflections, so the gauntlet missed it.
+- **How.** The disc is 0.533 degrees wide and darker towards its edge by Eddington's law, 0.4 + 0.6 cos. It is drawn only where the eye sees it straight or through clear glass, because aimed rays already carry its light everywhere else. The sparkle effect now runs on water only. The cap on a single bright sample went from 2,000 to 200,000, because it was cutting the sun down.
+- **Proof of the sun.** `test/air.js --gpu`, raw light. Straight on: light 0.0% off, radius 0.267 degrees against 0.267. Through glass: 0.7% off. Off a mirror: 1.3% off.
+- **Proof of the shine.** New round, Lamp reflections: 6 cases of metal and gloss. The old renderer scores 0, the new one 98.7 with 0.3% error. The expected answer was checked with three million random mirror facets: at most 1.3% apart (`gauntlet/check.js`). Picture: `gauntlet/pictures/2026-12-31-lamp-shine.jpg`, old above, new below.
+- **Checks.** 14 processor and 5 graphics test runs pass and all examples compile. Score 96.8, 19 of 20 rounds. The old renderer would score 91.9 with the new round, worked out from its earlier 96.7 and not run again in full. Live p99 5.46 and 5.52 ms.
+- **What failed first.** Keeping the sun apart from the cap left the mirror wrong, and raising the cap did too. The fault was the shine, not the cap.
+- **How it could still be wrong.** Metal and gloss in every scene are brighter than before, so scenes lit by eye may need their lamps turned down. The paper boat film was made with the weak shine. A higher cap could let a rare bright speck through; none was seen. The sun does not flatten near the horizon as the real one does.
+- **Undo.** `git revert` this commit.
+- **For the owner.** You can now see the sun, and metal shines as it should. Status: waiting for your eyes.
+
+## 2026-12-31 · A clear sky worked out from air, ozone and haze
+
+- **What.** `studio_day(sunHeight, heading, haze, strength)` makes a clear sky and its sun. `examples/flotsam.eid` uses it.
+- **Why.** Outdoor scenes had to borrow a night sky, so the floating crates had stars in daylight.
+- **How.** Rayleigh scattering by air, haze with the Henyey-Greenstein law, ozone, a round Earth and up to 12 bounces, at 34 wavelengths. Sunlight, air and ozone numbers are from Table 7-4 of *Atmospheric Ozone 1985*, NASA and WMO.
+- **Proof.** `test/air.js`. The air's optical depth matches the formula of Bodhaine and others (1999) within 2.5%. In 36 directions and colours the sky matches a separate program that follows 40,000 random light paths each: mean difference 1.0%, largest 3.5%, with 0.5 to 2.2% noise in the check itself. Picture: `gauntlet/pictures/2026-12-31-day-sky.jpg`, sun at 38 and 6 degrees.
+- **Checks.** 14 processor and 4 graphics test runs pass. Score 96.7 before and after. Live p99 5.39 ms.
+- **What failed first.** Spreading later bounces evenly was up to 15% off. Two versions of a shortcut for haze were up to 26% off and were dropped. Averaging around the compass was up to 42% off with a low sun.
+- **How it could still be wrong.** The sun's round disc is not drawn, only its glow, light and reflections. No clouds, no polarisation. The haze numbers are typical values. The sky has not been compared with a measured one. It takes about 4 seconds to work out.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Real daylight and sunsets, from physics. Status: waiting for your eyes.
+
+## 2026-12-31 · A storm sky that follows the overcast law
+
+- **What.** The built-in storm sky now has the brightness of thick cloud at every height: overhead it is three times the horizon. The hidden back lamp of the storm shot is gone. The water has the paler grey-green of a stirred-up coast.
+- **Why.** Storm water looked like dark metal. Our sky was brightest near the horizon and nearly black overhead, 0.16 of its value at 8 degrees where the law asks 2.35. Waves mirror the high sky, so they mirrored black. The back lamp added white hot spots that no overcast sky makes.
+- **Law.** CIE overcast sky, from Moon and Spencer (1942): brightness goes as 1 + 2 sin(height). The formula only. No data or code was taken.
+- **Proof.** Two frames of the storm. Water brightness, middle value: 41 and 52 before, 69 and 73 now, 84 to 104 in a [real rough sea](https://commons.wikimedia.org/wiki/File:Fishing_Boat-1013831,_Dingle_Peninsula,_Co._Kerry,_Ireland.webm). Blown-out water: 0.23% and 1.31% before, 0.21% and 0.16% now, none in the real sea. Brightest twentieth against the middle: 2.8 and 3.0 before, 1.9 and 2.1 now, 1.2 to 1.5 in the real sea. Picture: `gauntlet/pictures/2026-12-31-storm-sky-law.jpg`, before on top.
+- **Checks.** `test/weather.js` holds the sky to the law within 2% and fails on the old sky. All 17 test runs pass. Score 96.7 before and after. Live p99 5.61 ms.
+- **What failed first.** Water colours 0a2a30 and 123c40 were too turquoise. With both lamps off, paler water under the old sky changed almost nothing.
+- **How it could still be wrong.** One real film, on one day and with one camera, is a small sample. The water colour was chosen by eye and by that film. Smooth patches between ripples remain.
+- **Undo.** `git revert` this commit.
+- **For the owner.** The storm no longer looks like chrome. Status: waiting for your eyes.
+
+## 2026-12-31 · The paper boat film, final version
+
+- **What.** All three shots of `examples/paper_boat.eid` rendered again with the new water, spray and light.
+- **Time.** 571, 924 and 443 seconds for shots 3, 1 and 2: 32.3 minutes for 360 frames at 1920x1080, 256 rays per pixel, 16 moments per frame, on an RTX 3080. The first version took 20.5 minutes.
+- **Faults still visible.** A few jagged pixels on the tip of the boat. Storm water looks a little like dark metal. Sparkles change faster than in real footage: likeness between frames 0.51, against 0.69 and 0.95.
+- **For the owner.** Status: waiting for your eyes.
+
+## 2026-12-31 · Water that looks filmed, checked against a real sea
+
+- **What.** Small waves are rebuilt. Every size from 6 m to 5 mm is present, in short groups that fade and return, out to the horizon. Sparkles are round and soft, as through a lens.
+- **Why.** The owner saw a pixelated texture. There were two causes. The ripples were 16 endless straight trains, and where they crossed they made a grid. The noise filter also spread each sparkle into a dotted square.
+- **Compared with.** Two real films: a [fishing boat in rough sea](https://commons.wikimedia.org/wiki/File:Fishing_Boat-1013831,_Dingle_Peninsula,_Co._Kerry,_Ireland.webm) and [sun glitter on a fjord](https://commons.wikimedia.org/wiki/File:Sun_glitter_on_Brofjorden_2.webm). They were only looked at and measured. Nothing of them is used.
+- **Proof, still.** Share of water patches that clearly repeat: 52% before, 25% now, 28% in one frame of the real sea. Picture: `gauntlet/pictures/2026-12-31-water-weave.jpg`, before on top.
+- **Proof, moving.** Likeness of sparkles from one film frame to the next, following each patch: 0.69 and 0.95 at two moments of the real glitter, 0.49 in the first try, 0.56 now after halving the ripples. Livelier than the real film. The camera here is much closer to the water, where ripples cross the picture faster.
+- **Checks.** Score 96.7 before and after, 18 of 19 pass. All 17 test runs pass.
+- **What failed first.** Bending the straight trains only hid the grid. Two guesses at the cause of the grid were wrong. Three attempts to calm the sparkles through the lamp formula did nothing, because the sparkles are true reflections. All are undone.
+- **How it could still be wrong.** One view of each real sea is a small sample. Water is slightly softer than before.
+- **Undo.** `git revert` this commit.
+- **For the owner.** The grid and the squares are gone. Status: waiting for your eyes.
+
+## 2026-12-31 · Walls that break by stress
+
+- **What.** `studio_masonry` builds walls whose joints carry real loads. Overloaded joints open. Loose parts become bodies.
+- **Proof.** `test/breaking.js`. A loaded beam bends as the textbook says within 0.02%. It snaps at 1081.1 N, exactly the calculated force, and at the wall, where it should. A 40 kg ball at 9 m/s breaks brick and not steel. All pieces together keep the mass, and the blow keeps its momentum.
+- **What failed first.** The first version crumbled the whole wall into 136 parts. A loose piece went on passing load, and the blow lasted one calculation step. Both are corrected.
+- **How it could still be wrong.** Deep solids bend 3 to 4% too much. Stress waves are missing, so a bullet will not punch a clean hole. Strengths are typical values.
+- **Undo.** Remove the function from the scene.
+- **For the owner.** Hit a wall and it breaks where the stress is highest. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Water that lifts, flies and flows
+
+- **Floating.** `studio_float` adds up water pressure on the real shape. Rafts float within 0.2 mm of Archimedes. A square beam turns to 45 degrees, as theory says. `test/floating.js`.
+- **Drops.** `drops.js` follows single drops: fall speed within 8% of measured rain, trembling within 0.2%, break-up near Weber number 12. `test/drops.js`.
+- **Spray.** `studio_spray` uses those drops for breaking crests and for the boat. How many drops leave a crest is a guess.
+- **Liquid.** `fluid.js` solves the Navier-Stokes equations with particles. Pressure is within 1%, viscosity within 3%, momentum exact. `test/fluid.js`. No scene uses it yet.
+- **What failed first.** Three formulas for surface tension in the particle liquid. A trembling drop drifted out of shape each time, so that part was removed.
+- **Undo.** Remove the functions from the scene, or `git revert` this commit.
+- **For the owner.** The boat now throws real splashes. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Statistics for shapes and fitting
+
+- **What.** `estimate.js`: principal components, singular values, Mahalanobis distance, robust spread, Bayes, automatic derivatives, Levenberg-Marquardt and a search without derivatives.
+- **Proof.** `test/estimate.js`, 36 checks. It matches certified NIST data to 7 digits. Its stated uncertainty holds the truth 95 times in 100.
+- **Limits.** It holds no anatomical numbers. Those must come from licensed scans.
+- **For the owner.** This is the ground that faces and photo matching will stand on. Status: verified by numbers.
+
+## 2026-12-31 · A storm that looks filmed
+
+- **What.** `examples/paper_boat.eid` is a 15-second film with storm, lighthouse, calm sea and sound. New for it: rough seas, foam, rain, lightning, turning beams, night skies, boulders, a synthesised soundtrack and `studio_detail`.
+- **Water.** Foam is now drawn as bubble walls at four sizes with thin edges, instead of solid patches. Stirred water glows pale green. Distant rain is an even veil.
+- **Light.** A gap in the clouds lights paper and crests from behind. Contrast is higher and haze is lower.
+- **Detail.** Each pixel is compared with its surroundings, centre against surround. Neighbours across a strong edge are left out, so there are no halos. Off by default, so older films do not change.
+- **Proof.** Score 96.7 before and after, 18 of 19 pass. Eleven test files pass. Picture: `gauntlet/pictures/2026-12-31-storm-before-after.jpg`, old on top, new below.
+- **How it could still be wrong.** Realism here is judged by eye. The clouds have no volume. The boat follows the water and is not pushed by forces.
+- **Undo.** `git revert` this commit. It holds this entry and the next three.
+- **For the owner.** The storm now looks close to real footage. Status: waiting for your eyes.
+
+## 2026-12-31 · SiHTIR, lamps with real shadows in live games
+
+- **What.** Source-inverted Hybrid Transport with Independent Residuals. Every lamp looks outward and remembers how far its light gets. A pixel uses that memory for all lamps at once, then spends one real shadow ray where the memory is least sure and adds the difference. On average this removes the error of the memory.
+- **Why.** Live lamps had no shadows, 12% too much light in the test room. ReSTIR is patented and stays out.
+- **Proof.** A room with 24 lamps, 1280x720, one still camera, error against a long average: no shadows 0.113, one plain shadow ray 0.107, four plain rays 0.049, SiHTIR with one ray 0.033. A private, simple version of the ReSTIR idea scored 0.090. It is not NVIDIA's own tuned program, so this is a sign and not a verdict. Average brightness is off by 0.35%. Average frame 10.6 ms, against 9.4 with one plain ray and 13.5 with four. Harbour scene p99 is 5.1 ms. Picture: `gauntlet/pictures/2026-12-31-sihtir-lamps.jpg`. Top: long average, one plain ray. Bottom: four plain rays, SiHTIR.
+- **How it could still be wrong.** Only a still room was measured. Moving objects make the memory older and the picture grainier. The parts are old ideas, but nobody has searched the patents for this exact combination.
+- **Undo.** `--lamps 0` brings back the old lamps.
+- **For the owner.** Lamps in games now cast real shadows with little grain. Status: waiting for your eyes.
+
+## 2026-12-31 · Gaussian splats
+
+- **What.** `studio_splat("place.ply", ...)` shows a photographed place stored as soft blobs, next to normal objects, with shadows and reflections.
+- **Proof.** `test/splat.js --gpu` compares one blob and three overlapping blobs with exact blending. They agree within 0.3%. Picture: `gauntlet/pictures/2026-12-31-gaussian-splats.jpg`, 60,000 blobs made from our own shape.
+- **Limits.** One million blobs. Lamps do not relight them.
+- **Undo.** Remove the function from the scene.
+- **For the owner.** Phone captures of real places can now stand in a film. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Solid bodies obey the textbook
+
+- **What.** Falling, bouncing, sliding, rolling, colliding and stacking bodies now use tuned settings in `film/tools/studio/forces.js`: 1920 steps a second, stiff contacts, 0.1 mm allowed overlap and a 0.02 mm look-ahead.
+- **Why.** The old settings let a tower of ten blocks sink 30 mm and drift 12 mm in ten seconds. A block 1600 times heavier crushed straight through a light one (201 mm).
+- **Prediction.** Tower sinks under 2 mm, heavy block under 6 mm, bounces within 1%. All three did.
+- **Proof.** Tower 30 mm to 1.1 mm, heavy block 201 mm to 3.7 mm, bounce height 0.7% to 0.02%. `test/forces.js` compares 126 results with exact answers at six film speeds.
+- **A wrong turn that helped.** Smaller steps alone made balls stop bouncing at some speeds. The solver felt the floor before contact. The tiny look-ahead distance cured it at every speed tested.
+- **How it could still be wrong.** The tests cover balls and boxes only. Broken pieces are not glued by mortar yet, so walls fall like loose bricks. Films that already use bodies will play out slightly differently.
+- **Undo.** Restore the old values in `forces.js`.
+- **For the owner.** Things now fall, bounce and stack the way they do on a table. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Real metals, real glass, real soap film
+
+- **What.** Reflections follow the exact Fresnel equations instead of a shortcut. `studio_surface("gold")`, `copper`, `silver`, `aluminium`, `iron` and `titanium` use laboratory data. Soap films add up 34 wavelengths instead of 3. `studio_dispersion(abbe)` after `studio_glass` splits white light into colours.
+- **Prediction.** Every round of this group passes. They do.
+- **Proof.** Glancing reflections 21% to 0.1%, gold 2.6% to 2.0%, iron 28% to 1.7%, soap film 16% to 0.1%, prism 100% to 1.4%. Score 78.9 to 96.7, 18 of 19 pass. Eight test files pass. Picture: `gauntlet/pictures/2026-12-31-six-metals.jpg`.
+- **A wrong turn that helped.** The prism first missed by 17%. The cause was the old brightness limit of `20.` on single samples, which cut pure colours. It is now 2000. Eclipse and the one-lamp room show no stray bright dots.
+- **How it could still be wrong.** Gold passes at 2.0% against a 2% limit, with nothing to spare. The metal curve is a three-number fit of the measured data.
+- **Sources.** Fresnel, Airy, Cauchy. Kutz, Hasan and Edmondson 2021. Metal data CC0.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Metals now have the colours of real metals. Status: waiting for your eyes.
+
+## 2026-12-31 · Glowing objects light the room
+
+- **What.** Rays are now aimed at glowing objects instead of waiting to hit them by luck, and the brightness cut-off of .28 is gone. A made-up term that weakened large round lamps is gone too.
+- **Prediction.** Glow error falls from 97% to under 2%, round lamps from 11% to under 1%. Both did.
+- **Proof.** Glowing objects 97% to 0.1%, round lamps 11% to 0.0%, no round worse. Score 71.2 to 78.9, 13 of 19 pass. Seven test files pass. Picture: `gauntlet/pictures/2026-12-31-one-lamp-before-after.jpg`, old renderer on top, new below.
+- **Argued against.** Could shiny surfaces count the light twice? One scene with five materials was rendered with aimed rays and with blind bounces only. Every material agrees within 0.25%.
+- **Cost.** Eclipse at 1920x1080 went from 0.60 to 0.94 seconds a frame. Live is unaffected: p99 5.5 ms over 600 frames.
+- **Still open.** The limits `4.` on bounced lamp light and `20.` on single samples remain. The petal-shaped glare around bright objects looks artificial. Out-of-focus dust in Eclipse looks speckled.
+- **Sources.** Veach, *Robust Monte Carlo Methods for Light Transport Simulation*, 1997. Formulas only.
+- **Undo.** `git revert` this commit.
+- **For the owner.** A lamp you can see now lights the room around it. Status: waiting for your eyes.
+
+## 2026-12-31 · Rough surfaces return all their light
+
+- **What.** Light that hits a second microscopic bump used to be thrown away. It is now returned, and the body colour under gloss and varnish gets exactly the light the shine leaves over. The rules live in `film/shaders/matter.glsl`, a shared file the live renderer can use next.
+- **Why.** A single bounce off white metal at roughness 1 returns 31% of the light. The rest must not vanish.
+- **Prediction.** Roughness 1 rises to about 100%. It did.
+- **Proof.** Rough metal 65% to 0.2% error, gloss 3.5% to 0.0%, varnish 3.2% to 0.1%, matte 1.0% to 0.0%, bounced light 12% to 0.1%. Score 61.9 to 71.2, 11 of 19 rounds pass. The loss tables agree with a separate direct integral to about 1e-5. Six required test files pass. Picture: `gauntlet/pictures/2026-12-31-energy-before-after.jpg`, old renderer on top, new below. Eclipse and First Light look the same as before.
+- **How it could still be wrong.** The tint of very rough coloured metal uses Turquin's approximation and has no round of its own. The live renderer does not use these rules yet.
+- **Sources.** Heitz 2014 and 2018, Turquin 2019, Kulla and Conty 2017. Formulas only, no code copied.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Rough metal no longer turns black. Status: waiting for your eyes.
+
+## 2026-12-31 · Borrowed snippets replaced
+
+- **What.** Three short formulas matched code published elsewhere without a clear licence for commercial use: a noise function, the shape-distance helpers and a colour-temperature fit. They were rewritten. The noise uses two irrational lattices. The colour fit comes from Planck's law and the CIE curves. The metal data and the published methods are now credited in `THIRD_PARTY_NOTICES.md`.
+- **Proof.** No fingerprint of the old snippets remains in the code. The shape helpers match the old results to 4e-16. The noise has mean .50, variance .083 and neighbour correlation below .014. All 19 gauntlet scores are unchanged. Eight test files pass.
+- **What looks different.** Clouds, foam and painted patterns keep their character but sit in new places, because the random numbers changed.
+- **Limits.** This was a search for known snippets, not a legal opinion. The old code is still in the public git history.
+- **Undo.** `git revert` this commit.
+- **For the owner.** The pieces with unclear permission are gone from the current version.
+
+## 2026-12-31 · Gauntlet rounds repaired
+
+- **What.** Nine rounds asked for a view narrower than the 1 degree the camera accepts, so they could not run. They now use 1 degree, and each expected answer is averaged over exactly the rays the camera sees. The prism picture is 202 rows tall instead of 8 for the same reason, at 256 samples a pixel instead of 2048, which raises the total number of rays. No tolerance changed.
+- **Derivation.** `overFloor` in `gauntlet/rounds.js` builds the camera rays, meets them with the floor, and averages the law over them.
+- **Proof.** `node gauntlet/check.js` confirms every expected answer by a second method: wave transfer matrices, vector refraction, random rays and photon walks. Largest gap 0.5%, which is sampling noise.
+- **The old renderer, measured again.** 41.1 of 100 with nine rounds unable to run; 61.9 of 100 with all of them running. That rise is the exam being repaired, not the picture improving.
+- **Does the score react?** A copy of the renderer with mirrors 20% too dim and glass that absorbs 10% per surface scored worse on metal (65% to 72% error), gold (2.6% to 20%), clear glass (0% to 18%) and tinted glass (0.1% to 18%). Matte, softbox and bounce did not move.
+- **Undo.** `git revert` this commit.
+- **For the owner.** The exam now marks every question, and the answer key has been checked twice.

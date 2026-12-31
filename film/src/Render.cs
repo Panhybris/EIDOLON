@@ -1,14 +1,16 @@
 // Turns one moment into a picture: solids to triangles, triangles to a ray tracing structure, light, lens, film.
 using System.Numerics; using System.Runtime.InteropServices; using V = System.Numerics.Vector3;
 namespace EidolonFilm;
-[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; public ulong glowList, glowDensity; public int nGlow, nSplat; public ulong dust, shots, clouds; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] struct InstData { public ulong vtx, idx, att; public float tint; public uint seed; public int kind, who; public Vector4 surface, finish; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] unsafe struct TInst { public fixed float m[12]; public uint idMask, sbt; public ulong blas; }
 record struct Push(int a, int b, int c, int d);
-public class GMesh { public Buf v, ix, at; public Accel blas; public int nt, cap; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)] struct GlowData { public float upTo; public uint thing, triangles; public ulong areas; public V x, y, z, at; }
+public class GMesh { public Buf areas; public float area; public Buf v, ix, at; public Accel blas; public int nt, cap; }
 // Each material instance references one uploaded mesh.
-public class Thing {
+public class Thing { public bool hidden;
     public ulong textureAddress;
+    public float[] splats;
     public Vector4 surface, finish;
     public Mesh mesh;
     public GMesh g;
@@ -16,7 +18,7 @@ public class Thing {
     public float tint=1;
     public uint seed;
 }
-public record struct Light(V p, float r, V c, V across=default, V vertical=default);
+public record struct Light(V p, float r, V c, V across=default, V vertical=default, float beam=0);
 public class Shot { public V cam, look; public float fov = 40, focus = 0, aperture = 0, roll = 0, lens = 0; public V rt, up; public Vector2 shift; /* a picture cut out of a wider one: how far its middle lies from where the lens points */ public Shot() { } public Shot(V c, V l, float f) { cam = c; look = l; fov = f; } }
 /// everything the picture needs for one moment
 public class Moment {
@@ -28,6 +30,7 @@ public unsafe class Renderer {
     public Action<float> UpdateWater;
     public readonly Gpu g=new();
     readonly Pipe trace, post;
+    Pipe shoot, glassy, cloudy;
     Buf frameB, instB, tinst, horizonB, lampB, acc, aux, aux2, outp, pyr;
     Accel tlas;
     int W,H,tcap,instanceCapacity=256;
@@ -65,17 +68,111 @@ public unsafe class Renderer {
                 vtx=t.g.v.addr,idx=t.g.ix.addr,
                 att=t.textureAddress!=0?t.textureAddress:t.g.at.addr,
                 tint=t.tint,seed=t.seed,kind=3,who=k,surface=t.surface,finish=t.finish
-            },wet?0x50u:0x40u);
+            },t.hidden?0u:t.splats!=null?0x80u:wet?0x50u:0x40u);
         }
+        Glows();
         if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End(); g.Bind(tlas);
-        F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.across==default ? 0f : 1f;
+        F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.beam<0 ? 3f : q.across==default ? 0f : q.beam>0 ? 2f : 1f;
             // Each light has a second slot for the full edge vectors of the emitter.
             if(q.across!=default) {
                 int extra=(i+24)*8;
                 *(V*)(lp+extra)=q.across;
                 *(V*)(lp+extra+4)=q.vertical;
+                lp[extra+3]=q.beam;
             }
         }
+    }
+    // Light sent out from the lamps towards glass, for the bright patterns it throws.
+    const int RAYS=1<<22;
+    Buf shotsB, chanceB, headsB, raysB;
+    readonly Dictionary<Mesh,(V mid,float radius)> balls=[];
+    static float Reach(Matrix4x4 m)=>MathF.Sqrt(MathF.Max(new V(m.M11,m.M12,m.M13).LengthSquared(),MathF.Max(new V(m.M21,m.M22,m.M23).LengthSquared(),new V(m.M31,m.M32,m.M33).LengthSquared())));
+    void Aim() {
+        F.shots=0;
+        if(F.set!=3||F.nLamps==0)return;
+        var glass=new List<Vector4>();
+        foreach(var t in things)if(t.finish.W==13&&!t.hidden&&t.mesh!=null){
+            if(!balls.TryGetValue(t.mesh,out var ball)){
+                V mid=(t.mesh.lo+t.mesh.hi)/2;float r=0;
+                for(int i=0;i<t.mesh.nv;i++)r=MathF.Max(r,V.DistanceSquared(mid,t.mesh.v[i].p));
+                balls[t.mesh]=ball=(mid,MathF.Sqrt(r));
+            }
+            glass.Add(new(V.Transform(ball.mid,t.m),ball.radius*Reach(t.m)*1.0001f));
+        }
+        if(glass.Count==0)return;
+        if(glass.Count>64){
+            // One ball around all the smaller pieces takes the last place.
+            glass=[..glass.OrderByDescending(b=>b.W)];V mid=default;float r=0;
+            foreach(var b in glass.Skip(63))mid+=new V(b.X,b.Y,b.Z);mid/=glass.Count-63;
+            foreach(var b in glass.Skip(63))r=MathF.Max(r,V.Distance(mid,new(b.X,b.Y,b.Z))+b.W);
+            glass=[..glass.Take(63),new(mid,r)];
+        }
+        // Pick a lamp and a piece of glass by the light the one sends the other.
+        int n=glass.Count;var chance=new float[24*64];double sum=0;float* lamp=(float*)lampB.map;
+        for(int j=0;j<F.nLamps;j++)for(int i=0;i<n;i++){
+            float* l=lamp+8*j;float power=MathF.Max(l[4],MathF.Max(l[5],l[6])),r=glass[i].W+l[3];
+            double d2=V.DistanceSquared(new(l[0],l[1],l[2]),new(glass[i].X,glass[i].Y,glass[i].Z));
+            sum+=power*(d2<=r*r?2:1-Math.Sqrt(Math.Max(0,1-(double)r*r/d2)));chance[j*n+i]=(float)sum;
+            if(!(sum>=0))return;
+        }
+        if(!(sum>0))return;
+        double total=sum;for(int k=0;k<F.nLamps*n;k++)chance[k]=(float)(chance[k]/total);
+        shoot??=g.Shader(Path.Combine(AppContext.BaseDirectory,"shaders","photons.spv"));
+        glassy??=g.Shader(Path.Combine(AppContext.BaseDirectory,"shaders","glass.spv"));
+        shotsB??=g.Make(2048,true);chanceB??=g.Make(24*64*4,true);headsB??=g.Make(8UL<<20);raysB??=g.Make(32UL*RAYS);
+        chance.AsSpan().CopyTo(new Span<float>(chanceB.map,chance.Length));
+        float spread=1.5f*F.lens/W,far=glass.Max(b=>V.Distance(F.cam,new(b.X,b.Y,b.Z))+MathF.Min(b.W,V.Distance(F.cam,new(b.X,b.Y,b.Z))));
+        var head=(ulong*)shotsB.map;head[0]=headsB.addr;head[1]=raysB.addr;head[2]=chanceB.addr;
+        var f=(float*)shotsB.map+9;f[0]=MathF.Max(.001f,3*spread*far);f[1]=spread;((int*)f)[2]=n;
+        for(int i=0;i<n;i++)((Vector4*)(f+3))[i]=glass[i];
+        F.shots=shotsB.addr;
+    }
+    void Shoot(int pass) {
+        g.Begin();g.Fill(headsB,0);g.Barrier();
+        g.Dispatch(shoot,new Push(pass,0,0,RAYS),256,256);g.Barrier();g.End();
+    }
+    Buf glowB, densityB;
+    // List every glowing object so the kernel can aim at it. Objects are picked
+    // by emitted power and triangles by area. The kernel divides by the exact
+    // chance of each pick, so a stretched object only adds noise, never error.
+    void Glows() {
+        F.nGlow=0;
+        var lit=new List<(int index,float power)>();
+        double total=0;
+        for(int i=0;i<things.Count;i++){
+            var t=things[i];
+            if(t.finish.Z<=0||t.mesh==null)continue;
+            if(t.g.areas==null){
+                var m=t.mesh;var sums=new float[m.nt];double sum=0;
+                for(int j=0;j<m.nt;j++){
+                    V a=m.v[m.ix[3*j]].p;
+                    sum+=.5*V.Cross(m.v[m.ix[3*j+1]].p-a,m.v[m.ix[3*j+2]].p-a).Length();
+                    sums[j]=(float)sum;
+                }
+                t.g.area=(float)sum;
+                for(int j=0;j<m.nt;j++)sums[j]/=t.g.area;
+                t.g.areas=g.Upload<float>(sums);
+            }
+            float power=MathF.Max(t.surface.X,MathF.Max(t.surface.Y,t.surface.Z))*t.finish.Z
+                *t.g.area*MathF.Pow(MathF.Abs(t.m.GetDeterminant()),2f/3);
+            if(!(power>0)||!float.IsFinite(power))continue;
+            lit.Add((i,power));total+=power;
+        }
+        if(lit.Count==0)return;
+        ulong list=(ulong)(lit.Count*sizeof(GlowData)),chance=(ulong)things.Count*4;
+        if(glowB==null||glowB.size<list){g.Free(glowB);glowB=g.Make(list*2,true);}
+        if(densityB==null||densityB.size<chance){g.Free(densityB);densityB=g.Make(chance*2,true);}
+        var row=(GlowData*)glowB.map;var density=(float*)densityB.map;
+        new Span<float>(density,things.Count).Clear();
+        double upTo=0;
+        for(int i=0;i<lit.Count;i++){
+            var (index,power)=lit[i];var mesh=things[index].g;var m=things[index].m;
+            upTo+=power/total;
+            row[i]=new GlowData{upTo=(float)upTo,thing=(uint)index,triangles=(uint)things[index].mesh.nt,areas=mesh.areas.addr,
+                x=new(m.M11,m.M12,m.M13),y=new(m.M21,m.M22,m.M23),z=new(m.M31,m.M32,m.M33),at=m.Translation};
+            density[index]=(float)(power/total)/mesh.area;
+        }
+        F.nGlow=lit.Count;F.glowList=glowB.addr;F.glowDensity=densityB.addr;
     }
     // Binding 3 carries the linear upper hemisphere when present.
     public void SetHorizon(Half[] channels) {
@@ -99,8 +196,9 @@ public unsafe class Renderer {
             if (ms[i].transforms is {} matrices)
                 for(int j=0;j<things.Count;j++) things[j].m=matrices[j];
             UpdateWater?.Invoke(ms[i].time);
-            Build(ms[i]); *(FrameData*)frameB.map = F;
-            int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(16, per - s)); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
+            Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;
+            if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
+            int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
         g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
         if ((it & 1) == 1) { } int lv = 1; while ((Math.Min(w, h) >> (lv + 1)) > 6 && lv < 8) lv++; g.Begin(); for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); }
         // Diffraction reads the untouched highlight pyramid before upsampling.

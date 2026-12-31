@@ -44,6 +44,8 @@ public sealed class PbrPart {
     public string name = "";
     // Optional skeletal skinning buffers (bind-pose space)
     public bool skinned;
+    // The material is living skin, by its name: BodySkin, FaceSkin.
+    public bool flesh;
     public int skinIndex = -1;
     public int nodeIndex = -1;
     public V[] restPos;
@@ -707,6 +709,7 @@ public sealed class GltfAsset {
                 if (mt >= 0 && mt < materials.Length) {
                     var me = materials[mt];
                     part.name = me.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
+                    part.flesh = part.name.Contains("skin", StringComparison.OrdinalIgnoreCase);
                     if (me.TryGetProperty("pbrMetallicRoughness", out var pbr)) {
                         if (pbr.TryGetProperty("baseColorFactor", out var cf)) {
                             var c = cf.EnumerateArray().Select(x => x.GetSingle()).ToArray();

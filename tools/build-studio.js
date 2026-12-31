@@ -20,11 +20,14 @@ const localCandidates=[
 const localGlslang=localCandidates.find(p=>fs.existsSync(p));
 const compiler=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:localGlslang)||'glslc';
 const isGlslang=/glslang/i.test(path.basename(compiler));
-for(const shader of ['studio','post']){
-  const base='film/shaders/'+shader;
+for(const [shader,from=shader,...extra] of [['studio'],['post'],['glass','studio','-DGLASS'],['clouds','studio','-DGLASS','-DCLOUDS'],['photons','studio','-DGLASS','-DPHOTONS']]){
+  const base='film/shaders/'+from,out='film/shaders/'+shader+'.spv';
   const args=isGlslang
-    ? ['-V','--target-env','vulkan1.2','-Ifilm/shaders',base+'.comp','-o',base+'.spv']
-    : ['--target-env=vulkan1.2','-O','-I','film/shaders',base+'.comp','-o',base+'.spv'];
+    ? ['-V','--target-env','vulkan1.2','-Ifilm/shaders',...extra,base+'.comp','-o',out]
+    : ['--target-env=vulkan1.2','-O','-I','film/shaders',...extra,base+'.comp','-o',out];
   run(compiler,args);
 }
-run('dotnet',['build','film/film.csproj','-c','Release','--nologo']);
+// The project targets .NET 11. Build against .NET 10 when that is the newest SDK present.
+const sdkVersion=spawnSync('dotnet',['--version'],{cwd:root,encoding:'utf8',windowsHide:true});
+const major=Number(/^(\d+)\.\d+\.\d+/m.exec(sdkVersion.stdout??'')?.[1]);
+run('dotnet',['build','film/film.csproj','-c','Release','--nologo',...(major===10?['-p:EidolonNet=net10.0']:[])]);

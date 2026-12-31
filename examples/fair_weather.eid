@@ -1,0 +1,19 @@
+// Fair-weather clouds drift over the sea. Each one has volume. Sunlight
+// wanders from droplet to droplet inside it, and its shadow falls on the water.
+on start {
+  studio_begin(1280, 720, 24, 144)
+  studio_sky("ffffff", 20, 0.03, 128, 5)
+  studio_day(34, 65, 0.06, 0.34)
+  studio_grade(1.22, 1.1, 0.02, 0.15, 0.02)
+  studio_clouds(0.24, 900, 14, 80, film_num("seed", 11))
+  studio_paint("0a2a33", 0.05, 0, 0, 0)
+  studio_surface("water")
+  for i in 0..18 {
+    let l = 5*pow(0.80, i)
+    studio_wave(0.012*l, l, 100+55*sin(i*2.4), 137.5*i)
+  }
+  studio_sea(0, 0, 0, 300, 300, 511)
+  studio_tide(20, 9.81)
+  studio_chop(0.7, 0.3)
+  studio_camera(0, 0, 2.2, 0, -30, 13, -60, 55, 60, 0)
+}

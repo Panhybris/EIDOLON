@@ -64,3 +64,17 @@ async function main(){
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));
 
+// Measured metals and splitting glass reach the packet with the right numbers.
+{
+  const fs=require('fs'),os=require('os'),path=require('path'),assert=require('assert/strict');
+  const {compile}=require('../film/tools/studio/build');
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'eid-metal-')),'a.eid');
+  const film=body=>{fs.writeFileSync(file,`game "M" { size 16 x 16 }\non start {\n  studio_begin(16, 16, 1, 1)\n  ${body}\n  studio_ball(0, 0, 0, 1)\n  studio_camera(0, 0, 0, 4, 0, 0, 0, 30, 4, 0)\n}`);return compile(file).objects[0].paint;};
+  const gold=film('studio_linear(1, 1, 1, 0.3, 0, 0, 0)\n  studio_surface("gold")');
+  assert.equal(gold.finish,16);assert.equal(gold[3],.3);assert.equal(gold[4],1);assert(gold[0]>gold[1]&&gold[1]>gold[2]);
+  const glass=film('studio_glass(1.5168, 1)\n  studio_dispersion(64.17)');
+  assert.equal(glass.finish,13);assert.equal(glass[5],64.17);
+  assert.throws(()=>film('studio_dispersion(64.17)'),/after studio_glass/);
+  fs.rmSync(path.dirname(file),{recursive:true});
+  console.log('ok measured metals and dispersion');
+}

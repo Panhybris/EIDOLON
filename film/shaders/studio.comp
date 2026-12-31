@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : enable
 #include "common.glsl"
+#include "matter.glsl"
 // EID1 carries rigid transforms, time-sampled water and layered materials.
 // Isolate this kernel from the much larger character and volume pipeline.
 layout(local_size_x=8,local_size_y=8) in;
@@ -10,7 +11,7 @@ uint pixel, sampleID;
 const vec3 Y=vec3(.2126,.7152,.0722);
 float peak(vec3 v){return max(v.x,max(v.y,v.z));}
 float fifth(float x){return x*x*x*x*x;}
-vec3 fresnel(vec3 f,float wh){return mix(f,vec3(1),fifth(1.-sat(wh)));}
+vec3 fresnel(vec3 f,float wh){return mix(f,edgeOf(f),fifth(1.-sat(wh)));}
 // Scramble each dimension separately. A stationary surface sees a stable
 // sample set even when frames are rendered in a different order.
 // Permute within the smallest power-of-two domain, skipping values
@@ -44,11 +45,16 @@ vec3 unpackN(uint e) {
   if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
   return normalize(v);
 }
-struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet; bool water; };
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; vec4 broken; vec3 facet; };
+// How a surface reflects: exact clear material, metal, or a colour already
+// worked out for this view.
+const int CLEAR=0,METAL=1,FIXED=2;
 // Unpolarized air-to-water Fresnel reflectance. Use the same factor for
 // sampling, direct light and bounced paths, including at the horizon.
 vec3 reflectance(Surface s,float cosine){
-  if(!s.water)return fresnel(s.f0,cosine);
+  if(s.law==FIXED)return s.f0;
+  if(s.law==METAL)return metalFresnel(s.f0,s.edge,cosine);
+  if(!s.water)return clearFresnel(s.f0,cosine);
   float c=sat(cosine),ior=1.333;
   float g=sqrt(sq(ior)-1.+sq(c));
   float rs=(c-g)/(c+g),rp=(sq(ior)*c-g)/(sq(ior)*c+g);
@@ -185,6 +191,48 @@ vec2 smallWave(vec2 p,vec2 k,float steepness,float phase,float width,inout float
   variance+=.5*sq(steepness)*(1.-sq(gain));
   return k*(steepness*gain*cos(dot(p,k)+phase-omega*F.time)/f);
 }
+// Smooth noise in the plane: two derivatives, then the value from -1 to 1.
+vec3 plain(vec2 p,uint seed){
+  vec2 cell=floor(p),t=p-cell,u=t*t*(3.-2.*t),du=6.*t*(1.-t);
+  uint h=uint(int(cell.x))*1597u+uint(int(cell.y))*3583u+seed*7699u;
+  float a=r01(h),b=r01(h+1597u),c=r01(h+3583u),e=r01(h+5180u);
+  return 2.*vec3((b-a+(a-b-c+e)*u.y)*du.x,(c-a+(a-b-c+e)*u.x)*du.y,a+(b-a)*u.x+(c-a)*u.y+(a-b-c+e)*u.x*u.y-.5);
+}
+// Waves of a windy sea too small for the mesh. Endless straight trains cross
+// into a woven grid. Real waves come in short groups: a narrow-band random
+// wave (Longuet-Higgins, 1984). Each train here is a cosine and a sine with
+// independent slow strengths, so it fades and returns out of step after about
+// two waves. Groups travel at the group speed, each in its own frame.
+// The first trains, 6 m to 20 cm, carry the slope that the mesh had to drop
+// at this distance. The rest, 20 cm to 5 mm, are ripples raised by the wind.
+// Slopes too fine for the pixel become roughness.
+vec2 breeze(vec2 p,float width,float lost,float wind,inout float variance){
+  const int LONG=20,N=48;
+  // A light breeze. At twice this slope sparkles change too fast from frame to
+  // frame when set beside real footage of sun glitter.
+  const float steep=.0056;
+  float big=sqrt(2.*lost/float(LONG)),small=steep*wind;
+  vec2 slope=vec2(0);
+  for(int i=0;i<N;i++){
+    uint seed=uint(i)*131u+17u;
+    float r=r01(seed),f=i<LONG?1.05*pow(30.,(float(i)+r)/float(LONG)):31.4*pow(40.,(float(i-LONG)+r)/float(N-LONG));
+    float gain=1.-smoothstep(.75,2.8,width*f),size=i<LONG?big:small;
+    variance+=.5*sq(size)*(1.-sq(gain));
+    if(gain*size<=.0001)continue;
+    // The sum of two even draws leans towards the wind but reaches all round.
+    float turn=1.95+2.6*(r01(seed+1u)+r01(seed+2u)-1.);
+    vec2 u=vec2(cos(turn),sin(turn)),v=vec2(-u.y,u.x);
+    float omega=sqrt(f*(9.81+.0000728*f*f)),group=(9.81+.0002184*f*f)/(2.*omega);
+    vec2 at=vec2(dot(u,p),dot(v,p)),scale=f/TAU*vec2(.47,.61);
+    vec2 q=(at-vec2(group*F.time,0.))*scale;
+    vec3 even=plain(q+17.3*float(i),seed+3u),odd=plain(q*1.13-9.1*float(i),seed+4u);
+    float a=f*at.x-omega*F.time+TAU*r01(seed+5u),c=cos(a),z=sin(a);
+    // Height is (even sin - odd cos)/f. 1.65 keeps the mean square at one.
+    vec2 along=vec2(even.z*c+odd.z*z,0.)+(even.xy*z-1.13*odd.xy*c)*scale/f;
+    slope+=1.65*size*gain*(along.x*u+along.y*v);
+  }
+  return slope;
+}
 // Follow the local intersection of a floating sheet and the deformed water.
 // The spare packet mask selects only wet sheets. Project the overhang onto
 // the water tangent plane and use a linearized capillary meniscus (metres).
@@ -208,6 +256,8 @@ vec3 contactSlope(vec3 p,vec3 up,float width){
   float span=sqrt(.002725*.002725+.25*sq(width));
   return toward*(fade*.32*(.002725/span)*exp(-distance/span)/planar);
 }
+vec2 dropRings(vec2 p,float t,float width);
+vec3 froth(vec2 p,float amount,float width);
 void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float previousDistance,inout Surface s){
   if(material==7)s.sheet=.113;
   if(material==9){
@@ -221,7 +271,7 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
   float scale=max(length(m[0]),.0001);
   float footprint=(s.t+previousDistance)*F.lens/(float(F.W)*scale);
   float width=footprint*inversesqrt(max(.075,-dot(s.n,d)));
-  vec3 gradient;
+  vec3 gradient=vec3(0);
   float variance=0.;
   if(material==7){
     // Slivers of pulp embedded in a coarser sheet. Rotate the cross fibres
@@ -251,9 +301,18 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
   }else if(material==9){
     bool moving=(inst[instanceId].seed&0x20000000u)!=0u;
     float t=moving?F.time:0.;
+    // Ripples and foam belong to the water, not to the place it passes.
+    bool rough=(inst[instanceId].seed&0x10000000u)!=0u;
+    if(rough){
+      pos.xz=s.broken.yz;
+      s.facet=vec3(pos.xz,width);
+      // Many rays share a pixel, so ripples may be drawn a little finer than
+      // for one ray. A lens still softens those near the size of a pixel.
+      width/=clamp(.6*sqrt(float(total)),1.,1.7);
+    }
     vec4 ripples=relief(pos-vec3(.17,0.,.04)*t,vec3(15.,10.,59.),width);
     vec4 capillary=relief(pos-vec3(.09,0.,.052)*t,vec3(106.,19.,143.),width);
-    gradient=.00076*ripples.xyz+.00013*capillary.xyz;
+    if(!rough)gradient=.00076*ripples.xyz+.00013*capillary.xyz;
     variance=.00039*smoothstep(.0018,.012,width);
     if(moving){
       // Short wave trains are refracted by a slower, advected wind field.
@@ -263,7 +322,15 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       vec4 gust=relief(vec3(flow,1.),vec3(3.2,5.7,1.),width);
       vec2 p=pos.xz+.008*vec2(ripples.w,capillary.w)+vec2(.019,.011)*gust.w;
       float wind=1.65+1.34*gust.w;
-      vec2 wave=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
+      if(rough){
+        // Slope of a breezy sea (Cox and Munk, 1954), in patches.
+        vec4 patch_=relief(vec3(flow*.31,4.),vec3(3.1,4.3,1.),width);
+        wind=(2.3+2.2*gust.w)*(1.+1.1*patch_.w);
+      }
+      vec2 wave=vec2(0);
+      if(rough)wave=breeze(pos.xz,width,s.broken.w,wind,variance);
+      else{
+      wave+=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
       wave+=smallWave(p,vec2(95.,24.),.018,3.83,width,variance);
       wave+=smallWave(p,vec2(43.,127.),.016,.87,width,variance);
       wave+=smallWave(p,vec2(131.,-151.),.015,2.38,width,variance);
@@ -281,20 +348,36 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       wave+=smallWave(p,vec2(-593.,-444.),.009,.28,width,variance);
       wave+=smallWave(p,vec2(188.,898.),.008,2.1,width,variance);
       wave+=smallWave(p,vec2(745.,-901.),.006,5.2,width,variance);
-      gradient.xz+=wind*wave;
-      variance*=sq(wind);
+      }
+      gradient.xz+=rough?wave:wind*wave;
+      if(!rough)variance*=sq(wind);
       // A contact ray travels at most 84 mm. The host expands the wet
       // sheets' world bounds by 85 mm before each shutter sample.
       if(previousDistance==0.&&width<.014&&all(greaterThanEqual(s.p,F.keyDir))&&all(lessThanEqual(s.p,F.keyCol)))
         gradient+=(contactSlope(s.p,s.n,width)*m/scale)*(1.-smoothstep(.009,.014,width));
-      s.alpha*=.34+.31*wind;
+      s.alpha*=rough?mix(.16,.8,smoothstep(.0015,.02,s.facet.z)):.34+.31*wind;
+      if(F.rain>0.&&width<.02)gradient.xz+=dropRings(pos.xz,t,width);
       // Scattered return from submerged water, attenuated at glancing angles.
       float mu=sqrt(max(0.,1.-(1.-sq(dot(s.n,d)))/sq(1.333)));
       // Preserve the local density variation under sky illumination.
       // Direct lighting below uses the actual direction to each source.
-      float side=clamp(1.+.35*ripples.w+.19*capillary.w,.42,1.65);
+      float side=rough?1.:clamp(1.+.35*ripples.w+.19*capillary.w,.42,1.65);
       vec3 scatter=mix(vec3(.26,.55,.72),vec3(1.03,1.47,1.4),mu);
       s.diffuse*=scatter*mix(vec3(1.),vec3(side),vec3(.37,.95,.77));
+      if(rough){
+        vec3 foam=froth(pos.xz,s.broken.x,width);
+        float white=foam.x;
+        // Air stirred under a breaker glows pale green around the foam.
+        s.diffuse+=vec3(.012,.052,.050)*smoothstep(.05,.75,s.broken.x);
+        s.diffuse=mix(s.diffuse,vec3(.74,.77,.78),white*.96);
+        s.alpha=mix(s.alpha,.42,smoothstep(.1,.6,white));
+        gradient.xz+=foam.yz*white;
+        if(white>.5)s.water=false;
+        // A pixel holds facets of many tilts. Rays take turns to meet water
+        // one to eight times as steep as the drawn ripple, which strings
+        // sparkles along the crests. Chosen by eye, not measured.
+        gradient*=float(1u+(sampleID&7u));
+      }
     }
   }else if(material==15){
     // Porous lime render. Dark runnels follow the wall under the pigment.
@@ -411,7 +494,7 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
     if ((flags & 1u) != 0u) albedo *= srgbToLin(sampleRgbaBilinear(tab, tab.d[2], tab.d[3], tab.d[4], uv).rgb);
     s.alpha = max(0.01, sq(clamp(rough, 0.08, 1.0)));
     s.diffuse = albedo * (1.0 - metal);
-    s.f0 = mix(vec3(0.04), albedo, metal);
+    s.f0 = mix(vec3(0.04), albedo, metal); s.law = metal > 0. ? METAL : CLEAR;
     return;
   }
   if ((flags & 1u) != 0u) albedo *= srgbToLin(sampleRgbaBilinear(tab, tab.d[2], tab.d[3], tab.d[4], uv).rgb);
@@ -426,7 +509,7 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
   float rFilt = clamp(sqrt(rough * rough + mipFade * 0.24), 0.04, 1.0);
   s.alpha = max(0.004, sq(rFilt));
   s.diffuse = albedo * (1.0 - metal);
-  s.f0 = mix(vec3(0.04), albedo, metal);
+  s.f0 = mix(vec3(0.04), albedo, metal); s.law = metal > 0. ? METAL : CLEAR;
   if ((flags & 4u) != 0u) {
     float nScale = 0.55 * (1.0 - mipFade * 0.85);
     if (nScale > 0.02) {
@@ -446,6 +529,36 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
   if ((flags & 8u) != 0u) {
     s.emission += srgbToLin(sampleRgbaBilinear(tab, tab.d[11], tab.d[12], tab.d[13], uv).rgb) * max(1.0, obj.finish.z);
   }
+}
+// Gaussian splats. A ray stops at a blob with a chance equal to the blob's
+// opacity along that ray, so many rays average to the exact blend without
+// sorting (stochastic transparency: Enderton, Sintorn, Shirley and Luebke,
+// 2010). The blobs are the model of Kerbl et al., 2023, written from the paper.
+bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3 colour){
+  at=far;colour=vec3(0);bool any_=false;
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsNoOpaqueEXT,0x80,o,near,d,300.);
+  while(rayQueryProceedEXT(q)){
+    if(rayQueryGetIntersectionTypeEXT(q,false)!=gl_RayQueryCandidateIntersectionTriangleEXT)continue;
+    // The far side of the box always lies ahead, even from inside.
+    vec3 eye=rayQueryGetIntersectionObjectRayOriginEXT(q,false),ray=rayQueryGetIntersectionObjectRayDirectionEXT(q,false);
+    int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,false),id=rayQueryGetIntersectionPrimitiveIndexEXT(q,false)/12;
+    Blob b=PBuf(inst[i].att).b[id];
+    vec3 e=eye-b.at.xyz;
+    e=vec3(dot(b.a.xyz,e),dot(b.b.xyz,e),dot(b.c.xyz,e));
+    vec3 g=vec3(dot(b.a.xyz,ray),dot(b.b.xyz,ray),dot(b.c.xyz,ray));
+    float t=-dot(e,g)/max(1e-20,dot(g,g));
+    if(t<=near||t>=at)continue;
+    vec3 c=e+g*t;
+    float cover=b.at.w*exp(-.5*dot(c,c));
+    if(r01(hash(pixel^hash(sampleID*8191u+salt))+uint(id)*747796405u+uint(i)*277803737u)>=cover)continue;
+    at=t;any_=true;
+    vec3 look=normalize(ray);
+    colour=vec3(b.red.x+dot(b.red.yzw,look),b.green.x+dot(b.green.yzw,look),b.blue.x+dot(b.blue.yzw,look));
+  }
+  colour=clamp(colour,0.,1.);
+  colour=mix(colour/12.92,pow((colour+.055)/1.055,vec3(2.4)),greaterThan(colour,vec3(.04045)));
+  return any_;
 }
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
@@ -473,6 +586,7 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   s.diffuse=obj.surface.rgb*(1.-obj.finish.x);
   s.f0=mix(vec3(.04),obj.surface.rgb,obj.finish.x);
   s.coat=obj.finish.y;
+  s.law=obj.finish.x>0.?METAL:CLEAR;s.edge=vec3(1);s.abbe=0.;
   s.coatR=.01;s.coatF0=.04;
   if(obj.finish.w>=5.&&obj.finish.w<=6.){
     float ior=float(obj.seed)*.00001;
@@ -482,23 +596,45 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   }
   s.sheet=0.;s.fabric=0.;s.skin=0.;s.fibreAxis=vec3(0);
   s.emission=obj.surface.rgb*obj.finish.z;
+  // Chance per square metre that direct sampling picks this spot.
+  s.aimed=0.;
+  if(F.nGlow>0&&obj.finish.z>0.){
+    vec3 flat_=cross(b.p-a.p,c.p-a.p);
+    s.aimed=FBuf(F.glowDensity).f[i]*length(flat_)/max(1e-20,length(normalMatrix*flat_));
+  }
+  s.broken=vec4(0);s.facet=vec3(0);
+  if((obj.seed&0x10000000u)!=0u&&obj.finish.w==9.){
+    WBuf w=WBuf(obj.att);
+    s.broken=w.v[ix.i[j]]*(1.-uv.x-uv.y)+w.v[ix.i[j+1]]*uv.x+w.v[ix.i[j+2]]*uv.y;
+  }
   s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
+  if(F.set_==4)s.skin=obj.finish.w==2.?1.:0.;
   if(obj.kind==4){
     applyGltfPbr(obj, a, b, c, ix.i[j], ix.i[j+1], ix.i[j+2], uv, m, d, bounce, s);
   }else if(obj.finish.w==13.){
     s.eta=obj.tint;
     s.absorption=-log(clamp(obj.surface.rgb,vec3(.00001),vec3(1)))/max(.001,float(obj.seed)*.00001);
-    s.diffuse=vec3(0);s.coat=0.;
+    s.diffuse=vec3(0);s.coat=0.;s.abbe=obj.finish.y;
     s.f0=vec3(sq((s.eta-1.)/(s.eta+1.)));
   }else if(obj.finish.w==14.){
-    // Two interfaces, RGB wavelength samples and a dielectric substrate.
-    float film=obj.tint,cosIn=clamp(-dot(s.n,d),0.,1.);
-    float cosFilm=sqrt(max(0.,1.-(1.-cosIn*cosIn)/(film*film)));
-    float r0=(1.-film)/(1.+film),r1=(film-1.52)/(film+1.52);
-    vec3 phase=(2.*TAU*film*cosFilm*float(obj.seed)*.00001)/vec3(610.,550.,460.);
-    vec3 crossTerm=2.*r0*r1*cos(phase);
-    s.f0=clamp((r0*r0+r1*r1+crossTerm)/(1.+sq(r0*r1)+crossTerm),0.,1.);
+    // Light reflected by both faces of a thin film on glass, both
+    // polarizations, summed over the visible spectrum (Airy, 1833).
+    float film=obj.tint,c=clamp(-dot(s.n,d),0.,1.),s2=1.-c*c;
+    float t1=sqrt(1.-s2/(film*film)),t2=sqrt(1.-s2/(1.52*1.52));
+    vec2 a=vec2((c-film*t1)/(c+film*t1),(film*c-t1)/(film*c+t1));
+    vec2 b=vec2((film*t1-1.52*t2)/(film*t1+1.52*t2),(1.52*t1-film*t2)/(1.52*t1+film*t2));
+    float path_=2.*TAU*film*t1*float(obj.seed)*.00001;
+    vec3 seen=vec3(0);
+    for(int k=0;k<34;k++){
+      vec2 mixed=2.*a*b*cos(path_/(385.+10.*float(k)));
+      vec2 r=(a*a+b*b+mixed)/(1.+a*a*b*b+mixed);
+      seen+=band[k]*.5*(r.x+r.y);
+    }
+    s.f0=clamp(seen,0.,1.);s.law=FIXED;
   }else if(obj.finish.w==16.){
+    int metal=clamp(int(obj.tint*10.+.5)-10,0,metalFace.length()-1);
+    s.f0=metalFace[metal];s.edge=metalEdge[metal];s.law=METAL;s.diffuse=vec3(0);
+  }else if(obj.finish.w==17.){
     // Wet asphalt with spatially-varying mirror puddles (handled in livePath)
     s.sheet=1.;
   }else if(obj.finish.w>=7.&&obj.finish.z==0.)
@@ -511,13 +647,17 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   return true;
 }
 bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
-  return intersectMasked(o,d,bounce,footprintDistance,255u,s);
+  return intersectMasked(o,d,bounce,footprintDistance,127u,s);
 }
+float dustHit(vec3 o,vec3 d,float far,uint seed);
 bool clearRay(vec3 p,vec3 l,float distance){
   rayQueryEXT q;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255,p,.00019,l,max(.0002,distance-.0005));
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,.00019,l,max(.0002,distance-.0005));
   while(rayQueryProceedEXT(q)){}
-  return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT;
+  if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)return false;
+  if(F.dust!=uvec2(0)&&dustHit(p,l,distance,hash(pixel^hash(sampleID*8191u+floatBitsToUint(l.x+p.z)+floatBitsToUint(p.x))))>=0.)return false;
+  float at;vec3 colour;
+  return F.nSplat==0||!splatHit(p,l,.0005,distance,floatBitsToUint(l.x+p.z),at,colour);
 }
 float distribution(float a2,float nh,float nv,float nl){
   float ggx=a2/(PI*sq(max(.000001,1.+(a2-1.)*nh*nh)));
@@ -539,6 +679,15 @@ float softEdge(vec2 p){
   vec2 edge=smoothstep(vec2(0.),vec2(.073),.5-abs(p));
   return edge.x*edge.y/(.927*.927);
 }
+// Share of the light the surface itself keeps from its body colour.
+vec3 keptBy(Surface s,float nv,vec2 back){
+  return s.law==CLEAR?clearReturned(s.f0,nv,s.alpha):s.law==FIXED?min(vec3(1),s.f0*(back.x+back.y)*manyBounces(s.f0,back)):returned(s.f0,back);
+}
+// Share of the light a clear coat keeps from the layers under it.
+float coatShare(Surface s,float nv){
+  if(s.coat<=0.)return 0.;
+  return s.coat*clearReturned(vec3(s.coatF0),nv,s.coatR).x;
+}
 vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,vec2 u){
   float a=coat?s.coatR:s.alpha;
   vec3 h=glossy(s.n,v,a,u);
@@ -558,16 +707,61 @@ vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,ve
   if(!clearRay(origin,ray,distance))return vec3(0);
   float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
   float pdf=reflectionDensity(a,nh,nv),other=sq(distance)/(area*abs(facing));
-  float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
-  vec3 Fh=coat?vec3(fc):(1.-fc)*reflectance(s,vh);
+  float fc=s.coat*clearFresnel(vec3(s.coatF0),vh).x;
+  vec3 Fh=coat?vec3(fc):(1.-coatShare(s,nv))*reflectance(s,vh)*manyBounces(s.f0,bounceAt(nv,a));
   float spec=distribution(a*a,nh,nv,nl);
   vec2 st=vec2(dot(xy,axis.p)/dot(axis.p,axis.p),dot(xy,axis.c)/dot(axis.c,axis.c));
   return panel.c*Fh*(softEdge(st)*weight(pdf,other)*spec*nl/(area*max(1e-9,pdf)));
 }
+float beamShare(Lamp axis,vec3 l);
+// Far water still sparkles: a pixel holds a countable number of facets, and
+// only a few face the lamp at once. Draw that number at random with the right
+// average, so the total light is unchanged (after Yan et al., 2014, and
+// Deliot and Belcour, 2023). Facets turn over several times a second.
+float drawn(float mean,uint h){
+  float u=r01(h),p=exp(-mean),sum=p;
+  int k=0;
+  while(u>sum&&k<24){k++;p*=mean/float(k);sum+=p;}
+  return float(k);
+}
+float glitter(vec3 at,float density){
+  float level=log2(max(at.z*.8,.0004)/.0004),low=floor(level),result=0.;
+  for(int i=0;i<2;i++){
+    float size=.0004*exp2(low+float(i)),share=i==0?1.-fract(level):fract(level);
+    float mean=max(.004,density*.00060*sq(size/.006));
+    if(mean>14.){result+=share;continue;}
+    // Each group of facets is a soft round spot, not a square cell. Its
+    // reach of 0.75 cells never passes the four nearest cells.
+    vec2 g=at.xy/size,base=floor(g-.5);
+    for(int k=0;k<4;k++){
+      vec2 cell=base+vec2(k&1,k>>1);
+      uint h=hash(uint(int(cell.x))*92821u+uint(int(cell.y))*68917u+uint(int(low)+i)*131u);
+      vec2 away=g-cell-.5-.5*(vec2(r01(h+9u),r01(h+10u))-.5);
+      float spot=1.-dot(away,away)/.5625;
+      if(spot<=0.)continue;
+      float clock=F.time*5.5+r01(h+5u)*8.,turn=floor(clock),mixes=smoothstep(.25,.75,clock-turn);
+      // 3/(pi R^2) keeps the average at one.
+      result+=share*1.6977*sq(spot)*mix(drawn(mean,h+uint(int(turn))*7u),drawn(mean,h+uint(int(turn)+1)*7u),mixes)/mean;
+    }
+  }
+  return result;
+}
+#ifdef CLOUDS
+bool heapClear(vec3 o,vec3 l,uint seed);
+#endif
 vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   Lamp light=lamps[index];
+#ifdef CLOUDS
+  if(light.spare==3.&&!heapClear(s.p,normalize(light.p),hash(pixel^hash(sampleID*8191u+floatBitsToUint(s.p.x+3.*s.p.z)))))return vec3(0);
+#endif
   vec3 delta=light.p-s.p;
-  bool panel=light.spare>0.;
+  bool panel=light.spare==1.;
+  // A turning lamp sits inside its glass. Stop the test ray just outside.
+  float inside=light.spare==2.?light.r:0.;
+  if(inside>0.){
+    light.c*=beamShare(lamps[index+24],normalize(s.p-light.p));
+    if(peak(light.c)<=0.)return vec3(0);
+  }
   float projection=1.;
   if(panel){
     Lamp edges=lamps[index+24];
@@ -599,8 +793,8 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
     vec3 back=s.p-s.g*.00032;
     vec3 ray=(panel?s.p+delta:dest)-back;
-    if(!clearRay(back,normalize(ray),length(ray)))return glint;
-    float power=projection*(panel?softEdge(xi-.5):1.)/(d2+(panel?0.:.5*sq(light.r)));
+    if(!clearRay(back,normalize(ray),length(ray)-inside))return glint;
+    float power=projection*(panel?softEdge(xi-.5):1.)/(panel?d2:max(d2,sq(light.r)));
     return glint+s.diffuse*(1.-s.f0)*light.c*(-nl*s.sheet*power/PI);
   }
   // Integrate the specular lobe over the apparent source size instead of
@@ -609,7 +803,20 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec3 h=normalize(l+v);
   float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
   vec3 Fh=reflectance(s,vh);
-  vec3 value=(1.-Fh)*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  vec2 back=bounceAt(nv,s.alpha);
+  vec3 through=(1.-keptBy(s,nv,back))*entering(s.f0,nl,s.alpha);
+  float sheen=distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  if(s.facet.z>0.){
+    // Slopes of a windy sea follow the bell curve (Cox and Munk, 1954). The
+    // usual lobe has a longer tail and scatters sparks where none can be.
+    float a2=min(1.,sq(s.alpha)+solidAngle),c2=max(1e-4,nh*nh);
+    sheen*=min(4.,exp((1.-1./c2)/a2)*sq((a2-1.)*c2+1.)/(sq(a2)*sq(c2)));
+    // Close water draws its own ripples, so part of its glint already sits on
+    // the crests. Count facets fully where a pixel is too wide to show them.
+    float far=mix(.6,1.,smoothstep(.0012,.006,s.facet.z))*(1.-.72*F.rain);
+    if(far>0.)sheen*=mix(1.,glitter(s.facet,sheen*nl*nv*4.),far);
+  }
+  vec3 value=through*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*manyBounces(s.f0,back)*sheen;
   if(s.water){
     // Scattered light beneath the facets. Compare the incident angle
     // on the ripple and the underlying triangle, leaving specular energy alone.
@@ -635,15 +842,66 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     value+=s.skin*s.diffuse*wrap*vec3(.062,.025,.013);
   }
   if(s.coat>0.){
-    float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
-    value=mix(value,coatScale*vec3(distribution(min(1.,sq(s.coatR)+solidAngle),nh,nv,nl)),fc);
+    float fc=s.coat*clearFresnel(vec3(s.coatF0),vh).x;
+    value=value*(1.-coatShare(s,nv))+coatScale*fc*distribution(min(1.,sq(s.coatR)+solidAngle),nh,nv,nl);
   }
   float a=xi.y*TAU;
   vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
   vec3 ray=panel?s.p+delta-origin:dest-origin;
-  if(!clearRay(origin,normalize(ray),length(ray)))return glint;
+  if(!clearRay(origin,normalize(ray),length(ray)-inside))return glint;
   float emission=panel?softEdge(xi-.5):1.;
-  return glint+nl*value*light.c*projection*emission/(d2+(panel?0.:.5*sq(light.r)));
+  return glint+nl*value*light.c*projection*emission/(panel?d2:max(d2,sq(light.r)));
+}
+// Aim one ray at a glowing object. A bounced ray can also find the same
+// light, so weigh both by how likely each was (Veach, 1995). Each lobe keeps
+// its own weight because each bounce carries one lobe.
+struct Chances { float gloss,body,coat; };
+vec3 glowing(Surface s,vec3 v,vec3 origin,float nv,vec2 back,vec3 kept,float coat,Chances pick,bool last,vec2 xi,vec2 spot){
+  GBuf list=GBuf(F.glowList);
+  int lo=0,hi=F.nGlow-1;
+  while(lo<hi){int mid=(lo+hi)>>1;if(list.g[mid].upTo>xi.x)hi=mid;else lo=mid+1;}
+  Glow glow=list.g[lo];
+  FBuf areas=FBuf(glow.areas);
+  int from=0,to=int(glow.triangles)-1;
+  while(from<to){int mid=(from+to)>>1;if(areas.f[mid]>xi.y)to=mid;else from=mid+1;}
+  Inst obj=inst[glow.object];
+  VBuf verts=VBuf(obj.vtx);IBuf ix=IBuf(obj.idx);
+  vec3 a=verts.v[ix.i[3*from]].p,e1=verts.v[ix.i[3*from+1]].p-a,e2=verts.v[ix.i[3*from+2]].p-a;
+  mat3 m=mat3(glow.x,glow.y,glow.z);
+  float root=sqrt(spot.x);
+  vec3 target=m*(a+e1*(root*(1.-spot.y))+e2*(root*spot.y))+glow.at;
+  vec3 face=cross(m*e1,m*e2);
+  float size=length(face);
+  if(size<=0.)return vec3(0);
+  float density=FBuf(F.glowDensity).f[glow.object]*length(cross(e1,e2))/size;
+  vec3 delta=target-origin;
+  float d2=dot(delta,delta),distance=sqrt(d2);
+  if(distance<.0006)return vec3(0);
+  vec3 l=delta/distance;
+  float turned=abs(dot(l,face))/size;
+  if(turned<.00001)return vec3(0);
+  float chance=density*d2/turned;
+  float nl=dot(s.n,l);
+  vec3 value=vec3(0);
+  if(nl<=0.||dot(l,s.g)<=0.){
+    if(s.sheet<=0.||nl>=0.||dot(l,s.g)>=0.)return vec3(0);
+    float other=pick.body*s.sheet*-nl/PI;
+    value=s.diffuse*(1.-kept)*entering(s.f0,-nl,s.alpha)*((1.-coat)*s.sheet/PI*(last?1.:weight(chance,other)));
+    origin=s.p-s.g*.00032;
+    nl=-nl;
+  }else{
+    vec3 h=normalize(l+v);
+    float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
+    float other=pick.body*(1.-s.sheet)*nl/PI;
+    value=s.diffuse*(1.-kept)*entering(s.f0,nl,s.alpha)*((1.-coat)*(1.-s.sheet)/PI*(last?1.:weight(chance,other)));
+    value+=reflectance(s,vh)*manyBounces(s.f0,back)*((1.-coat)*distribution(sq(s.alpha),nh,nv,nl)
+      *weight(chance,pick.gloss*reflectionDensity(s.alpha,nh,nv)));
+    if(s.coat>0.)
+      value+=s.coat*clearFresnel(vec3(s.coatF0),vh).x*distribution(sq(s.coatR),nh,nv,nl)
+        *weight(chance,pick.coat*reflectionDensity(s.coatR,nh,nv));
+  }
+  if(peak(value)<=0.||!clearRay(origin,normalize(target-origin),length(target-origin)))return vec3(0);
+  return value*obj.surface.rgb*(obj.finish.z*nl/chance);
 }
 // Visible GGX normals, sampled in the local tangent frame.
 vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
@@ -658,11 +916,10 @@ vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
 // A latitude-longitude upper hemisphere lights all rays in scene-linear
 // space. Clamp the zenith, wrap longitude, and fade to the base colour
 // below the horizon where a sky-only photograph has no ground.
-// Seamless Rayleigh/Mie golden-hour maritime sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
+// Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
+// p is always a whole-number cell, so the project's integer hash applies.
 float liveHash2(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+  return r01(uint(int(p.x)) * 0x8da6b343u + hash(uint(int(p.y))));
 }
 float liveNoise2(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -794,6 +1051,8 @@ float liveHalton(uint idx, uint base) {
   }
   return r;
 }
+// Soft edge light of cloth at the point being shaded, for the lamps as well.
+float liveCloth = 0.0;
 vec3 liveGgXDirect(vec3 n, vec3 v, vec3 l, vec3 diff, vec3 f0, float rough, vec3 radiance, float sheenWeight) {
   float nl = max(0.0, dot(n, l));
   if (nl <= 0.0) return vec3(0.0);
@@ -865,6 +1124,8 @@ vec3 liveShadeOcean(vec3 o, vec3 d, vec3 wp, vec3 baseN, float dist, uint dim, o
   guide = vec4(max(vec3(0.06), water), 0.15 + 2.0 * (1.0 - foam));
   return water;
 }
+#include "lamps.glsl"
+#include "sihtir.glsl"
 vec3 livePath(vec3 o, vec3 d, ivec2 px, out vec4 geo, out vec4 guide) {
   Surface s;
   if (!intersect(o, d, 0, 0.0, s)) {
@@ -910,8 +1171,9 @@ vec3 livePath(vec3 o, vec3 d, ivec2 px, out vec4 geo, out vec4 guide) {
   vec2 sj = liveSeq2(px, uint(F.frame), 31u);
   vec3 sray = normalize(sd + basis(sd, vec3(cos(sj.y * TAU), sin(sj.y * TAU), 0.0)) * (0.0095 * sqrt(sj.x)));
   float sunVis = (dot(n, sd) > 0.0 && clearRay(orig, sray, 320.0)) ? 1.0 : 0.0;
-  float sheenW = (s.fabric > 0.1) ? 1.0 : (rough > 0.72 && peak(f0) < 0.08 ? 0.55 : 0.0);
-  float isSkin = (s.skin > 0.5 || (s.diffuse.r > s.diffuse.g * 1.18 && s.diffuse.g > s.diffuse.b * 1.08 && rough > 0.32 && rough < 0.80 && f0.r < 0.08)) ? 1.0 : 0.0;
+  float sheenW = liveCloth = (s.fabric > 0.1) ? 1.0 : (rough > 0.72 && peak(f0) < 0.08 ? 0.55 : 0.0);
+  // Skin is what the material says it is. Its colour proves nothing: wood, brick and leather are brown too.
+  float isSkin = s.skin > 0.5 ? 1.0 : 0.0;
   // Dual-lobe skin specular (broad matte oil lobe F0=0.028 + subtle tight pore lobe) kills waxy forearm streaks
   // + correlated melanin/hemoglobin variation, pore micro-roughness & distance-faded close-up micro-wrinkles
   vec3 skinDiff = s.diffuse;
@@ -947,55 +1209,18 @@ vec3 livePath(vec3 o, vec3 d, ivec2 px, out vec4 geo, out vec4 guide) {
     // Wet ocular cornea / sclera specular catchlight (IOR 1.376 -> F0 = 0.025)
     lit += liveGgXDirect(n, v, sd, vec3(0.0), vec3(0.025), 0.045, sunRad * sunVis, 0.0) * 1.15;
   }
-  // Dynamic point lights: direct when <= 2, Weighted Reservoir Importance Sampling (ReSTIR-style RIS) + RT shadow ray when > 2
-  if (F.nLamps <= 2) {
-    for (int j = 0; j < F.nLamps; j++) {
-      Lamp lp = lamps[j];
-      vec3 toL = lp.p - s.p;
-      float d2 = dot(toL, toL);
-      float dist = sqrt(d2);
-      if (dist < 0.01) continue;
-      vec3 ldir = toL / dist;
-      float att = 1.0 / (1.0 + d2 * 0.045);
-      if (att > 0.01 && dot(n, ldir) > 0.0) {
-        lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0), sheenW);
-      }
-    }
-  } else {
-    int count = min(F.nLamps, 24);
-    int chosen = -1;
-    float wSum = 0.0, wChosen = 0.0;
-    vec2 risR = liveSeq2(px, uint(F.frame), 43u);
-    float u = risR.x;
-    for (int j = 0; j < count; j++) {
-      Lamp lp = lamps[j];
-      vec3 toL = lp.p - s.p;
-      float d2 = dot(toL, toL);
-      float dist = sqrt(max(1e-4, d2));
-      vec3 ldir = toL / dist;
-      float nl = max(0.0, dot(n, ldir));
-      float att = 1.0 / (1.0 + d2 * 0.045);
-      float w = peak(lp.c) * att * nl;
-      if (w <= 0.0005) continue;
-      wSum += w;
-      float pick = fract(u + float(j) * 0.61803398875);
-      if (pick * wSum < w) {
-        chosen = j;
-        wChosen = w;
-      }
-    }
-    if (chosen >= 0 && wChosen > 0.0005) {
-      Lamp lp = lamps[chosen];
-      vec3 toL = lp.p - s.p;
-      float d2 = dot(toL, toL);
-      float dist = sqrt(max(1e-4, d2));
-      vec3 ldir = toL / dist;
-      float att = 1.0 / (1.0 + d2 * 0.045);
-      if (clearRay(orig, ldir, max(0.1, dist - 0.05))) {
-        float risScale = min(wSum / wChosen, 6.0);
-        lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0 * risScale), sheenW);
-      }
-    }
+  // Lamps: SiHTIR or shadowed choices from lamps.glsl, unless the player asked for lamps without shadows.
+  if (L.partMeta.z > 0) {
+    if (F.nLamps > 0) lit += L.partMeta.z == 9 ? sihtir(s, n, v, f0, rough, orig) : liveLamps(s, n, v, f0, rough, orig);
+  } else for (int j = 0; j < F.nLamps; j++) {
+    Lamp lp = lamps[j];
+    vec3 toL = lp.p - s.p;
+    float d2 = dot(toL, toL);
+    float dist = sqrt(d2);
+    if (dist < 0.01) continue;
+    vec3 ldir = toL / dist;
+    float att = 1.0 / (1.0 + d2 * 0.045);
+    if (att > 0.01 && dot(n, ldir) > 0.0) lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0), sheenW);
   }
   // Combined 1-ray Diffuse GI + Contact AO driven by R2/IGN low-discrepancy sampling
   vec2 giR = liveSeq2(px, uint(F.frame), 19u);
@@ -1052,20 +1277,95 @@ vec3 environment(vec3 d){
   vec3 row0=mix(Uall[j+a].rgb,Uall[j+b].rgb,fract(x));
   vec3 row1=mix(Uall[k+a].rgb,Uall[k+b].rgb,fract(x));
   vec3 light=max(vec3(0.),mix(row0,row1,fract(y)))*F.boxB.y;
-  return F.skyLow*mix(vec3(1.),light,smoothstep(-.075,.0,d.y));
+  // Under an open sea there is no floor, only dark water.
+  vec3 floor_=F.boxB.z>1.5?light*.04:vec3(1.);
+  return F.skyLow*mix(floor_,light,smoothstep(-.075,.0,d.y));
 }
+#include "weather.glsl"
+// The round face of the sun, for eyes that look at it through air or clear
+// glass. Everything else is lit by the aimed rays, which must not count twice.
+// The edge is darker than the middle (Eddington's linear law, 0.6 in green).
+vec3 sunFace(vec3 o,vec3 d){
+  for(int j=0;j<F.nLamps;j++){
+    Lamp sun=lamps[j];
+    if(sun.spare!=3.)continue;
+    vec3 to=sun.p-o;
+    if(dot(to,d)<=0.)continue;
+    vec3 off=cross(to,d);
+    float x=dot(off,off)/sq(sun.r);
+    if(x<1.)return sun.c*((.4+.6*sqrt(1.-x))/(.8*PI*sq(sun.r)));
+  }
+  return vec3(0);
+}
+#include "dust.glsl"
+#ifdef CLOUDS
+#include "clouds.glsl"
+#endif
+#ifdef GLASS
+#include "photons.glsl"
+#endif
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
-  bool specular=true;
+  bool specular=true,clear=true;
+#ifdef GLASS
+  // The last matte surface has counted the light thrown by glass.
+  bool caught=false;
+#endif
   float medium=1.,travel=0.;
+  // Chance of the last bounce direction, or -1 when only a bounce can find it.
+  float found=-1.;
+  // Wavelength in nm after glass has split the light, or 0 for all colours.
+  float wave=0.;
   vec3 extinction=vec3(0);
   vec3 primaryRd=d, primaryO=o;
   float primaryDist=900.;
   for(int k=0;k<F.bounces;k++){
     Surface s;
-    if(!intersect(o,d,k,specular?travel:-1.,s)){
+    bool solid=intersect(o,d,k,specular?travel:-1.,s);
+    if(F.nSplat>0){
+      float at;vec3 colour;
+      if(splatHit(o,d,.0005,solid?s.t:300.,uint(k)*31u+7u,at,colour)){
+        // The light is already in the photographs. Nothing is added to it.
+        if(k==0){geo=vec4(-d,at);guide=vec4(max(colour,vec3(.02)),1.);}
+        return Lr+T*colour/F.exposure;
+      }
+    }
+    if(F.dust!=uvec2(0)&&medium<=1.){
+      float at=dustHit(o,d,solid?s.t:300.,hash(pixel^hash(sampleID*8191u+uint(k)*7907u+3u)));
+      if(at>=0.){
+        // The light last left a grain of dust. Its own colour is the only loss.
+        uint dim=4u+uint(k)*40u;
+        Cloud c=CBuf(F.dust).c;
+        if(k==0&&solid){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.diffuse+s.f0*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));}
+        o+=d*at;T*=c.tint;travel+=at;
+        if(k==0)for(int j=0;j<F.nLamps;j++)Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+uint(j)));
+        else if(F.nLamps>0){
+          int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
+          Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+26u))*float(F.nLamps);
+        }
+        d=dustTurn(d,c.lean,sequence(dim+29u));
+        specular=clear=false;found=-1.;
+#ifdef GLASS
+        caught=false;
+#endif
+        continue;
+      }
+    }
+#ifdef CLOUDS
+    {
+      Heap h=HeapBuf(F.clouds).h;uint seed=hash(pixel^hash(sampleID*8191u+uint(k)*6151u+11u));
+      float at=medium<=1.?heapHit(h,o,d,solid?s.t:1e6,1.,max(1.,travel*F.lens/float(F.W)),seed):-1.;
+      if(at>=0.){
+        // Mark cloud as water, so the clean-up only blurs it by about a pixel.
+        if(k==0&&total>=64){geo=vec4(-d,at);guide=vec4(1,1,1,2);}
+        return Lr+T*heapSeen(heapLight(h,o,d,at,hash(seed+3u)),d,at,h.haze);
+      }
+    }
+#endif
+    if(!solid){
       vec3 sky = Lr + T * environment(d);
+      if(clear)sky+=T*sunFace(o,d);
       if(F.set_==4 && k==0){
         geo=vec4(0,0,0,900.);
         guide=vec4(1,1,1,-1);
@@ -1134,17 +1434,24 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     vec3 v=-d;
     float nv=max(.0001,sat(dot(s.n,v)));
     vec3 fr=reflectance(s,nv);
-    float coat=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-nv));
+    float coat=coatShare(s,nv);
+    vec2 back=bounceAt(nv,s.alpha);
+    vec3 kept=keptBy(s,nv,back);
     if(k==0){
       geo=vec4(s.n,s.t);
       // Roughness is in [0,1]. Tag water separately to preserve its slope guide.
       guide=vec4(max(vec3(.06),s.diffuse+fr*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));
+#ifdef GLASS
+      // Clear glass counts as water in long exposures. What shines through it
+      // is sharp, and the wide filter would smear it into dotted squares.
+      if(s.eta>0.&&total>=64)guide.w+=2.;
+#endif
     }
     if(peak(s.emission)>0.){
       if(k==0) guide=vec4(1,1,1,-1);
       vec3 e=T*s.emission;
-      // Suppress isolated high-energy paths through small luminous signs.
-      if(!specular)e*=min(1.,.28/max(peak(e),.0001));
+      // Share the light with the ray that was aimed at it.
+      if(found>=0.&&s.aimed>0.)e*=weight(found,s.aimed*s.t*s.t/max(.00001,abs(dot(s.g,d))));
       return Lr+e;
     }
     uint dim=4u+uint(k)*40u;
@@ -1165,18 +1472,35 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         }
       }
     }
+#ifdef GLASS
+    if(F.shots!=uvec2(0)&&s.eta<=0.)Lr+=T*landed(s,v,nv,travel);
+    if(F.shots!=uvec2(0)&&caught&&s.eta>0.){
+      // This light has been counted where it landed.
+    }else
+#endif
     if(k==0){
       for(int j=0;j<F.nLamps;j++)
         Lr+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
     } else if(F.nLamps>0){
       int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
       vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
-      Lr+=add*min(1.,4./max(.0001,peak(add)));
+      // Keep one lucky bounce from burning a dot into a night exposure.
+      Lr+=add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));
+    }
+    float ws=max(.001,peak(kept))*(1.-coat);
+    float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
+    float sum=ws+wd+coat;
+    if(F.nGlow>0&&s.eta<=0.){
+      vec3 add=T*glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1==F.bounces,sequence(dim+32u),sequence(dim+33u));
+      Lr+=add;
     }
     if(k+1==F.bounces)break;
     if(s.eta>0.){
       // Isolated closed dielectric in air. Choose a ray with the exact
       // unpolarized Fresnel probability, including total internal reflection.
+      // One colour travels on once glass has split the light (Cauchy, 1836).
+      float drift=s.abbe>0.?(s.eta-1.)/(s.abbe*1.909625e-6):0.;
+      if(drift>0.&&wave>0.)s.eta+=drift*(1./sq(wave)-1./sq(587.56));
       float nextMedium=medium>1.?1.:s.eta;
       float ratio=medium/nextMedium;
       float ct2=1.-ratio*ratio*max(0.,1.-nv*nv);
@@ -1186,6 +1510,14 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       if(ct2<=0.||sequence(dim+28u).x<.5*(rs*rs+rp*rp)){
         d=reflect(-v,s.n);
       }else{
+        if(drift>0.&&wave==0.){
+          vec2 u=sequence(dim+34u);
+          int k=0;while(k<33&&bandPick[k]<=u.x)k++;
+          T*=band[k]/max(1e-6,bandPick[k]-(k>0?bandPick[k-1]:0.));
+          wave=380.+10.*(float(k)+u.y);
+          nextMedium=s.eta+drift*(1./sq(wave)-1./sq(587.56));
+          ratio=medium/nextMedium;
+        }
         d=refract(-v,s.n,ratio);
         o=s.p-s.g*.00032;
         T*=ratio*ratio;
@@ -1193,11 +1525,10 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         extinction=medium>1.?s.absorption:vec3(0);
       }
       specular=true;
+      found=-1.;
       continue;
     }
-    float ws=max(.001,peak(fr))*(1.-coat);
-    float wd=peak(s.diffuse*(1.-fr))*(1.-coat);
-    float sum=ws+wd+coat;
+    clear=false;
     float u=sequence(dim+28u).x*sum;
     vec2 r=sequence(dim+29u);
     if(u<ws+coat){
@@ -1206,24 +1537,38 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       vec3 h=glossy(s.n,v,alpha,r);
       d=reflect(-v,h);
       float nl=dot(d,s.n);
-      if(dot(d,s.g)<=0.||nl<=0.)break;
-      float mask=2.*nl/(nl+sqrt(mix(nl*nl,1.,sq(alpha))));
+      if(nl<=0.)break;
+      // A smoothed normal can aim a ray into the flat face. Turn it back out.
+      float under=dot(d,s.g);
+      if(under<=0.)d-=(2.*under-.0001)*s.g;
+      float a2=sq(alpha),lit=sqrt(mix(nl*nl,1.,a2)),seen=sqrt(mix(nv*nv,1.,a2));
+      float mask=nl*(nv+seen)/(nl*seen+nv*lit);
       float hv=sat(dot(h,v));
-      if(top) T*=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-hv))*mask*sum/coat;
-      else T*=reflectance(s,hv)*mask*(1.-coat)*sum/ws;
+      if(top) T*=s.coat*clearFresnel(vec3(s.coatF0),hv).x*mask*sum/coat;
+      else T*=reflectance(s,hv)*manyBounces(s.f0,back)*mask*(1.-coat)*sum/ws;
       specular=alpha<.22;
+#ifdef GLASS
+      caught=!specular&&!top;
+#endif
+      found=(top?coat:ws)/sum*reflectionDensity(alpha,sat(dot(s.n,h)),nv);
     } else {
       float a=TAU*r.x;
       d=basis(s.n,vec3(vec2(cos(a),sin(a))*sqrt(r.y),sqrt(1.-r.y)));
-      if(dot(d,s.g)<=0.)break;
+      float under=dot(d,s.g);
+      if(under<=0.)d-=(2.*under-.0001)*s.g;
+      T*=entering(s.f0,max(0.,dot(d,s.n)),s.alpha);
       if(s.sheet>0.&&sequence(dim+30u).x<s.sheet){
         d=-d;
         o=s.p-s.g*.00032;
       }
-      T*=s.diffuse*(1.-fr)*(1.-coat)*sum/wd;
+      T*=s.diffuse*(1.-kept)*(1.-coat)*sum/wd;
       specular=false;
+#ifdef GLASS
+      caught=true;
+#endif
+      found=wd/sum*sqrt(1.-r.y)/PI*(s.sheet>0.?(dot(d,s.g)<0.?s.sheet:1.-s.sheet):1.);
     }
-    if(peak(T)<.002)break;
+    if(peak(abs(T))<.002)break;
   }
   return Lr;
 }
@@ -1235,6 +1580,7 @@ vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
   vec3 scatter=F.fogCol*(1.-trans);
   for(int j=0;j<F.nLamps;j++){
     Lamp lamp=lamps[j];
+    if(lamp.spare==2.)continue;
     vec3 v=lamp.p-eye;
     float along=dot(ray,v);
     float h=sqrt(sq(lamp.r)+dot(v-ray*along,v-ray*along)+.0001);
@@ -1243,13 +1589,17 @@ vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
     float phase=.75/(4.*PI*pow(max(.25,1.25-c),1.5));
     scatter+=.27*lamp.c*F.fog*phase*sum*exp(-F.fog*clamp(along,0.,depth));
   }
-  return color*trans+scatter;
+  return color*trans+scatter+beamGlow(eye,ray,depth,330u);
 }
 void main(){
+#ifdef PHOTONS
+  shoot();
+#else
   ivec2 px=ivec2(gl_GlobalInvocationID.xy); px.y+=y0;
   if(px.x>=F.W||px.y>=F.H)return;
   int id=px.y*F.W+px.x;
   pixel=hash(uint(id)+uint(F.seed)*7919u);
+  if(F.set_==4&&L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
   vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
@@ -1320,12 +1670,17 @@ void main(){
           }
         }
       }
-    } else if(F.fog>0.)c=air(c,o,rd,g.w);
+    } else {
+      if(F.fog>0.)c=air(c,o,rd,g.w);
+      if(F.rain>0.)c=rainfall(c,o,rd,g.w);
+    }
     if(any(isnan(c))||any(isinf(c)))c=vec3(0);
-    c*=min(1.,20./max(.0001,peak(c)));
+    // Last guard against a single runaway sample. High enough to leave any
+    // light source in view, the sun and its glints too, untouched.
+    c*=min(1.,200000./max(.0001,peak(abs(c))));
     sum+=vec4(c,sq(dot(Y,c)));geo+=g;guide+=al;
   }
   if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
   else {acc[id]+=sum;aux[id]+=geo;aux2[id]+=guide;}
+#endif
 }
-

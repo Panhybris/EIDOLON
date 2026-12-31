@@ -53,7 +53,7 @@ film "Pearl" 2s {
 ```
 
 - A `film` block opens a 3D scene. The quoted text is the title, and `2s` is the duration. Default output is 1920 × 1080 at 60 fps. Write `film "Pearl" 2s at 30 size 960x540` to change it. Durations must cover whole frames.
-- X goes right, Y goes up, and the camera here looks toward the origin from positive Z. Studio coordinates are numbers in metres. Use plain numbers for lengths. The game language's `m` unit converts to game points. Times are seconds. See `.\eid help camera` for the order of the values.
+- X goes right, Y goes up, and the camera here looks toward the origin from positive Z. A plain number is a length in metres. You can also write `45cm`, `2m` or `30deg`. See [Units](#units). Times are seconds. See `.\eid help camera` for the order of the values.
 - `paint` affects the shapes built after it. Use `#abc`, `#aabbcc` or six hex digits in quotes. A `surface` or `glass` setting applies to that paint until the next material is selected.
 - Name optional values with a colon. Put positional values first. Named arguments are evaluated in the order shown by help. Use a `let` first if an expression changes state.
 - Inside the block, `ball` means `studio_ball`. Outside it, helper functions still use full names. New film words have local scope. Existing `on start` programs keep their original syntax. Use a single film or edit block as your project's entry point.
@@ -88,7 +88,7 @@ For a bigger reflection, increase the area light's width or height. To show curv
 | `surface("basalt")` | Rough stone with a damp region close to world height zero |
 | `surface("pigment")` | A red absorbing film with variable gloss. Choose a red base paint. |
 | `surface("water")` | Dark reflective interface with filtered ripples. Use a dark blue base. |
-| `paint(#d9f7fc,0.06)` then `glass(1.52,0.25)` | Smooth glass with color specified over 25 cm of travel. Use a closed mesh and enough bounces. |
+| `paint(#d9f7fc,0.06)` then `glass(1.52,0.25)` | Smooth glass with color specified over 25 cm of travel. Use a closed mesh and enough bounces. Lamps and the sun shine through it and gather behind it. [See the pool](../examples/pool.eid) |
 | `iridescence(410,1.77)` | A 410 nm thin layer with an angle-dependent color response |
 | `facet(0,0,0, 1,0,0, 0,1,0)` | A triangle with three distinct, non-collinear points |
 
@@ -136,6 +136,58 @@ Each wave takes amplitude, wavelength, heading in degrees and phase in degrees. 
 
 `key(0.6,1,0,0)` places the most recent object at X = 1 after 0.6 seconds. Keys are absolute and times increase. Specify both start and end. Use `body(1)` instead of keys to simulate a supported box or sphere. Use `knock(0.6,1,0,0,670,0.13,0.3)` to excite a damped sound at contact. Its values are time, position, frequency, decay time and gain. An ocean with tide or a knock adds stereo effects to a render. This is a procedural approximation. Room acoustics and contact timing still need author input.
 
+### Storms, lighthouses and a soundtrack
+
+[paper_boat.eid](../examples/paper_boat.eid) is a 15-second film in three shots. Render one with `--set shot=1`, `2` or `3`. It uses these functions:
+
+| Function | What it does |
+| --- | --- |
+| `studio_horizon("storm", turn, strength)` or `"clearing"` | `storm` is thick cloud, brightest overhead. `clearing` is a night sky with clouds |
+| `studio_day(sunHeight, heading, haze, strength)` | A clear sky and its sun, worked out from air, ozone and haze. The camera sees the sun's disc. Sun height from 1 to 90 degrees. Haze 0.05 is very clear, 0.3 is milky |
+| `studio_clouds(cover, base, wind, heading, seed)` | Fair-weather clouds with volume, after `studio_day`. Cover from 0.02 to 0.95. Base in metres, wind in metres per second. They throw shadows. [See them](../examples/fair_weather.eid) |
+| `studio_rain(amount)` | Rain from 0 to 1, with rings on the water |
+| `studio_chop(sharpness, foam)` | Pointed waves and white crests, after `studio_tide` |
+| `studio_afloat(clearance)` | The camera rides the swell |
+| `studio_crag(x, y, z, radius, seed)` | A rough boulder |
+| `studio_bolt(x, y, z, x2, y2, z2, width, seed)` | A branching stroke of lightning |
+| `studio_beam(heading, degreesPerSecond, pitch, width)` | Turns the lamp just before it into a beam |
+| `studio_mist(color)` | Colour of the haze |
+| `studio_fade(second, level, target)` | Brightens or dims the last light or glowing object. `target` can also be `"sky"`, `"rain"` or `"exposure"` |
+| `studio_sound(kind, second, length, hertz, gain, pan)` | `rain`, `wind`, `sea`, `thunder`, `strings`, `choir`, `bell` or `creak` |
+
+With 192 samples or more, sparkles on the water stay sharp instead of being smoothed as noise.
+
+### Photographed places as Gaussian splats
+
+`studio_splat("garden.ply", x, y, z, rotateX, rotateY, rotateZ, scale)` places a captured scene beside your film file. It reads the common binary `.ply` layout with up to one million blobs. The light is already in the photographs, so a splat glows with its own colours, hides what is behind it and casts a soft shadow. Lamps do not relight it. Check the licence of a capture before you use it.
+
+### Lamps in a live game
+
+Lamps in the live view cast real shadows by default. The method is called SiHTIR: each lamp remembers how far its light reaches, and every pixel checks that memory with one real shadow ray. `eid play game.eid --lamps 4` uses four plain shadow rays instead, and `--lamps 0` brings back lamps without shadows.
+
+### Detail around the subject
+
+`studio_detail(1)` strengthens local contrast and edges where the picture is in focus. Use 0 to 2. It changes brightness only, never colour, and leaves strong edges free of halos. The default is 0.
+
+### Water that pushes
+
+| Function | What it does |
+| --- | --- |
+| `studio_float(drag)` | Put it after `studio_body`. The body floats, tilts or sinks by water pressure on its real shape. Needs a sea with `studio_tide` |
+| `studio_spray(amount, windX, windZ)` | Put it after `studio_chop`. Breaking crests and hulls throw drops that fly, slow down and break up |
+
+A body moves with the waves but does not make new ones, so it bobs longer in calm water than a real one. [See the crates](../examples/flotsam.eid).
+
+### Walls that break
+
+`studio_masonry(x, y, z, width, height, depth, brickLength, brickHeight, material)` builds a wall whose joints carry stress. When a blow or a fall loads a joint beyond its strength, it opens, and loose parts become bodies with their true mass. Materials: `brick`, `mortar`, `concrete`, `glass`, `oak`, `steel`. The bottom row is fixed to the ground. Use up to 1200 bricks. Brick, mortar, concrete and glass blocks also snap, split and crumble into irregular pieces when a blow is hard enough. A slow push cracks the wall into panels and a fast one punches through, because every brick has weight. [See the wall](../examples/breach.eid) and [a hard blow](../examples/rubble.eid).
+
+Brick walls have mortar in the joints. Cracks in brick and concrete throw dust that drifts with the air, settles and casts shadows. `studio_dust(amount)` changes how much: 1 is normal, 0 is none, 20 is the most.
+
+### Falling, sliding and stacking
+
+Bodies made with `studio_body` are advanced 1920 times a second. `node test/forces.js` compares falls, bounces, slides, rolls, collisions and stacks with textbook answers.
+
 ## Edit, test and export
 
 Use `edit` for a 2D timeline. Here coordinates are pixels starting at the top left. The renderer draws later layers on top. The following program animates a title.
@@ -150,6 +202,29 @@ edit "Opening" 2s at 30 size 1280x720 {
 ```
 
 `.\eid make` detects the block and selects the 3D or editing tools. For footage, sound mixing, sequencing and export formats, see [Editing](EDITING.md). For exact rendering controls try `.\eid studio --help`. To regenerate the final desk comparison use `.\eid make examples/still_life.eid --spp 96 --samples 6 --out desk.mp4`.
+
+## Units
+
+Write a unit right after a number: `2m`, `45cm`, `70kg`, `3m/s`, `9.81m/s²`, `5N`, `9J`, `101kPa`, `1000kg/m³`, `37°C`, `2m²`. EIDOLON follows the units through the whole formula, refuses a wrong mix and converts a right one.
+
+```eid
+fn fall(height: m) -> s {
+  return sqrt(2 * height / 9.81m/s²)
+}
+
+on start {
+  let energy: J = 0.5 * 2kg * sq(3m/s)
+  log energy            // 9
+  log fall(20m) / 1s    // 2.02
+  // let wrong = energy + 1N   You can't add an energy and a force
+}
+```
+
+- After `:` a unit works like a type for `let`, function values and lists. A plain number given there takes that unit, so `fall(20)` means 20 m.
+- To read a value in a unit, divide by it: `speed / 1m/s`.
+- `5m²` is five square metres. `m` may be a variable, so write `20N / 1m` for newtons per metre.
+- A game keeps lengths in points, 16 to a metre unless `metre` says otherwise. A film keeps them in metres.
+- A variable that starts without a unit is not checked. Write `let total: m = 0` to have it checked.
 
 ## Write ordinary programs
 

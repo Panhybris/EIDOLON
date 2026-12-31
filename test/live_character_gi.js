@@ -66,6 +66,45 @@ if (process.argv.includes('--gpu')) {
   assert.ok(fs.existsSync(outPng) && fs.statSync(outPng).size > 2000, 'Expected valid PNG capture');
   assert.ok((r.stderr + r.stdout).includes('LIVE_STATS'), 'Expected LIVE_STATS output');
   console.log('ok Vulkan live preset + GI + VFX headless render');
+
+  // Brown paint is not skin. Two boxes that differ only in roughness
+  // must match in colour, and a box declared as skin must not.
+  const boxes = path.join(tmpDir, 'boxes.eid'), boxPng = path.join(tmpDir, 'boxes.png');
+  fs.writeFileSync(boxes, `
+on start {
+  live_begin(640, 360, "NotSkin", 1)
+  live_sky(0.55, 0.45, 0.6, 1.25, 0.1, 1.2, "")
+  live_ocean(-20.0, -1.0, 0.0, 0.0, 0.0, 0.0)
+  live_mesh_preset(1, "box", 0.6, 0.6, 0.6)
+  live_material(1, "a0623c", 0.72, 0.0, 0.0, 0.0, "", "", "")
+  live_material(2, "a0623c", 0.86, 0.0, 0.0, 0.0, "", "", "")
+  live_material(3, "a0623c", 0.72, 0.0, 0.0, 0.0, "skin", "", "")
+  live_instance(1, 1, 1, -1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_instance(2, 1, 2,  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_instance(3, 1, 3,  1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_camera(0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 18.0, 0.0, 12.0)
+  live_frame()
+}
+`);
+  const q = spawnSync(process.execPath, [path.join(root, 'tools/eid.js'), 'play', boxes,
+    '--headless', '--size', '640x360', '--spp', '1', '--bench', '40', '--capture', '36:' + boxPng], { encoding: 'utf8' });
+  assert.equal(q.status, 0, q.stderr || q.stdout);
+  const pic = require('../film/tools/png').read(boxPng);
+  // Red over green in the middle of the box whose centre is x metres to the side.
+  const warmth = x => {
+    const scale = pic.w / (2 * 12 * Math.tan(9 * Math.PI / 180));
+    const px = scale * x + pic.w / 2, half = Math.round(scale * .12);
+    let r = 0, g = 0;
+    for (let j = -half; j <= half; j++) for (let i = -half; i <= half; i++) {
+      const k = 3 * ((pic.h / 2 + j) * pic.w + Math.round(px) + i); r += pic.rgb[k]; g += pic.rgb[k + 1];
+    }
+    return r / g;
+  };
+  const [paint, rougher, skin] = [-1.2, 0, 1.2].map(warmth);
+  if (process.argv.includes('-v')) console.log({ paint, rougher, skin });
+  assert.ok(Math.abs(paint / rougher - 1) < .015, `Brown paint is drawn as skin: ${paint} against ${rougher}`);
+  assert.ok(skin / paint > 1.03, `The skin preset does nothing: ${skin} against ${paint}`);
+  console.log('ok brown paint stays paint, declared skin is skin');
 }
 
 fs.rmSync(tmpDir, { recursive: true, force: true });

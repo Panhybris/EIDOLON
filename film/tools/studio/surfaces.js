@@ -54,9 +54,12 @@ function sea(components,width,depth,n){
   const mesh=new T.BufferGeometry(),stride=n+1;
   const xyz=new Float32Array(stride*stride*3),norm=new Float32Array(xyz.length);
   const indices=new Uint32Array(6*n*n);
+  const wide=7,open=Math.max(width,depth)>60;
   // Densest near the centre, where the camera and hero subject usually are.
   function coord(i,size){
     const t=2*i/n-1;
+    // Open water: centimetres under the lens, metres at the horizon.
+    if(open)return size*.5*Math.sinh(wide*t)/Math.sinh(wide);
     return size*.5*t*(.35+.65*t*t);
   }
   for(let j=0;j<=n;j++){
@@ -89,11 +92,37 @@ function disperse(ocean,depth,gravity){
   });
   const [x0,y0,z0]=ocean.center;
   function height(x,z,t){
-    let h=y0;
-    for(const w of waves)h+=w.a*Math.sin((x-x0)*w.kx+(z-z0)*w.kz+w.phase-w.omega*t);
+    let h=y0,u=x-x0,v=z-z0;
+    // Water also moves sideways. Find the piece that is now under this spot.
+    if(sea.chop)for(let i=0;i<14;i++){
+      let dx=0,dz=0;
+      for(const w of waves){
+        const c=sea.chop*w.a*Math.cos(u*w.kx+v*w.kz+w.phase-w.omega*t)/Math.hypot(w.kx,w.kz);
+        dx+=c*w.kx;dz+=c*w.kz;
+      }
+      u=.45*u+.55*(x-x0-dx);v=.45*v+.55*(z-z0-dz);
+    }
+    for(const w of waves)h+=w.a*Math.sin(u*w.kx+v*w.kz+w.phase-w.omega*t);
     return h;
   }
-  return {waves,height};
+  function swell(x,z,t){
+    let h=0;
+    for(const w of waves)if(Math.hypot(w.kx,w.kz)<3.5)h+=w.a*Math.sin((x-x0)*w.kx+(z-z0)*w.kz+w.phase-w.omega*t);
+    return h;
+  }
+  // Sideways motion of the water itself under the long waves.
+  function drift(x,z,t){
+    let dx=0,dz=0;
+    if(sea.chop)for(const w of waves){
+      const k=Math.hypot(w.kx,w.kz);
+      if(k>=3.5)continue;
+      const c=sea.chop*w.a*Math.cos((x-x0)*w.kx+(z-z0)*w.kz+w.phase-w.omega*t)/k;
+      dx+=c*w.kx;dz+=c*w.kz;
+    }
+    return [dx,dz];
+  }
+  const sea={waves,height,swell,drift,centre:ocean.center};
+  return sea;
 }
 
 // Nine waterline probes estimate the average water level and its slopes
@@ -104,7 +133,7 @@ function floatPose({water,length,beam,response},fps){
   const dt=1/fps,w=1/response,decay=Math.exp(-w*dt);
   const axis=new T.Vector3(),tilt=new T.Quaternion(),out=new T.Matrix4();
   return (pose,time)=>{
-    const e=pose.elements,x=e[12],z=e[14],u=Math.atan2(-e[2],e[0]);
+    const e=pose.elements,[ox,oz]=water.drift(e[12],e[14],time),x=e[12]+ox,z=e[14]+oz,u=Math.atan2(-e[2],e[0]);
     const c=Math.cos(u),s=Math.sin(u);
     let h=0,hx=0,hz=0;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){

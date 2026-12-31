@@ -3,7 +3,7 @@
 // boards, probes and delivery. Keep explicit choices including zero intact.
 function finish(scene, options, cmd) {
   if(!['frame','board','render','probe','plates','inspect','proof'].includes(cmd))return;
-  for(const [key,value] of Object.entries({...scene.atmosphere,...scene.grade,...scene.diffraction}))options[key]??=value;
+  for(const [key,value] of Object.entries({...scene.atmosphere,...scene.grade,...scene.diffraction,...scene.detail}))options[key]??=value;
   const inMotion=scene.frames>1 && (scene.cameras.length>1 ||
     scene.objects.some(o=>o.owner?.keys?.length||o.owner?.body||typeof o.local==='function'));
   // An explicit temporal split refers to the sampling budget in the source.

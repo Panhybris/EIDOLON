@@ -26,7 +26,7 @@ function compile(file,params=new Map(),options={}) {
   const scene={sky:color('171a27'),exposure:1,bloom:0,spp:8,bounces:3,cameras:[],lights:[],objects:[],tracks:new Map(),guards:[],focus:[],curve:"linear"};
   const turning=require('./turn'),profile=new turning.Profile();
   const surfaces=require('./surfaces'),waves=[];
-  let water;
+  let water,lit;
   const cache=new Map(),actors=new Map(),beats=[],pending=[],profiles=new Map();
   const swords=[],exchanges=[],fencers=[],clashes=[];
   function geometry(id,fn) {
@@ -37,6 +37,7 @@ function compile(file,params=new Map(),options={}) {
   function add(matrix,parts,shape) {
     const owner=current={matrix,keys:[],shape};
     for (let i=0;i<parts.length;i++) scene.objects.push({owner,child:i>0,paint,...parts[i]});
+    lit={kind:1,object:scene.objects.at(-parts.length)};
   }
   const last=()=>{ if (!current) throw Error('Create an object first'); return current; };
   for (const {kind,values:v,line} of film.edits) {
@@ -60,6 +61,17 @@ function compile(file,params=new Map(),options={}) {
         case 'horizon':
           range(y,-360,360,'Horizon rotation');range(z,.0001,1000,'Horizon gain');
           scene.horizon={data:require('./horizon').load(x,path.dirname(path.resolve(file))),rotation:y/360,gain:z};break;
+        case 'day':{
+          // The sun is a lamp far away with the sun's true size in the sky.
+          range(x,1,90,'Sun height');range(y,-360,360,'Heading');range(z,0,.6,'Haze');range(a,.0001,1000,'Strength');
+          if(scene.lights.length>=24)throw Error('Use up to 24 lights');
+          const sky=require('./air').day(x,y,z),far=4000;
+          scene.horizon={data:sky.data,rotation:0,gain:a};scene.haze=z;
+          scene.lights.push([...sky.toward.map(n=>n*far),far*Math.tan(.2666*Math.PI/180),...sky.sun.map(n=>n*a*far*far)]);
+          // Marks the lamp as the sun, so that the camera sees its disc.
+          scene.lights.at(-1).axes=[0,0,0,0,0,-1];
+          lit={kind:0,light:scene.lights.at(-1)};break;
+        }
         case 'section':profile.point(x,y);break;
         case 'arc':profile.arc(...v);break;
         case 'lathe':add(pose(x,y,z),[{mesh:profile.turn(a)}]);break;
@@ -86,7 +98,7 @@ function compile(file,params=new Map(),options={}) {
           current.buoy={water,length:x,beam:y,response:z};break;
         case 'area':
           if(scene.lights.length>=24)throw Error('Use up to 24 lights');
-          scene.lights.push(turning.panel(...v));break;
+          scene.lights.push(turning.panel(...v));lit={kind:0,light:scene.lights.at(-1)};break;
         case 'linear':
           for(const n of v.slice(0,6))range(n,0,1,'Linear surface');
           range(v[6],0,1e4,'Emission');
@@ -100,28 +112,107 @@ function compile(file,params=new Map(),options={}) {
         case 'iridescence':
           range(x,0,2000,'Coating thickness in nm');range(y,1,3,'Film index of refraction');
           paint=Object.assign([...paint],{finish:14,baseIor:y,coatIor:x});break;
+        case 'dispersion':
+          range(x,10,200,'Abbe number');
+          if(paint.finish!==13)throw Error('Use studio_dispersion after studio_glass');
+          paint=Object.assign([...paint],{finish:13,baseIor:paint.baseIor,coatIor:paint.coatIor});paint[5]=x;break;
         case 'surface':{
+          // Metals measured in a laboratory keep the roughness and coat of the paint.
+          const {metals,metalPaint}=require('./optics'),metal=Object.keys(metals).indexOf(x);
+          if(metal>=0){
+            paint=Object.assign([...metalPaint(x).f0,paint[3],1,paint[5],paint[6]],{finish:16,baseIor:1+metal/10,coatIor:1.5});break;
+          }
           // 5..6 is the continuous glaze range in the existing EFX1 format.
           const names=['plain','wool','skin','steel','leather',null,null,'paper','basalt','water','ceramic','wood','pigment',null,null,'plaster'];
           if(!profiles.has(x))profiles.set(x,require('./stock').load(x,path.dirname(path.resolve(file))));
           const stock=profiles.get(x),id=names.indexOf(stock?.kind??x);
-          if(id<0)throw Error('Unknown surface '+x+'. Try '+names.filter(Boolean).join(', ')+', timber or a .eidmat file.');
+          if(id<0)throw Error('Unknown surface '+x+'. Try '+names.filter(Boolean).join(', ')+', timber, '+Object.keys(metals).join(', ')+' or a .eidmat file.');
           paint=Object.assign([...paint],{finish:id,stock});break;
         }
         case 'grade':
           range(x,.6,1.8,'Contrast');range(y,0,2,'Saturation');range(z,-1,1,'Warmth');
           range(a,0,1,'Vignette');range(b,0,1,'Grain');
           scene.grade={contrast:x,saturation:y,warmth:z,vignette:a,grain:b};break;
+        case 'detail':
+          range(x,0,2,'Detail');
+          scene.detail={detail:x};break;
         case 'starburst':
           range(x,0,3,'Starburst strength');range(y,-360,360,'Aperture rotation');
           scene.diffraction={starburst:x,rotation:y};break;
+        case 'fade':{
+          range(x,0,scene.frames/scene.fps,'Time');range(y,0,1e4,'Level');
+          const wide={sky:2,rain:3,exposure:4}[z];
+          if(z&&!wide)throw Error('Fade the latest light or object, or "sky", "rain" or "exposure"');
+          if(!z&&(!lit||lit.kind===1&&!(lit.object.paint[6]>0)))throw Error('Fade needs a light or a glowing object');
+          const target=z?{kind:wide}:lit;
+          scene.fades??=[];
+          let track=scene.fades.find(f=>(f.kind===5?1:f.kind)===target.kind&&f.object===target.object&&f.light===target.light);
+          if(!track)scene.fades.push(track={...target,keys:[]});
+          if(target.object?.vanish)track.kind=5;
+          key(track.keys,[x,y]);break;
+        }
+        case 'beam':
+          if(lit?.kind!==0||lit.light.axes)throw Error('Use beam right after a lamp');
+          range(x,-3600,3600,'Heading');range(y,-3600,3600,'Turning speed');range(z,-89,89,'Pitch');range(a,.2,80,'Beam width');
+          (scene.beams??=[]).push({light:lit.light,heading:x,rate:y,pitch:z,width:a});break;
+        case 'mist':scene.mist=color(x);break;
+        case 'rain':range(x,0,1,'Rain');scene.rain=x;break;
+        case 'clouds':
+          range(x,.02,.95,'Cover');range(y,200,5000,'Base');range(z,0,50,'Wind');range(a,-360,360,'Heading');
+          if(scene.haze===undefined)throw Error('Use clouds after studio_day');
+          scene.clouds={cover:x,base:y,wind:z,heading:a,seed:v[4]};break;
+        case 'dust':range(x,0,20,'Dust');scene.dust=x;break;
+        case 'chop':
+          range(x,0,2,'Sharpness');range(y,0,1,'Foam');
+          if(!water)throw Error('Use chop after a sea with tide');
+          water.chop=x;water.foam=y;break;
+        case 'masonry':{
+          range(a,.01,1000,'Width');range(b,.01,1000,'Height');range(c,.01,100,'Depth');range(d,.01,100,'Brick length');range(v[7],.01,100,'Brick height');
+          const {STUFF,masonry}=require('./breaking'),stuff=STUFF[v[8]];
+          if(!stuff)throw Error('Expected '+Object.keys(STUFF).join(', '));
+          const wall=masonry([x,y,z],[a,b,c],d,v[7],stuff,v[8]==='brick'?STUFF.mortar:stuff);
+          if(wall.cells.length>1200)throw Error('Use up to 1200 bricks per wall');
+          (scene.walls??=[]).push(wall);wall.paint=paint;wall.floor=y;
+          wall.cells.forEach((cell,i)=>{
+            const gap=v[8]==='brick'?.008:.0006,dims=cell.size.map(n=>n-gap);
+            add(new T.Matrix4().setPosition(...cell.at),[{mesh:geometry('brick'+dims.map(n=>n.toFixed(4)),()=>new (require('three/addons/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry)(...dims,2,.003))}]);
+            current.cell={wall,i,gap};
+            if(v[8]==='brick')scene.objects.at(-1).paint=require('./mortar').fired(paint,i);
+          });
+          if(v[8]==='brick')require('./mortar').lay(scene,wall,.008);
+          break;
+        }
+        case 'spray':
+          range(x,0,4,'Amount');range(y,-60,60,'Wind');range(z,-60,60,'Wind');
+          if(water?.chop===undefined||scene.spray)throw Error('Use spray once, after chop');
+          scene.spray={water,amount:x,wind:[y,0,z]};break;
+        case 'afloat':
+          range(x,-10,1000,'Clearance');
+          if(!water)throw Error('Use afloat after a sea with tide');
+          scene.afloat={water,clearance:x};break;
+        case 'splat':{
+          if(!/^[a-zA-Z0-9_-]+\.ply$/.test(x))throw Error('Keep a named .ply file of splats beside the film');
+          range(v[7],.0001,1e4,'Scale');
+          const file_=path.join(path.dirname(path.resolve(file)),x);
+          add(pose(y,z,a,b,c,d,v[7]),[{mesh:geometry('splat'+x,()=>{const s=require('./splat');return s.build(s.read(file_));})}]);break;
+        }
+        case 'crag':
+          range(a,.001,1000,'Radius');
+          add(pose(x,y,z),[{mesh:geometry('crag'+[a,b],()=>require('./weather').crag(a,b))}]);break;
+        case 'bolt':
+          range(d,.0001,100,'Width');
+          add(pose(0,0,0),[{mesh:require('./weather').bolt([x,y,z],[a,b,c],d,v[7]),vanish:true}]);break;
+        case 'sound':
+          if(!require('./score').kinds.includes(x))throw Error('Expected '+require('./score').kinds.join(', '));
+          range(y,-600,600,'Time');range(z,.01,600,'Length');range(a,0,12000,'Pitch');range(b,0,4,'Gain');range(c,-1,1,'Pan');
+          (scene.sounds??=[]).push(v);break;
         case 'atmosphere':
           range(x,0,1,'Haze');range(y,0,1,'Wear');
           scene.atmosphere={haze:x,wear:y};break;
         case 'lamp':
           range(a,0,1e4,'Light radius');
           if (scene.lights.length>=24 || Math.min(b,c,d)<0) throw Error('Use up to 24 nonnegative lights');
-          scene.lights.push(v); break;
+          scene.lights.push(v);lit={kind:0,light:v}; break;
         case 'knock':
           range(x,0,scene.frames/scene.fps,'Time');range(b,20,6000,'Contact frequency');
           range(c,.001,2,'Decay');range(d,0,1,'Gain');
@@ -262,6 +353,10 @@ function compile(file,params=new Map(),options={}) {
           if (!last().shape || current.keys.length || current.body) throw Error('Use body once on an unkeyed box or ball');
           range(x,0,1e5,'Density');range(y,0,10,'Friction');range(z,0,1,'Restitution');
           current.body=v;break;
+        case 'float':
+          if(!last().body?.[0]||current.float)throw Error('Use float once on a dynamic body');
+          if(!water)throw Error('Use float after a sea with tide');
+          range(x,0,10,'Drag');current.float={water,drag:x};break;
         case 'velocity': case 'spin':
           if (!last().body?.[0]) throw Error('Velocity needs a dynamic body');
           current[kind]=v;break;
@@ -322,16 +417,16 @@ function compile(file,params=new Map(),options={}) {
 }
 
 async function bake(scene,output,review) {
+  if(scene.spray)require('./spray').join(scene);
   const bodies=scene.objects.filter(o=>!o.child && o.owner.body);
-  const steps=Math.ceil(180/scene.fps);
+  const walls=scene.walls??[],forces=require('./forces'),steps=bodies.length||walls.length?forces.steps(scene.fps):Math.ceil(180/scene.fps);
+  const afloat=[];
   let world;
   try {
-    if (bodies.length) {
+    if (bodies.length||walls.length) {
       const R=require('@dimforge/rapier3d-compat');
       await R.init();
-      world=new R.World({x:0,y:-9.81,z:0});
-      world.timestep=1/(steps*scene.fps);
-      world.numSolverIterations=8;
+      world=forces.world(R,scene.fps);
       for (const {owner:o} of bodies) {
         const [density,friction,restitution]=o.body;
         const rb=density?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.fixed();
@@ -343,9 +438,12 @@ async function bake(scene,output,review) {
         o.rb=world.createRigidBody(rb);
         const col=o.shape.radius?R.ColliderDesc.ball(o.shape.radius):R.ColliderDesc.cuboid(...o.shape.dims.map(n=>n/2));
         world.createCollider(col.setDensity(density).setFriction(friction).setRestitution(restitution),o.rb);
+        if(o.float)afloat.push(require('./floating').floater(o.rb,bodies.find(b=>b.owner===o).mesh,o.float.water,o.float));
       }
     }
-    return write(output,scene,world,steps,review);
+    const R=world&&require('@dimforge/rapier3d-compat');
+    for(const w of walls)w.standing=new (require('./breaking').Standing)(R,world,w);
+    return write(output,scene,world,steps,review,afloat);
   } finally { world?.free(); }
 }
 module.exports={compile,bake};
