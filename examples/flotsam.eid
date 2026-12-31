@@ -3,7 +3,7 @@
 on start {
   studio_begin(1280, 720, 24, 120)
   studio_sky("ffffff", 26, 0.03, 32, 4)
-  studio_horizon("clearing", 20, 0.8)
+  studio_day(film_num("sun", 38), 60, 0.1, film_num("light", 0.3))
   studio_grade(1.25, 1.08, 0.02, 0.2, 0.02)
   studio_paint("0a2a33", 0.05, 0, 0, 0)
   studio_surface("water")
@@ -31,7 +31,6 @@ on start {
   studio_ball(0.2, 1.9, 0.6, 0.18)
   studio_body(2600, 0.6, 0.1)
   studio_float(1)
-  studio_lamp(-40, 50, 40, 5, 900, 800, 640)
   studio_lens(0, 0, 0.95, 4.6, 0, 0.15, 0, 34, 4.6, 5.6, 24)
   studio_lens(5, 0.5, 0.85, 4.4, 0, 0.1, 0, 34, 4.4, 5.6, 24)
 }

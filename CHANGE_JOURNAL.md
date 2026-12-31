@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · A clear sky worked out from air, ozone and haze
+
+- **What.** `studio_day(sunHeight, heading, haze, strength)` makes a clear sky and its sun. `examples/flotsam.eid` uses it.
+- **Why.** Outdoor scenes had to borrow a night sky, so the floating crates had stars in daylight.
+- **How.** Rayleigh scattering by air, haze with the Henyey-Greenstein law, ozone, a round Earth and up to 12 bounces, at 34 wavelengths. Sunlight, air and ozone numbers are from Table 7-4 of *Atmospheric Ozone 1985*, NASA and WMO.
+- **Proof.** `test/air.js`. The air's optical depth matches the formula of Bodhaine and others (1999) within 2.5%. In 36 directions and colours the sky matches a separate program that follows 40,000 random light paths each: mean difference 1.0%, largest 3.5%, with 0.5 to 2.2% noise in the check itself. Picture: `gauntlet/pictures/2026-12-31-day-sky.jpg`, sun at 38 and 6 degrees.
+- **Checks.** 14 processor and 4 graphics test runs pass. Score 96.7 before and after. Live p99 5.39 ms.
+- **What failed first.** Spreading later bounces evenly was up to 15% off. Two versions of a shortcut for haze were up to 26% off and were dropped. Averaging around the compass was up to 42% off with a low sun.
+- **How it could still be wrong.** The sun's round disc is not drawn, only its glow, light and reflections. No clouds, no polarisation. The haze numbers are typical values. The sky has not been compared with a measured one. It takes about 4 seconds to work out.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Real daylight and sunsets, from physics. Status: waiting for your eyes.
+
 ## 2026-12-31 · A storm sky that follows the overcast law
 
 - **What.** The built-in storm sky now has the brightness of thick cloud at every height: overhead it is three times the horizon. The hidden back lamp of the storm shot is gone. The water has the paler grey-green of a stirred-up coast.
@@ -9,7 +21,7 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Law.** CIE overcast sky, from Moon and Spencer (1942): brightness goes as 1 + 2 sin(height). The formula only. No data or code was taken.
 - **Proof.** Two frames of the storm. Water brightness, middle value: 41 and 52 before, 69 and 73 now, 84 to 104 in a [real rough sea](https://commons.wikimedia.org/wiki/File:Fishing_Boat-1013831,_Dingle_Peninsula,_Co._Kerry,_Ireland.webm). Blown-out water: 0.23% and 1.31% before, 0.21% and 0.16% now, none in the real sea. Brightest twentieth against the middle: 2.8 and 3.0 before, 1.9 and 2.1 now, 1.2 to 1.5 in the real sea. Picture: `gauntlet/pictures/2026-12-31-storm-sky-law.jpg`, before on top.
 - **Checks.** `test/weather.js` holds the sky to the law within 2% and fails on the old sky. All 17 test runs pass. Score 96.7 before and after. Live p99 5.61 ms.
-- **What failed first.** Water colours 0a2a30 and 123c40 were too turquoise. A lone change of water colour without the sky did almost nothing.
+- **What failed first.** Water colours 0a2a30 and 123c40 were too turquoise. With both lamps off, paler water under the old sky changed almost nothing.
 - **How it could still be wrong.** One real film, on one day and with one camera, is a small sample. The water colour was chosen by eye and by that film. Smooth patches between ripples remain.
 - **Undo.** `git revert` this commit.
 - **For the owner.** The storm no longer looks like chrome. Status: waiting for your eyes.

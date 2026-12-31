@@ -61,6 +61,15 @@ function compile(file,params=new Map(),options={}) {
         case 'horizon':
           range(y,-360,360,'Horizon rotation');range(z,.0001,1000,'Horizon gain');
           scene.horizon={data:require('./horizon').load(x,path.dirname(path.resolve(file))),rotation:y/360,gain:z};break;
+        case 'day':{
+          // The sun is a lamp far away with the sun's true size in the sky.
+          range(x,1,90,'Sun height');range(y,-360,360,'Heading');range(z,0,.6,'Haze');range(a,.0001,1000,'Strength');
+          if(scene.lights.length>=24)throw Error('Use up to 24 lights');
+          const sky=require('./air').day(x,y,z),far=4000;
+          scene.horizon={data:sky.data,rotation:0,gain:a};
+          scene.lights.push([...sky.toward.map(n=>n*far),far*Math.tan(.2666*Math.PI/180),...sky.sun.map(n=>n*a*far*far)]);
+          lit={kind:0,light:scene.lights.at(-1)};break;
+        }
         case 'section':profile.point(x,y);break;
         case 'arc':profile.arc(...v);break;
         case 'lathe':add(pose(x,y,z),[{mesh:profile.turn(a)}]);break;
