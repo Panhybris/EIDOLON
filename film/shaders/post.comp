@@ -265,36 +265,97 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
           float py = -dot(rel, L.prevUp.xyz) / pz * (float(F.W) / L.prevCam.w) + 0.5 * float(F.H);
           ivec2 q = ivec2(round(vec2(px, py)));
           if(q.x >= 0 && q.y >= 0 && q.x < F.W && q.y < F.H){
-            vec4 h = prevAcc[q.y * F.W + q.x];
-            if(h.w > 0.5){
-              // 3x3 neighborhood clamp prevents ghosting on moving objects, characters & water
-              vec3 lo = cur.rgb, hi = cur.rgb;
+            int qid = q.y * F.W + q.x;
+            vec4 h = prevAcc[qid];
+            vec4 qGeo = aux[qid] / float(max(n, 1));
+            // Depth + normal rejection prevents ghosting & silhouette smearing
+            float dErr = abs(qGeo.w - geo.w) / max(0.5, geo.w);
+            float nDot = dot(normalize(geo.xyz + vec3(1e-5)), normalize(qGeo.xyz + vec3(1e-5)));
+            if(h.w > 0.5 && dErr < 0.08 && nDot > 0.85){
+              // Variance-guided 3x3 AABB clipping (mean +- k*stddev): suppresses ghosting while converging clean 1-spp GI/shadows
+              vec3 m1 = vec3(0.0), m2 = vec3(0.0);
               for(int dy=-1; dy<=1; dy++) for(int dx=-1; dx<=1; dx++){
                 ivec2 nk = clamp(p + ivec2(dx, dy), ivec2(0), s - 1);
                 vec3 nc = acc[nk.y * F.W + nk.x].rgb / float(max(n, 1));
-                lo = min(lo, nc); hi = max(hi, nc);
+                m1 += nc; m2 += nc * nc;
               }
-              vec3 margin = max(vec3(0.025), (hi - lo) * 0.22);
-              vec3 clamped = clamp(h.rgb, max(vec3(0.0), lo - margin), hi + margin);
-              float alpha = 0.32;
+              vec3 mean = m1 * (1.0 / 9.0);
+              vec3 std = sqrt(max(vec3(0.0), m2 * (1.0 / 9.0) - mean * mean));
+              float k = 1.65;
+              vec3 lo = max(vec3(0.0), mean - std * k);
+              vec3 hi = mean + std * k + vec3(0.015);
+              vec3 clamped = clamp(h.rgb, lo, hi);
+              float effN = min(h.w + 1.0, 24.0);
+              float alpha = max(0.10, 1.0 / effN);
+              float clipDist = length(clamped - h.rgb);
+              alpha = max(alpha, smoothstep(0.04, 0.28, clipDist) * 0.65);
               blend = mix(clamped, cur.rgb, alpha);
-              histN = min(h.w + 1.0, 16.0);
+              histN = clipDist > 0.22 ? 2.0 : effN;
             }
           }
         }
       }
       prevAcc[id] = vec4(blend, histN);
-      pyr[id] = vec4(blend, max(0., cur.a - sq(energy(cur.rgb))) / float(max(n, 1)));
+      pyr[F.W * F.H + id] = vec4(blend, max(0., cur.a - sq(energy(cur.rgb))) / float(max(n, 1)));
       return;
     }
-    if(mode==3){ int A=(step_&1)*F.W*F.H,B=F.W*F.H-A; pyr[B+id]=pyr[A+id]; return; }
+    if(mode==3){
+      // Single-pass 3x3 edge-stopping SVGF A-trous filter (normal + depth + albedo guide keeps silhouettes razor-sharp!)
+      int A=(step_&1)*F.W*F.H, B=F.W*F.H-A;
+      vec4 c0 = pyr[A+id];
+      vec4 g0 = aux[id] / float(max(n, 1));
+      vec4 al0 = aux2[id] / float(max(n, 1));
+      if(g0.w > 880.0 || al0.w < 0.0){ pyr[B+id] = c0; return; }
+      vec3 n0 = normalize(g0.xyz + vec3(1e-5));
+      float d0 = g0.w;
+      vec3 sum = c0.rgb * 4.0;
+      float wsum = 4.0;
+      for(int dy=-1; dy<=1; dy++) for(int dx=-1; dx<=1; dx++){
+        if(dx==0 && dy==0) continue;
+        ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), s - 1);
+        int qid = q.y * F.W + q.x;
+        vec4 cq = pyr[A+qid];
+        vec4 gq = aux[qid] / float(max(n, 1));
+        vec4 alq = aux2[qid] / float(max(n, 1));
+        float wk = (dx==0 || dy==0) ? 2.0 : 1.0;
+        float wn = pow(max(0.0, dot(n0, normalize(gq.xyz + vec3(1e-5)))), 32.0);
+        float wd = exp(-abs(gq.w - d0) / max(0.25, d0 * 0.06));
+        float wa = exp(-length(alq.rgb - al0.rgb) * 5.0);
+        float w = wk * wn * wd * wa;
+        sum += cq.rgb * w;
+        wsum += w;
+      }
+      pyr[B+id] = vec4(sum / max(wsum, 1e-4), c0.a);
+      return;
+    }
     if(mode==5){ if((step_&1)!=0) pyr[id]=pyr[F.W*F.H+id]; return; }
     if(mode==0){ vec3 c=vec3(0); float w=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ float g=(x==0||x==1?3.:1.)*(y==0||y==1?3.:1.); vec3 src=rd(lv-1,p*2+ivec2(x,y)); c+=(lv==1?highlight(src):src)*g; w+=g; } pyr[off(lv)+id]=vec4(c/w,1); return; }
     if(mode==1){ vec2 e=1./vec2(size(lv+1)); vec3 c=bi(lv+1,uv)*4.+(bi(lv+1,uv+vec2(e.x,0))+bi(lv+1,uv-vec2(e.x,0))+bi(lv+1,uv+vec2(0,e.y))+bi(lv+1,uv-vec2(0,e.y)))*2.+bi(lv+1,uv+e)+bi(lv+1,uv-e)+bi(lv+1,uv+vec2(e.x,-e.y))+bi(lv+1,uv+vec2(-e.x,e.y)); pyr[off(lv)+id].rgb=mix(pyr[off(lv)+id].rgb,c/16.,.62); return; }
     // Final resolve directly into BGRA8 for zero-swizzle Win32 SetDIBitsToDevice!
-    vec3 c = rd(0, p);
-    if(F.bloom > 0.) c += F.bloom * 0.22 * (bi(1, uv) * 0.55 + bi(3, uv) * 0.45);
-    c *= 1.0 - 0.35 * F.vignette * pow(length((uv - 0.5) * vec2(1.25, 1.0)), 2.2);
+    vec2 luv = uv;
+    float fish = L.lensOpt.x;
+    float vigExtra = L.lensOpt.y;
+    float chroma = L.lensOpt.z;
+    float lensMask = 1.0;
+    vec2 dc = uv - 0.5;
+    float r2 = dot(dc, dc);
+    if (fish > 0.001) {
+      luv = 0.5 + dc * (1.0 + fish * r2 * 2.2);
+      if (any(lessThan(luv, vec2(0.0))) || any(greaterThan(luv, vec2(1.0)))) lensMask = 0.0;
+      luv = clamp(luv, vec2(0.0), vec2(1.0));
+    }
+    vec3 c;
+    if (chroma > 0.001) {
+      vec2 offC = dc * (chroma * r2 * 4.0);
+      c = vec3(bi(0, clamp(luv + offC, vec2(0.0), vec2(1.0))).r,
+               bi(0, luv).g,
+               bi(0, clamp(luv - offC, vec2(0.0), vec2(1.0))).b);
+    } else {
+      c = (fish > 0.001) ? bi(0, luv) : rd(0, p);
+    }
+    if(F.bloom > 0.) c += F.bloom * 0.22 * (bi(1, luv) * 0.55 + bi(3, luv) * 0.45);
+    c *= 1.0 - (0.35 * F.vignette + vigExtra) * pow(length((uv - 0.5) * vec2(1.25, 1.0)), 2.2);
+    c *= lensMask;
     c = printSDR(c * F.exposure);
     uint k = hash(uint(id) + uint(F.frame) * 9176U);
     float gr = (float(k & 0xffffU) + float(k >> 16)) / 65535.0 - 1.0;

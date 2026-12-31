@@ -23,6 +23,7 @@ unsafe struct LiveExtraGpu {
     public fixed float partPos[256];
     public fixed float partCol[256];
     public int partCount, enableGI, pPad0, pPad1;
+    public Vector4 lensOpt;
 }
 
 public static unsafe class LiveHost {
@@ -35,10 +36,11 @@ public static unsafe class LiveHost {
         public Buf texBuf;
     }
     sealed class LiveInst {
-        public int id, groupId, meshId, matId;
-        public PbrPart pbr;
+        public int id, groupId, meshId, matId, partIdx;
+        public PbrPart pbr, part;
         public GltfAsset asset;
         public GMesh gpu;
+        public Buf texBuf;
         public Matrix4x4 m = Matrix4x4.Identity;
         public bool hidden;
         // Skeletal animation state (zero-alloc scratch buffers allocated once on first skin)
@@ -48,9 +50,21 @@ public static unsafe class LiveHost {
         public string lastEvalClip = "";
         public Vtx[] skinScratch;
         public Matrix4x4[] jointMats, localMats, worldMats;
-        public V[] scratchT, scratchS;
-        public Q[] scratchR;
+        public V[] scratchT, scratchS, blendFromT, blendFromS;
+        public Q[] scratchR, blendFromR;
+        public float blendElapsed = 1f, blendDuration = 0.18f;
     }
+    sealed class PoseBucket {
+        public GMesh gpu;
+        public bool ready;
+        public int meshId, partIdx, slot;
+        public string clip = "";
+        public float time;
+        public bool loop;
+        public PbrPart pbr;
+        public GltfAsset asset;
+    }
+    const int POSE_BUCKETS = 24;
     struct LiveParticle {
         public int kind;
         public V pos, vel;
@@ -105,12 +119,13 @@ public static unsafe class LiveHost {
         var dummyB = g.Make(64);
         var liveB = g.Make((ulong)sizeof(LiveExtraGpu), true);
 
-        Buf acc = null, aux = null, aux2 = null, outp = null, pyr = null, prevAcc = null;
+        Buf acc = null, aux = null, aux2 = null, outp = null, pyr = null, prevAcc = null, readStage = null;
         int curW = 0, curH = 0;
         byte[] bgra = null;
+        bool tlasDirty = true;
         void EnsureSize(int w, int h) {
             if (curW == w && curH == h && acc != null) return;
-            foreach (var b in new[] { acc, aux, aux2, outp, pyr, prevAcc }) g.Free(b);
+            foreach (var b in new[] { acc, aux, aux2, outp, pyr, prevAcc, readStage }) g.Free(b);
             curW = w; curH = h;
             ulong n = (ulong)(w * h);
             acc = g.Make(n * 16);
@@ -119,7 +134,9 @@ public static unsafe class LiveHost {
             outp = g.Make(n * 4);
             pyr = g.Make(n * 16 * 5 / 2);
             prevAcc = g.Make(n * 16);
+            readStage = g.Make(n * 4, host: true);
             bgra = new byte[w * h * 4];
+            tlasDirty = true;
             g.Begin(); g.Fill(prevAcc, 0); g.End();
             g.Bind(1, frameB); g.Bind(2, instB); g.Bind(3, skyB); g.Bind(4, lampB);
             g.Bind(5, acc); g.Bind(6, aux); g.Bind(7, aux2); g.Bind(8, outp); g.Bind(9, pyr);
@@ -146,9 +163,20 @@ public static unsafe class LiveHost {
         var meshes = new Dictionary<int, List<PbrPart>>();
         var assets = new Dictionary<int, GltfAsset>();
         var gpuCache = new Dictionary<Mesh, GMesh>();
+        var sharedIdxAttr = new Dictionary<Mesh, (Buf ix, Buf at)>();
         var texCache = new Dictionary<uint[], Buf>();
         var mats = new Dictionary<int, LiveMat>();
         var instances = new Dictionary<int, LiveInst>();
+        var byGroup = new Dictionary<int, List<LiveInst>>();
+        var meshInstCounts = new Dictionary<int, int>();
+        var poseBuckets = new Dictionary<(int meshId, int partIdx, string clip, int slot), PoseBucket>();
+        var pendingBuckets = new List<PoseBucket>();
+        var refitList = new List<(LiveInst it, PbrPart pp)>();
+        var groupJoints = new Dictionary<(int grp, int skin), Matrix4x4[]>();
+        var keysOut = new List<int>(16);
+        var pressedOut = new List<int>(16);
+        var mdOut = new List<int>(4);
+        var mpOut = new List<int>(4);
         var particles = new LiveParticle[64];
         int particleCursor = 0;
         var hudCmds = new List<HudCmd>();
@@ -198,19 +226,22 @@ public static unsafe class LiveHost {
         }
 
         GMesh UploadMeshDynamic(Mesh m) {
-            // Host-visible vertex buffer allows zero-wait direct memcpy skin updates!
+            // Host-visible vertex buffer allows zero-wait direct memcpy skin updates; shares ix/at across pose buckets!
+            if (!sharedIdxAttr.TryGetValue(m, out var ia)) {
+                ia = (g.Upload<uint>(m.ix.AsSpan(0, m.nt * 3)), g.Upload<uint>(m.at.AsSpan(0, m.nt)));
+                sharedIdxAttr[m] = ia;
+            }
             var vb = g.Make((ulong)m.nv * (ulong)sizeof(Vtx), host: true);
             m.v.AsSpan(0, m.nv).CopyTo(vb.Span<Vtx>());
-            var gm = new GMesh {
-                v = vb,
-                ix = g.Upload<uint>(m.ix.AsSpan(0, m.nt * 3)),
-                at = g.Upload<uint>(m.at.AsSpan(0, m.nt)),
-                nt = m.nt
-            };
-            g.Begin();
-            gm.blas = g.Soup2(gm.v, m.nv, gm.ix, m.nt, m.nt, null);
-            g.End();
-            return gm;
+            return new GMesh { v = vb, ix = ia.ix, at = ia.at, nt = m.nt };
+        }
+        GMesh MakeBucketGpu(Mesh m) {
+            if (!sharedIdxAttr.TryGetValue(m, out var ia)) {
+                ia = (g.Upload<uint>(m.ix.AsSpan(0, m.nt * 3)), g.Upload<uint>(m.at.AsSpan(0, m.nt)));
+                sharedIdxAttr[m] = ia;
+            }
+            var vb = g.Make((ulong)m.nv * (ulong)sizeof(Vtx), host: true);
+            return new GMesh { v = vb, ix = ia.ix, at = ia.at, nt = m.nt };
         }
 
         void UpdateParticlesAndPack(LiveExtraGpu* extra, float dt) {
@@ -230,11 +261,11 @@ public static unsafe class LiveHost {
                 float fade = (1f - u) * (pt.kind == 1 ? 0.62f : pt.kind == 0 ? 0.72f : 1.0f);
                 Vector3 col; float signedA;
                 switch (pt.kind) {
-                    case 0: col = new(0.84f, 0.90f, 0.95f); signedA = fade; break;          // spray
-                    case 1: col = new(0.55f, 0.56f, 0.58f); signedA = fade; break;          // smoke
+                    case 0: col = new(0.84f, 0.90f, 0.95f); signedA = fade; break;          // ocean spray
+                    case 1: col = new(0.55f, 0.56f, 0.58f); signedA = fade; break;          // gun smoke
                     case 2: col = new(1.8f, 1.15f, 0.35f);  signedA = -fade; break;         // sparks (additive)
                     case 3: col = new(2.4f, 0.85f, 0.18f);  signedA = -fade; break;         // fireball (additive)
-                    default: col = new(2.8f, 1.95f, 0.85f); signedA = -fade; break;         // flash (additive)
+                    default: col = new(2.8f, 1.95f, 0.85f); signedA = -fade; break;         // muzzle flash (additive)
                 }
                 int o = active * 4;
                 extra->partPos[o] = pt.pos.X; extra->partPos[o+1] = pt.pos.Y; extra->partPos[o+2] = pt.pos.Z; extra->partPos[o+3] = rad;
@@ -251,39 +282,105 @@ public static unsafe class LiveHost {
             extra->ocean.W = simTime;
             UpdateParticlesAndPack(extra, 1f / 60f);
 
-            // Evaluate pose ONCE per animated group & batch ALL BLAS refits into ONE GPU submit!
-            bool anyRefit = false;
-            var groupJoints = new Dictionary<(int grp, int skin), Matrix4x4[]>();
+            // Evaluate poses: hero path (< 4 instances of mesh) keeps continuous 60 Hz crossfade;
+            // crowd path (>= 4 instances of mesh) shares <= 24 quantized pose buckets across ALL instances!
+            pendingBuckets.Clear();
+            refitList.Clear();
+            groupJoints.Clear();
             foreach (var it in instances.Values) {
-                if (!it.hidden && it.pbr is { skinned: true } pp && it.asset != null && it.animDirty) {
-                    bool samePose = it.lastEvalClip == it.animClip && MathF.Abs(it.lastEvalTime - it.animTime) < 0.032f;
-                    if (!samePose) {
-                        var gk = (it.groupId, pp.skinIndex);
-                        if (!groupJoints.TryGetValue(gk, out var jm)) {
-                            var sk = it.asset.skins[pp.skinIndex];
-                            int nn = it.asset.nodes.Count;
-                            it.jointMats ??= new Matrix4x4[sk.joints.Length];
-                            it.localMats ??= new Matrix4x4[nn];
-                            it.worldMats ??= new Matrix4x4[nn];
-                            it.scratchT ??= new V[nn];
-                            it.scratchS ??= new V[nn];
-                            it.scratchR ??= new Q[nn];
-                            it.asset.EvaluatePose(pp.skinIndex, it.animClip, it.animTime, it.animLoop,
-                                it.jointMats, it.localMats, it.worldMats, it.scratchT, it.scratchR, it.scratchS);
-                            jm = it.jointMats;
-                            groupJoints[gk] = jm;
-                        }
-                        it.asset.SkinInto(pp, jm, it.skinScratch ??= new Vtx[pp.mesh.nv]);
-                        it.skinScratch.AsSpan(0, pp.mesh.nv).CopyTo(it.gpu.v.Span<Vtx>());
-                        it.lastEvalClip = it.animClip;
-                        it.lastEvalTime = it.animTime;
-                        if (!anyRefit) { g.Begin(); anyRefit = true; }
-                        it.gpu.blas = g.Soup2(it.gpu.v, pp.mesh.nv, it.gpu.ix, pp.mesh.nt, pp.mesh.nt, it.gpu.blas);
+                if (it.hidden || it.part is not { skinned: true } pp || it.asset == null) continue;
+                bool isCrowd = meshInstCounts.GetValueOrDefault(it.meshId) >= 4;
+                if (isCrowd) {
+                    string clip = it.animClip ?? "";
+                    float dur = MathF.Max(0.1f, it.asset.ClipDuration(clip));
+                    float u = it.animLoop ? (it.animTime / dur) - MathF.Floor(it.animTime / dur) : Math.Clamp(it.animTime / dur, 0f, 0.9999f);
+                    int slot = Math.Clamp((int)(u * POSE_BUCKETS), 0, POSE_BUCKETS - 1);
+                    var bk = (it.meshId, it.partIdx, clip, slot);
+                    if (!poseBuckets.TryGetValue(bk, out var bucket)) {
+                        bucket = new PoseBucket {
+                            gpu = MakeBucketGpu(pp.mesh),
+                            ready = false,
+                            meshId = it.meshId,
+                            partIdx = it.partIdx,
+                            slot = slot,
+                            clip = clip,
+                            time = (slot + 0.5f) / POSE_BUCKETS * dur,
+                            loop = it.animLoop,
+                            pbr = pp,
+                            asset = it.asset
+                        };
+                        poseBuckets[bk] = bucket;
+                        pendingBuckets.Add(bucket);
+                    }
+                    if (!ReferenceEquals(it.gpu, bucket.gpu)) {
+                        it.gpu = bucket.gpu;
+                        tlasDirty = true;
                     }
                     it.animDirty = false;
+                } else {
+                    bool needInit = it.gpu == null;
+                    if (needInit || it.animDirty || it.blendElapsed < it.blendDuration) {
+                        if (needInit) { it.gpu = UploadMeshDynamic(pp.mesh); tlasDirty = true; }
+                        float dCam = V.Distance(camPos, it.m.Translation);
+                        int stride = dCam > 28f ? 4 : dCam > 12f ? 2 : 1;
+                        if (!needInit && stride > 1 && ((frameIdx + it.groupId) % stride) != 0 && it.lastEvalTime > -900f) continue;
+                        bool blending = it.blendElapsed < it.blendDuration && it.blendFromT != null;
+                        bool samePose = !needInit && !blending && it.lastEvalClip == it.animClip && MathF.Abs(it.lastEvalTime - it.animTime) < 0.032f;
+                        if (!samePose) {
+                            var gk = (it.groupId, pp.skinIndex);
+                            if (!groupJoints.TryGetValue(gk, out var jm)) {
+                                var sk = it.asset.skins[pp.skinIndex];
+                                int nn = it.asset.nodes.Count;
+                                it.jointMats ??= new Matrix4x4[sk.joints.Length];
+                                it.localMats ??= new Matrix4x4[nn];
+                                it.worldMats ??= new Matrix4x4[nn];
+                                it.scratchT ??= new V[nn];
+                                it.scratchS ??= new V[nn];
+                                it.scratchR ??= new Q[nn];
+                                if (blending) it.blendElapsed = MathF.Min(it.blendDuration, it.blendElapsed + 1f / 60f);
+                                float alpha = blending ? Math.Clamp(it.blendElapsed / MathF.Max(0.01f, it.blendDuration), 0f, 1f) : 1f;
+                                it.asset.EvaluatePose(pp.skinIndex, it.animClip, it.animTime, it.animLoop,
+                                    it.jointMats, it.localMats, it.worldMats, it.scratchT, it.scratchR, it.scratchS,
+                                    blending ? it.blendFromT : null, blending ? it.blendFromR : null, blending ? it.blendFromS : null, alpha);
+                                jm = it.jointMats;
+                                groupJoints[gk] = jm;
+                            }
+                            it.asset.SkinInto(pp, jm, it.skinScratch ??= new Vtx[pp.mesh.nv]);
+                            it.skinScratch.AsSpan(0, pp.mesh.nv).CopyTo(it.gpu.v.Span<Vtx>());
+                            it.lastEvalClip = it.animClip;
+                            it.lastEvalTime = it.animTime;
+                            refitList.Add((it, pp));
+                            tlasDirty = true;
+                        }
+                        it.animDirty = false;
+                    }
                 }
             }
-            if (anyRefit) g.End();
+
+            if (pendingBuckets.Count > 0) {
+                Parallel.For(0, pendingBuckets.Count, bIdx => {
+                    var b = pendingBuckets[bIdx];
+                    var pp = b.pbr;
+                    var asset = b.asset;
+                    var sk = asset.skins[pp.skinIndex];
+                    int nn = asset.nodes.Count;
+                    var jm = new Matrix4x4[sk.joints.Length];
+                    var lm = new Matrix4x4[nn];
+                    var wm = new Matrix4x4[nn];
+                    var st = new V[nn];
+                    var ss = new V[nn];
+                    var sr = new Q[nn];
+                    float[] mSnap = null;
+                    lock (asset) {
+                        asset.EvaluatePose(pp.skinIndex, b.clip, b.time, b.loop, jm, lm, wm, st, sr, ss);
+                        if (pp.morphWeights != null) mSnap = (float[])pp.morphWeights.Clone();
+                    }
+                    var tmpV = new Vtx[pp.mesh.nv];
+                    asset.SkinInto(pp, jm, tmpV, parallel: false, morphOverride: mSnap);
+                    tmpV.AsSpan(0, pp.mesh.nv).CopyTo(b.gpu.v.Span<Vtx>());
+                });
+                tlasDirty = true;
+            }
 
             int need = instances.Count + (ocean != null ? 1 : 0);
             if (need > instCap) {
@@ -292,54 +389,6 @@ public static unsafe class LiveHost {
                 instB = g.Make((ulong)instCap * (ulong)sizeof(InstData), true);
                 tinstB = g.Make((ulong)instCap * 64, true);
                 g.Bind(2, instB);
-            }
-
-            var TI = (TInst*)tinstB.map;
-            var ID = (InstData*)instB.map;
-            int k = 0;
-            void PushInst(Matrix4x4 m, GMesh gm, InstData d, uint mask = 0x40u) {
-                if (gm?.blas == null) return;
-                TInst* t = TI + k;
-                t->m[0]=m.M11; t->m[1]=m.M21; t->m[2]=m.M31; t->m[3]=m.M41;
-                t->m[4]=m.M12; t->m[5]=m.M22; t->m[6]=m.M32; t->m[7]=m.M42;
-                t->m[8]=m.M13; t->m[9]=m.M23; t->m[10]=m.M33; t->m[11]=m.M43;
-                t->idMask = (uint)k | (mask << 24);
-                t->sbt = 0;
-                t->blas = gm.blas.addr;
-                ID[k++] = d;
-            }
-
-            if (ocean?.gpu?.blas != null) {
-                PushInst(Matrix4x4.Identity, ocean.gpu, new InstData {
-                    vtx = ocean.gpu.v.addr, idx = ocean.gpu.ix.addr, att = ocean.gpu.at.addr,
-                    kind = 3, tint = 1f, surface = new(0.01f, 0.05f, 0.09f, 0.02f), finish = new(0f, 0f, 0f, 9f)
-                }, 0x20u);
-            }
-
-            foreach (var it in instances.Values) {
-                if (it.hidden || it.gpu == null) continue;
-                if (it.pbr != null) {
-                    var tb = UploadTex(it.pbr.table);
-                    PushInst(it.m, it.gpu, new InstData {
-                        vtx = it.gpu.v.addr, idx = it.gpu.ix.addr, att = tb.addr,
-                        kind = 4, tint = 1f,
-                        surface = new(it.pbr.baseColor.X, it.pbr.baseColor.Y, it.pbr.baseColor.Z, it.pbr.roughness),
-                        finish = new(it.pbr.metallic, it.pbr.clearcoat, it.pbr.emission, 0f)
-                    });
-                } else {
-                    var mt = mats.GetValueOrDefault(it.matId) ?? new LiveMat();
-                    PushInst(it.m, it.gpu, new InstData {
-                        vtx = it.gpu.v.addr, idx = it.gpu.ix.addr, att = mt.texBuf?.addr ?? it.gpu.at.addr,
-                        kind = 3, tint = mt.tint, seed = mt.seed, surface = mt.surface, finish = mt.finish
-                    }, mt.water ? 0x20u : 0x40u);
-                }
-            }
-
-            if (k > 0) {
-                if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; }
-                if (tlas == null) tcap = Math.Max(k, 16);
-                g.Begin(); tlas = g.Tlas(tinstB, k, tlas); g.End();
-                g.Bind(tlas);
             }
 
             // Copy lights
@@ -368,26 +417,94 @@ public static unsafe class LiveHost {
             *(FrameData*)frameB.map = F;
             extra->prevRight.W = resetTemporal ? 1f : 0f;
 
+            // Pre-allocate BLAS structs before recording the single frame command buffer (Wait: Soup2 calls MakeAS/Make safely)
+            bool needBindTlas = false;
+            int approxCount = instances.Count + (ocean != null ? 1 : 0);
+            if (approxCount > 0 && (tlas == null || approxCount > tcap)) {
+                if (tlas != null) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; }
+                tcap = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(approxCount, 16));
+                needBindTlas = true;
+                tlasDirty = true;
+            }
+
+            // SINGLE command buffer submit for the entire frame: BLAS refits -> TLAS -> RT -> temporal -> 1-pass SVGF -> bloom -> resolve -> readStage copy!
             int G8(int v) => (v + 7) / 8;
             g.Begin();
-            g.Dispatch(trace, new Push(0, spp, 0, spp), G8(curW), G8(curH));
-            g.Barrier();
-            g.Dispatch(post, new Push(4, 0, spp, 0), G8(curW), G8(curH));
-            g.Barrier();
-            for (int it = 0; it < 2; it++) {
-                g.Dispatch(post, new Push(3, 22, spp, it), G8(curW), G8(curH));
-                g.Barrier();
+            for (int ri = 0; ri < refitList.Count; ri++) {
+                var (it, pp) = refitList[ri];
+                it.gpu.blas = g.Soup2(it.gpu.v, pp.mesh.nv, it.gpu.ix, pp.mesh.nt, pp.mesh.nt, it.gpu.blas);
             }
-            g.Dispatch(post, new Push(5, 0, spp, 2), G8(curW), G8(curH));
-            g.Barrier();
+            for (int bi = 0; bi < pendingBuckets.Count; bi++) {
+                var b = pendingBuckets[bi];
+                b.gpu.blas = g.Soup2(b.gpu.v, b.pbr.mesh.nv, b.gpu.ix, b.pbr.mesh.nt, b.pbr.mesh.nt, b.gpu.blas);
+                b.ready = true;
+            }
+            if (refitList.Count > 0 || pendingBuckets.Count > 0) g.Barrier();
+
+            var TI = (TInst*)tinstB.map;
+            var ID = (InstData*)instB.map;
+            int k = 0;
+            void PushInst(Matrix4x4 m, GMesh gm, InstData d, uint mask = 0x40u) {
+                if (gm?.blas == null) return;
+                TInst* t = TI + k;
+                t->m[0]=m.M11; t->m[1]=m.M21; t->m[2]=m.M31; t->m[3]=m.M41;
+                t->m[4]=m.M12; t->m[5]=m.M22; t->m[6]=m.M32; t->m[7]=m.M42;
+                t->m[8]=m.M13; t->m[9]=m.M23; t->m[10]=m.M33; t->m[11]=m.M43;
+                t->idMask = (uint)k | (mask << 24);
+                t->sbt = 0;
+                t->blas = gm.blas.addr;
+                ID[k++] = d;
+            }
+
+            if (ocean?.gpu?.blas != null) {
+                tlasDirty = true;
+                PushInst(Matrix4x4.Identity, ocean.gpu, new InstData {
+                    vtx = ocean.gpu.v.addr, idx = ocean.gpu.ix.addr, att = ocean.gpu.at.addr,
+                    kind = 3, tint = 1f, surface = new(0.01f, 0.05f, 0.09f, 0.02f), finish = new(0f, 0f, 0f, 9f)
+                }, 0x20u);
+            }
+
+            foreach (var it in instances.Values) {
+                if (it.hidden || it.gpu == null) continue;
+                if (it.pbr != null) {
+                    PushInst(it.m, it.gpu, new InstData {
+                        vtx = it.gpu.v.addr, idx = it.gpu.ix.addr, att = it.texBuf.addr,
+                        kind = 4, tint = 1f,
+                        surface = new(it.pbr.baseColor.X, it.pbr.baseColor.Y, it.pbr.baseColor.Z, it.pbr.roughness),
+                        finish = new(it.pbr.metallic, it.pbr.clearcoat, it.pbr.emission, 0f)
+                    });
+                } else {
+                    var mt = mats.GetValueOrDefault(it.matId) ?? new LiveMat();
+                    PushInst(it.m, it.gpu, new InstData {
+                        vtx = it.gpu.v.addr, idx = it.gpu.ix.addr, att = mt.texBuf?.addr ?? it.gpu.at.addr,
+                        kind = 3, tint = mt.tint, seed = mt.seed, surface = mt.surface, finish = mt.finish
+                    }, mt.water ? 0x20u : 0x40u);
+                }
+            }
+
+            if (k > 0 && tlasDirty) {
+                tlas = g.Tlas(tinstB, k, tlas);
+                tlasDirty = false;
+                if (needBindTlas) g.Bind(tlas);
+            }
+
+            g.Dispatch(trace, new Push(0, spp, 0, spp), G8(curW), G8(curH));
+            g.ComputeBarrier();
+            g.Dispatch(post, new Push(4, 0, spp, 0), G8(curW), G8(curH));
+            g.ComputeBarrier();
+            g.Dispatch(post, new Push(3, 22, spp, 1), G8(curW), G8(curH));
+            g.ComputeBarrier();
             int lv = 1;
             while ((Math.Min(curW, curH) >> (lv + 1)) > 16 && lv < 5) lv++;
-            for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(curW >> i) + 1, G8(curH >> i) + 1); g.Barrier(); }
-            for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(curW >> i) + 1, G8(curH >> i) + 1); g.Barrier(); }
+            for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(curW >> i) + 1, G8(curH >> i) + 1); g.ComputeBarrier(); }
+            for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(curW >> i) + 1, G8(curH >> i) + 1); g.ComputeBarrier(); }
             g.Dispatch(post, new Push(2, 0, spp, 0), G8(curW), G8(curH));
+            g.Barrier();
+            g.Copy(outp, readStage, (ulong)bgra.Length);
             g.End();
 
-            g.Read<byte>(outp, bgra);
+            bool needBgra = win != null || captures.ContainsKey(frameIdx) || hudCmds.Count > 0;
+            if (needBgra) new Span<byte>(readStage.map, bgra.Length).CopyTo(bgra);
 
             // Save camera for next frame's temporal reprojection (preserve prevUp.W = hasHdriSky!)
             extra->prevCam = new Vector4(camPos, F.lens);
@@ -462,6 +579,11 @@ public static unsafe class LiveHost {
                             } else ep->prevUp.W = 0f;
                             break;
                         case "ocean":
+                            if (cmd[2].GetSingle() < 0f) {
+                                ocean = null;
+                                ep->ocean = new Vector4(-9999f, -1f, 0f, simTime);
+                                break;
+                            }
                             ocean ??= new LiveOcean(128, 128, 620f);
                             ocean.levelY = cmd[1].GetSingle();
                             ocean.waveH = cmd[2].GetSingle();
@@ -490,7 +612,10 @@ public static unsafe class LiveHost {
                             var asset = GltfAsset.Load(p, tall);
                             assets[mid] = asset;
                             meshes[mid] = asset.parts;
-                            foreach (var pr in asset.parts) if (!pr.skinned) UploadMesh(pr.mesh);
+                            foreach (var pr in asset.parts) {
+                                if (!pr.skinned) UploadMesh(pr.mesh);
+                                if (pr.table != null) UploadTex(pr.table);
+                            }
                             break;
                         }
                         case "mesh_preset": {
@@ -506,7 +631,7 @@ public static unsafe class LiveHost {
                             string hex = cmd[2].GetString() ?? "ffffff";
                             float rough = cmd[3].GetSingle(), metal = cmd[4].GetSingle(), coat = cmd[5].GetSingle(), em = cmd[6].GetSingle();
                             string preset = cmd[7].GetString() ?? "";
-                            float code = preset switch { "wool" => 1f, "skin" => 2f, "steel" => 3f, "leather" => 4f, "water" => 9f, "wood" => 7f, "plaster" => 11f, "basalt" => 12f, "glass" => 13f, _ => 0f };
+                            float code = preset switch { "wool" => 1f, "skin" => 2f, "steel" => 3f, "leather" => 4f, "water" => 9f, "wood" => 7f, "plaster" => 11f, "basalt" => 12f, "glass" => 13f, "wet_asphalt" => 16f, _ => 0f };
                             mats[matId] = new LiveMat {
                                 surface = ParseColor(hex, Math.Clamp(rough, 0.03f, 1f)),
                                 finish = new Vector4(metal, coat, em, code),
@@ -520,33 +645,58 @@ public static unsafe class LiveHost {
                                                cmd[7].GetSingle(), cmd[8].GetSingle(), cmd[9].GetSingle(),
                                                cmd[10].GetSingle(), cmd[11].GetSingle(), cmd[12].GetSingle());
                             if (!meshes.TryGetValue(mid, out var parts)) break;
+                            if (byGroup.TryGetValue(id, out var oldList) && oldList.Count > 0) {
+                                int oldMid = oldList[0].meshId;
+                                meshInstCounts[oldMid] = Math.Max(0, meshInstCounts.GetValueOrDefault(oldMid) - 1);
+                                for (int oi = 0; oi < oldList.Count; oi++) instances.Remove(oldList[oi].id);
+                                oldList.Clear();
+                            } else {
+                                byGroup[id] = oldList = new List<LiveInst>(parts.Count);
+                            }
+                            meshInstCounts[mid] = meshInstCounts.GetValueOrDefault(mid) + 1;
                             assets.TryGetValue(mid, out var ass);
                             for (int p = 0; p < parts.Count; p++) {
                                 var pr = parts[p];
                                 int key = p == 0 ? id : id * 1000 + p;
-                                instances[key] = new LiveInst {
-                                    id = key, groupId = id, meshId = mid, matId = matId,
+                                var li = new LiveInst {
+                                    id = key, groupId = id, meshId = mid, matId = matId, partIdx = p,
                                     asset = ass,
-                                    gpu = pr.skinned ? UploadMeshDynamic(pr.mesh) : UploadMesh(pr.mesh),
+                                    part = pr,
+                                    gpu = pr.skinned ? null : UploadMesh(pr.mesh),
                                     pbr = pr.table != null ? pr : null,
+                                    texBuf = pr.table != null ? UploadTex(pr.table) : null,
                                     m = mat4,
                                     animDirty = pr.skinned
                                 };
+                                instances[key] = li;
+                                oldList.Add(li);
                             }
+                            tlasDirty = true;
                             break;
                         }
                         case "anim": {
                             int id = cmd[1].GetInt32();
+                            if (!byGroup.TryGetValue(id, out var gl)) break;
                             string clip = cmd[2].GetString() ?? "";
                             float at = cmd[3].GetSingle();
                             bool loop = cmd[4].GetInt32() != 0;
-                            foreach (var it in instances.Values) {
-                                if (it.groupId == id) {
-                                    it.animClip = clip;
-                                    it.animTime = at;
-                                    it.animLoop = loop;
-                                    it.animDirty = true;
+                            for (int gi = 0; gi < gl.Count; gi++) {
+                                var it = gl[gi];
+                                // Trigger smooth 0.18s TRS crossfade when switching clips (hero path)
+                                if (!string.IsNullOrEmpty(it.animClip) && !string.Equals(it.animClip, clip, StringComparison.OrdinalIgnoreCase) && it.scratchT != null) {
+                                    int nn = it.scratchT.Length;
+                                    it.blendFromT ??= new V[nn];
+                                    it.blendFromS ??= new V[nn];
+                                    it.blendFromR ??= new Q[nn];
+                                    Array.Copy(it.scratchT, it.blendFromT, nn);
+                                    Array.Copy(it.scratchS, it.blendFromS, nn);
+                                    Array.Copy(it.scratchR, it.blendFromR, nn);
+                                    it.blendElapsed = 0f;
                                 }
+                                it.animClip = clip;
+                                it.animTime = at;
+                                it.animLoop = loop;
+                                it.animDirty = true;
                             }
                             break;
                         }
@@ -571,16 +721,20 @@ public static unsafe class LiveHost {
                         }
                         case "move": {
                             int id = cmd[1].GetInt32();
+                            if (!byGroup.TryGetValue(id, out var gl)) break;
                             var m4 = Compose(cmd[2].GetSingle(), cmd[3].GetSingle(), cmd[4].GetSingle(),
                                              cmd[5].GetSingle(), cmd[6].GetSingle(), cmd[7].GetSingle(),
                                              cmd[8].GetSingle(), cmd[9].GetSingle(), cmd[10].GetSingle());
-                            foreach (var it in instances.Values) if (it.groupId == id) it.m = m4;
+                            for (int gi = 0; gi < gl.Count; gi++) gl[gi].m = m4;
+                            tlasDirty = true;
                             break;
                         }
                         case "hide": {
                             int id = cmd[1].GetInt32();
+                            if (!byGroup.TryGetValue(id, out var gl)) break;
                             bool h = cmd[2].GetInt32() != 0;
-                            foreach (var it in instances.Values) if (it.groupId == id) it.hidden = h;
+                            for (int gi = 0; gi < gl.Count; gi++) gl[gi].hidden = h;
+                            tlasDirty = true;
                             break;
                         }
                         case "cam":
@@ -590,6 +744,48 @@ public static unsafe class LiveHost {
                             camAp = MathF.Max(0f, cmd[8].GetSingle());
                             camFocus = cmd[9].GetSingle();
                             break;
+                        case "cam_lens":
+                            ep->lensOpt.X = Math.Clamp(cmd[1].GetSingle(), 0f, 0.8f);
+                            ep->lensOpt.Y = Math.Clamp(cmd[2].GetSingle(), 0f, 1.5f);
+                            ep->lensOpt.Z = Math.Clamp(cmd[3].GetSingle(), 0f, 0.03f);
+                            F.grain = Math.Clamp(cmd[4].GetSingle(), 0f, 1f);
+                            break;
+                        case "wireframe":
+                            ep->lensOpt.W = cmd[1].GetInt32() != 0 ? 1f : 0f;
+                            break;
+                        case "cam_collide": {
+                            // Zero-clip spring-arm camera pull-in against world-space instance AABBs
+                            V pv = new(cmd[1].GetSingle(), cmd[2].GetSingle(), cmd[3].GetSingle());
+                            V ex = new(cmd[4].GetSingle(), cmd[5].GetSingle(), cmd[6].GetSingle());
+                            float margin = MathF.Max(0.05f, cmd[7].GetSingle());
+                            V dir = ex - pv;
+                            float maxT = dir.Length();
+                            if (maxT > 1e-4f) {
+                                dir /= maxT;
+                                V inv = new(MathF.Abs(dir.X) > 1e-6f ? 1f / dir.X : 1e30f, MathF.Abs(dir.Y) > 1e-6f ? 1f / dir.Y : 1e30f, MathF.Abs(dir.Z) > 1e-6f ? 1f / dir.Z : 1e30f);
+                                float best = maxT;
+                                foreach (var it in instances.Values) {
+                                    if (it.hidden || it.pbr == null || it.pbr.skinned) continue;
+                                    var loL = it.pbr.mesh.lo; var hiL = it.pbr.mesh.hi;
+                                    var cM = it.m;
+                                    V bMin = new(float.MaxValue), bMax = new(float.MinValue);
+                                    for (int ci = 0; ci < 8; ci++) {
+                                        var cr = V.Transform(new((ci&1)==0?loL.X:hiL.X,(ci&2)==0?loL.Y:hiL.Y,(ci&4)==0?loL.Z:hiL.Z), cM);
+                                        bMin = V.Min(bMin, cr); bMax = V.Max(bMax, cr);
+                                    }
+                                    float t1 = (bMin.X - pv.X) * inv.X, t2 = (bMax.X - pv.X) * inv.X;
+                                    float t3 = (bMin.Y - pv.Y) * inv.Y, t4 = (bMax.Y - pv.Y) * inv.Y;
+                                    float t5 = (bMin.Z - pv.Z) * inv.Z, t6 = (bMax.Z - pv.Z) * inv.Z;
+                                    float tmin = MathF.Max(MathF.Max(MathF.Min(t1, t2), MathF.Min(t3, t4)), MathF.Min(t5, t6));
+                                    float tmax = MathF.Min(MathF.Min(MathF.Max(t1, t2), MathF.Max(t3, t4)), MathF.Max(t5, t6));
+                                    if (tmax >= 0f && tmin <= tmax && tmin > 0.05f && tmin < best) best = tmin;
+                                }
+                                float finalT = best < maxT ? MathF.Max(0.15f, best - margin) : maxT;
+                                camPos = pv + dir * finalT;
+                                camLook = pv;
+                            }
+                            break;
+                        }
                         case "light": {
                             int slot = cmd[1].GetInt32();
                             V lp = new(cmd[2].GetSingle(), cmd[3].GetSingle(), cmd[4].GetSingle());
@@ -632,32 +828,32 @@ public static unsafe class LiveHost {
                 win?.PumpEvents(simTime);
                 if (ocean != null) ocean.UpdateWithGpu(g, simTime, new V(camPos.X, 0f, camPos.Z));
                 RenderFrame();
-                // Send compact input + telemetry reply back to tools/play.js
-                var keys = new List<int>();
-                var pressed = new List<int>();
-                var md = new List<int>();
-                var mp = new List<int>();
-                if (win != null) {
+                // Send compact input + telemetry reply back to tools/play.js (zero-alloc fast path headless)
+                bool isClosed = win?.Closed ?? (benchFrames > 0 && frameIdx >= benchFrames);
+                if (win == null) {
+                    stdout.WriteLine($"{{\"closed\":{(isClosed ? "true" : "false")},\"frame\":{frameIdx},\"fps\":{MathF.Round(lastFps, 1)},\"ms\":{Math.Round(frameTimes[^1], 2)},\"keys\":[],\"pressed\":[],\"mdx\":0,\"mdy\":0,\"mx\":0,\"my\":0,\"md\":[],\"mp\":[],\"pads\":[]}}");
+                } else {
+                    keysOut.Clear(); pressedOut.Clear(); mdOut.Clear(); mpOut.Clear();
                     for (int k = 0; k < 256; k++) {
-                        if (win.KeyDown[k]) keys.Add(k);
-                        if (win.KeyPressed[k]) pressed.Add(k);
+                        if (win.KeyDown[k]) keysOut.Add(k);
+                        if (win.KeyPressed[k]) pressedOut.Add(k);
                     }
                     for (int b = 0; b < 3; b++) {
-                        if (win.MouseDown[b]) md.Add(b);
-                        if (win.MousePressed[b]) mp.Add(b);
+                        if (win.MouseDown[b]) mdOut.Add(b);
+                        if (win.MousePressed[b]) mpOut.Add(b);
                     }
+                    var pads = win.Pads.Select((p, i) => new { i, c = p.Connected, a = p.Axes, b = p.Buttons, pr = p.Pressed }).Where(p => p.c).ToArray();
+                    stdout.WriteLine(JsonSerializer.Serialize(new {
+                        closed = isClosed,
+                        frame = frameIdx,
+                        fps = MathF.Round(lastFps, 1),
+                        ms = Math.Round(frameTimes[^1], 2),
+                        keys = keysOut, pressed = pressedOut,
+                        mdx = win.MouseDX, mdy = win.MouseDY,
+                        mx = win.MouseX, my = win.MouseY,
+                        md = mdOut, mp = mpOut, pads
+                    }));
                 }
-                var pads = win == null ? [] : win.Pads.Select((p, i) => new { i, c = p.Connected, a = p.Axes, b = p.Buttons, pr = p.Pressed }).Where(p => p.c).ToArray();
-                stdout.WriteLine(JsonSerializer.Serialize(new {
-                    closed = win?.Closed ?? (benchFrames > 0 && frameIdx >= benchFrames),
-                    frame = frameIdx,
-                    fps = MathF.Round(lastFps, 1),
-                    ms = Math.Round(frameTimes[^1], 2),
-                    keys, pressed,
-                    mdx = win?.MouseDX ?? 0f, mdy = win?.MouseDY ?? 0f,
-                    mx = win?.MouseX ?? 0f, my = win?.MouseY ?? 0f,
-                    md, mp, pads
-                }));
                 if (benchFrames > 0 && frameIdx >= benchFrames) break;
             }
         }

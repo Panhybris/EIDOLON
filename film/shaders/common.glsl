@@ -33,13 +33,14 @@ struct LiveExtra {
   vec4 sunCol;        // rgb = linear sun tint, w = fogDensity
   vec4 ocean;         // x = levelY, y = waveH, z = foam, w = time
   vec4 wakes[4];      // xy = world xz, z = yaw rad, w = speed (packed beam in extra)
-  vec4 wakeMeta[4];   // x = beam width, y = size class (0=small,1=large), z = length, w = active
+  vec4 wakeMeta[4];   // x = beam width, y = type (0=skiff,1=ship), z = length, w = active
   vec4 spots[4];      // xyz = origin, w = range
   vec4 spotDirs[4];   // xyz = normalized dir, w = cosHalfAngle
   vec4 spotCols[4];   // rgb = color, w = intensity
   vec4 partPos[64];   // xyz = world pos, w = radius
-  vec4 partCol[64];   // rgb = linear color/emission, w = signed alpha (<0 = additive fire/spark/flash)
+  vec4 partCol[64];   // rgb = linear color/emission, w = signed alpha (<0 = additive fire/spark/muzzle)
   ivec4 partMeta;     // x = activeCount, y = enableGI (1=on), z = spare, w = spare
+  vec4 lensOpt;       // x = fisheye, y = vignetteBoost, z = chroma, w = wireframeOn
 };
 layout(scalar, binding=14) buffer B14 { vec4 prevAcc[]; };
 layout(scalar, binding=15) readonly buffer B15 { LiveExtra L; };

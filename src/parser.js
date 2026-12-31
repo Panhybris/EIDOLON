@@ -214,7 +214,8 @@ function parse(src, lib, file, base = 0) {
       }
       return N('id', t, { n: t.v });
     }
-    fail(`Expected a value, but found ${desc(t)}`, t);
+    const extraHint = t.v === '&' ? "Use 'and' instead of '&&'" : t.v === '|' ? "Use 'or' instead of '||'" : undefined;
+    fail(`Expected a value, but found ${desc(t)}`, t, extraHint);
   }
   function spawn(t) {
     const kt = peek(), kind = ident('what to spawn'); let at = null, atTok = null, w = null;
@@ -404,7 +405,8 @@ function parse(src, lib, file, base = 0) {
         if (e === 'hit') { let kind = null, as = 'other', kt = peek(); if (peek().t === 'id' && !is('as')) kind = ident(); if (eat('as')) as = ident(); return N('on', t, { ev: 'hit', kind, kt, as, b: block() }); }
         if (e === 'press' || e === 'release') { const keys = [ident('a key name')]; while (eat(',') || eat('or')) keys.push(ident('a key name')); return N('on', t, { ev: e, keys, b: block() }); }
         if (['start', 'click', 'destroy', 'break'].includes(e)) return N('on', t, { ev: e, b: block() });
-        fail(`There is no event called "${e}"`, t, 'Events: start, hit, press, release, click, destroy, break');
+        const evHint = e === 'update' ? "Use 'always { ... }' for per-frame loops" : 'Events: start, hit, press, release, click, destroy, break';
+        fail(`There is no event called "${e}"`, t, evHint);
       }
     }
     if (t.v === 'at' && peek(1).t === 'num') { next(); const d = time(add()); return N('at', t, { d, b: block() }); }

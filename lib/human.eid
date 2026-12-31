@@ -1,0 +1,632 @@
+// EIDOLON Biological Human Generation & Autonomous Biomechanical Animation Library (Phases 1 & 2).
+// Grounded in de Leva (1996, PMID 8872282), Du Bois (1916) BSA, ANSUR II, Hill (1938) / Thelen (2003) muscle mechanics,
+// Hof (2008, PMID 18045721) extrapolated center of mass (XcoM), and Sekiya & Nagasaki (1998, PMID 9574913) walk ratio.
+// Opt-in via E.ONCALL (`human_`); zero overhead when unused.
+
+const HUMAN_MAX = 32
+const HUMAN_SEGS = 13 // 0 pelvis, 1 trunk, 2 head, 3/6 thigh, 4/7 shank, 5/8 foot, 9/11 upperArm, 10/12 forearm+hand
+
+array hm_used: int[HUMAN_MAX]
+array hm_stature: num[HUMAN_MAX]
+array hm_mass: num[HUMAN_MAX]
+array hm_fat: num[HUMAN_MAX]
+array hm_muscle: num[HUMAN_MAX]
+array hm_age: num[HUMAN_MAX]
+array hm_sex: num[HUMAN_MAX]     // 0 = male ref, 1 = female ref (interpolated continuously)
+array hm_seed: int[HUMAN_MAX]
+array hm_bsa: num[HUMAN_MAX]
+array hm_asym: num[HUMAN_MAX]    // deterministic bounded natural asymmetry (-0.015..+0.015)
+
+// Per-segment anthropometric & inertial properties (de Leva 1996 correlated scaling)
+array hm_seg_m: num[HUMAN_MAX * HUMAN_SEGS]
+array hm_seg_l: num[HUMAN_MAX * HUMAN_SEGS]
+array hm_seg_i: num[HUMAN_MAX * HUMAN_SEGS]
+
+// Physiological involuntary state (breathing, postural sway, spontaneous blinking)
+array hm_time: num[HUMAN_MAX]
+array hm_breath_val: num[HUMAN_MAX]
+array hm_sway_x_val: num[HUMAN_MAX]
+array hm_sway_z_val: num[HUMAN_MAX]
+array hm_blink_t: num[HUMAN_MAX]
+array hm_blink_next: num[HUMAN_MAX]
+array hm_blink_val: num[HUMAN_MAX]
+
+// Phase 3: 3-compartment muscle fatigue state (Frey-Law et al. 2012, Xia & Frey-Law 2008)
+array hm_fat_active: num[HUMAN_MAX]
+array hm_fat_fatigued: num[HUMAN_MAX]
+array hm_fat_resting: num[HUMAN_MAX]
+
+// Phase 4: Viscoelastic soft-tissue secondary dynamics (Neo-Hookean + Kelvin-Voigt + 1-term Prony)
+array hm_st_disp: num[HUMAN_MAX]
+array hm_st_vel: num[HUMAN_MAX]
+array hm_st_prony: num[HUMAN_MAX]
+
+// Phase 5: Ocular gaze state, discrete Cosserat hair tip & textile cloth shell dynamics
+array hm_eye_yaw: num[HUMAN_MAX]
+array hm_eye_pitch: num[HUMAN_MAX]
+array hm_hair_x: num[HUMAN_MAX]
+array hm_hair_vx: num[HUMAN_MAX]
+array hm_cloth_x: num[HUMAN_MAX]
+array hm_cloth_vx: num[HUMAN_MAX]
+
+let hm_next_id: int = 0
+
+fn hm_hash01(s: int) -> num {
+  let x = (s * 1103515245 + 12345) % 2147483647
+  if x < 0 { x = -x }
+  return x / 2147483647.0
+}
+
+// Create a correlated parametric human with exact mass conservation (segment masses sum strictly to mass_kg).
+fn human_create(stature: num, mass_kg: num, body_fat: num, muscularity: num, age: num, sex: num, seed: int) -> int {
+  let id = hm_next_id
+  if id >= HUMAN_MAX { return HUMAN_MAX - 1 }
+  hm_next_id += 1
+  let H = max(0.5, stature)
+  let M = max(5.0, mass_kg)
+  let F = clamp(body_fat, 0.04, 0.55)
+  let mu = clamp(muscularity, 0.0, 1.0)
+  let sx = clamp(sex, 0.0, 1.0)
+  let a = max(5.0, age)
+
+  hm_used[id] = 1
+  hm_stature[id] = H
+  hm_mass[id] = M
+  hm_fat[id] = F
+  hm_muscle[id] = mu
+  hm_age[id] = a
+  hm_sex[id] = sx
+  hm_seed[id] = seed
+  // Du Bois & Du Bois (1916) body surface area (m^2): 0.007184 * W^0.425 * H_cm^0.725
+  hm_bsa[id] = 0.007184 * (M ^ 0.425) * ((H * 100.0) ^ 0.725)
+  hm_asym[id] = (hm_hash01(seed * 31 + 7) - 0.5) * 0.024
+
+  // Correlated segment mass fractions (de Leva 1996, male/female interpolated)
+  let mf_pelvis = mix(0.1117, 0.1247, sx) + (F - 0.18) * 0.05
+  let mf_trunk  = mix(0.3229, 0.3000, sx) + (mu - 0.5) * 0.03
+  let mf_head   = mix(0.0694, 0.0668, sx)
+  let mf_thigh  = mix(0.1416, 0.1478, sx) + (F - 0.18) * 0.02 + (mu - 0.5) * 0.015
+  let mf_shank  = mix(0.0433, 0.0481, sx)
+  let mf_foot   = mix(0.0137, 0.0129, sx)
+  let mf_uarm   = mix(0.0271, 0.0255, sx) + (mu - 0.5) * 0.008
+  let mf_farm   = mix(0.0223, 0.0194, sx)
+
+  let msum = mf_pelvis + mf_trunk + mf_head + 2.0 * (mf_thigh + mf_shank + mf_foot + mf_uarm + mf_farm)
+  let norm_m = M / max(0.0001, msum)
+  let b = id * HUMAN_SEGS
+  let asym = hm_asym[id]
+
+  // Assign masses (normalized strictly so sum == M)
+  hm_seg_m[b + 0] = mf_pelvis * norm_m
+  hm_seg_m[b + 1] = mf_trunk * norm_m
+  hm_seg_m[b + 2] = mf_head * norm_m
+  hm_seg_m[b + 3] = mf_thigh * norm_m
+  hm_seg_m[b + 4] = mf_shank * norm_m
+  hm_seg_m[b + 5] = mf_foot * norm_m
+  hm_seg_m[b + 6] = mf_thigh * norm_m
+  hm_seg_m[b + 7] = mf_shank * norm_m
+  hm_seg_m[b + 8] = mf_foot * norm_m
+  hm_seg_m[b + 9] = mf_uarm * norm_m
+  hm_seg_m[b + 10] = mf_farm * norm_m
+  hm_seg_m[b + 11] = mf_uarm * norm_m
+  hm_seg_m[b + 12] = mf_farm * norm_m
+
+  // Segment lengths (proportional to stature, with bounded natural L/R asymmetry)
+  hm_seg_l[b + 0] = 0.115 * H
+  hm_seg_l[b + 1] = 0.200 * H
+  hm_seg_l[b + 2] = 0.150 * H
+  hm_seg_l[b + 3] = 0.245 * H * (1.0 + asym * 0.15)
+  hm_seg_l[b + 4] = 0.246 * H * (1.0 - asym * 0.12)
+  hm_seg_l[b + 5] = 0.152 * H
+  hm_seg_l[b + 6] = 0.245 * H * (1.0 - asym * 0.15)
+  hm_seg_l[b + 7] = 0.246 * H * (1.0 + asym * 0.12)
+  hm_seg_l[b + 8] = 0.152 * H
+  hm_seg_l[b + 9] = 0.186 * H * (1.0 + asym * 0.18)
+  hm_seg_l[b + 10] = 0.200 * H * (1.0 - asym * 0.12)
+  hm_seg_l[b + 11] = 0.186 * H * (1.0 - asym * 0.18)
+  hm_seg_l[b + 12] = 0.200 * H * (1.0 + asym * 0.12)
+
+  // Radii of gyration (de Leva 1996 sagittal plane) -> principal moment I = m * (k * L)^2
+  let k0 = 0.330
+  let k1 = 0.320
+  let k2 = 0.350
+  let kt = mix(0.329, 0.369, sx)
+  let ks = mix(0.255, 0.271, sx)
+  let kf = mix(0.257, 0.299, sx)
+  let ku = mix(0.285, 0.278, sx)
+  let kr = mix(0.276, 0.261, sx)
+
+  hm_seg_i[b + 0] = hm_seg_m[b + 0] * (k0 * hm_seg_l[b + 0]) ^ 2
+  hm_seg_i[b + 1] = hm_seg_m[b + 1] * (k1 * hm_seg_l[b + 1]) ^ 2
+  hm_seg_i[b + 2] = hm_seg_m[b + 2] * (k2 * hm_seg_l[b + 2]) ^ 2
+  hm_seg_i[b + 3] = hm_seg_m[b + 3] * (kt * hm_seg_l[b + 3]) ^ 2
+  hm_seg_i[b + 4] = hm_seg_m[b + 4] * (ks * hm_seg_l[b + 4]) ^ 2
+  hm_seg_i[b + 5] = hm_seg_m[b + 5] * (kf * hm_seg_l[b + 5]) ^ 2
+  hm_seg_i[b + 6] = hm_seg_m[b + 6] * (kt * hm_seg_l[b + 6]) ^ 2
+  hm_seg_i[b + 7] = hm_seg_m[b + 7] * (ks * hm_seg_l[b + 7]) ^ 2
+  hm_seg_i[b + 8] = hm_seg_m[b + 8] * (kf * hm_seg_l[b + 8]) ^ 2
+  hm_seg_i[b + 9] = hm_seg_m[b + 9] * (ku * hm_seg_l[b + 9]) ^ 2
+  hm_seg_i[b + 10] = hm_seg_m[b + 10] * (kr * hm_seg_l[b + 10]) ^ 2
+  hm_seg_i[b + 11] = hm_seg_m[b + 11] * (ku * hm_seg_l[b + 11]) ^ 2
+  hm_seg_i[b + 12] = hm_seg_m[b + 12] * (kr * hm_seg_l[b + 12]) ^ 2
+
+  hm_time[id] = 0.0
+  hm_breath_val[id] = 0.0
+  hm_sway_x_val[id] = 0.0
+  hm_sway_z_val[id] = 0.0
+  hm_blink_t[id] = 0.0
+  hm_blink_next[id] = 2.2 + hm_hash01(seed * 17 + 3) * 3.0
+  hm_blink_val[id] = 0.0
+  hm_fat_active[id] = 0.0
+  hm_fat_fatigued[id] = 0.0
+  hm_fat_resting[id] = 1.0
+  hm_st_disp[id] = 0.0
+  hm_st_vel[id] = 0.0
+  hm_st_prony[id] = 0.0
+  hm_eye_yaw[id] = 0.0
+  hm_eye_pitch[id] = 0.0
+  hm_hair_x[id] = 0.0
+  hm_hair_vx[id] = 0.0
+  hm_cloth_x[id] = 0.0
+  hm_cloth_vx[id] = 0.0
+  return id
+}
+
+fn human_bsa(id: int) -> num { return hm_bsa[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_asym(id: int) -> num { return hm_asym[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_seg_mass(id: int, seg: int) -> num { return hm_seg_m[clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
+fn human_seg_len(id: int, seg: int) -> num { return hm_seg_l[clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
+fn human_seg_inertia(id: int, seg: int) -> num { return hm_seg_i[clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
+
+fn human_total_mass(id: int) -> num {
+  let b = clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS
+  let tot = 0.0
+  for i in 0..HUMAN_SEGS { tot += hm_seg_m[b + i] }
+  return tot
+}
+
+// =========================================================== Hill-Type Musculotendon & Joint Limits
+// Active Gaussian force-length (peaks at 1.0 when norm_len == 1.0), Hill force-velocity (shortening < 0),
+// and passive parallel elastic element (Thelen 2003).
+fn human_hill_force(act: num, norm_len: num, norm_vel: num, f_max: num) -> num {
+  let a = clamp(act, 0.0, 1.0)
+  // Active force-length curve: exp(-(l - 1)^2 / 0.45)
+  let dl = norm_len - 1.0
+  let fl = exp(-(dl * dl) / 0.45)
+  // Force-velocity curve: shortening (norm_vel < 0) drops toward 0; lengthening (eccentric > 0) rises to ~1.4
+  let fv = 1.0
+  if norm_vel < 0.0 {
+    let v = clamp(norm_vel, -1.0, 0.0)
+    fv = (1.0 + v) / (1.0 - 4.0 * v)
+  } else {
+    let v = clamp(norm_vel, 0.0, 1.0)
+    fv = 1.0 + 0.4 * (v / (0.25 + v))
+  }
+  // Passive parallel elastic element engages beyond optimal fiber length (norm_len > 1.0)
+  let fp = 0.0
+  if norm_len > 1.0 {
+    let e = min(0.8, norm_len - 1.0)
+    fp = (exp(4.0 * e / 0.6) - 1.0) / (exp(4.0) - 1.0)
+  }
+  return max(0.0, f_max * (a * fl * fv + fp))
+}
+
+// Passive articular limit torque (restores angle inside anatomical ROM [lo, hi] with viscous damping).
+fn human_joint_torque(angle: num, ang_vel: num, lo: num, hi: num, k_passive: num, c_damp: num) -> num {
+  let tau = -c_damp * ang_vel
+  if angle < lo {
+    tau += k_passive * (lo - angle)
+  } else if angle > hi {
+    tau -= k_passive * (angle - hi)
+  }
+  return tau
+}
+
+// =========================================================== Contact-Aware 2-Bone Analytic IK & Inertialization
+// Exact law-of-cosines 2-bone IK preserving bone lengths strictly (0.000 mm stretch).
+// Returns distal hinge angle (radians in [0, PI], knee/elbow bend).
+fn human_ik_2bone(l1: num, l2: num, tx: num, ty: num) -> num {
+  let d = sqrt(tx * tx + ty * ty)
+  let dmin = abs(l1 - l2) + 0.0001
+  let dmax = l1 + l2 - 0.0001
+  let dc = clamp(d, dmin, dmax)
+  let c = clamp((dc * dc - l1 * l1 - l2 * l2) / max(0.000001, 2.0 * l1 * l2), -1.0, 1.0)
+  return atan2(sqrt(max(0.0, 1.0 - c * c)), c)
+}
+
+// Returns proximal hip/shoulder angle matching target (tx, ty) given distal bend angle from human_ik_2bone.
+fn human_ik_hip(l1: num, l2: num, tx: num, ty: num, bend_ang: num) -> num {
+  let base = atan2(ty, tx)
+  let off = atan2(l2 * sin(bend_ang), l1 + l2 * cos(bend_ang))
+  return base - off
+}
+
+// Critically-damped spring inertialization step (exact position + exact velocity: exact halflife, zero overshoot).
+// For critically-damped (1 + y*t)*exp(-y*t) = 0.5 => y*t = 1.67834699.
+fn human_inertialize_step(x: num, v: num, target_x: num, halflife: num, dt: num) -> num {
+  let y = 1.67834699 / max(0.005, halflife)
+  let d = x - target_x
+  let e = exp(-y * dt)
+  return target_x + (d + (v + y * d) * dt) * e
+}
+fn human_inertialize_vel(x: num, v: num, target_x: num, halflife: num, dt: num) -> num {
+  let y = 1.67834699 / max(0.005, halflife)
+  let d = x - target_x
+  let e = exp(-y * dt)
+  return (v - y * (v + y * d) * dt) * e
+}
+
+// =========================================================== Balance (Hof XcoM), 8-Phase Gait & Micro-Life
+// Extrapolated Center of Mass / Capture Point (Hof 2008, Human Movement Science 27:112).
+fn human_xcom(com_x: num, com_vx: num, leg_len: num, g: num) -> num {
+  let omega0 = sqrt(max(0.01, g) / max(0.1, leg_len))
+  return com_x + com_vx / omega0
+}
+
+// Signed Margin of Stability (positive = balanced inside Base of Support [bos_min, bos_max]).
+fn human_stability_margin(xcom: num, bos_min: num, bos_max: num) -> num {
+  return min(xcom - bos_min, bos_max - xcom)
+}
+
+// Standard 8-phase clinical gait classifier (cycle_u in [0, 1)):
+// 0=InitialContact, 1=LoadingResponse, 2=Midstance, 3=TerminalStance, 4=Preswing, 5=InitialSwing, 6=Midswing, 7=TerminalSwing
+fn human_gait_phase(cycle_u: num) -> int {
+  let u = cycle_u - floor(cycle_u)
+  if u < 0.02 { return 0 }
+  if u < 0.12 { return 1 }
+  if u < 0.31 { return 2 }
+  if u < 0.50 { return 3 }
+  if u < 0.62 { return 4 }
+  if u < 0.75 { return 5 }
+  if u < 0.87 { return 6 }
+  return 7
+}
+
+// Sekiya & Nagasaki (1998) invariant walk ratio: step_length / step_rate ~= 0.0065 m/(step/min) scaled by stature.
+fn human_walk_cadence(speed: num, stature: num) -> num {
+  let ratio = 0.0065 * (max(0.5, stature) / 1.75)
+  let spd = max(0.0, speed)
+  if spd < 0.05 { return 0.0 }
+  return sqrt(spd * 60.0 / ratio) // steps per minute
+}
+
+// Advance non-frozen physiological state: thoracic/abdominal breathing, non-periodic sway, stochastic blinks.
+fn human_physio_step(id: int, dt: num, exertion: num) {
+  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let ex = clamp(exertion, 0.0, 1.0)
+  hm_time[i] += max(0.0, dt)
+  let t = hm_time[i]
+  let ph = hm_seed[i] * 1.13
+  // Breathing rate rises smoothly from ~14 breaths/min at rest to ~36 breaths/min under exertion
+  let rate_hz = mix(0.23, 0.60, ex)
+  let amp = mix(0.35, 1.0, ex)
+  hm_breath_val[i] = amp * (0.5 + 0.5 * sin(t * rate_hz * 6.2831853 + ph))
+  // Non-periodic postural sway (incommensurate frequencies: quiet standing never looks frozen)
+  hm_sway_x_val[i] = 0.0085 * sin(t * 0.31 + ph) + 0.0045 * sin(t * 0.79 + ph * 1.7) + 0.0012 * sin(t * 2.13)
+  hm_sway_z_val[i] = 0.0065 * sin(t * 0.43 + ph * 0.7) + 0.0038 * sin(t * 1.07 + ph * 2.1)
+  // Spontaneous blinking (~15 blinks/min rest, faster with exertion, ~180 ms duration)
+  hm_blink_t[i] += max(0.0, dt)
+  if hm_blink_t[i] >= hm_blink_next[i] {
+    let dt_b = hm_blink_t[i] - hm_blink_next[i]
+    if dt_b < 0.18 {
+      hm_blink_val[i] = sin(dt_b / 0.18 * 3.14159265)
+    } else {
+      hm_blink_val[i] = 0.0
+      hm_blink_t[i] = 0.0
+      let r = hm_hash01(hm_seed[i] * 97 + int(t * 13.0))
+      hm_blink_next[i] = mix(2.4, 5.2, r) * mix(1.0, 0.65, ex)
+    }
+  } else {
+    hm_blink_val[i] = 0.0
+  }
+}
+
+fn human_breath(id: int) -> num { return hm_breath_val[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_sway_x(id: int) -> num { return hm_sway_x_val[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_sway_z(id: int) -> num { return hm_sway_z_val[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_blink(id: int) -> num { return hm_blink_val[clamp(id, 0, HUMAN_MAX - 1)] }
+
+// =========================================================== Phase 3: Musculotendon Actuation, Co-Contraction & Fatigue
+// Thelen (2003) activation/deactivation dynamics (tau_act=15ms, tau_deact=50ms) with exact exponential integration.
+fn human_activation_step(act: num, exc: num, dt: num) -> num {
+  let u = clamp(exc, 0.0, 1.0)
+  let a = clamp(act, 0.0, 1.0)
+  let tau = 0.050 / (0.5 + 1.5 * a)
+  if u > a {
+    tau = 0.015 * (0.5 + 1.5 * a)
+  }
+  let a_next = u + (a - u) * exp(-max(0.0, dt) / max(0.001, tau))
+  return clamp(a_next, 0.0, 1.0)
+}
+
+// Thelen (2003) series-elastic tendon force-strain relation (exponential toe region -> linear stiffness 37.5).
+fn human_tendon_force(strain: num, f_max: num) -> num {
+  if strain <= 0.0 { return 0.0 }
+  let e_toe = 0.0127
+  let fm = max(0.0, f_max)
+  if strain < e_toe {
+    let f_toe = 37.5 * e_toe - 0.237
+    let f_norm = f_toe * (exp(3.0 * strain / e_toe) - 1.0) / (exp(3.0) - 1.0)
+    return fm * max(0.0, f_norm)
+  }
+  return fm * max(0.0, 37.5 * strain - 0.237)
+}
+
+// Fiber force projected along the tendon line of action via pennation angle cos(alpha).
+fn human_musculotendon_force(act: num, norm_len: num, norm_vel: num, pennation_rad: num, f_max: num) -> num {
+  let f_fiber = human_hill_force(act, norm_len, norm_vel, f_max)
+  return f_fiber * cos(clamp(pennation_rad, 0.0, 1.2))
+}
+
+// Constant-volume muscle belly radial expansion factor (V = pi * r^2 * L => r/r0 = 1 / sqrt(L)).
+fn human_muscle_bulge(act: num, norm_len: num) -> num {
+  let r_ratio = 1.0 / sqrt(max(0.55, norm_len))
+  return clamp(r_ratio - 1.0, -0.15, 0.35) * (0.35 + 0.65 * clamp(act, 0.0, 1.0))
+}
+
+// Agonist/antagonist moment-arm net joint torque.
+fn human_pair_torque(act_ag: num, act_ant: num, len_ag: num, len_ant: num, vel_ag: num, vel_ant: num, r_ag: num, r_ant: num, f_max_ag: num, f_max_ant: num) -> num {
+  let f_ag = human_hill_force(act_ag, len_ag, vel_ag, f_max_ag)
+  let f_ant = human_hill_force(act_ant, len_ant, vel_ant, f_max_ant)
+  return max(0.0, r_ag) * f_ag - max(0.0, r_ant) * f_ant
+}
+
+// Joint rotational stiffness contribution from agonist/antagonist co-contraction.
+fn human_cocontraction_stiffness(act_ag: num, act_ant: num, r_ag: num, r_ant: num, f_max_ag: num, f_max_ant: num) -> num {
+  let co = min(clamp(act_ag, 0.0, 1.0), clamp(act_ant, 0.0, 1.0))
+  return co * (max(0.0, r_ag) * max(0.0, f_max_ag) + max(0.0, r_ant) * max(0.0, f_max_ant))
+}
+
+// 3-compartment muscle fatigue model (Xia & Frey-Law 2008; Frey-Law et al. 2012):
+// M_A (active) + M_F (fatigued) + M_R (resting) == 1.0 strictly. Returns residual capacity (1 - M_F).
+fn human_fatigue_step(id: int, target_load: num, dt: num) -> num {
+  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let tl = clamp(target_load, 0.0, 1.0)
+  let dt_c = max(0.0, dt)
+  if dt_c <= 0.0 { return 1.0 - hm_fat_fatigued[i] }
+  let F_rate = 0.015
+  let R_rate = 0.0025
+  let LD = 10.0
+  let LR = 10.0
+  let steps = max(1, int(dt_c / 0.02) + 1)
+  let h = dt_c / steps
+  let ma = hm_fat_active[i]
+  let mf = hm_fat_fatigued[i]
+  let mr = hm_fat_resting[i]
+  for s in 0..steps {
+    let C = 0.0
+    if ma < tl {
+      if mr > tl - ma {
+        C = LD * (tl - ma)
+      } else {
+        C = LD * mr
+      }
+    } else {
+      C = LR * (tl - ma)
+    }
+    let d_ma = C - F_rate * ma
+    let d_mf = F_rate * ma - R_rate * mf
+    let d_mr = -C + R_rate * mf
+    ma = clamp(ma + d_ma * h, 0.0, 1.0)
+    mf = clamp(mf + d_mf * h, 0.0, 1.0)
+    mr = clamp(mr + d_mr * h, 0.0, 1.0)
+    let ssum = ma + mf + mr
+    if ssum > 0.000001 {
+      ma = ma / ssum
+      mf = mf / ssum
+      mr = mr / ssum
+    }
+  }
+  hm_fat_active[i] = ma
+  hm_fat_fatigued[i] = mf
+  hm_fat_resting[i] = mr
+  return 1.0 - mf
+}
+
+fn human_fatigue_capacity(id: int) -> num { return 1.0 - hm_fat_fatigued[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_fatigue_active(id: int) -> num { return hm_fat_active[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_fatigue_fatigued(id: int) -> num { return hm_fat_fatigued[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_fatigue_resting(id: int) -> num { return hm_fat_resting[clamp(id, 0, HUMAN_MAX - 1)] }
+
+// =========================================================== Phase 4: Soft-Tissue Viscoelasticity & Strain Wrinkles
+// Neo-Hookean elasticity + Kelvin-Voigt viscous damping + 1-term Prony series relaxation,
+// coupled to body composition (adipose vs muscularity) and localized segment acceleration.
+fn human_soft_tissue_step(id: int, accel: num, dt: num) -> num {
+  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let dt_c = max(0.0, dt)
+  if dt_c <= 0.0 { return hm_st_disp[i] }
+  let fat = hm_fat[i]
+  let mu_m = hm_muscle[i]
+  let m_eff = 0.8 + fat * 1.4 + mu_m * 0.3
+  let mu_k = clamp(320.0 + mu_m * 220.0 - fat * 340.0, 95.0, 620.0)
+  let c_d = clamp(18.0 + mu_m * 16.0 - fat * 8.0, 8.0, 42.0)
+  let g1 = 0.22
+  let tau1 = 0.18
+  let L0 = 0.06
+  let steps = max(1, int(dt_c / 0.008) + 1)
+  let h = dt_c / steps
+  let x = hm_st_disp[i]
+  let v = hm_st_vel[i]
+  let q = hm_st_prony[i]
+  for s in 0..steps {
+    let lam = clamp(1.0 + x / L0, 0.65, 1.50)
+    // Linearized near lam=1: d/dx [mu_k * (L0/3) * (lam - lam^-2)] == mu_k
+    let f_nh = mu_k * (L0 / 3.0) * (lam - 1.0 / (lam * lam))
+    let dq = (g1 * mu_k * x - q) / tau1
+    q = q + dq * h
+    let a_tot = -accel - (f_nh + q + c_d * v) / m_eff
+    v = v + a_tot * h
+    x = x + v * h
+    if x > 0.025 {
+      x = 0.025
+      if v > 0.0 { v = 0.0 }
+    } else if x < -0.025 {
+      x = -0.025
+      if v < 0.0 { v = 0.0 }
+    }
+  }
+  hm_st_disp[i] = x
+  hm_st_vel[i] = v
+  hm_st_prony[i] = q
+  return x
+}
+
+fn human_soft_tissue_disp(id: int) -> num { return hm_st_disp[clamp(id, 0, HUMAN_MAX - 1)] }
+
+// Strain-dependent skin compression wrinkle amplitude in [0, 1] (0 under tension).
+fn human_skin_wrinkle_strain(strain: num) -> num {
+  if strain < 0.0 {
+    return clamp(-strain * 3.5, 0.0, 1.0)
+  }
+  return 0.0
+}
+
+// =========================================================== Phase 5: Hands, FACS, Ocular, Hair & Cloth
+// Anatomical DIP/PIP finger tendon coupling ratio (~0.67).
+fn human_finger_dip(pip_rad: num) -> num {
+  return clamp(pip_rad, 0.0, 1.8) * 0.67
+}
+
+// Signed pinch/power grasp force-closure margin (>= 0 prevents slip against gravity).
+fn human_grasp_closure(grip_n: num, mu: num, obj_mass: num, g: num) -> num {
+  return 2.0 * max(0.0, grip_n) * max(0.0, mu) - max(0.0, obj_mass) * max(0.0, g)
+}
+
+// Watson & Yellott (2012) physiological pupil light reflex diameter in mm [2.0, 8.0].
+fn human_pupil_diameter(lux: num) -> num {
+  let l = max(0.01, lux)
+  return clamp(2.0 + 6.0 / (1.0 + ((l / 25.0) ^ 0.41)), 2.0, 8.0)
+}
+
+// Ballistic eye saccade with bounded microsaccade jitter (clamped to +-0.60 yaw / +-0.45 pitch rad).
+fn human_saccade_step(id: int, target_yaw: num, target_pitch: num, dt: num) -> num {
+  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let ty = clamp(target_yaw, -0.60, 0.60)
+  let tp = clamp(target_pitch, -0.45, 0.45)
+  let dt_c = max(0.0, dt)
+  let k = 1.0 - exp(-dt_c / 0.0505) // ~35 ms half-life
+  hm_time[i] += dt_c
+  let t = hm_time[i]
+  let micro_y = 0.0022 * sin(t * 23.7 + hm_seed[i] * 1.3)
+  let micro_p = 0.0018 * sin(t * 31.1 + hm_seed[i] * 0.9)
+  hm_eye_yaw[i] = clamp(hm_eye_yaw[i] + (ty - hm_eye_yaw[i]) * k + micro_y * min(1.0, dt_c * 8.0), -0.60, 0.60)
+  hm_eye_pitch[i] = clamp(hm_eye_pitch[i] + (tp - hm_eye_pitch[i]) * k + micro_p * min(1.0, dt_c * 8.0), -0.45, 0.45)
+  return hm_eye_yaw[i]
+}
+
+fn human_eye_yaw(id: int) -> num { return hm_eye_yaw[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_eye_pitch(id: int) -> num { return hm_eye_pitch[clamp(id, 0, HUMAN_MAX - 1)] }
+
+// Normalized combined FACS action-unit energy (AU12 smile, AU4 brow, AU26 jaw, AU45 blink).
+fn human_facs_blend(au_smile: num, au_brow: num, au_jaw: num, au_blink: num) -> num {
+  return clamp(0.25 * (clamp(au_smile, 0.0, 1.0) + clamp(au_brow, 0.0, 1.0) + clamp(au_jaw, 0.0, 1.0) + clamp(au_blink, 0.0, 1.0)), 0.0, 1.0)
+}
+
+// Discrete Cosserat/elastic-rod hair tip solver (bending stiffness + aerodynamic drag, bounded +-0.18 m).
+fn human_hair_step(id: int, wind_x: num, head_ax: num, dt: num) -> num {
+  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let dt_c = max(0.0, dt)
+  if dt_c <= 0.0 { return hm_hair_x[i] }
+  let steps = max(1, int(dt_c / 0.01) + 1)
+  let h = dt_c / steps
+  let x = hm_hair_x[i]
+  let v = hm_hair_vx[i]
+  let k_bend = 28.0
+  let c_air = 6.5
+  for s in 0..steps {
+    let a = wind_x * 0.25 - head_ax * 0.15 - k_bend * x - c_air * v
+    v = v + a * h
+    x = x + v * h
+    if x > 0.18 {
+      x = 0.18
+      if v > 0.0 { v = 0.0 }
+    } else if x < -0.18 {
+      x = -0.18
+      if v < 0.0 { v = 0.0 }
+    }
+  }
+  hm_hair_x[i] = x
+  hm_hair_vx[i] = v
+  return x
+}
+
+// Discrete textile cloth shell bend/stretch oscillator (bounded +-0.12 m).
+fn human_cloth_step(id: int, wind_x: num, body_ax: num, dt: num) -> num {
+  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let dt_c = max(0.0, dt)
+  if dt_c <= 0.0 { return hm_cloth_x[i] }
+  let steps = max(1, int(dt_c / 0.01) + 1)
+  let h = dt_c / steps
+  let x = hm_cloth_x[i]
+  let v = hm_cloth_vx[i]
+  let k_stretch = 42.0
+  let c_drag = 9.0
+  for s in 0..steps {
+    let a = wind_x * 0.20 - body_ax * 0.12 - k_stretch * x - c_drag * v
+    v = v + a * h
+    x = x + v * h
+    if x > 0.12 {
+      x = 0.12
+      if v > 0.0 { v = 0.0 }
+    } else if x < -0.12 {
+      x = -0.12
+      if v < 0.0 { v = 0.0 }
+    }
+  }
+  hm_cloth_x[i] = x
+  hm_cloth_vx[i] = v
+  return x
+}
+
+// =========================================================== Phase 6: Optimal Control & Inverse Fitting
+// Flash & Hogan (1985) minimum-jerk trajectory and exact velocity derivative.
+fn human_min_jerk(x0: num, x1: num, u: num) -> num {
+  let t = clamp(u, 0.0, 1.0)
+  let t3 = t * t * t
+  let s = 10.0 * t3 - 15.0 * t3 * t + 6.0 * t3 * t * t
+  return x0 + (x1 - x0) * s
+}
+
+fn human_min_jerk_vel(x0: num, x1: num, u: num, dur: num) -> num {
+  let t = clamp(u, 0.0, 1.0)
+  let t2 = t * t
+  let ds = 30.0 * t2 - 60.0 * t2 * t + 30.0 * t2 * t2
+  return (x1 - x0) / max(0.001, dur) * ds
+}
+
+// LQR / capture-point ankle-hip balance recovery torque (clamped to anatomical +-220 N*m).
+fn human_balance_recover_torque(com_x: num, com_vx: num, leg_len: num, mass: num, g: num) -> num {
+  let omega0 = sqrt(max(0.01, g) / max(0.1, leg_len))
+  let tau = -max(1.0, mass) * max(0.01, g) * (1.85 * com_x + 0.65 * com_vx / omega0)
+  return clamp(tau, -220.0, 220.0)
+}
+
+// Weighted least-squares inverse stature estimation from anatomical landmark heights (hip=0.530H, shoulder=0.818H, head=1.0H).
+fn human_fit_stature(obs_hip_h: num, obs_shoulder_h: num, obs_head_h: num) -> num {
+  let num_s = 0.530 * obs_hip_h + 0.818 * obs_shoulder_h + 1.000 * obs_head_h
+  let den_s = 0.530 * 0.530 + 0.818 * 0.818 + 1.000
+  return max(0.5, num_s / den_s)
+}
+
+// =========================================================== Phase 7: Multiresolution Biological LOD (Levels A-D)
+// Returns 0=D (close-up <2.2m), 1=C (cinematic <6.0m), 2=B (medium <18.0m), 3=A (distant >=18.0m) with 0.35m hysteresis.
+fn human_lod_level(dist_m: num, prev_lod: int) -> int {
+  let d = max(0.0, dist_m)
+  let h = 0.35
+  if prev_lod == 0 {
+    if d < 2.2 + h { return 0 }
+  } else if prev_lod == 1 {
+    if d < 2.2 - h { return 0 }
+    if d < 6.0 + h { return 1 }
+  } else if prev_lod == 2 {
+    if d < 6.0 - h { return 1 }
+    if d < 18.0 + h { return 2 }
+  } else if prev_lod == 3 {
+    if d < 18.0 - h { return 2 }
+    return 3
+  }
+  if d < 2.2 { return 0 }
+  if d < 6.0 { return 1 }
+  if d < 18.0 { return 2 }
+  return 3
+}

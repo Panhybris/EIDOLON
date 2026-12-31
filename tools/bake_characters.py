@@ -20,13 +20,21 @@ def parse_args():
         argv = argv[argv.index("--") + 1:]
     else:
         argv = []
-    out = {"style": "tactical", "out": "character.glb"}
+    out = {"style": "tactical", "out": "character.glb", "height": 1.78, "build": "average", "age": 30, "seed": 1}
     i = 0
     while i < len(argv):
         if argv[i] == "--style" and i + 1 < len(argv):
             out["style"] = argv[i + 1]; i += 2
         elif argv[i] == "--out" and i + 1 < len(argv):
             out["out"] = argv[i + 1]; i += 2
+        elif argv[i] == "--height" and i + 1 < len(argv):
+            out["height"] = float(argv[i + 1]); i += 2
+        elif argv[i] == "--build" and i + 1 < len(argv):
+            out["build"] = argv[i + 1]; i += 2
+        elif argv[i] == "--age" and i + 1 < len(argv):
+            out["age"] = int(argv[i + 1]); i += 2
+        elif argv[i] == "--seed" and i + 1 < len(argv):
+            out["seed"] = int(argv[i + 1]); i += 2
         else:
             i += 1
     return out
@@ -58,49 +66,44 @@ def write_png_pbr(tmp_dir, name, size, base_rgb, rough_val, metal_val, pattern="
                 rv = max(0.32, min(0.75, rough_val - 0.06 * m2 + 0.05 * pore))
                 mv = metal_val
             elif pattern == "face":
-                # Sculpted realistic human face (U=0.5 front, V=0 chin -> V=1 crown)
+                # Natural human facial skin shading (U=0.5 front, V=0 chin -> V=1 crown). Eyes are real 3D geometry!
                 du = abs(vx - 0.5)
-                eye_y = 0.48
-                eye_dx = du - 0.095
+                asym = 0.004 * math.sin(vx * math.tau)
+                eye_y = 0.46 + asym
+                eye_dx = du - 0.092
                 eye_dy = vy - eye_y
-                # Almond eye shape (wider horizontally than tall!)
-                eye_e = math.sqrt((eye_dx / 0.048) ** 2 + (eye_dy / 0.022) ** 2)
-                iris_e = math.hypot(eye_dx, eye_dy)
-                brow_w = math.exp(-((vy - 0.56) / 0.022) ** 2) * math.exp(-((du - 0.095) / 0.068) ** 2)
-                lid_w = math.exp(-((vy - (eye_y + 0.022)) / 0.010) ** 2) * math.exp(-((eye_dx) / 0.052) ** 2)
-                nose_sh = math.exp(-((vy - 0.36) / 0.075) ** 2) * math.exp(-((du - 0.028) / 0.024) ** 2) * 0.35
-                nostril = math.exp(-((vy - 0.315) / 0.012) ** 2) * math.exp(-((du - 0.026) / 0.012) ** 2)
-                lip_up = math.exp(-((vy - 0.238) / 0.014) ** 2) * math.exp(-(du / 0.068) ** 2)
-                lip_lo = math.exp(-((vy - 0.205) / 0.016) ** 2) * math.exp(-(du / 0.062) ** 2)
-                lip_line = math.exp(-((vy - 0.222) / 0.005) ** 2) * math.exp(-(du / 0.072) ** 2)
-                cheek = math.exp(-((vy - 0.39) / 0.085) ** 2) * math.exp(-((du - 0.125) / 0.075) ** 2)
-                # Beard / heavy stubble across lower jaw & chin
+                # Subtle orbital socket ambient occlusion around 3D recessed eyes
+                socket_ao = math.exp(-((eye_dx / 0.056) ** 2 + (eye_dy / 0.036) ** 2)) * 0.24
+                # Arched natural eyebrow curve + subtle eyelid crease (never reads as a second brow bar)
+                brow_y = 0.545 + 0.010 * math.cos(max(-1.5, min(1.5, (du - 0.090) * 26.0))) + asym * 0.5
+                brow_w = math.exp(-((vy - brow_y) / 0.014) ** 2) * math.exp(-((du - 0.092) / 0.062) ** 2)
+                lid_crease = math.exp(-((vy - (eye_y + 0.022)) / 0.006) ** 2) * math.exp(-(eye_dx / 0.044) ** 2)
+                nose_sh = math.exp(-((vy - 0.36) / 0.075) ** 2) * math.exp(-((du - 0.026) / 0.022) ** 2) * 0.22
+                nostril = math.exp(-((vy - 0.312) / 0.011) ** 2) * math.exp(-((du - 0.024) / 0.011) ** 2)
+                lip_up = math.exp(-((vy - 0.238) / 0.013) ** 2) * math.exp(-(du / 0.062) ** 2)
+                lip_lo = math.exp(-((vy - 0.205) / 0.015) ** 2) * math.exp(-(du / 0.058) ** 2)
+                lip_line = math.exp(-((vy - 0.222) / 0.005) ** 2) * math.exp(-(du / 0.068) ** 2)
+                cheek = math.exp(-((vy - 0.38) / 0.085) ** 2) * math.exp(-((du - 0.125) / 0.078) ** 2)
+                # Soft feathered beard/stubble gradient (zero hard black chin band!)
                 beard = 0.0
-                if vy < 0.30 and du < 0.24:
-                    strand = 0.5 + 0.5 * math.sin(vx * 420.0 + math.sin(vy * 40.0) * 2.5)
-                    jaw_mask = max(0.0, min(1.0, (0.30 - vy) * 9.0)) * max(0.0, min(1.0, (0.24 - du) * 7.0))
-                    beard = jaw_mask * ((0.78 if seed == 2 else 0.32) + 0.22 * strand)
-                m1 = math.sin(vx * math.tau * 4.0) * math.cos(vy * math.tau * 4.0) * 0.03
-                cr = r0 + m1 + cheek * 0.08 - brow_w * 0.34 - lid_w * 0.30 - nose_sh * 0.18 - nostril * 0.32 - lip_up * 0.05 + lip_lo * 0.04 - lip_line * 0.28
-                cg = g0 + m1 * 0.7 + cheek * 0.02 - brow_w * 0.26 - lid_w * 0.28 - nose_sh * 0.16 - nostril * 0.26 - lip_up * 0.13 - lip_lo * 0.09 - lip_line * 0.24
-                cb = b0 + m1 * 0.5 + cheek * 0.01 - brow_w * 0.22 - lid_w * 0.24 - nose_sh * 0.14 - nostril * 0.22 - lip_up * 0.11 - lip_lo * 0.08 - lip_line * 0.20
-                if beard > 0.05:
-                    bc = (0.09, 0.065, 0.048) if seed == 2 else (0.14, 0.11, 0.09)
+                if vy < 0.29 and du < 0.23:
+                    strand = 0.5 + 0.5 * math.sin(vx * 360.0 + math.sin(vy * 32.0) * 1.8)
+                    jaw_mask = max(0.0, min(1.0, (0.29 - vy) * 6.0)) * max(0.0, min(1.0, (0.23 - du) * 5.5))
+                    beard = jaw_mask * ((0.52 if seed == 2 else 0.22) + 0.16 * strand)
+                m1 = math.sin(vx * math.tau * 3.0) * math.cos(vy * math.tau * 4.0) * 0.022
+                cr = r0 + m1 + cheek * 0.05 - socket_ao * 0.35 - brow_w * 0.32 - lid_crease * 0.06 - nose_sh * 0.14 - nostril * 0.28 - lip_up * 0.04 + lip_lo * 0.03 - lip_line * 0.24
+                cg = g0 + m1 * 0.7 + cheek * 0.015 - socket_ao * 0.30 - brow_w * 0.25 - lid_crease * 0.05 - nose_sh * 0.13 - nostril * 0.24 - lip_up * 0.10 - lip_lo * 0.07 - lip_line * 0.20
+                cb = b0 + m1 * 0.5 + cheek * 0.01 - socket_ao * 0.24 - brow_w * 0.22 - lid_crease * 0.04 - nose_sh * 0.11 - nostril * 0.18 - lip_up * 0.08 - lip_lo * 0.06 - lip_line * 0.16
+                if beard > 0.02:
+                    bc = (0.14, 0.10, 0.08) if seed == 2 else (0.18, 0.14, 0.11)
                     cr = cr * (1 - beard) + bc[0] * beard
                     cg = cg * (1 - beard) + bc[1] * beard
                     cb = cb * (1 - beard) + bc[2] * beard
-                if eye_e < 1.0 and du > 0.045:
-                    if iris_e < 0.009:
-                        cr, cg, cb = 0.02, 0.02, 0.03
-                    elif iris_e < 0.020:
-                        cr, cg, cb = (0.16, 0.12, 0.08) if seed == 2 else (0.15, 0.22, 0.28)
-                    else:
-                        cr, cg, cb = 0.84, 0.80, 0.76
-                hv = 0.5 + cheek * 0.08 + brow_w * 0.12 + beard * 0.18 - lip_line * 0.10
+                hv = 0.5 + cheek * 0.06 + brow_w * 0.10 + beard * 0.10 - lip_line * 0.08 - socket_ao * 0.08
                 r = int(max(0, min(255, cr * 255)))
                 g = int(max(0, min(255, cg * 255)))
                 b = int(max(0, min(255, cb * 255)))
-                rv = 0.10 if eye_e < 1.0 else max(0.32, min(0.86, rough_val + beard * 0.34 - lip_lo * 0.12))
+                rv = max(0.54, min(0.88, rough_val + beard * 0.22 - lip_lo * 0.14))
                 mv = 0.0
             elif pattern == "metal":
                 sc = math.sin(vx * 85.0) * 0.04 + math.sin(vy * 32.0 + vx * 12.0) * 0.05
@@ -111,16 +114,26 @@ def write_png_pbr(tmp_dir, name, size, base_rgb, rough_val, metal_val, pattern="
                 b = int(max(0, min(255, (b0 + sc * 0.25 + wear * 0.05) * 255)))
                 rv = max(0.18, min(0.80, rough_val + wear * 0.18 - sc * 0.2))
                 mv = metal_val
-            else: # fabric twill weave + folds + salt wear
-                twill = math.sin((x + y) * 1.45) * 0.5 + math.sin((x - y) * 1.45) * 0.25
-                fold = math.sin(vy * math.tau * 5.0 + math.sin(vx * math.tau * 3.0) * 1.2) * 0.12
-                grime = max(0.0, math.sin(vx * math.tau * 2.0 + seed) * math.sin(vy * math.tau * 2.0 - seed)) * 0.10
-                hv = 0.5 + twill * 0.11 + fold * 0.65
-                shade = 1.0 + fold * 0.45 - grime * 0.5 + twill * 0.04
+            elif pattern == "hair":
+                strand = math.sin(vx * 260.0 + math.sin(vy * 24.0) * 1.4) * 0.5 + 0.5
+                macro = math.sin(vx * math.tau * 3.0 + seed) * 0.08
+                hv = 0.5 + strand * 0.12 + macro * 0.15
+                shade = 0.88 + strand * 0.18 + macro * 0.08
                 r = int(max(0, min(255, r0 * shade * 255)))
                 g = int(max(0, min(255, g0 * shade * 255)))
                 b = int(max(0, min(255, b0 * shade * 255)))
-                rv = max(0.45, min(0.95, rough_val - fold * 0.06 + grime * 0.2))
+                rv = max(0.62, min(0.76, rough_val + (0.5 - strand) * 0.08))
+                mv = 0.0
+            else: # subtle fine fabric twill weave + gentle folds (no harsh diagonal striping)
+                twill = math.sin((x + y) * 2.2) * 0.14 + math.sin((x - y) * 2.2) * 0.08
+                fold = math.sin(vy * math.tau * 3.0 + math.sin(vx * math.tau * 2.0) * 0.8) * 0.05
+                grime = max(0.0, math.sin(vx * math.tau * 2.0 + seed) * math.sin(vy * math.tau * 2.0 - seed)) * 0.07
+                hv = 0.5 + twill * 0.05 + fold * 0.35
+                shade = 1.0 + fold * 0.22 - grime * 0.35 + twill * 0.02
+                r = int(max(0, min(255, r0 * shade * 255)))
+                g = int(max(0, min(255, g0 * shade * 255)))
+                b = int(max(0, min(255, b0 * shade * 255)))
+                rv = max(0.55, min(0.95, rough_val - fold * 0.04 + grime * 0.15))
                 mv = metal_val
             idx = y * w + x
             hf[idx] = hv
@@ -129,7 +142,7 @@ def write_png_pbr(tmp_dir, name, size, base_rgb, rough_val, metal_val, pattern="
             orm[o] = 255; orm[o + 1] = int(rv * 255); orm[o + 2] = int(mv * 255); orm[o + 3] = 255
 
     # Sobel tangent-space normal map from heightfield
-    strength = 2.6 if pattern != "skin" else 1.2
+    strength = 0.30 if pattern == "hair" else (0.65 if pattern == "skin" else 0.75)
     for y in range(h):
         ym = (y - 1) % h; yp = (y + 1) % h
         for x in range(w):
@@ -310,45 +323,59 @@ def add_ellipsoid(bm, uv_layer, center, radii, segs=16, rings=10, mat_idx=0):
         ft.material_index = mat_idx; ft.smooth = True
         fb.material_index = mat_idx; fb.smooth = True
 
-def build_character(style, out_path):
+def build_character(style, out_path, height=1.78, build="average", age=30, seed=1):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     tmp_dir = tempfile.mkdtemp(prefix="eidolon_char_")
+    # Correlated morphological build factors (lean | average | muscular | heavy)
+    bw, waist_k, sh_k = {"lean": (0.89, 0.87, 0.94), "average": (1.0, 1.0, 1.0), "muscular": (1.11, 0.96, 1.15), "heavy": (1.19, 1.24, 1.06)}.get(build, (1.0, 1.0, 1.0))
+    sc_h = max(0.75, min(1.25, height / 1.78))
+    asym = ((seed * 1103515245 + 12345) & 0xffff) / 65535.0 * 0.004 - 0.002
 
     if style not in ("tactical", "casual"):
         raise SystemExit(f"Unknown style {style!r}; use tactical or casual")
     if style == "casual":
-        mat_face = make_pbr_mat("FaceSkin", tmp_dir, (0.48, 0.31, 0.21), 0.50, 0.0, "face", 512, seed=2)
-        mat_skin = make_pbr_mat("BodySkin", tmp_dir, (0.48, 0.31, 0.21), 0.52, 0.0, "skin", 256, seed=2)
-        mat_top = make_pbr_mat("Shirt", tmp_dir, (0.34, 0.29, 0.24), 0.84, 0.0, "fabric", 256, seed=11)
-        mat_pants = make_pbr_mat("Pants", tmp_dir, (0.16, 0.19, 0.23), 0.88, 0.0, "fabric", 256, seed=12)
-        mat_gear = make_pbr_mat("Belt", tmp_dir, (0.24, 0.16, 0.10), 0.72, 0.08, "fabric", 256, seed=13)
-        mat_headgear = make_pbr_mat("Hair", tmp_dir, (0.07, 0.05, 0.04), 0.78, 0.0, "fabric", 256, seed=14)
-        mat_boot = make_pbr_mat("Boots", tmp_dir, (0.10, 0.08, 0.07), 0.62, 0.05, "metal", 256, seed=15)
+        mat_face = make_pbr_mat("FaceSkin", tmp_dir, (0.56, 0.40, 0.30), 0.64, 0.0, "face", 512, seed=2)
+        mat_skin = make_pbr_mat("BodySkin", tmp_dir, (0.56, 0.40, 0.30), 0.66, 0.0, "skin", 256, seed=2)
+        mat_top = make_pbr_mat("Shirt", tmp_dir, (0.42, 0.37, 0.31), 0.88, 0.0, "fabric", 256, seed=11)
+        mat_pants = make_pbr_mat("Pants", tmp_dir, (0.24, 0.28, 0.34), 0.90, 0.0, "fabric", 256, seed=12)
+        mat_gear = make_pbr_mat("Belt", tmp_dir, (0.30, 0.20, 0.13), 0.72, 0.04, "fabric", 256, seed=13)
+        mat_headgear = make_pbr_mat("Hair", tmp_dir, (0.14, 0.10, 0.08), 0.66, 0.0, "hair", 256, seed=14)
+        mat_boot = make_pbr_mat("Boots", tmp_dir, (0.14, 0.11, 0.09), 0.60, 0.05, "metal", 256, seed=15)
     else:
-        mat_face = make_pbr_mat("FaceSkin", tmp_dir, (0.72, 0.52, 0.40), 0.48, 0.0, "face", 512, seed=1)
-        mat_skin = make_pbr_mat("BodySkin", tmp_dir, (0.72, 0.52, 0.40), 0.50, 0.0, "skin", 256, seed=1)
-        mat_top = make_pbr_mat("CombatShirt", tmp_dir, (0.14, 0.20, 0.27), 0.82, 0.0, "fabric", 256, seed=21)
-        mat_pants = make_pbr_mat("CargoPants", tmp_dir, (0.12, 0.15, 0.19), 0.86, 0.0, "fabric", 256, seed=22)
-        mat_gear = make_pbr_mat("PlateCarrier", tmp_dir, (0.20, 0.22, 0.19), 0.70, 0.12, "fabric", 256, seed=23)
-        mat_headgear = make_pbr_mat("Helmet", tmp_dir, (0.17, 0.20, 0.22), 0.38, 0.30, "metal", 256, seed=24)
-        mat_boot = make_pbr_mat("Boots", tmp_dir, (0.07, 0.07, 0.08), 0.52, 0.08, "metal", 256, seed=25)
+        mat_face = make_pbr_mat("FaceSkin", tmp_dir, (0.72, 0.54, 0.42), 0.62, 0.0, "face", 512, seed=1)
+        mat_skin = make_pbr_mat("BodySkin", tmp_dir, (0.72, 0.54, 0.42), 0.64, 0.0, "skin", 256, seed=1)
+        mat_top = make_pbr_mat("CombatShirt", tmp_dir, (0.16, 0.22, 0.29), 0.86, 0.0, "fabric", 256, seed=21)
+        mat_pants = make_pbr_mat("CargoPants", tmp_dir, (0.14, 0.17, 0.21), 0.88, 0.0, "fabric", 256, seed=22)
+        mat_gear = make_pbr_mat("PlateCarrier", tmp_dir, (0.22, 0.24, 0.21), 0.74, 0.10, "fabric", 256, seed=23)
+        mat_headgear = make_pbr_mat("Helmet", tmp_dir, (0.19, 0.22, 0.25), 0.40, 0.28, "metal", 256, seed=24)
+        mat_boot = make_pbr_mat("Boots", tmp_dir, (0.09, 0.09, 0.10), 0.52, 0.08, "metal", 256, seed=25)
 
-    mats = [mat_skin, mat_top, mat_pants, mat_gear, mat_headgear, mat_boot, mat_face]
+    # Glossy 3D sclera & dark iris materials for realistic recessed eyeballs
+    mat_sclera = make_pbr_mat("EyeSclera", tmp_dir, (0.90, 0.88, 0.86), 0.06, 0.0, "skin", 64, seed=91)
+    mat_iris = make_pbr_mat("EyeIris", tmp_dir, (0.16, 0.11, 0.08) if style == "casual" else (0.15, 0.24, 0.30), 0.04, 0.0, "metal", 64, seed=92)
+    mat_pupil = make_pbr_mat("EyePupil", tmp_dir, (0.02, 0.02, 0.02), 0.03, 0.0, "metal", 32, seed=93)
+
+    mats = [mat_skin, mat_top, mat_pants, mat_gear, mat_headgear, mat_boot, mat_face, mat_sclera, mat_iris, mat_pupil]
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Sculpted organic torso & pelvis (Blender Z-up, -Y forward)
+    # 1. Sculpted organic torso & pelvis (correlated build scaling, clean hem below belt line)
     add_loft(bm, uv, [
-        (0.84, 0.148, 0.106,  0.006, 0.0),
-        (0.91, 0.174, 0.122,  0.010, 0.0),
-        (0.98, 0.164, 0.114,  0.002, 0.0),
-        (1.06, 0.150, 0.108, -0.004, 0.0), # tapered waist
-        (1.16, 0.176, 0.124, -0.008, 0.0), # ribcage
-        (1.27, 0.208, 0.136, -0.014, 0.0), # pectorals
-        (1.37, 0.224, 0.120, -0.002, 0.0), # broad deltoid/clavicle line
-        (1.43, 0.122, 0.092,  0.000, 0.0), # trapezius
-        (1.46, 0.068, 0.068, -0.004, 0.0), # collar
-    ], segs=22, mat_idx=1)
+        (0.92 * sc_h, 0.158 * waist_k, 0.114 * waist_k,  0.002, 0.0), # flat shirt hem tucked above hips
+        (0.98 * sc_h, 0.162 * waist_k, 0.116 * waist_k,  0.001, 0.0),
+        (1.06 * sc_h, 0.152 * waist_k, 0.108 * waist_k, -0.004, 0.0), # tapered waist
+        (1.16 * sc_h, 0.178 * bw,      0.124 * bw,      -0.008, 0.0), # ribcage
+        (1.27 * sc_h, 0.208 * sh_k,    0.136 * bw,      -0.012, 0.0), # pectorals
+        (1.365 * sc_h, 0.214 * sh_k,   0.118 * bw,      -0.002, 0.0), # deltoid/clavicle line
+        (1.425 * sc_h, 0.132 * sh_k,   0.096 * bw,       0.000, 0.0), # natural trapezius slope
+        (1.462 * sc_h, 0.074,          0.072,           -0.003, 0.0), # collar meeting neck seamlessly
+    ], segs=28, mat_idx=1)
+    # Closed pelvis block in pants material so there is never a U-shaped shirt flap
+    add_loft(bm, uv, [
+        (0.83, 0.154, 0.112,  0.006, 0.0),
+        (0.91, 0.168, 0.120,  0.006, 0.0),
+        (0.96, 0.164, 0.116,  0.004, 0.0),
+    ], segs=24, mat_idx=2)
 
     # Contoured tactical plate carrier (tactical) or plain leather belt (casual)
     if style == "tactical":
@@ -362,14 +389,15 @@ def build_character(style, out_path):
         for px in (-0.09, 0.0, 0.09):
             add_ellipsoid(bm, uv, (px, -0.155, 1.15), (0.036, 0.022, 0.062), 10, 6, mat_idx=3)
     else:
-        add_loft(bm, uv, [(0.94, 0.170, 0.122, 0.004, 0.0), (1.00, 0.168, 0.118, 0.002, 0.0)], segs=20, mat_idx=3)
+        add_loft(bm, uv, [(0.922, 0.178, 0.130, 0.003, 0.0), (0.985, 0.176, 0.128, 0.002, 0.0)], segs=36, mat_idx=3)
 
-    # 2. Short athletic neck (BodySkin=0) + Sculpted Organic Head (FaceSkin=6!)
+    # 2. Athletic neck running smoothly into jaw + Sculpted Organic Head (FaceSkin=6, ears level at eye height)
     add_loft(bm, uv, [
-        (1.42, 0.076, 0.074, -0.002, 0.0),
-        (1.48, 0.068, 0.068, -0.004, 0.0),
-        (1.54, 0.064, 0.066, -0.008, 0.0),
-    ], segs=20, mat_idx=0)
+        (1.425, 0.078, 0.076, -0.001, 0.0),
+        (1.475, 0.069, 0.069, -0.004, 0.0),
+        (1.525, 0.066, 0.068, -0.007, 0.0),
+        (1.560, 0.063, 0.065, -0.010, 0.0),
+    ], segs=24, mat_idx=0)
     add_loft(bm, uv, [
         (1.515, 0.048, 0.056, -0.036, 0.0), # chin
         (1.548, 0.074, 0.084, -0.026, 0.0), # jaw
@@ -379,13 +407,29 @@ def build_character(style, out_path):
         (1.720, 0.082, 0.100,  0.002, 0.0), # forehead
         (1.760, 0.054, 0.068,  0.008, 0.0), # dome
         (1.778, 0.016, 0.018,  0.010, 0.0), # crown
-    ], segs=24, mat_idx=6)
-    # Sculpted nose bridge & tip + ears (clean BodySkin=0)
-    add_ellipsoid(bm, uv, (0.0, -0.106, 1.612), (0.016, 0.024, 0.026), 12, 8, mat_idx=0)
-    add_ellipsoid(bm, uv, (-0.088, 0.002, 1.628), (0.012, 0.018, 0.028), 10, 6, mat_idx=0)
-    add_ellipsoid(bm, uv, ( 0.088, 0.002, 1.628), (0.012, 0.018, 0.028), 10, 6, mat_idx=0)
+    ], segs=36, mat_idx=6)
+    # Sculpted nose bridge + tip + lip ridges + ears aligned at eye height (1.635m)
+    add_tube(bm, uv, [
+        (Vector((0.0, -0.096, 1.652)), 0.011, 0.012),
+        (Vector((0.0, -0.114, 1.618)), 0.013, 0.016),
+        (Vector((0.0, -0.110, 1.602)), 0.015, 0.014),
+    ], segs=12, mat_idx=0)
+    add_ellipsoid(bm, uv, (0.0, -0.098, 1.572), (0.026, 0.012, 0.008), 12, 6, mat_idx=0) # upper/lower lip volume
+    add_ellipsoid(bm, uv, (-0.088, 0.004, 1.635), (0.012, 0.018, 0.028), 10, 6, mat_idx=0)
+    add_ellipsoid(bm, uv, ( 0.088, 0.004, 1.635), (0.012, 0.018, 0.028), 10, 6, mat_idx=0)
 
-    # Headgear (curved helmet for tactical; short hair cap for casual)
+    # Real 3D recessed eyeballs (glossy sclera=7, colored iris=8, dark pupil=9) + sculpted upper/lower eyelid rims
+    for side in (-1, 1):
+        ex = side * 0.032
+        ez = 1.636 + (0.0012 if side == 1 else 0.0) # subtle natural asymmetry
+        add_ellipsoid(bm, uv, (ex, -0.102, ez), (0.0125, 0.0115, 0.0115), 16, 12, mat_idx=7)
+        add_ellipsoid(bm, uv, (ex, -0.1108, ez), (0.0068, 0.0038, 0.0068), 14, 10, mat_idx=8)
+        add_ellipsoid(bm, uv, (ex, -0.1130, ez), (0.0034, 0.0022, 0.0034), 12, 8, mat_idx=9)
+        # Slimmer upper & lower eyelid crease rims framing the almond eye aperture
+        add_ellipsoid(bm, uv, (ex, -0.107, ez + 0.0080), (0.0135, 0.0042, 0.0024), 12, 6, mat_idx=0)
+        add_ellipsoid(bm, uv, (ex, -0.106, ez - 0.0080), (0.0135, 0.0042, 0.0024), 12, 6, mat_idx=0)
+
+    # Headgear (curved helmet for tactical; layered hair crown + curved strand locks for casual)
     if style == "tactical":
         add_loft(bm, uv, [
             (1.672, 0.100, 0.120,  0.004, 0.0),
@@ -398,11 +442,25 @@ def build_character(style, out_path):
         add_ellipsoid(bm, uv, ( 0.104, 0.002, 1.638), (0.024, 0.036, 0.042), 10, 6, mat_idx=5)
     else:
         add_loft(bm, uv, [
-            (1.682, 0.094, 0.114,  0.002, 0.0),
-            (1.728, 0.092, 0.110,  0.006, 0.0),
-            (1.770, 0.070, 0.084,  0.012, 0.0),
-            (1.790, 0.022, 0.028,  0.018, 0.0),
-        ], segs=20, mat_idx=4)
+            (1.676, 0.094, 0.114,  0.006, 0.0),
+            (1.706, 0.096, 0.114,  0.007, 0.0),
+            (1.734, 0.091, 0.108,  0.009, 0.0),
+            (1.760, 0.076, 0.090,  0.012, 0.0),
+            (1.780, 0.050, 0.060,  0.014, 0.0),
+            (1.794, 0.022, 0.026,  0.016, 0.0),
+        ], segs=36, mat_idx=4)
+        # 28 tapered curved hair locks hugging the crown, fringe, temples & nape smoothly
+        for k in range(28):
+            ang = (k / 28.0) * math.tau
+            sx = math.cos(ang) * 0.082
+            sy = math.sin(ang) * 0.098 + 0.008
+            front = sy < -0.035
+            tip_z = 1.668 + (0.005 * math.sin(k * 2.1)) if front else 1.600 + (0.007 * math.cos(k * 1.7))
+            add_tube(bm, uv, [
+                (Vector((sx * 0.42, sy * 0.42, 1.778)), 0.016, 0.009),
+                (Vector((sx * 1.03, sy * 1.03, 1.716)), 0.015, 0.008),
+                (Vector((sx * 1.06, sy * 1.06, tip_z)), 0.007, 0.004),
+            ], segs=10, mat_idx=4)
 
     # 3. Organic Legs (hips -> thighs -> knees -> calves -> ankles) & sculpted boots
     for side in (-1, 1):
@@ -416,21 +474,41 @@ def build_character(style, out_path):
         add_ellipsoid(bm, uv, (side * 0.096, -0.048, 0.055), (0.056, 0.132, 0.058), 14, 8, mat_idx=5)
         add_ellipsoid(bm, uv, (side * 0.096,  0.006, 0.115), (0.052, 0.060, 0.068), 12, 6, mat_idx=5)
 
-    # 4. Seamless continuous muscular arms (shoulder overlaps torso & elbow overlaps forearm!)
+    # 4. Seamless continuous muscular arms with smooth rounded sleeve cuff (zero protruding shoulder cap)
     for side in (-1, 1):
-        add_ellipsoid(bm, uv, (side * 0.198, 0.002, 1.352), (0.082, 0.078, 0.080), 14, 8, mat_idx=1)
+        add_ellipsoid(bm, uv, (side * 0.178, 0.000, 1.316), (0.064, 0.070, 0.054), 20, 12, mat_idx=1)
         fore_mat = 0 if style == "casual" else 1
         add_tube(bm, uv, [
-            (Vector((side * 0.195, 0.000, 1.355)), 0.068, 0.068),
-            (Vector((side * 0.232, 0.006, 1.215)), 0.060, 0.062),
-            (Vector((side * 0.238, 0.002, 1.095)), 0.052, 0.054),
-        ], segs=14, mat_idx=1)
+            (Vector((side * 0.180, 0.000, 1.318)), 0.062, 0.064),
+            (Vector((side * 0.214, 0.004, 1.215)), 0.056, 0.058),
+            (Vector((side * 0.228, 0.002, 1.105)), 0.052, 0.054),
+        ], segs=22, mat_idx=1)
+        if style == "casual":
+            # Clean rolled sleeve cuff separating cloth from bare forearm
+            add_tube(bm, uv, [
+                (Vector((side * 0.227, 0.002, 1.125)), 0.057, 0.059),
+                (Vector((side * 0.228, 0.000, 1.092)), 0.055, 0.057),
+            ], segs=20, mat_idx=1)
         add_tube(bm, uv, [
-            (Vector((side * 0.238, 0.002, 1.125)), 0.051, 0.052),
-            (Vector((side * 0.238, -0.022, 0.995)), 0.045, 0.046),
-            (Vector((side * 0.232, -0.048, 0.870)), 0.036, 0.034),
-        ], segs=14, mat_idx=fore_mat)
-        add_ellipsoid(bm, uv, (side * 0.230, -0.054, 0.838), (0.033, 0.044, 0.058), 10, 6, mat_idx=0 if style == "casual" else 5)
+            (Vector((side * 0.228, 0.002, 1.115)), 0.049, 0.050),
+            (Vector((side * 0.232, -0.020, 0.995)), 0.044, 0.045),
+            (Vector((side * 0.228, -0.046, 0.870)), 0.035, 0.033),
+        ], segs=18, mat_idx=fore_mat)
+        hand_mat = 0 if style == "casual" else 5
+        # Sculpted palm + 4 curled fingers + opposable thumb
+        add_ellipsoid(bm, uv, (side * 0.226, -0.050, 0.840), (0.019, 0.036, 0.040), 10, 8, mat_idx=hand_mat)
+        for fi, (fy, flen, fr) in enumerate([(-0.072, 0.068, 0.0085), (-0.056, 0.074, 0.0090), (-0.040, 0.069, 0.0085), (-0.024, 0.054, 0.0075)]):
+            add_tube(bm, uv, [
+                (Vector((side * 0.224, fy, 0.808)), fr, fr * 0.92),
+                (Vector((side * 0.214, fy - 0.003, 0.808 - flen * 0.55)), fr * 0.88, fr * 0.82),
+                (Vector((side * 0.198, fy - 0.005, 0.808 - flen)), fr * 0.72, fr * 0.68),
+            ], segs=6, mat_idx=hand_mat)
+        # Opposable thumb (anterior-medial)
+        add_tube(bm, uv, [
+            (Vector((side * 0.216, -0.078, 0.844)), 0.0105, 0.010),
+            (Vector((side * 0.200, -0.094, 0.822)), 0.0090, 0.0085),
+            (Vector((side * 0.190, -0.098, 0.798)), 0.0078, 0.0072),
+        ], segs=6, mat_idx=hand_mat)
 
     mesh = bpy.data.meshes.new(f"CharMesh_{style}")
     bm.to_mesh(mesh)
@@ -444,6 +522,34 @@ def build_character(style, out_path):
     for poly in mesh.polygons:
         poly.use_smooth = True
     bpy.context.view_layer.objects.active = obj
+
+    # Phase 5: Real facial FACS Shape Keys (glTF morph targets: blink, jaw_open, smile, brow_furrow)
+    basis_sk = obj.shape_key_add(name="Basis", from_mix=False)
+    sk_blink = obj.shape_key_add(name="blink", from_mix=False)
+    sk_jaw = obj.shape_key_add(name="jaw_open", from_mix=False)
+    sk_smile = obj.shape_key_add(name="smile", from_mix=False)
+    sk_brow = obj.shape_key_add(name="brow_furrow", from_mix=False)
+    for vi, v in enumerate(mesh.vertices):
+        p = v.co
+        # blink: upper eyelid rims close smoothly over eyeballs
+        if p.y < -0.095 and 0.015 <= abs(p.x) <= 0.050 and 1.638 <= p.z <= 1.656:
+            w = max(0.0, min(1.0, (p.z - 1.638) / 0.012))
+            sk_blink.data[vi].co = Vector((p.x, p.y - 0.0015 * w, p.z - 0.011 * w))
+        # jaw_open: lower jaw & lip drop
+        if p.y < -0.040 and 1.525 <= p.z <= 1.576 and abs(p.x) < 0.065:
+            wx = 1.0 - (abs(p.x) / 0.065) ** 2
+            wz = max(0.0, min(1.0, (1.576 - p.z) / 0.030))
+            sk_jaw.data[vi].co = Vector((p.x, p.y + 0.004 * wx * wz, p.z - 0.022 * wx * wz))
+        # smile: lip corners lift & widen
+        if p.y < -0.070 and 1.560 <= p.z <= 1.590 and 0.014 <= abs(p.x) <= 0.045:
+            w = max(0.0, min(1.0, (abs(p.x) - 0.014) / 0.020))
+            sgn = 1.0 if p.x >= 0.0 else -1.0
+            sk_smile.data[vi].co = Vector((p.x + sgn * 0.005 * w, p.y + 0.002 * w, p.z + 0.008 * w))
+        # brow_furrow: medial brow lowers & pulls inward
+        if p.y < -0.080 and 1.652 <= p.z <= 1.685 and abs(p.x) < 0.040:
+            w = 1.0 - abs(p.x) / 0.040
+            sgn = 1.0 if p.x >= 0.0 else -1.0
+            sk_brow.data[vi].co = Vector((p.x - sgn * 0.004 * w, p.y - 0.001 * w, p.z - 0.006 * w))
 
     # 5. Build real 19-bone humanoid Armature
     arm_data = bpy.data.armatures.new(f"Rig_{style}")
@@ -543,11 +649,12 @@ def build_character(style, out_path):
     def anim_idle():
         for f, ph in ((1, 0.0), (16, math.pi), (31, math.tau)):
             b = math.sin(ph)
-            kf_bone("Spine", f, (b * 0.03, 0, 0))
-            kf_bone("Chest", f, (b * 0.04, 0, 0))
-            kf_bone("Head", f, (-b * 0.02, b * 0.05, 0))
-            kf_bone("UpperArm_L", f, (0.04, 0, -0.06 - b * 0.02))
-            kf_bone("UpperArm_R", f, (0.04, 0,  0.06 + b * 0.02))
+            kf_bone("Spine", f, (b * 0.035, 0, 0))
+            kf_bone("Chest", f, (b * 0.048, b * 0.015, 0))
+            kf_bone("Neck", f, (-b * 0.02, b * 0.03, 0))
+            kf_bone("Head", f, (-b * 0.025, b * 0.06, 0))
+            kf_bone("UpperArm_L", f, (0.04, 0, -0.06 - b * 0.025))
+            kf_bone("UpperArm_R", f, (0.04, 0,  0.06 + b * 0.025))
             kf_bone("Forearm_L", f, (0.14, 0, 0))
             kf_bone("Forearm_R", f, (0.14, 0, 0))
 
@@ -605,9 +712,10 @@ def build_character(style, out_path):
         export_materials="EXPORT",
         export_texcoords=True,
         export_normals=True,
+        export_morph=True,
     )
     print(f"BAKED CHARACTER: {out_path} verts={len(obj.data.vertices)} polys={len(obj.data.polygons)}")
 
 if __name__ == "__main__":
     a = parse_args()
-    build_character(a["style"], a["out"])
+    build_character(a["style"], a["out"], a["height"], a["build"], a["age"], a["seed"])

@@ -24,7 +24,7 @@ function near(name, list) {
 function lev(a, b) { const r = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = r[0]; r[0] = i; for (let j = 1; j <= b.length; j++) { const q = r[j]; r[j] = Math.min(r[j] + 1, r[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return r[b.length]; }
 E.near = near;
 
-E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
+E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
 // every file of the game, each one once, those that others need first. A place in the text is counted on through all files, so no two places are the same
 // how many points one metre has. This must be known before a single line is read, because "2m" becomes points while reading
 const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : 16; };
@@ -540,7 +540,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (x.k === 'get') {
       // Enum variant access: AiState.Patrol
       if (x.o.k === 'id' && enums.has(x.o.n) && !lookup(x.o.n)) return null;
-      // Struct array element field access: agents[i].hp
+      // Struct array element field access: guards[i].hp
       if (x.o.k === 'index' && x.o.o.k === 'id' && structArrays.has(x.o.o.n)) {
         const sa = structArrays.get(x.o.o.n);
         if (!sa.cols.has(x.n)) die(`Struct "${sa.s.n}" has no field "${x.n}"`, x, `It has: ${sa.s.fields.map(f => f.n).join(', ')}`);
@@ -830,7 +830,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if ((n === 'min' || n === 'max') && x.args.length > 2 && !(fns.has(n) && !fns.get(n).d.lib)) return call({ ...x, args: [{ ...x, args: x.args.slice(0, -1) }, x.args[x.args.length - 1]] });      // the largest of three or more
     if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(ex); if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
     const f = (F.lib && libraryFns.get(n)) || fns.get(n);
-    if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); die(`There is no function called "${n}"`, x, nn ? `Did you mean ${nn}(...)?` : undefined); }
+    if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); const hint = n === 'acos' ? 'Use atan2(sqrt(max(0.0, 1.0 - c * c)), c) instead of acos(c)' : nn ? `Did you mean ${nn}(...)?` : undefined; die(`There is no function called "${n}"`, x, hint); }
     return invoke(f, x, null);
   }
   // keep left-to-right evaluation when later arguments have setup code
@@ -1277,19 +1277,21 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (!list || [index, last, step].some(v => v?.t !== 'int') || index === last || index === step) return slow;
     optimizations.stride++;
     const r = index.ref(), i = r.load().parts, z = last.ref().load().parts, d = step.ref().load().parts;
-    const L = label(), lastFour = tmp(I32), tail = label(), done = label();
+    const L = label(), lastFour = tmp(I32), d2 = tmp(I32), d3 = tmp(I32), d4 = tmp(I32), tail = label(), done = label();
     const putAt = offset => [i, offset, O.i32(put.v.v), O.ld(0x3a, list.addr)];
     // The highest index in each group is i + 3*d. Guard the subtraction
     // and the increment after the final write against signed overflow.
     return [i, O.i32(0), O.ge, d, O.i32(0), O.gt, O.and, z, O.i32(list.len), O.ltu, O.and,
       z, O.i32(2147483647), d, O.sub, O.le, O.and, d, O.i32(0x1fffffff), O.le, O.and,
       { iff: 1, a: [
-        z, d, O.i32(3), O.mul, O.sub, O.set(lastFour),
+        d, O.i32(1), O.shl, O.tee(d2), d, O.add, O.set(d3),
+        d, O.i32(2), O.shl, O.set(d4),
+        z, O.get(d3), O.sub, O.set(lastFour),
         { blk: 'block', L: done, body: [{ blk: 'loop', L, body: [
           i, O.get(lastFour), O.gt, { br: done, cond: true },
-          putAt([]), putAt([d, O.add]), putAt([d, O.i32(2), O.mul, O.add]),
-          putAt([d, O.i32(3), O.mul, O.add]),
-          r.store(R('int', [[i, d, O.i32(4), O.mul, O.add]])), { br: L }
+          putAt([]), putAt([d, O.add]), putAt([O.get(d2), O.add]),
+          putAt([O.get(d3), O.add]),
+          r.store(R('int', [[i, O.get(d4), O.add]])), { br: L }
         ] }] },
         { blk: 'loop', L: tail, body: [i, z, O.le, { iff: 1, a: [
           putAt([]), r.store(R('int', [[i, d, O.add]])), { br: tail }

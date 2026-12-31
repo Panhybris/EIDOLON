@@ -71,6 +71,7 @@ public unsafe partial class Gpu {
         Ck(vkWaitForFences(dev, 1, &f, 1, 60_000_000_000), "finish the work"); Ck(vkResetFences(dev, 1, &f), "reset"); lastMs = t.Elapsed.TotalMilliseconds;
     }
     public void Barrier() { var m = new VkMemoryBarrier { sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, srcAccessMask = 0x18000, dstAccessMask = 0x18000 }; vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, null, 0, null); }
+    public void ComputeBarrier() { var m = new VkMemoryBarrier { sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, srcAccessMask = 0x18000, dstAccessMask = 0x18000 }; vkCmdPipelineBarrier(cmd, 0x0800u, 0x0800u, 0, 1, &m, 0, null, 0, null); }
     public void Copy(Buf a, Buf b, ulong n, ulong from = 0, ulong to = 0) { var r = new VkBufferCopy { srcOffset = from, dstOffset = to, size = n }; vkCmdCopyBuffer(cmd, a.h, b.h, 1, &r); }
     Buf stage;
     public Buf Upload<T>(ReadOnlySpan<T> d) where T : unmanaged { var b = Make((ulong)d.Length * (ulong)sizeof(T)); Write(b, d); return b; }

@@ -1079,3 +1079,23 @@ fn physics_step() {
     }
   }
 }
+
+// Hydrodynamics (Archimedes buoyancy + quadratic fluid drag).
+// Computes exact submerged height fraction for a body of height h centered at y in water level water_y.
+fn hydro_submerged_fraction(y: num, h: num, water_y: num) -> num {
+  if h <= 0.0001 { return 0.0 }
+  let bot = y - h * 0.5
+  let top = y + h * 0.5
+  if water_y <= bot { return 0.0 }
+  if water_y >= top { return 1.0 }
+  return (water_y - bot) / h
+}
+// Buoyant upward force F_b = rho * V_sub * g (Newtons).
+fn hydro_buoyancy(rho: num, volume: num, sub_frac: num, g: num) -> num {
+  return rho * volume * clamp(sub_frac, 0.0, 1.0) * g
+}
+// Quadratic hydrodynamic drag force magnitude: 0.5 * rho * Cd * area * v * |v| (opposes velocity).
+fn hydro_drag(rho: num, cd: num, area: num, v: num) -> num {
+  return -0.5 * rho * cd * area * v * abs(v)
+}
+

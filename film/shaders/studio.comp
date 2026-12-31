@@ -420,20 +420,27 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
     rough *= orm.g;
     metal = max(metal, orm.b);
   }
-  s.alpha = max(0.004, sq(clamp(rough, 0.04, 1.0)));
+  // Approximate pixel footprint for ray-differential roughness/normal filtering (kills distant sparkle!)
+  float fp = s.t * F.lens / float(max(F.W, 1));
+  float mipFade = smoothstep(0.003, 0.032, fp);
+  float rFilt = clamp(sqrt(rough * rough + mipFade * 0.24), 0.04, 1.0);
+  s.alpha = max(0.004, sq(rFilt));
   s.diffuse = albedo * (1.0 - metal);
   s.f0 = mix(vec3(0.04), albedo, metal);
   if ((flags & 4u) != 0u) {
-    vec3 tn = sampleRgbaBilinear(tab, tab.d[8], tab.d[9], tab.d[10], uv).rgb * 2.0 - 1.0;
-    vec3 e1 = m * (b.p - a.p), e2 = m * (c.p - a.p);
-    vec2 du1 = uv1 - uv0, du2 = uv2 - uv0;
-    float det = du1.x * du2.y - du2.x * du1.y;
-    if (abs(det) > 1e-7) {
-      vec3 T = normalize((e1 * du2.y - e2 * du1.y) / det);
-      T = normalize(T - s.n * dot(T, s.n));
-      vec3 B = cross(s.n, T);
-      vec3 pn = normalize(T * tn.x + B * tn.y + s.n * max(0.1, tn.z));
-      if (dot(pn, d) < -0.002 && dot(pn, s.g) > 0.25) s.n = pn;
+    float nScale = 0.55 * (1.0 - mipFade * 0.85);
+    if (nScale > 0.02) {
+      vec3 tn = sampleRgbaBilinear(tab, tab.d[8], tab.d[9], tab.d[10], uv).rgb * 2.0 - 1.0;
+      vec3 e1 = m * (b.p - a.p), e2 = m * (c.p - a.p);
+      vec2 du1 = uv1 - uv0, du2 = uv2 - uv0;
+      float det = du1.x * du2.y - du2.x * du1.y;
+      if (abs(det) > 1e-7) {
+        vec3 T = normalize((e1 * du2.y - e2 * du1.y) / det);
+        T = normalize(T - s.n * dot(T, s.n));
+        vec3 B = cross(s.n, T);
+        vec3 pn = normalize(T * (tn.x * nScale) + B * (tn.y * nScale) + s.n * max(0.25, tn.z));
+        if (dot(pn, d) < -0.002 && dot(pn, s.g) > 0.25) s.n = pn;
+      }
     }
   }
   if ((flags & 8u) != 0u) {
@@ -491,10 +498,14 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     vec3 phase=(2.*TAU*film*cosFilm*float(obj.seed)*.00001)/vec3(610.,550.,460.);
     vec3 crossTerm=2.*r0*r1*cos(phase);
     s.f0=clamp((r0*r0+r1*r1+crossTerm)/(1.+sq(r0*r1)+crossTerm),0.,1.);
+  }else if(obj.finish.w==16.){
+    // Wet asphalt with spatially-varying mirror puddles (handled in livePath)
+    s.sheet=1.;
   }else if(obj.finish.w>=7.&&obj.finish.z==0.)
     detailMaterial(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,int(obj.finish.w),uint(i),footprintDistance,s);
   else if(bounce==0&&F.wet>0.&&obj.finish.z==0.)
     patina(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,obj.finish.w,s);
+  if(F.set_==4 && L.lensOpt.w>0.5) s.fibreAxis.x = min(uv.x, min(uv.y, 1.0 - uv.x - uv.y));
   if((obj.seed&0x80000000u)!=0u&&footprintDistance>=0.&&obj.finish.z==0.)
     microSurface(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
   return true;
@@ -647,7 +658,7 @@ vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
 // A latitude-longitude upper hemisphere lights all rays in scene-linear
 // space. Clamp the zenith, wrap longitude, and fade to the base colour
 // below the horizon where a sky-only photograph has no ground.
-// Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
+// Seamless Rayleigh/Mie golden-hour maritime sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
 float liveHash2(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -694,7 +705,7 @@ vec3 liveSky(vec3 d, bool includeSun) {
     sky += L.sunCol.rgb * (smoothstep(0.99935, 0.99982, sdot) * 7.5 * min(L.sunDir.w, 2.0));
   }
   if (d.y < 0.0) {
-    sky = mix(horizon * 0.58, vec3(0.010, 0.036, 0.072), clamp(-d.y * 5.0, 0.0, 1.0));
+    sky = mix(horizon, vec3(0.015, 0.038, 0.068), pow(clamp(-d.y * 3.8, 0.0, 1.0), 0.72));
   }
   return max(sky, vec3(0.0));
 }
@@ -745,7 +756,45 @@ float liveFoamAt(vec3 wp, float baseWaveY) {
   }
   return clamp(foamAmt, 0.0, 0.90);
 }
-vec3 liveGgXDirect(vec3 n, vec3 v, vec3 l, vec3 diff, vec3 f0, float rough, vec3 radiance) {
+// R2 / Interleaved Gradient Noise (IGN) low-discrepancy 2D sequence for 1-spp live RT sampling (F.set_ == 4)
+vec2 liveSeq2(ivec2 px, uint frameIdx, uint dim) {
+  float f = float(frameIdx & 1023u);
+  float d = float(dim);
+  float ign1 = fract(52.9829189 * fract(dot(vec2(px) + vec2(f * 5.588238 + d * 11.71, f * 3.171231 + d * 7.43), vec2(0.06711056, 0.00583715))));
+  float ign2 = fract(ign1 + 0.61803398875 + float(dim) * 0.7548776662466927);
+  float r2x = fract(ign1 + f * 0.7548776662466927);
+  float r2y = fract(ign2 + f * 0.5698402909980532);
+  return vec2(r2x, r2y);
+}
+// Analytic GGX directional albedo Ess approximation (Turquin / Lazarov) for multiple-scattering energy compensation
+float liveGgXEss(float nv, float rough) {
+  vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  vec4 c1 = vec4( 1.0,  0.0425,  1.04, -0.04);
+  vec4 r = rough * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+  vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+  return clamp(ab.x + ab.y, 0.08, 1.0);
+}
+// Charlie / velvet grazing sheen NDF for high-roughness non-metal fabrics
+float liveCharlieD(float nh, float rough) {
+  float a = max(0.06, rough * rough);
+  float invA = 1.0 / a;
+  float cos2h = nh * nh;
+  float sin2h = max(0.0001, 1.0 - cos2h);
+  return (2.0 + invA) * pow(sin2h, invA * 0.5) / (2.0 * PI);
+}
+// Halton (2, 3) low-discrepancy sub-pixel jitter for TAA in live 3D mode (F.set_ == 4)
+float liveHalton(uint idx, uint base) {
+  float f = 1.0, r = 0.0;
+  uint i = idx;
+  for (int k = 0; k < 6; k++) {
+    f /= float(base);
+    r += f * float(i % base);
+    i /= base;
+  }
+  return r;
+}
+vec3 liveGgXDirect(vec3 n, vec3 v, vec3 l, vec3 diff, vec3 f0, float rough, vec3 radiance, float sheenWeight) {
   float nl = max(0.0, dot(n, l));
   if (nl <= 0.0) return vec3(0.0);
   float nv = max(0.001, dot(n, v));
@@ -759,9 +808,19 @@ vec3 liveGgXDirect(vec3 n, vec3 v, vec3 l, vec3 diff, vec3 f0, float rough, vec3
   float k = (a + 1.0); k = (k * k) * 0.125;
   float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
   vec3 Fh = f0 + (1.0 - f0) * fifth(1.0 - vh);
-  vec3 spec = (D * G * Fh) / max(0.001, 4.0 * nv * nl);
+  // Multiple-scattering GGX energy compensation (Turquin 2019): preserves brightness on rough metals & dielectrics
+  float ess = liveGgXEss(nv, rough);
+  vec3 msComp = 1.0 + f0 * (1.0 / ess - 1.0);
+  vec3 spec = (D * G * Fh * msComp) / max(0.001, 4.0 * nv * nl);
+  // Subtle Charlie fabric sheen for matte cloth/wool materials
+  vec3 sheen = vec3(0.0);
+  if (sheenWeight > 0.01) {
+    float sD = liveCharlieD(nh, rough);
+    float sV = 1.0 / max(0.05, 4.0 * (nl + nv - nl * nv));
+    sheen = mix(vec3(1.0), diff * 1.35 + vec3(0.18), 0.55) * (sheenWeight * min(sD * sV, 1.5) * 0.28);
+  }
   vec3 kd = (1.0 - Fh) * diff / PI;
-  return (kd + min(spec, vec3(6.0))) * radiance * nl;
+  return (kd + min(spec, vec3(6.0)) + sheen) * radiance * nl;
 }
 vec3 liveShadeOcean(vec3 o, vec3 d, vec3 wp, vec3 baseN, float dist, uint dim, out vec4 geo, out vec4 guide) {
   vec3 n = liveOceanNormal(wp, baseN, dist);
@@ -771,7 +830,7 @@ vec3 liveShadeOcean(vec3 o, vec3 d, vec3 wp, vec3 baseN, float dist, uint dim, o
   vec3 sd = normalize(L.sunDir.xyz);
   vec3 sunRad = L.sunCol.rgb * min(L.sunDir.w * 1.45, 2.6);
   float foam = liveFoamAt(wp, L.ocean.x);
-  // Crisp RT sun shadow on water next to floating objects
+  // Crisp RT sun shadow on water next to ships/skiffs
   float sunVis = clearRay(wp + vec3(0.0, 0.04, 0.0), sd, 280.0) ? 1.0 : 0.14;
   // Deep Atlantic navy-teal water body + backlit wave crest subsurface scatter
   float crest = clamp((wp.y - L.ocean.x) * 1.4 + 0.35, 0.0, 1.0);
@@ -806,7 +865,7 @@ vec3 liveShadeOcean(vec3 o, vec3 d, vec3 wp, vec3 baseN, float dist, uint dim, o
   guide = vec4(max(vec3(0.06), water), 0.15 + 2.0 * (1.0 - foam));
   return water;
 }
-vec3 livePath(vec3 o, vec3 d, out vec4 geo, out vec4 guide) {
+vec3 livePath(vec3 o, vec3 d, ivec2 px, out vec4 geo, out vec4 guide) {
   Surface s;
   if (!intersect(o, d, 0, 0.0, s)) {
     // Seamless infinite analytic ocean plane past the 620m wave grid — ZERO horizon cliff!
@@ -830,61 +889,141 @@ vec3 livePath(vec3 o, vec3 d, out vec4 geo, out vec4 guide) {
   float rough = clamp(sqrt(s.alpha), 0.04, 1.0);
   vec3 f0 = reflectance(s, 1.0);
   vec3 sd = normalize(L.sunDir.xyz);
-  vec3 sunRad = L.sunCol.rgb * min(L.sunDir.w * 1.8, 3.0);
+  vec3 sunRad = L.sunCol.rgb * min(L.sunDir.w * 1.8, 3.0) * vec3(1.05, 1.00, 0.93);
   vec3 orig = s.p + s.g * 0.002;
-  // Soft sun shadow ray (tight angle jitter keeps shadows razor-crisp without spatial blur)
-  vec2 sj = sequence(31u);
-  vec3 sray = normalize(sd + basis(sd, vec3(cos(sj.y * TAU), sin(sj.y * TAU), 0.0)) * (0.006 * sqrt(sj.x)));
-  float sunVis = (dot(n, sd) > 0.0 && clearRay(orig, sray, 320.0)) ? 1.0 : 0.0;
-  vec3 lit = s.emission + liveGgXDirect(n, v, sd, s.diffuse, f0, rough, sunRad * sunVis);
-  // Pre-integrated warm Skin SSS wrap lighting (alive faces & hands under golden-hour sun!)
-  float isSkin = (s.skin > 0.5 || (s.diffuse.r > s.diffuse.g * 1.18 && s.diffuse.g > s.diffuse.b * 1.08 && rough > 0.32 && rough < 0.78 && f0.r < 0.08)) ? 1.0 : 0.0;
-  if (isSkin > 0.5) {
-    float wrapN = clamp((dot(n, sd) + 0.45) / 1.45, 0.0, 1.0);
-    float backScatter = pow(clamp(dot(v, -sd), 0.0, 1.0), 3.0) * 0.32;
-    float edgeBand = pow(1.0 - abs(dot(n, sd)), 2.0) * 0.22;
-    lit += s.diffuse * sunRad * (vec3(0.42, 0.14, 0.07) * (wrapN * 0.45 * (0.35 + 0.65 * sunVis) + edgeBand + backScatter));
-  }
   // Subtle triplanar micro-weathering patina on large painted surfaces (kills flat plastic look)
-  float triPat = (liveNoise2(s.p.xy * 1.65) + liveNoise2(s.p.yz * 1.65) + liveNoise2(s.p.xz * 1.65)) * 0.3333 - 0.5;
-  rough = clamp(rough + triPat * 0.08, 0.04, 1.0);
-  // Dynamic point lights (spot lamps, practical lights, emissive flashes)
-  for (int j = 0; j < F.nLamps; j++) {
-    Lamp lp = lamps[j];
-    vec3 toL = lp.p - s.p;
-    float d2 = dot(toL, toL);
-    float dist = sqrt(d2);
-    if (dist < 0.01) continue;
-    vec3 ldir = toL / dist;
-    float att = 1.0 / (1.0 + d2 * 0.045);
-    if (att > 0.01 && dot(n, ldir) > 0.0) {
-      lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0));
+  if (s.t < 45.0 && s.sheet <= 0.5) {
+    float triPat = (liveNoise2(s.p.xy * 1.65) + liveNoise2(s.p.yz * 1.65) + liveNoise2(s.p.xz * 1.65)) * 0.3333 - 0.5;
+    rough = clamp(rough + triPat * 0.03, 0.04, 1.0);
+  }
+  // Wet asphalt puddles: mirror-wet reflective pools beside damp rough concrete/asphalt
+  if (s.sheet > 0.5) {
+    float pNoise = liveFbm2(s.p.xz * 0.30 + vec2(2.1, -1.7));
+    float puddle = smoothstep(0.49, 0.60, pNoise);
+    float grit = liveNoise2(s.p.xz * 7.5) * 0.08;
+    s.diffuse *= mix(vec3(0.88 + grit), vec3(0.56), puddle);
+    rough = mix(clamp(rough, 0.68, 0.88), 0.035, puddle);
+    f0 = mix(vec3(0.035), vec3(0.022), puddle);
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), puddle * 0.92));
+  }
+  // Cone-jittered soft sun shadow driven by R2/IGN low-discrepancy sampling (~0.53 deg solar disc + penumbra)
+  vec2 sj = liveSeq2(px, uint(F.frame), 31u);
+  vec3 sray = normalize(sd + basis(sd, vec3(cos(sj.y * TAU), sin(sj.y * TAU), 0.0)) * (0.0095 * sqrt(sj.x)));
+  float sunVis = (dot(n, sd) > 0.0 && clearRay(orig, sray, 320.0)) ? 1.0 : 0.0;
+  float sheenW = (s.fabric > 0.1) ? 1.0 : (rough > 0.72 && peak(f0) < 0.08 ? 0.55 : 0.0);
+  float isSkin = (s.skin > 0.5 || (s.diffuse.r > s.diffuse.g * 1.18 && s.diffuse.g > s.diffuse.b * 1.08 && rough > 0.32 && rough < 0.80 && f0.r < 0.08)) ? 1.0 : 0.0;
+  // Dual-lobe skin specular (broad matte oil lobe F0=0.028 + subtle tight pore lobe) kills waxy forearm streaks
+  // + correlated melanin/hemoglobin variation, pore micro-roughness & distance-faded close-up micro-wrinkles
+  vec3 skinDiff = s.diffuse;
+  if (isSkin > 0.5) {
+    f0 = vec3(0.028);
+    float closeFade = 1.0 - smoothstep(1.2, 4.5, s.t);
+    float melN = liveNoise2(s.p.xy * 11.5 + vec2(s.p.z * 6.3, s.p.y * 4.1)) - 0.5;
+    float hemN = liveNoise2(s.p.yz * 19.0 + vec2(s.p.x * 13.7, -s.p.z * 5.2)) - 0.5;
+    float poreN = liveNoise2(s.p.xy * 95.0 + s.p.z * 43.0) - 0.5;
+    skinDiff = clamp(s.diffuse * (vec3(1.0) + vec3(0.025, -0.008, -0.020) * melN * 2.0 + vec3(0.032, -0.018, -0.015) * hemN * 2.0), vec3(0.0), vec3(1.0));
+    rough = clamp(max(rough, 0.72) + poreN * 0.065 * closeFade + melN * 0.035, 0.56, 0.96);
+    if (closeFade > 0.01) {
+      float epsW = 0.003;
+      float w0 = sin(s.p.y * 220.0 + liveNoise2(s.p.xz * 26.0) * 3.8);
+      float wx = sin(s.p.y * 220.0 + liveNoise2((s.p.xz + vec2(epsW, 0.0)) * 26.0) * 3.8);
+      float wz = sin((s.p.y + epsW) * 220.0 + liveNoise2(s.p.xz * 26.0) * 3.8);
+      vec3 wGrad = vec3(wx - w0, wz - w0, -(wx - w0) * 0.35) * (0.045 * closeFade);
+      wGrad -= n * dot(wGrad, n);
+      vec3 wn = normalize(n - wGrad);
+      if (dot(wn, d) < -0.002 && dot(wn, s.g) > 0.25) n = wn;
     }
   }
-  // Combined 1-ray Diffuse GI + Contact AO (1 ray instead of 2 = FASTER + real colored bounce light!)
-  vec2 giR = sequence(19u);
+  vec3 lit = s.emission + liveGgXDirect(n, v, sd, skinDiff, f0, rough, sunRad * sunVis, sheenW);
+  if (isSkin > 0.5) {
+    // Dry-satin micro-pore specular lobe weighted 0.035 (prevents oiled plastic skin)
+    lit += liveGgXDirect(n, v, sd, vec3(0.0), vec3(0.028), 0.44, sunRad * sunVis, 0.0) * 0.035;
+    // Subtle warm epidermal/dermal SSS wrap lighting
+    float wrapN = clamp((dot(n, sd) + 0.35) / 1.35, 0.0, 1.0);
+    float backScatter = pow(clamp(dot(v, -sd), 0.0, 1.0), 3.0) * 0.20;
+    float edgeBand = pow(1.0 - abs(dot(n, sd)), 2.5) * 0.12;
+    lit += skinDiff * sunRad * (vec3(0.22, 0.09, 0.05) * (wrapN * 0.24 * (0.35 + 0.65 * sunVis) + edgeBand + backScatter));
+  } else if (rough < 0.14 && peak(f0) < 0.08 && s.t < 6.0) {
+    // Wet ocular cornea / sclera specular catchlight (IOR 1.376 -> F0 = 0.025)
+    lit += liveGgXDirect(n, v, sd, vec3(0.0), vec3(0.025), 0.045, sunRad * sunVis, 0.0) * 1.15;
+  }
+  // Dynamic point lights: direct when <= 2, Weighted Reservoir Importance Sampling (ReSTIR-style RIS) + RT shadow ray when > 2
+  if (F.nLamps <= 2) {
+    for (int j = 0; j < F.nLamps; j++) {
+      Lamp lp = lamps[j];
+      vec3 toL = lp.p - s.p;
+      float d2 = dot(toL, toL);
+      float dist = sqrt(d2);
+      if (dist < 0.01) continue;
+      vec3 ldir = toL / dist;
+      float att = 1.0 / (1.0 + d2 * 0.045);
+      if (att > 0.01 && dot(n, ldir) > 0.0) {
+        lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0), sheenW);
+      }
+    }
+  } else {
+    int count = min(F.nLamps, 24);
+    int chosen = -1;
+    float wSum = 0.0, wChosen = 0.0;
+    vec2 risR = liveSeq2(px, uint(F.frame), 43u);
+    float u = risR.x;
+    for (int j = 0; j < count; j++) {
+      Lamp lp = lamps[j];
+      vec3 toL = lp.p - s.p;
+      float d2 = dot(toL, toL);
+      float dist = sqrt(max(1e-4, d2));
+      vec3 ldir = toL / dist;
+      float nl = max(0.0, dot(n, ldir));
+      float att = 1.0 / (1.0 + d2 * 0.045);
+      float w = peak(lp.c) * att * nl;
+      if (w <= 0.0005) continue;
+      wSum += w;
+      float pick = fract(u + float(j) * 0.61803398875);
+      if (pick * wSum < w) {
+        chosen = j;
+        wChosen = w;
+      }
+    }
+    if (chosen >= 0 && wChosen > 0.0005) {
+      Lamp lp = lamps[chosen];
+      vec3 toL = lp.p - s.p;
+      float d2 = dot(toL, toL);
+      float dist = sqrt(max(1e-4, d2));
+      vec3 ldir = toL / dist;
+      float att = 1.0 / (1.0 + d2 * 0.045);
+      if (clearRay(orig, ldir, max(0.1, dist - 0.05))) {
+        float risScale = min(wSum / wChosen, 6.0);
+        lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0 * risScale), sheenW);
+      }
+    }
+  }
+  // Combined 1-ray Diffuse GI + Contact AO driven by R2/IGN low-discrepancy sampling
+  vec2 giR = liveSeq2(px, uint(F.frame), 19u);
   float phi = giR.x * TAU;
   float cosT = sqrt(max(0.0, 1.0 - giR.y));
   vec3 giDir = basis(n, vec3(cos(phi) * sqrt(giR.y), sin(phi) * sqrt(giR.y), cosT));
   vec3 skyUp = liveSky(normalize(vec3(n.x, max(0.08, n.y), n.z)), false);
-  vec3 oceanDn = vec3(0.03, 0.07, 0.12);
-  vec3 hemiBase = mix(oceanDn, skyUp, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * 0.48;
+  vec3 oceanDn = L.ocean.y >= 0.0 ? vec3(0.04, 0.08, 0.13) : vec3(0.09, 0.10, 0.12);
+  vec3 hemiBase = mix(oceanDn, skyUp * vec3(0.86, 0.94, 1.08), clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * 0.44;
   vec3 indirect = hemiBase;
-  if (L.partMeta.y != 0) {
+  if (L.partMeta.y != 0 && s.t < 55.0) {
     Surface giHit;
-    if (intersectMasked(orig, giDir, 1, s.t, 0x40u, giHit)) {
+    if (intersectMasked(orig, giDir, 1, s.t, 0xFFu, giHit)) {
       float ao = mix(0.28, 1.0, smoothstep(0.0, 3.2, giHit.t));
       float gSun = max(0.0, dot(giHit.n, sd));
-      vec3 gSky = liveSky(normalize(vec3(giHit.n.x, max(0.10, giHit.n.y), giHit.n.z)), false) * 0.35;
-      vec3 bounce = giHit.diffuse * (sunRad * gSun * 0.65 + gSky) + giHit.emission * 0.55;
-      float dFade = 1.0 - smoothstep(4.0, 26.0, giHit.t);
-      indirect = mix(hemiBase * ao, bounce * 0.55 + hemiBase * 0.55, dFade * 0.55);
+      vec3 gSky = liveSky(normalize(vec3(giHit.n.x, max(0.10, giHit.n.y), giHit.n.z)), false) * 0.38;
+      vec3 bounce = giHit.diffuse * (sunRad * gSun * 0.78 + gSky) + giHit.emission * 0.65;
+      float dFade = 1.0 - smoothstep(5.0, 28.0, giHit.t);
+      indirect = mix(hemiBase * ao, bounce * 0.78 + hemiBase * 0.45, dFade * 0.62);
     }
   }
-  lit += s.diffuse * (1.0 - f0) * indirect;
-  // Crisp RT mirror/glossy reflection for metal, glass, paint & clearcoat
+  // White-furnace-safe diffuse energy weighting (single + multiscatter energy conservation)
+  float essGI = liveGgXEss(nv, rough);
+  vec3 kdGI = (1.0 - (f0 + (1.0 - f0) * fifth(1.0 - nv))) * (1.0 / (1.0 + max(0.0, (1.0 / essGI - 1.0) * 0.15)));
+  lit += s.diffuse * kdGI * indirect;
+  // Crisp RT mirror/glossy reflection for metal, glass, paint & clearcoat (gated off matte skin/hair)
   float reflStr = clamp((1.0 - rough) * (0.35 + 0.65 * fifth(1.0 - nv)), 0.0, 0.92);
-  if (reflStr > 0.04 || s.coat > 0.05) {
+  if ((rough < 0.52 && reflStr > 0.04) || s.coat > 0.05) {
     vec3 rdR = reflect(d, n);
     vec3 rc = liveSky(rdR, false);
     Surface rs;
@@ -893,7 +1032,12 @@ vec3 livePath(vec3 o, vec3 d, out vec4 geo, out vec4 guide) {
       rc = rs.diffuse * (liveSky(normalize(vec3(rs.n.x, max(0.15, rs.n.y), rs.n.z)), false) * 0.65 + sunRad * rSun * 0.6) + rs.emission;
     }
     vec3 fr = f0 + (1.0 - f0) * fifth(1.0 - nv);
-    lit += rc * (fr * (1.0 - rough * 0.72) + vec3(s.coat * 0.22));
+    float roughFade = pow(clamp(1.0 - rough, 0.0, 1.0), 2.8);
+    lit += rc * (fr * roughFade + vec3(s.coat * 0.22));
+  }
+  if (L.lensOpt.w > 0.5) {
+    float wf = smoothstep(0.0, 0.028, s.fibreAxis.x);
+    lit = mix(vec3(0.02, 0.04, 0.05), lit, 0.25 + 0.75 * wf);
   }
   geo = vec4(n, s.t);
   guide = vec4(max(vec3(0.06), s.diffuse + f0 * (1.0 - rough)), rough);
@@ -1110,7 +1254,12 @@ void main(){
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
     vec2 jitter=sequence(0u);
-    jitter=.5+sign(jitter-.5)*(1.-sqrt(max(vec2(0),1.-2.*abs(jitter-.5))))*.89;
+    if(F.set_==4){
+      uint hj = uint(F.frame % 16) + 1u;
+      jitter = vec2(liveHalton(hj, 2u), liveHalton(hj, 3u));
+    } else {
+      jitter=.5+sign(jitter-.5)*(1.-sqrt(max(vec2(0),1.-2.*abs(jitter-.5))))*.89;
+    }
     vec2 uv=(vec2(px)+jitter-.5*vec2(F.W,F.H))*F.lens/float(F.W);
     vec3 d=F.fwd+uv.x*F.right-uv.y*F.up,o=F.cam;
     if(F.aperture>0.){
@@ -1126,7 +1275,7 @@ void main(){
     }
     vec4 g,al;
     vec3 rd = normalize(d);
-    vec3 c = F.set_==4 ? livePath(o,rd,g,al) : path(o,rd,g,al);
+    vec3 c = F.set_==4 ? livePath(o,rd,px,g,al) : path(o,rd,g,al);
     if(F.set_==4){
       // Seamless aerial perspective matching sky horizon color + analytic volumetric searchlights
       float fogK = L.sunCol.w;
@@ -1149,7 +1298,7 @@ void main(){
           c += L.spotCols[sl].rgb * (beam * L.spotCols[sl].w * 0.28);
         }
       }
-      // Analytic GPU VFX particles (spray, smoke, sparks, fire, flashes)
+      // Analytic GPU VFX particles (sea spray, gun smoke, sparks, fireballs, muzzle flashes)
       int pc = min(L.partMeta.x, 64);
       for(int pi=0; pi<pc; pi++){
         vec4 pp = L.partPos[pi];
@@ -1164,7 +1313,7 @@ void main(){
             float w = u * u * billow;
             vec4 pcol = L.partCol[pi];
             if(pcol.w < 0.0){
-              c += pcol.rgb * (w * -pcol.w); // additive fire/spark/flash
+              c += pcol.rgb * (w * -pcol.w); // additive fire/spark/muzzle
             } else {
               c = mix(c, pcol.rgb * (0.55 + 0.45 * max(0.0, L.sunDir.y)), clamp(w * pcol.w, 0.0, 0.85)); // alpha spray/smoke
             }

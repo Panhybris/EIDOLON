@@ -457,6 +457,14 @@ defLive('live_hide', 'int bool', 'void', 'film', (h, id, hidden) => liveState(h)
 defLive('live_camera', 'num num num num num num num num num', 'void', 'film',
   (h, px, py, pz, lx, ly, lz, fov, ap, focus) =>
     liveState(h).cmds.push(['cam', px, py, pz, lx, ly, lz, fov, ap, focus]));
+defLive('live_camera_lens', 'num num num num', 'void', 'film',
+  (h, fisheye, vignette, chroma, grain) =>
+    liveState(h).cmds.push(['cam_lens', fisheye, vignette, chroma, grain]));
+defLive('live_camera_collide', 'num num num num num num num', 'void', 'film',
+  (h, px, py, pz, ex, ey, ez, margin) =>
+    liveState(h).cmds.push(['cam_collide', px, py, pz, ex, ey, ez, margin]));
+defLive('live_debug_wireframe', 'bool', 'void', 'film',
+  (h, on) => liveState(h).cmds.push(['wireframe', on ? 1 : 0]));
 defLive('live_light', 'int num num num num num num num num num num num', 'void', 'film',
   (h, slot, px, py, pz, radius, cr, cg, cb, dx, dy, dz, coneDeg) =>
     liveState(h).cmds.push(['light', slot, px, py, pz, radius, cr, cg, cb, dx, dy, dz, coneDeg]));

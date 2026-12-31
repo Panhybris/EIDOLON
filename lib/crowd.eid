@@ -1,0 +1,177 @@
+// EIDOLON Spatial-Hash Crowd Engine (opt-in via E.ONCALL `crowd_`; zero overhead when unused).
+// Supports up to 512 autonomous agents with O(N) grid-cell neighbor separation + goal steering.
+
+const CROWD_MAX = 512
+const CROWD_CELL = 1.6
+const CROWD_INV_CELL = 0.625
+const CROWD_GRID = 32   // 32x32 spatial hash grid covering ~51x51 m wrapping cleanly
+const CROWD_MASK = 31
+const CROWD_BUCKETS = CROWD_GRID * CROWD_GRID
+
+array cw_x: num[CROWD_MAX]
+array cw_z: num[CROWD_MAX]
+array cw_vx: num[CROWD_MAX]
+array cw_vz: num[CROWD_MAX]
+array cw_gx: num[CROWD_MAX]
+array cw_gz: num[CROWD_MAX]
+array cw_rad: num[CROWD_MAX]
+array cw_spd: num[CROWD_MAX]
+array cw_yaw: num[CROWD_MAX]
+array cw_cx: int[CROWD_MAX]
+array cw_cz: int[CROWD_MAX]
+
+// Intrusive linked-list spatial hash grid (zero heap allocations per step!)
+array cw_head: int[CROWD_BUCKETS]
+array cw_next: int[CROWD_MAX]
+
+let cw_count: int = 0
+
+fn crowd_reset() {
+  cw_count = 0
+}
+
+fn crowd_count() -> int {
+  return cw_count
+}
+
+fn crowd_spawn(x: num, z: num, radius: num, max_spd: num) -> int {
+  if cw_count >= CROWD_MAX { return CROWD_MAX - 1 }
+  let id = cw_count
+  cw_count += 1
+  cw_x[id] = x
+  cw_z[id] = z
+  cw_vx[id] = 0.0
+  cw_vz[id] = 0.0
+  cw_gx[id] = x
+  cw_gz[id] = z
+  cw_rad[id] = max(0.15, radius)
+  cw_spd[id] = max(0.1, max_spd)
+  cw_yaw[id] = 0.0
+  return id
+}
+
+fn crowd_set_goal(id: int, gx: num, gz: num) {
+  let i = clamp(id, 0, CROWD_MAX - 1)
+  cw_gx[i] = gx
+  cw_gz[i] = gz
+}
+
+fn cw_cell(v: num) -> int {
+  return int(floor(v * CROWD_INV_CELL)) & CROWD_MASK
+}
+
+// Pure-Wasm rational atan2 in degrees (~0.25 deg max error, zero Wasm->JS boundary calls).
+fn cw_atan2_deg(y: num, x: num) -> num {
+  let ay = abs(y)
+  let ax = abs(x)
+  let m = max(ax, ay)
+  if m < 1e-8 { return 0.0 }
+  let deg = 0.0
+  if ax >= ay {
+    let z = y / x
+    deg = z / (1.0 + 0.28 * z * z) * 57.2957795
+    if x < 0.0 {
+      if y >= 0.0 { deg = deg + 180.0 } else { deg = deg - 180.0 }
+    }
+  } else {
+    let z = x / y
+    let a = z / (1.0 + 0.28 * z * z) * 57.2957795
+    if y >= 0.0 { deg = 90.0 - a } else { deg = -90.0 - a }
+  }
+  return deg
+}
+
+// Fast O(N) spatial-hash separation + goal steering step (dt clamped for stability).
+fn crowd_step(dt: num) {
+  let n = cw_count
+  if n <= 0 { return }
+  let h = clamp(dt, 0.0, 0.05)
+  if h <= 0.0 { return }
+
+  for b in 0..CROWD_BUCKETS { cw_head[b] = -1 }
+  for i in 0..n {
+    let cx = cw_cell(cw_x[i])
+    let cz = cw_cell(cw_z[i])
+    cw_cx[i] = cx
+    cw_cz[i] = cz
+    let bucket = cz * CROWD_GRID + cx
+    cw_next[i] = cw_head[bucket]
+    cw_head[bucket] = i
+  }
+
+  for i in 0..n {
+    let px = cw_x[i]
+    let pz = cw_z[i]
+    let ri = cw_rad[i]
+    let dx_g = cw_gx[i] - px
+    let dz_g = cw_gz[i] - pz
+    let d_g = sqrt(dx_g * dx_g + dz_g * dz_g)
+    let fx = 0.0
+    let fz = 0.0
+    if d_g > 0.12 {
+      let spd = cw_spd[i] * min(1.0, d_g * 1.25)
+      let inv_dg = spd / d_g
+      fx = dx_g * inv_dg - cw_vx[i]
+      fz = dz_g * inv_dg - cw_vz[i]
+    } else {
+      fx = -cw_vx[i]
+      fz = -cw_vz[i]
+    }
+
+    // 3x3 neighbor cell query (separation forces prevent stacking/overlap)
+    let cx0 = cw_cx[i]
+    let cz0 = cw_cz[i]
+    let sep_x = 0.0
+    let sep_z = 0.0
+    for oz in -1..2 {
+      let cz_row = ((cz0 + oz) & CROWD_MASK) * CROWD_GRID
+      for ox in -1..2 {
+        let j = cw_head[cz_row + ((cx0 + ox) & CROWD_MASK)]
+        for guard in 0..32 {
+          if j < 0 { break }
+          if j != i {
+            let rx = px - cw_x[j]
+            let rz = pz - cw_z[j]
+            let min_d = ri + cw_rad[j]
+            let d2 = rx * rx + rz * rz
+            if d2 < min_d * min_d {
+              if d2 < 0.00001 {
+                let ang = i * 1.618 + j * 2.399
+                let pen = min_d - sqrt(0.00001)
+                sep_x += cos(ang) * pen * 14.0
+                sep_z += sin(ang) * pen * 14.0
+              } else {
+                let d = sqrt(d2)
+                let scale = (min_d - d) * 14.0 / d
+                sep_x += rx * scale
+                sep_z += rz * scale
+              }
+            }
+          }
+          j = cw_next[j]
+        }
+      }
+    }
+
+    let vx = cw_vx[i] + (fx * 5.0 + sep_x) * h
+    let vz = cw_vz[i] + (fz * 5.0 + sep_z) * h
+    let vlen = sqrt(vx * vx + vz * vz)
+    let vmax = cw_spd[i] * 1.4
+    if vlen > vmax {
+      let vsc = vmax / vlen
+      vx = vx * vsc
+      vz = vz * vsc
+    }
+    cw_vx[i] = vx
+    cw_vz[i] = vz
+    cw_x[i] = px + vx * h
+    cw_z[i] = pz + vz * h
+    if vlen > 0.08 {
+      cw_yaw[i] = cw_atan2_deg(vx, vz)
+    }
+  }
+}
+
+fn crowd_x(id: int) -> num { return cw_x[clamp(id, 0, CROWD_MAX - 1)] }
+fn crowd_z(id: int) -> num { return cw_z[clamp(id, 0, CROWD_MAX - 1)] }
+fn crowd_yaw(id: int) -> num { return cw_yaw[clamp(id, 0, CROWD_MAX - 1)] }

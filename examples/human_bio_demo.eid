@@ -1,0 +1,39 @@
+// Reference demo: Biological Human Generation & Autonomous Micro-Life (breathing, postural sway, Hof XcoM balance telemetry)
+use "human"
+
+let hero_id: int = 0
+let demo_t: num = 0.0
+
+on start {
+  hero_id = human_create(1.78, 76.0, 0.16, 0.65, 29.0, 0.0, 42)
+  live_begin(1280, 720, "EIDOLON Biological Human", 1)
+  live_sky(-0.62, 0.36, 0.68, 1.20, 0.35, 1.20, "")
+  live_ocean(-20.0, -1.0, 0.0, 0.0, 0.0, 0.0)
+  live_mesh_preset(1, "human", 1.78, 0.0, 0.0)
+  live_mesh_preset(2, "box", 8.0, 0.2, 8.0)
+  live_material(1, "9e7256", 0.64, 0.0, 0.0, 0.0, "skin", "", "")
+  live_material(2, "3a4554", 0.78, 0.0, 0.0, 0.0, "plaster", "", "")
+  live_instance(1, 2, 2, 0.0, -0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_instance(2, 1, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_camera(0.85, 1.55, 2.8, 0.0, 1.15, 0.0, 44.0, 0.0, 2.9)
+}
+
+always {
+  let dt = live_dt()
+  demo_t += dt
+  human_physio_step(hero_id, dt, 0.18)
+  let sx = human_sway_x(hero_id)
+  let sz = human_sway_z(hero_id)
+  let br = human_breath(hero_id)
+  let xc = human_xcom(sx, 0.0, 0.92, 9.81)
+  let mos = human_stability_margin(xc, -0.12, 0.12)
+
+  // Non-frozen quiet standing: subtle coupled sway & chest breath expansion
+  live_move(2, sx, 0.0, sz, br * 1.4, sin(demo_t * 0.22) * 5.0, sx * 45.0, 1.0 + br * 0.015, 1.0, 1.0 + br * 0.025)
+  live_hud_rect(18.0, 18.0, 290.0, 96.0, "08111a", 0.80, 8.0)
+  live_hud_text("BIOLOGICAL HUMAN (PHASES 1-2)", 30.0, 28.0, 13.0, "72efdd", 1.0, 0)
+  live_hud_text("Mass={human_total_mass(hero_id):1}kg  BSA={human_bsa(hero_id):2}m2", 30.0, 50.0, 12.0, "f8fafc", 1.0, 0)
+  live_hud_text("Breath={br:2}  XcoM={xc:3}  MoS={mos:3}", 30.0, 70.0, 12.0, "93c5fd", 1.0, 0)
+  live_hud_text("FPS {live_fps():0}", 30.0, 90.0, 12.0, "fde68a", 1.0, 0)
+  live_frame()
+}

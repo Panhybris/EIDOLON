@@ -12,6 +12,7 @@ namespace EidolonFilm;
 public sealed class GltfSkin {
     public int[] joints = [];
     public Matrix4x4[] invBind = [];
+    public bool[] isMuscleJoint;
 }
 public sealed class GltfChannel {
     public int node;
@@ -26,6 +27,7 @@ public sealed class GltfAnim {
     public List<GltfChannel> channels = [];
 }
 public sealed class GltfNode {
+    public string name = "";
     public int parent = -1;
     public V t = V.Zero;
     public Q r = Q.Identity;
@@ -43,10 +45,15 @@ public sealed class PbrPart {
     // Optional skeletal skinning buffers (bind-pose space)
     public bool skinned;
     public int skinIndex = -1;
+    public int nodeIndex = -1;
     public V[] restPos;
     public V[] restNorm;
     public ushort[] joints0; // 4 per vertex
     public float[] weights0; // 4 per vertex
+    // Optional glTF morph targets (FACS facial expressions / blendshapes)
+    public V[][] morphPos;
+    public V[][] morphNorm;
+    public float[] morphWeights;
 }
 
 public sealed class GltfAsset {
@@ -59,9 +66,14 @@ public sealed class GltfAsset {
     public float normScale = 1f;
     public float height;
     public bool HasSkin => skins.Count > 0 && parts.Any(p => p.skinned);
+    public float ClipDuration(string clipName) {
+        if (!string.IsNullOrEmpty(clipName) && anims.TryGetValue(clipName, out var c) && c.duration > 1e-4f) return c.duration;
+        foreach (var v in anims.Values) if (v.duration > 1e-4f) return v.duration;
+        return 1.6f;
+    }
 
-    // Zero-allocation pose evaluator: writes joint skinning matrices into outJoints (length >= skin.joints.Length).
-    public void EvaluatePose(int skinIdx, string clipName, float time, bool loop, Matrix4x4[] outJoints, Matrix4x4[] scratchLocal, Matrix4x4[] scratchWorld, V[] scratchT, Q[] scratchR, V[] scratchS) {
+    // Zero-allocation pose evaluator with optional crossfade blending from previous clip (prevT/prevR/prevS).
+    public void EvaluatePose(int skinIdx, string clipName, float time, bool loop, Matrix4x4[] outJoints, Matrix4x4[] scratchLocal, Matrix4x4[] scratchWorld, V[] scratchT, Q[] scratchR, V[] scratchS, V[] blendFromT = null, Q[] blendFromR = null, V[] blendFromS = null, float blendAlpha = 1f) {
         if ((uint)skinIdx >= (uint)skins.Count) return;
         int nn = nodes.Count;
         for (int i = 0; i < nn; i++) {
@@ -69,15 +81,38 @@ public sealed class GltfAsset {
             scratchR[i] = nodes[i].r;
             scratchS[i] = nodes[i].s;
         }
-        GltfAnim clip = null;
-        if (!string.IsNullOrEmpty(clipName)) anims.TryGetValue(clipName, out clip);
+        // Support upper/lower body layered clips via "lower+upper" (e.g. "walk+aim")
+        GltfAnim clip = null, upperClip = null;
+        if (!string.IsNullOrEmpty(clipName)) {
+            int plus = clipName.IndexOf('+');
+            if (plus > 0 && plus < clipName.Length - 1) {
+                anims.TryGetValue(clipName[..plus], out clip);
+                anims.TryGetValue(clipName[(plus + 1)..], out upperClip);
+            } else {
+                anims.TryGetValue(clipName, out clip);
+            }
+        }
         if (clip == null && anims.Count > 0) clip = anims.Values.First();
-        if (clip != null && clip.duration > 1e-5f) {
-            float t = loop ? (time % clip.duration + clip.duration) % clip.duration : Math.Clamp(time, 0f, clip.duration);
-            foreach (var ch in clip.channels) {
+        static bool IsUpperNode(string nm) =>
+            nm.Contains("Spine", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Chest", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Neck", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Head", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Shoulder", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Arm", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("ForeArm", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Hand", StringComparison.OrdinalIgnoreCase) ||
+            nm.Contains("Clavicle", StringComparison.OrdinalIgnoreCase);
+        void SampleClip(GltfAnim c, bool upperOnly, bool lowerOnly) {
+            if (c == null || c.duration <= 1e-5f) return;
+            float t = loop ? (time % c.duration + c.duration) % c.duration : Math.Clamp(time, 0f, c.duration);
+            foreach (var ch in c.channels) {
                 var ts = ch.times;
                 int cnt = ts.Length;
                 if (cnt == 0 || (uint)ch.node >= (uint)nn) continue;
+                bool isUp = IsUpperNode(nodes[ch.node].name);
+                if (upperOnly && !isUp) continue;
+                if (lowerOnly && isUp) continue;
                 int i0 = 0, i1 = 0; float f = 0f;
                 if (t <= ts[0]) { i0 = i1 = 0; }
                 else if (t >= ts[cnt - 1]) { i0 = i1 = cnt - 1; }
@@ -101,7 +136,37 @@ public sealed class GltfAsset {
                     var a = new V(vals[i0*3], vals[i0*3+1], vals[i0*3+2]);
                     var b = new V(vals[i1*3], vals[i1*3+1], vals[i1*3+2]);
                     scratchS[ch.node] = V.Lerp(a, b, f);
+                } else if (ch.path == 3 && cnt > 0) {
+                    int nW = vals.Length / cnt;
+                    foreach (var p in parts) {
+                        if (p.nodeIndex == ch.node && p.morphWeights != null) {
+                            int mc = Math.Min(nW, p.morphWeights.Length);
+                            for (int m = 0; m < mc; m++) {
+                                float wa = vals[i0 * nW + m];
+                                float wb = vals[i1 * nW + m];
+                                p.morphWeights[m] = wa + (wb - wa) * f;
+                            }
+                        }
+                    }
                 }
+            }
+        }
+        if (upperClip != null) {
+            SampleClip(clip, false, true);
+            SampleClip(upperClip, true, false);
+        } else {
+            SampleClip(clip, false, false);
+        }
+        // Smooth TRS crossfade when switching animation clips
+        if (blendFromT != null && blendFromR != null && blendFromS != null && blendAlpha < 0.999f) {
+            float a = Math.Clamp(blendAlpha, 0f, 1f);
+            float sm = a * a * (3f - 2f * a); // smoothstep ease
+            for (int i = 0; i < nn; i++) {
+                scratchT[i] = V.Lerp(blendFromT[i], scratchT[i], sm);
+                var qr0 = blendFromR[i]; var qr1 = scratchR[i];
+                if (Q.Dot(qr0, qr1) < 0f) qr1 = new Q(-qr1.X, -qr1.Y, -qr1.Z, -qr1.W);
+                scratchR[i] = Q.Normalize(Q.Slerp(qr0, qr1, sm));
+                scratchS[i] = V.Lerp(blendFromS[i], scratchS[i], sm);
             }
         }
         for (int i = 0; i < nn; i++) {
@@ -122,36 +187,141 @@ public sealed class GltfAsset {
         }
     }
 
-    // Zero-allocation 4-bone Linear Blend Skinning into destination vertex buffer.
-    public void SkinInto(PbrPart part, Matrix4x4[] jointMats, Vtx[] dst) {
+    // Zero-allocation analytic 2-bone Foot/Ground Pitch Adaptation (keeps knees bent and feet planted on rolling decks).
+    public void ApplyFootAdaptation(V[] scratchT, Q[] scratchR, float slopeXRad, float maxKneeFlex = 0.35f) {
+        if (MathF.Abs(slopeXRad) < 0.002f) return;
+        float flex = Math.Clamp(MathF.Abs(slopeXRad) * 1.4f, 0f, maxKneeFlex);
+        for (int i = 0; i < nodes.Count; i++) {
+            string nm = nodes[i].name;
+            if (nm.Contains("Foot", StringComparison.OrdinalIgnoreCase) || nm.Contains("Ankle", StringComparison.OrdinalIgnoreCase)) {
+                scratchR[i] = Q.Normalize(scratchR[i] * Q.CreateFromAxisAngle(V.UnitX, -slopeXRad * 0.7f));
+            } else if (nm.Contains("Shin", StringComparison.OrdinalIgnoreCase) || nm.Contains("Knee", StringComparison.OrdinalIgnoreCase) || nm.Contains("Calf", StringComparison.OrdinalIgnoreCase)) {
+                scratchR[i] = Q.Normalize(scratchR[i] * Q.CreateFromAxisAngle(V.UnitX, flex));
+            } else if (nm.Contains("Pelvis", StringComparison.OrdinalIgnoreCase) || nm.Contains("Hips", StringComparison.OrdinalIgnoreCase)) {
+                scratchT[i].Y -= flex * 0.14f;
+            }
+        }
+    }
+
+    // Thread-safe Dual Quaternion Skinning (DQS) — eliminates shoulder/elbow/knee volume collapse.
+    static bool IsMuscleFlexorName(string nm) =>
+        nm.Contains("ForeArm", StringComparison.OrdinalIgnoreCase) ||
+        nm.Contains("Arm", StringComparison.OrdinalIgnoreCase) ||
+        nm.Contains("Shin", StringComparison.OrdinalIgnoreCase) ||
+        nm.Contains("Knee", StringComparison.OrdinalIgnoreCase) ||
+        nm.Contains("Calf", StringComparison.OrdinalIgnoreCase) ||
+        nm.Contains("Thigh", StringComparison.OrdinalIgnoreCase);
+    static void MatrixToDualQuat(in Matrix4x4 m, out Q qr, out Q qd) {
+        qr = Q.Normalize(Q.CreateFromRotationMatrix(m));
+        // Translation part (M41, M42, M43): qd = 0.5 * (t, 0) * qr
+        var qt = new Q(m.M41, m.M42, m.M43, 0f);
+        qd = (qt * qr) * 0.5f;
+    }
+    public void SkinInto(PbrPart part, Matrix4x4[] jointMats, Vtx[] dst, bool parallel = true, float[] morphOverride = null) {
         int nv = part.restPos.Length;
         float sc = normScale;
         V off = normOffset;
         var rp = part.restPos;
         var rn = part.restNorm;
+        var mPos = part.morphPos;
+        var mNorm = part.morphNorm;
+        var mW = morphOverride ?? part.morphWeights;
+        bool hasMorphs = mPos != null && mW != null;
         var j0 = part.joints0;
         var w0 = part.weights0;
         int nJ = jointMats.Length;
-        for (int i = 0; i < nv; i++) {
-            int o = i * 4;
-            V p = rp[i], n = rn[i];
-            V sp = V.Zero, sn = V.Zero;
-            float wSum = 0f;
-            for (int k = 0; k < 4; k++) {
-                float w = w0[o + k];
-                if (w <= 0.0001f) continue;
-                int ji = j0[o + k];
-                if ((uint)ji >= (uint)nJ) continue;
-                ref var M = ref jointMats[ji];
-                sp += V.Transform(p, M) * w;
-                sn += V.TransformNormal(n, M) * w;
-                wSum += w;
+        var dqReal = new Q[nJ];
+        var dqDual = new Q[nJ];
+        var jointFlex = new float[nJ];
+        GltfSkin sk = (uint)part.skinIndex < (uint)skins.Count ? skins[part.skinIndex] : null;
+        bool[] musFlags = sk?.isMuscleJoint;
+        if (sk != null && musFlags == null) {
+            var flags = new bool[sk.joints.Length];
+            for (int j = 0; j < sk.joints.Length; j++) {
+                int ni = sk.joints[j];
+                flags[j] = (uint)ni < (uint)nodes.Count && IsMuscleFlexorName(nodes[ni].name);
             }
-            if (wSum < 0.0001f) { sp = p; sn = n; }
-            else if (MathF.Abs(wSum - 1f) > 0.001f) { float inv = 1f / wSum; sp *= inv; sn *= inv; }
-            dst[i].p = (sp - off) * sc;
-            float nl = sn.Length();
-            dst[i].n = Mesh.Pack(nl > 1e-6f ? sn / nl : V.UnitY);
+            sk.isMuscleJoint = musFlags = flags;
+        }
+        for (int j = 0; j < nJ; j++) {
+            MatrixToDualQuat(in jointMats[j], out dqReal[j], out dqDual[j]);
+            if (musFlags != null && j < musFlags.Length && musFlags[j]) {
+                float angle = 2f * MathF.Acos(Math.Clamp(MathF.Abs(dqReal[j].W), 0f, 1f));
+                jointFlex[j] = Math.Clamp((angle - 0.15f) / 1.85f, 0f, 1f);
+            } else {
+                jointFlex[j] = 0f;
+            }
+        }
+        void SkinRange(int start, int end) {
+            for (int i = start; i < end; i++) {
+                int o = i * 4;
+                V p = rp[i], n = rn[i];
+                if (hasMorphs) {
+                    for (int mt = 0; mt < mW.Length; mt++) {
+                        float mw = mW[mt];
+                        if (MathF.Abs(mw) <= 1e-4f) continue;
+                        if (mPos[mt] != null) p += mPos[mt][i] * mw;
+                        if (mNorm != null && mNorm[mt] != null) n += mNorm[mt][i] * mw;
+                    }
+                }
+                float rx = 0f, ry = 0f, rz = 0f, rw = 0f;
+                float dx = 0f, dy = 0f, dz = 0f, dw = 0f;
+                float wSum = 0f;
+                float bulgeAccum = 0f;
+                bool hasRef = false;
+                Q refQ = default;
+                for (int k = 0; k < 4; k++) {
+                    float w = w0[o + k];
+                    if (w <= 0.0001f) continue;
+                    int ji = j0[o + k];
+                    if ((uint)ji >= (uint)nJ) continue;
+                    float jf = jointFlex[ji];
+                    if (jf > 0f && w > 0.12f && w < 0.88f) {
+                        // Bell-shaped Pose-Space Deformation (PSD) muscle bulge in flexor transition belly
+                        float bell = MathF.Sin((w - 0.12f) / 0.76f * MathF.PI);
+                        bulgeAccum += w * bell * jf;
+                    }
+                    Q qr = dqReal[ji];
+                    Q qd = dqDual[ji];
+                    if (!hasRef) { refQ = qr; hasRef = true; }
+                    else if (Q.Dot(refQ, qr) < 0f) w = -w; // shortest-path antipodal sign alignment
+                    rx += qr.X * w; ry += qr.Y * w; rz += qr.Z * w; rw += qr.W * w;
+                    dx += qd.X * w; dy += qd.Y * w; dz += qd.Z * w; dw += qd.W * w;
+                    wSum += MathF.Abs(w);
+                }
+                V sp, sn;
+                float len = MathF.Sqrt(rx*rx + ry*ry + rz*rz + rw*rw);
+                if (wSum < 0.0001f || len < 1e-6f) {
+                    sp = p; sn = n;
+                } else {
+                    float inv = 1f / len;
+                    Q br = new(rx * inv, ry * inv, rz * inv, rw * inv);
+                    Q bd = new(dx * inv, dy * inv, dz * inv, dw * inv);
+                    // Reconstruct translation: t = 2 * bd * conj(br)
+                    var conj = new Q(-br.X, -br.Y, -br.Z, br.W);
+                    var qt = (bd * conj) * 2f;
+                    // Rotate position & normal by normalized unit quaternion br
+                    V bvec = new(br.X, br.Y, br.Z);
+                    V t1 = V.Cross(bvec, p) * 2f;
+                    sp = p + t1 * br.W + V.Cross(bvec, t1) + new V(qt.X, qt.Y, qt.Z);
+                    V n1 = V.Cross(bvec, n) * 2f;
+                    sn = n + n1 * br.W + V.Cross(bvec, n1);
+                }
+                float nl = sn.Length();
+                V unitN = nl > 1e-6f ? sn / nl : V.UnitY;
+                if (bulgeAccum > 0f) {
+                    sp += unitN * MathF.Min(0.014f, bulgeAccum * 0.012f);
+                }
+                dst[i].p = (sp - off) * sc;
+                dst[i].n = Mesh.Pack(unitN);
+            }
+        }
+        if (parallel && nv >= 4096) {
+            const int chunk = 2048;
+            int nChunks = (nv + chunk - 1) / chunk;
+            Parallel.For(0, nChunks, ci => SkinRange(ci * chunk, Math.Min(nv, (ci + 1) * chunk)));
+        } else {
+            SkinRange(0, nv);
         }
     }
 
@@ -395,7 +565,11 @@ public sealed class GltfAsset {
         // Parse node hierarchy (TRS) for skeletal animations
         for (int i = 0; i < nodes.Length; i++) {
             var ne = nodes[i];
-            var gn = new GltfNode { parent = parent[i], restLocal = Local(ne) };
+            var gn = new GltfNode {
+                name = ne.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "",
+                parent = parent[i],
+                restLocal = Local(ne)
+            };
             if (ne.TryGetProperty("translation", out var te)) {
                 var a = te.EnumerateArray().Select(q => q.GetSingle()).ToArray();
                 gn.t = new V(a[0], a[1], a[2]);
@@ -445,7 +619,7 @@ public sealed class GltfAsset {
                     if ((uint)si >= (uint)samplers.Length) continue;
                     var sp = samplers[si];
                     string pstr = tg.GetProperty("path").GetString() ?? "";
-                    int pathCode = pstr == "translation" ? 0 : pstr == "rotation" ? 1 : pstr == "scale" ? 2 : -1;
+                    int pathCode = pstr == "translation" ? 0 : pstr == "rotation" ? 1 : pstr == "scale" ? 2 : pstr == "weights" ? 3 : -1;
                     if (pathCode < 0) continue;
                     var times = ReadAcc(sp.GetProperty("input").GetInt32(), out _);
                     var vals = ReadAcc(sp.GetProperty("output").GetInt32(), out _);
@@ -498,9 +672,37 @@ public sealed class GltfAsset {
                 }
                 int mt = IntOf(pr, "material", -1);
                 var part = new PbrPart {
-                    mesh = mesh, skinned = hasSkin, skinIndex = hasSkin ? nodeSkin : -1,
+                    mesh = mesh, skinned = hasSkin, skinIndex = hasSkin ? nodeSkin : -1, nodeIndex = i,
                     restPos = restP, restNorm = restN, joints0 = j0, weights0 = w0
                 };
+                if (pr.TryGetProperty("targets", out var tgEl) && tgEl.ValueKind == JsonValueKind.Array) {
+                    int tc = tgEl.GetArrayLength();
+                    if (tc > 0) {
+                        part.morphPos = new V[tc][];
+                        part.morphNorm = new V[tc][];
+                        part.morphWeights = new float[tc];
+                        if (meshes[mi].TryGetProperty("weights", out var dwEl) && dwEl.ValueKind == JsonValueKind.Array) {
+                            int wi = 0;
+                            foreach (var wv in dwEl.EnumerateArray()) { if (wi < tc) part.morphWeights[wi++] = wv.GetSingle(); }
+                        }
+                        int ti = 0;
+                        foreach (var trg in tgEl.EnumerateArray()) {
+                            if (trg.TryGetProperty("POSITION", out var tpEl)) {
+                                var ta = ReadAcc(tpEl.GetInt32(), out _);
+                                var dp = new V[n];
+                                for (int k = 0; k < n && k*3+2 < ta.Length; k++) dp[k] = new V(ta[k*3], ta[k*3+1], ta[k*3+2]);
+                                part.morphPos[ti] = dp;
+                            }
+                            if (trg.TryGetProperty("NORMAL", out var tnEl)) {
+                                var ta = ReadAcc(tnEl.GetInt32(), out _);
+                                var dn = new V[n];
+                                for (int k = 0; k < n && k*3+2 < ta.Length; k++) dn[k] = new V(ta[k*3], ta[k*3+1], ta[k*3+2]);
+                                part.morphNorm[ti] = dn;
+                            }
+                            ti++;
+                        }
+                    }
+                }
                 (int w, int h, byte[] px)? alb = null, orm = null, nrm = null, emi = null;
                 if (mt >= 0 && mt < materials.Length) {
                     var me = materials[mt];
