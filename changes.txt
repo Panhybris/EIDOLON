@@ -129,7 +129,7 @@ ce13e94a54e6 src/wasm.js
 7c2734e1968e test/air.js
 c99e3c5b9576 test/authoring.js
 ef4bd896dd0b test/breaking.js
-1f742eb30620 test/changes.js
+3a07ab83d1a7 test/changes.js
 c49b08801342 test/cinema.js
 0329c01f6842 test/clouds.js
 a0e1f93ae9f1 test/crowd_and_hints.js
@@ -161,7 +161,7 @@ b9c4dfbc7bc0 test/weather.js
 c4fdc91f1ce1 tools/brief.js
 e1787fac69f7 tools/build-game.js
 bad38945ecb1 tools/build-studio.js
-b1c0fa80e473 tools/changes.js
+7005d8c749c9 tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
 88de7bb59256 tools/eid.js

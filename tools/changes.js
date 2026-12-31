@@ -160,6 +160,11 @@ function find(root,text){
   const q=text.toLowerCase(),list=read(root).filter(e=>e.text.toLowerCase().includes(q));
   return {list,rank:e=>(e.title.toLowerCase().includes(q)?2:0)+(e.get('what').toLowerCase().includes(q)?1:0)};
 }
+function commits(root,text){
+  if(!fs.existsSync(path.join(root,'.git')))return [];
+  const r=spawnSync('git',['log','--no-merges','-n','8','--date=short','--format=%ad  %s','-S'+text,'--','.',':!'+JOURNAL,':!'+PAGE],{cwd:root,encoding:'utf8',windowsHide:true});
+  return r.status===0?r.stdout.trim().split('\n').filter(Boolean):[];
+}
 function about(root,text){
   if(!text)throw Error('Say what about, for example: eid changes about livePath');
   let {list,rank}=find(root,text),why='';
@@ -167,9 +172,14 @@ function about(root,text){
     // Nobody wrote the name down. Look where it is made and tell the story of that file.
     const made=new RegExp(`(?:\\bfn|\\bfunction|\\bconst|\\blet|\\bclass|\\bstruct|\\bvoid|\\bfloat|\\bvec[234]|\\bint|\\bbool|\\bstatic|def)\\s+${text.replace(/[.-]/g,'\\$&')}\\b`);
     const f=files(root).find(f=>made.test(fs.readFileSync(path.join(root,f),'utf8')));
-    if(f){list=find(root,path.basename(f)).list;why=`"${text}" is made in ${f}. ${list.length?'Changes to that file:':'No change to that file is recorded.'}\n`;}
+    if(f){list=find(root,path.basename(f)).list;why=`"${text}" is made in ${f}. ${list.length?'Changes to that file:':'No entry names that file.'}\n`;}
   }
-  if(!list.length&&!why)return console.log(`Nothing is recorded about "${text}".`);
+  // Entries from before this tool do not list their files. The commits still know.
+  if(!list.length){
+    const said=commits(root,text);
+    if(said.length)return console.log(`${why||`No entry mentions "${text}".\n`}Commits that added or removed it:\n`+said.map(l=>'  '+l).join('\n'));
+    if(!why)return console.log(`Nothing is recorded about "${text}".`);
+  }
   const order=list.map((e,i)=>({e,i})).sort((a,b)=>rank(b.e)-rank(a.e)||a.i-b.i).map(x=>x.e);
   console.log(why+order.slice(0,3).map(e=>`${e.date}  ${e.title}\n${words(e)}`).join('\n\n'));
   if(order.length>3)console.log('\nAlso:\n'+order.slice(3,15).map(e=>`  ${e.date}  ${e.title}`).join('\n')+(order.length>15?`\n  and ${order.length-15} more`:''));
@@ -257,7 +267,7 @@ article{padding:1.4rem 0;border-bottom:1px solid var(--line)}h3{font-size:1.2rem
 summary{cursor:pointer;color:var(--soft);padding:.5rem 0;width:max-content}dl{margin:.4rem 0 0}dt{font-weight:600;margin-top:.8rem}dd{margin:.1rem 0 0;overflow-wrap:anywhere}code{font:.88em ui-monospace,Consolas,monospace}
 [hidden]{display:none}
 </style>
-<main><h1>What changed in ${safe(name)}</h1><p class="lead">${list.length} changes, newest first. Written by <code>eid changes</code>, never by hand.</p>
+<main><h1>What changed in ${safe(name)}</h1><p class="lead">${list.length} changes, newest first. This page is made from the change journal by <code>eid changes</code>.</p>
 <input type="search" id="q" aria-label="Search the changes" placeholder="Search, for example skin, clouds or speed">
 <p class="none" id="none" hidden>No change mentions that.</p>
 ${days.map(d=>`<section><h2>${day(d)}</h2>${list.filter(e=>e.date===d).map(row).join('\n')}</section>`).join('\n')}

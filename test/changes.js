@@ -44,6 +44,13 @@ try{
   ok(/made in game\.eid[\s\S]*Jump is higher/.test(run('about','crouch').text),'an unwritten name leads to its file');
   ok(/Nothing is recorded/.test(run('about','submarine').text),'says so when nothing is known');
 
+  // In a git project, a name that no entry mentions is still found in the commits.
+  const git=(...a)=>spawnSync('git',['-c','user.name=t','-c','user.email=t@localhost','-c','core.autocrlf=false',...a],{cwd:dir,encoding:'utf8'});
+  if(!git('init','-q').error){
+    put('sea.txt','tidal_pull\n');git('add','sea.txt');git('commit','-q','-m','Add the tide');
+    ok(/No entry mentions[\s\S]*Add the tide/.test(run('about','tidal_pull').text),'commits answer when the record cannot');
+  }
+
   // A failed try or a decision is remembered but does not vouch for changed files.
   ok(run('add','--title','No web version','--decision','Desktop only.','--why','The owner wants desktop games.').ok,'decisions');
   ok(run('add','--title','Double jump','--failed','It broke the roof level.','--why','Asked for.').ok,'failed tries');
@@ -79,7 +86,7 @@ try{
   // Two agents add an entry at the same time. Both stay.
   const base='# J\n\n',one=base+'## 2026-12-31 · One\n\n- **What.** a\n\n',two=base+'## 2026-12-31 · Two\n\n- **What.** b\n\n';
   put('a.md',one);put('b.md',base);put('c.md',two);
-  const git=spawnSync('git',['merge-file','-p','--union','a.md','b.md','c.md'],{cwd:dir,encoding:'utf8'});
-  if(!git.error){assert.deepEqual(C.parse(git.stdout).map(e=>e.title).sort(),['One','Two']);seen++;}
+  const union=spawnSync('git',['merge-file','-p','--union','a.md','b.md','c.md'],{cwd:dir,encoding:'utf8'});
+  if(!union.error){assert.deepEqual(C.parse(union.stdout).map(e=>e.title).sort(),['One','Two']);seen++;}
 }finally{fs.rmSync(dir,{recursive:true,force:true});}
 console.log(`Change record: ${seen} answers passed.`);

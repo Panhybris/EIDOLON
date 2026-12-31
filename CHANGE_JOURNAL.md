@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · The change record also searches the commits
+
+- **What.** `eid changes about NAME` now looks in the commit history when no entry mentions the name.
+- **Why.** Entries written before the tool do not list their files, so the answer was that nothing changed, which was wrong.
+- **Proof.** changes.js: Change record: 43 answers passed.
+- **Proved by.** `test/changes.js`.
+- **Files.** `test/changes.js`, `tools/changes.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Asking about something old now finds when it was added.
+
 ## 2026-12-31 · EIDOLON remembers its own changes
 
 - **What.** `eid changes` records every change with its reason, its proof and what did not work. It lists the changed files itself, runs the proof itself and refuses a proof that fails. `about` finds the story of a file, function or subject. `prove` runs old proofs again and names those that no longer hold. `fix` repairs programs that use a renamed function, and the compiler tells the new name. `docs/CHANGES.html` shows everything with pictures and a search box. `AGENTS.md` tells every agent to use it.
