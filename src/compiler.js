@@ -1,0 +1,1404 @@
+// EIDOLON compiler: syntax tree -> typed code -> WebAssembly.
+//  * every number is a 64-bit float, vectors and colors live in registers (never allocated)
+//  * every object property is a flat column in linear memory (struct of arrays)
+//  * code that waits is compiled to a resumable state machine whose frame is in memory too,
+//    so the entire state of a game is one block of bytes: rewind, save and replay are memory copies
+(function (E) {
+'use strict';
+const { I32, F64, O, Module } = E.wasm, Err = E.EidError;
+const NP = { num: 1, int: 1, bool: 1, text: 1, entity: 1, raw: 1, vec: 2, vec3: 3, color: 4 };
+const FLT = new Set(['num', 'vec', 'vec3', 'color']);
+const wt = t => FLT.has(t) ? F64 : I32;
+const FRAME = 256, SLOTS = 32;
+const TYPE_NAMES = { num: 'a number', int: 'a whole number', bool: 'true/false', text: 'text', entity: 'an object', raw: 'an object', vec: 'a position (x, y)', vec3: 'three numbers', color: 'a color', void: 'nothing' };
+const KEYS = 'left right up down space enter shift ctrl alt escape tab backspace a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 minus equals comma period slash semicolon quote'.split(' ');
+E.KEYS = KEYS;
+const EASE = { linear: 0, smooth: 1, in: 2, out: 3, inout: 1, bounce: 4, elastic: 5, back: 6, snap: 7 };
+const SWZ = { x: 0, y: 1, z: 2, r: 0, g: 1, b: 2, a: 3 };
+
+function near(name, list) {
+  let best = null, bd = Math.max(1, Math.floor(name.length / 3)) + 1;
+  for (const c of list) { if (c.startsWith('_')) continue; const d = lev(name.toLowerCase(), c.toLowerCase()); if (d < bd) { bd = d; best = c; } }
+  return best;
+}
+function lev(a, b) { const r = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = r[0]; r[0] = i; for (let j = 1; j <= b.length; j++) { const q = r[j]; r[j] = Math.min(r[j] + 1, r[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return r[b.length]; }
+E.near = near;
+
+E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
+// every file of the game, each one once, those that others need first. A place in the text is counted on through all files, so no two places are the same
+// how many points one metre has. This must be known before a single line is read, because "2m" becomes points while reading
+const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : 16; };
+E.contractError = (c, index) => {
+  const { message, line, file } = c.contracts[index];
+  throw Object.assign(new Error(message), { line, file, text: c.sourceFiles[file || ''] });
+};
+// Named, explicitly provided, self-contained Wasm modules. Each instance has
+// separate memory and is shared by all aliases from that provider in one run.
+E.linkModules = (c, modules) => {
+  const links = Object.create(null), instances = new Map();
+  for (const { provider, symbol, name } of c.externals || []) {
+    if (!instances.has(provider)) {
+      const bytes = modules?.get(provider);
+      if (!bytes) throw Error('Provide --wasm ' + provider + '=FILE.wasm for ' + name);
+      const mod = bytes instanceof WebAssembly.Module ? bytes : new WebAssembly.Module(bytes);
+      if (WebAssembly.Module.imports(mod).length) throw Error(provider + ' must be a self-contained Wasm module');
+      const api = new WebAssembly.Instance(mod, {}).exports;
+      if (typeof api.__wasm_call_ctors === 'function') api.__wasm_call_ctors();
+      instances.set(provider, api);
+    }
+    const fn = instances.get(provider)[symbol];
+    if (typeof fn !== 'function') throw Error(provider + ' has no exported function ' + symbol);
+    links['external_' + name] = fn;
+  }
+  return links;
+};
+// The last build and a bounded set of syntax trees survive edits. Dependencies
+// are still read each time, so add/remove/rename and changes in units are visible.
+E.createCompileCache = () => ({ trees: new Map(), build: null });
+let defaultCache = E.createCompileCache();
+E.clearCompileCache = () => { defaultCache = E.createCompileCache(); };
+function parsed(s, lib, name, base, opt) {
+  const cache = opt.cache;
+  if (!cache || !opt.reuse) return E.parse(s, lib, name, base);
+  const key = JSON.stringify([lib, name, base, E.PPM]);
+  const prev = cache.trees.get(key);
+  if (prev?.s === s) {
+    opt.reuse.reused++;
+    cache.trees.delete(key);
+    cache.trees.set(key, prev);
+    return prev.share ? prev.tree : structuredClone(prev.tree);
+  }
+  opt.reuse.parsed++;
+  const tree = E.parse(s, lib, name, base);
+  // Only immutable library declarations can be shared. User nodes acquire
+  // spawn sites, light positions and timer slots during code generation.
+  const share = !!lib && tree.every(d => ['fn','const','baseprop','array','global','material','particles'].includes(d.k)) &&
+    !/\b(spawn|place)\s+\w/.test(s.replace(/\/\/[^\n]*/g, ''));
+  cache.trees.set(key, { s, share, tree: share ? tree : structuredClone(tree) });
+  if (cache.trees.size > 32) cache.trees.delete(cache.trees.keys().next().value);
+  return tree;
+}
+E.gather = function (src, opt = {}) {
+  E.PPM = metre(src);
+  const out = [], state = new Map(); let base = 1 << 24; const join = (from, n) => { const p = from.includes('/') ? from.slice(0, from.lastIndexOf('/')).split('/') : []; for (const q of n.replace(/\\/g, '/').split('/')) { if (q === '..') { if (!p.length) return null; p.pop(); } else if (q && q !== '.') p.push(q); } return p.join('/'); };
+  const visit = (s, name, main) => { state.set(name, 1); const b = main ? 0 : base; if (!main) base += s.length + 2; const f = main ? undefined : name; let ast; try { ast = parsed(s, undefined, f, b, opt); } catch (e) { if (e instanceof Err) { e.file ??= f; e.base = b; e.text = s; } throw e; }
+    for (const d of ast) if (d.k === 'use') { const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid'); if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b }); if (state.has(q)) continue; const t = opt.read?.(q); if (t === undefined || t === null) { const near_ = near(q, opt.names?.() || []); throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b }); } visit(String(t), q, false); }
+    out.push({ name: f, src: s, base: b, ast: ast.filter(d => d.k !== 'use' && (main || d.k !== 'game')) }); };
+  visit(src, opt.name || '', true); return out;
+};
+E.compile = function (src, libs = E.LIBS, options = {}) {
+  const t = performance.now(), cache = options.cache ?? defaultCache;
+  if (options.seed !== undefined && (!Number.isInteger(options.seed) || options.seed < -2147483648 || options.seed > 4294967295 || options.seed === 0)) throw new Error('The seed must be a nonzero 32-bit integer');
+  const reuse = { parsed: 0, reused: 0, image: false };
+  const opt = { ...options, cache, reuse };
+  const files = E.gather(src, opt);
+  const sources = files.map(f => f.src).join('\n');
+  const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
+  const key = [E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const last = cache && cache.build;
+  if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
+    reuse.image = true;
+    const c = structuredClone(last.data);
+    c.hands = last.hands;
+    c.stats.cache = reuse;
+    c.stats.ms = performance.now() - t;
+    return c;
+  }
+  try {
+    const c = compile(files, used, opt);
+    c.stats.cache = reuse;
+    if (cache) {
+      const { hands, ...data } = c;
+      cache.build = { key, data: structuredClone(data), hands };
+    }
+    c.stats.ms = performance.now() - t;
+    return c;
+  } catch (e) {
+    if (e instanceof Err && !e.lib) {
+      const f = files.find(q => q.name === e.file);
+      if (f) { e.base = f.base; e.text = f.src; }
+    }
+    throw e;
+  }
+};
+function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n');
+  const M = new Module(), t0 = performance.now();
+  const imp = { sin_: 0, exp: M.import('exp', [F64], [F64]), ln: M.import('log', [F64], [F64]), pow: M.import('pow', [F64, F64], [F64]), atan2: M.import('atan2', [F64, F64], [F64]), print: M.import('print', [I32], []), busy: M.import('busy', [I32], []), past: M.import('past', [I32, I32, I32], []), save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]), together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32]) };
+  const foreign = new Map(), libraryFns = new Map(), tests = [];
+  const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
+  const user = files.flatMap(f => f.ast), ast = [];
+  for (const [n, s] of libs) for (const d of parsed(s, n, undefined, 0, opt)) ast.push(d);
+  const libCount = ast.length; ast.push(...user);
+  const die = (m, n, h) => { throw new Err(m, n, h); };
+
+  // ================================================================ declarations
+  const consts = new Map(), globals = new Map(), arrays = new Map(), props = new Map(), fns = new Map(), kinds = new Map(), mats = new Map(),
+    parts = new Map(), sounds = new Map(), musics = new Map(), sprites = new Map(), maps = new Map(), paints = new Map(), inputs = new Map();
+  const top = [], huds = [], laws = [], layers = [], warnings = []; let post = null, title = 'Untitled', gameOpts = {}, worldNode = null;
+  const cfg = { width: 480, height: 270, pixel: false, tick: 60 };
+  const kindIds = new Set(user.filter(d => d.k === 'kind').map(d => d.n));
+  consts.set('PI', Math.PI); consts.set('π', Math.PI); consts.set('TAU', Math.PI * 2); consts.set('MAX', 4096); consts.set('KINDS', kindIds.size + 1);
+  for (const d of user) if (d.k === 'game') { title = d.title || title; for (const o of d.o) { if (o.n === 'capacity') consts.set('MAX', Math.min(65000, Math.max(64, o.v.v)) + 7 & ~7); gameOpts[o.n] = o; } }
+  if (opt.room > consts.get('MAX')) consts.set('MAX', opt.room + 7 & ~7);
+
+  // ---- science: which parts of the simulation does this game need?
+  const species = new Map(), reactions = user.filter(d => d.k === 'reaction'), spec = f => { if (!species.has(f)) species.set(f, species.size); return species.get(f); };
+  for (const d of reactions) for (const q of [...d.l, ...d.r]) spec(q.f);
+  for (const d of user) if (d.k === 'kind') for (const i of d.it) if (i.k === 'holds') { if (!E.chem.atoms(i.f)) die(`I don't know a substance called "${i.f}"`, i.ft, 'Formulas use the symbols of the periodic table, like H2O or "Ca(OH)2"'); spec(i.f); }
+  consts.set('PPM', E.PPM); consts.set('CHEM', species.size ? 1 : 0); consts.set('SPECIES', Math.max(1, species.size)); consts.set('REACTIONS', reactions.length);
+  consts.set('HEAT', /\b(temperature|skin|burning|molten|heat|heat_body|heat_air|ignite|add_heat|heat_speed|air_temperature)\b/.test(src.replace(/\/\/[^\n]*/g, '')) ? 1 : 0);
+
+  function cev(x) { // constant evaluation
+    switch (x?.k) {
+      case 'num': return x.v; case 'color': return x.v; case 'bool': return x.v ? 1 : 0; case 'str': return x.v;
+      case 'neg': return -cev(x.a);
+      case 'tuple': return x.a.map(cev);
+      case 'id': if (consts.has(x.n)) return consts.get(x.n); return die(`"${x.n}" isn't a fixed value, and this setting needs one`, x);
+      case 'bin': { const a = cev(x.a), b = cev(x.b); switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
+    }
+    die('This setting needs a fixed value', x);
+  }
+  const uniq = new Map();
+  const claim = (n, d, what) => { if (!d.lib) { if (uniq.has(n)) die(`"${n}" is already used as ${uniq.get(n)}`, d.nt || d); uniq.set(n, what + (files.length > 1 ? ` in ${d.file || 'the main file'}` : '')); } };
+  // memory
+  let mem = 64; const alloc = (bytes, al = 8) => { mem = (mem + al - 1) & ~(al - 1); const a = mem; mem += bytes; return a; };
+  const elSize = t => ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
+  const MAX = consts.get('MAX');
+  const layoutSig = [];
+  const addProp = (n, t, base, extra) => { const p = { n, t, base, addr: alloc(elSize(t) * MAX), ...extra }; props.set(n, p); layoutSig.push(n + t); return p; };
+
+  { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
+  for (const d of ast) if (d.k === 'const') consts.set(d.n, cev(d.v));
+  for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
+  const stateStart = mem = (mem + 4095) & ~4095;
+  for (const d of ast) switch (d.k) {
+    case 'const': consts.set(d.n, cev(d.v)); break;
+    case 'array': claim(d.n, d, 'an array'); if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
+    case 'baseprop': addProp(d.n, d.ty, true, { init: d.v }); break;
+    case 'test': {
+      if (opt.tests) {
+        if (tests.some(t => t.n === d.n)) die('Duplicate test "' + d.n + '"', d);
+        tests.push(d);
+      }
+      break;
+    }
+    case 'external': {
+      claim(d.n, d, 'an external function');
+      const valid = t => ['num', 'int'].includes(t);
+      if (d.ps.some(p => !valid(p.ty)) || (d.ret && !valid(d.ret)))
+        die('External functions use typed num or int parameters and an optional num or int result', d);
+      const slot = M.import(d.k + '_' + d.n, d.ps.map(p => wt(p.ty)), d.ret ? [wt(d.ret)] : []);
+      foreign.set(d.n, { d, slot });
+      break;
+    }
+    case 'fn': {
+      claim(d.n, d, 'a function');
+      const fn = mkfn(d, null);
+      fns.set(d.n, fn);
+      // A user's function can shadow a name without redirecting the engine.
+      if (d.lib) libraryFns.set(d.n, fn);
+      break;
+    }
+    case 'kind': claim(d.n, d, 'an object'); kinds.set(d.n, { n: d.n, id: kinds.size + 1, d, fns: new Map(), own: new Map(), flags: new Set(), items: d.it.slice() }); break;
+    case 'material': { const ok = 'density friction bounce stiffness strength dynamic brittle conductivity heat melts fusion ignites burns emissivity color'.split(' '); for (const o of d.o) if (!ok.includes(o.n)) die(`A material has no setting "${o.n}"`, o.t, near(o.n, ok) ? `Did you mean "${near(o.n, ok)}"?` : `Settings: ${ok.join(', ')}`); const m = Object.fromEntries(d.o.map(o => [o.n, o.n === 'burns' ? o.v.n : cev(o.v)])); m.id = mats.get(d.n)?.id || mats.size + 1; if (m.burns && !(m.burn = E.chem.burn(m.burns))) die(`I can't work out how "${m.burns}" burns`, d, 'Use a fuel made of C, H and O with a known formation energy, like C6H10O5 or C3H8'); if (m.strength && m.brittle === undefined && !d.lib) m.brittle = 1; mats.set(d.n, m); break; }
+    case 'reaction': claim(d.n, { ...d, nt: d.nt }, 'a reaction'); break;
+    case 'particles': claim(d.n, d, 'particles'); parts.set(d.n, { id: parts.size, o: d.o, d }); break;
+    case 'sound': claim(d.n, d, 'a sound'); sounds.set(d.n, { id: sounds.size, o: d.o.map(o => ({ n: o.n, v: rng(o.v, o) })) }); break;
+    case 'music': claim(d.n, d, 'music'); musics.set(d.n, { id: musics.size, m: d.m }); break;
+    case 'sprite': claim(d.n, d, 'a sprite'); sprites.set(d.n, { d, ...d.sp }); break;
+    case 'map': claim(d.n, d, 'a map'); maps.set(d.n, d); break;
+    case 'paint': claim(d.n, d, 'a paint'); paints.set(d.n, { ...d, id: paints.size }); break;
+    case 'input': inputs.set(d.n, d.keys.map(k => keyId(k, d))); break;
+    case 'law': laws.push(d); break; case 'hud': huds.push(d); break; case 'layer': layers.push(d); break; case 'post': post = d; break;
+    case 'world': worldNode = d; break; case 'game': break;
+    case 'global': claim(d.n, d, 'a variable'); globals.set(d.n, { n: d.n, d, lib: d.lib, t: null }); break;
+    default: top.push(d);
+  }
+  function rng(v) { if (Array.isArray(v)) return v.map(cev); if (v && v.from) return { from: cev(v.from), to: cev(v.to) }; if (v && v.a && !v.k) return { a: cev(v.a), b: cev(v.b) }; if (v === null) return true; if (v.k === 'id' && !consts.has(v.n)) return v.n; return cev(v); }
+  for (const o of Object.values(gameOpts)) {
+    if (o.n === 'size') { if (!Array.isArray(o.v)) die('Write the size like: size 480 x 270', o.t); [cfg.width, cfg.height] = o.v.map(cev); }
+    else if (o.n === 'pixel') cfg.pixel = o.v === null || (o.v.k === 'bool' ? o.v.v : true); else if (o.n === 'smooth') cfg.pixel = false;
+    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre');
+  }
+  function keyId(k, n) { const a = { return: 'enter', control: 'ctrl' }[k.toLowerCase()] || k.toLowerCase(); const i = KEYS.indexOf(a); if (i < 0) { die(`I don't know the key "${k}"`, n, near(k, KEYS) ? `Did you mean ${near(k, KEYS)}?` : undefined); } return i; }
+  function mkfn(d, kind) { return { n: d.n, d, kind, f: null, ps: null, ret: undefined, timed: false, state: 0 }; }
+
+  // laws inject behaviour into every matching object
+  for (const k of kinds.values()) {
+    const m = k.items.find(i => i.k === 'material'); k.mat = m?.n;
+    if (m && !mats.has(m.n)) die(`There is no material called "${m.n}"`, m.nt, near(m.n, mats.keys()) ? `Did you mean ${near(m.n, mats.keys())}?` : `Materials: ${[...mats.keys()].join(', ')}`);
+    for (const L of laws) if (L.target === 'everything' || L.target === k.n || L.target === k.mat) k.items.push(...L.it);
+  }
+  for (const L of laws) if (L.target !== 'everything' && !kinds.has(L.target) && !mats.has(L.target)) die(`This law applies to "${L.target}", which is not an object, a material or "everything"`, L);
+  for (const k of kinds.values()) for (const i of k.items) { if (i.k === 'flag') k.flags.add(i.n); if (i.k === 'fn') k.fns.set(i.n, mkfn(i, k)); }
+
+  // ================================================================ which code waits?
+  const timedNames = new Set(), allFns = [...fns.values(), ...[...kinds.values()].flatMap(k => [...k.fns.values()])];
+  const standard = new Map(), api = E.standard || {};
+  // Imports precede every Wasm function. Discover actual calls, ignoring
+  // comments, unused tests and user functions that shadow a library name.
+  function discoverHost(node) {
+    if (!node || typeof node !== 'object' || (node.k === 'test' && !opt.tests)) return;
+    if (node.k === 'call' && Object.hasOwn(api, node.f) && !standard.has(node.f) &&
+        !foreign.has(node.f) && !fns.has(node.f)) {
+      const { params, result } = api[node.f];
+      const slot = M.import('std_' + node.f, [I32, ...params.map(wt)], result === 'void' ? [] : [wt(result)]);
+      standard.set(node.f, slot);
+    }
+    for (const v of Object.values(node)) if (v && typeof v === 'object') discoverHost(v);
+  }
+  discoverHost(user);
+  const contracts = [];
+  const constrained = f => f.d.budget != null || f.d.ps.some(p => p.bounds);
+  if (allFns.some(constrained) || /\bassert\b/.test(src) || tests.length) imp.contract = M.import('contract', [I32], []);
+  function violation(d, message) {
+    const index = contracts.push({ message, file: d.file, line: d.line }) - 1;
+    return [O.i32(index), O.call(imp.contract), 0x00];
+  }
+  function charge() {
+    if (!F.limit) return [];
+    const { counter, fail } = F.limit;
+    return [O.get(counter), O.eqz, { iff: 1, a: fail }, O.get(counter), O.i32(1), O.sub, O.set(counter)];
+  }
+  const isTimed = x => {
+    if (!x || typeof x !== 'object') return false;
+    if (Array.isArray(x)) return x.some(isTimed);
+    switch (x.k) {
+      case 'wait': case 'until': case 'tween': case 'parallel': return true;
+      case 'background': return false;
+      case 'do': return (x.v.k === 'call' || x.v.k === 'method') && timedNames.has(x.v.f);
+      case 'if': return isTimed(x.a) || isTimed(x.b); case 'for': case 'while': case 'each': return isTimed(x.b); case 'together': return isTimed(x.x);
+    }
+    return false;
+  };
+  for (let ch = true; ch;) { ch = false; for (const f of allFns) if (!f.timed && isTimed(f.d.b)) { f.timed = true; timedNames.add(f.n); ch = true; } }
+  for (const f of allFns) if (timedNames.has(f.n)) f.timed = true;
+
+  // ================================================================ static data
+  const statics = [], texts = new Map(); let sdata = [];
+  const text = s => { if (!texts.has(s)) texts.set(s, { ref: null, s }); const o = texts.get(s); return () => O.i32(o.ref); };
+
+  // ================================================================ function context
+  let F = null; const stack = []; let shares = 0;
+  // what a function reads and writes outside itself. Needed to know whether several cores may run it at the same time
+  const touch = (how, n, whose) => { const f = F.fx ||= newFx(); (f[how].get(n) || f[how].set(n, new Set()).get(n)).add(whose); }, newFx = () => ({ r: new Map(), w: new Map(), calls: [], services: new Set(), bad: null });
+  const service = name => (F.fx ||= newFx()).services.add(name);
+  // Effects are host services. Local state changes are checked separately by
+  // checkShared. Walk the completed call graph so recursion works in any order.
+  function checkEffects() {
+    const allowed = new Set(['clock', 'random', 'input', 'storage', 'log', 'assets', 'wasm', 'stdin', 'files', 'args', 'film']);
+    const effects = Object.create(null);
+    for (const fn of allFns) {
+      if (fn.d.lib || !fn.fx) continue;
+      const used = new Set(), seen = new Set();
+      function visit(fx) {
+        if (!fx || seen.has(fx)) return;
+        seen.add(fx);
+        for (const s of fx.services) used.add(s);
+        for (const { f } of fx.calls) visit(f.fx);
+      }
+      visit(fn.fx);
+      const name = fn.kind ? fn.kind.n + '.' + fn.n : fn.n;
+      effects[name] = [...used].sort();
+      if (!fn.d.needs) continue;
+      for (const n of fn.d.needs) if (!allowed.has(n))
+        die('Unknown service "' + n + '"', fn.d, 'Choose from ' + [...allowed].join(', '));
+      const missing = effects[name].filter(n => !fn.d.needs.includes(n));
+      if (missing.length) die('"' + name + '" needs ' + missing.join(', '), fn.d,
+        'Declare needs { ' + effects[name].join(', ') + ' } or remove the call');
+    }
+    return effects;
+  }
+  const notShared = why => { (F.fx ||= newFx()).bad ||= why; };
+  const label = () => ({});
+  function begin(name, ps, rs, o = {}) {
+    stack.push(F); const f = M.func(name);
+    F = { f, scopes: [new Map()], cur: f.code, kind: o.kind || null, self: o.self ?? null, timed: !!o.timed, lib: o.lib, loops: [], nl: 0, ret: o.ret, slotTop: 0, blocks: null, inDraw: o.inDraw, fnode: o.node };
+    f.ps = ps; f.rs = rs; F.nl = ps.length; return F;
+  }
+  function end() { const f = F.f; F = stack.pop(); return f; }
+  const tmp = t => { F.f.locals.push(t); return F.nl++; };
+  const emit = (...c) => { F.cur.push(...c); };
+  const sub = fn => { const s = F.cur; const r = F.cur = []; fn(); F.cur = s; return r; };
+  const scoped = fn => { F.scopes.push(new Map()); const st = F.slotTop; fn(); F.slotTop = st; F.scopes.pop(); };
+  const lookup = n => { for (let i = F.scopes.length - 1; i >= 0; i--) if (F.scopes[i].has(n)) return F.scopes[i].get(n); };
+  const R = (t, parts, pre = [], x) => ({ t, parts, pre, ...x });
+  const flat = e => [e.pre, e.parts];
+  const flush = e => { if (e.pre.length) { emit(e.pre); e.pre = []; } return e; };
+  // make an expression reusable: store in registers
+  function reg(e) {
+    if (e.stable) return e;
+    const pre = [e.pre], ls = e.parts.map(p => { const l = tmp(wt(e.t)); pre.push(p, O.set(l)); return l; });
+    return R(e.t, ls.map(l => O.get(l)), pre, { kind: e.kind, stable: true });
+  }
+  function hold(e) { const r = reg(e); flush(r); return r; }
+  const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v, stable: true });
+  const LD = { num: 0x2b, int: 0x28, bool: 0x28, text: 0x28, entity: 0x28, vec: 0x2b, vec3: 0x2b, color: 0x2b }, ST = { num: 0x39, int: 0x36, bool: 0x36, text: 0x36, entity: 0x36, vec: 0x39, vec3: 0x39, color: 0x39 };
+
+  const loadAt = (t, addrCode, off) => t === 'f32' ? R('num', [[addrCode, O.ld(0x2a, off), O.f64of]]) : t === 'byte' ? R('int', [[addrCode, O.ld(0x2d, off)]]) : R(t, Array.from({ length: NP[t] }, (_, i) => [addrCode, O.ld(LD[t], off + i * 8)]));
+  const storeAt = (t, addrCode, off, e) => t === 'f32' ? [e.pre, addrCode, e.parts[0], O.f32of, O.ld(0x38, off)] : t === 'byte' ? [e.pre, addrCode, e.parts[0], O.ld(0x3a, off)] : [e.pre, e.parts.map((p, i) => [addrCode, p, O.ld(ST[t], off + i * 8)])];
+
+  // ---------------------------------------------------------------- conversions
+  function deref(e) { // object handle -> live column index (0 = nothing)
+    if (e.t === 'raw') return e;
+    const h = tmp(I32), g = props.get('gen').addr;
+    return R('raw', [[e.parts, O.tee(h), O.i32(0xffff), O.and, O.i32(0), O.get(h), O.i32(0xffff), O.and, O.i32(2), O.shl, O.ld(0x28, g), O.get(h), O.i32(16), O.shru, O.eq, O.select]], e.pre, { kind: e.kind });
+  }
+  function handle(e) { if (e.t === 'entity') return e; const s = e.stable ? e : reg(e); return R('entity', [[s.parts, s.parts, O.i32(2), O.shl, O.ld(0x28, props.get('gen').addr), O.i32(16), O.shl, O.or]], s.pre === e.pre && e.stable ? e.pre : s.pre, { kind: e.kind }); }
+  function conv(e, t, node, why) {
+    if (e.t === t) return e;
+    if (t === 'num' && e.t === 'int') return e.lit !== undefined ? num(e.lit) : R('num', [[e.parts, O.toF]], e.pre);
+    if (t === 'int' && e.t === 'num') { if (e.lit !== undefined && Number.isInteger(e.lit)) return int(e.lit); return R('int', [[e.parts, O.toI]], e.pre); }
+    if (t === 'num' && e.t === 'bool') return R('num', [[e.parts, O.toF]], e.pre);
+    if (t === 'int' && e.t === 'bool') return R('int', e.parts, e.pre);
+    if (t === 'bool') { if (e.t === 'int') return R('bool', [[e.parts, O.i32(0), O.ne]], e.pre); if (e.t === 'num') return R('bool', [[e.parts, O.f64(0), O.fne]], e.pre); if (e.t === 'entity' || e.t === 'raw') { const d = deref(e); return R('bool', [[d.parts, O.i32(0), O.ne]], d.pre); } }
+    if (t === 'entity' && e.t === 'raw') return handle(e);
+    if (t === 'raw' && e.t === 'entity') return deref(e);
+    if (t === 'entity' && e.lit === 0) return R('entity', [O.i32(0)]);
+    if (t === 'color' && e.t === 'vec3') return R('color', [...e.parts, O.f64(1)], e.pre);
+    if (t === 'text' && (e.t === 'num' || e.t === 'int')) return strOf([{ e }]);
+    if (e.t === 'void') die(`${why || 'This'} needs ${TYPE_NAMES[t]}, but this gives nothing back`, node);
+    die(`${why || 'This'} needs ${TYPE_NAMES[t]}, but this is ${TYPE_NAMES[e.t]}`, node);
+  }
+  function strOf(ps) {
+    const pre = [callLib('str_begin', []).pre0];
+    for (const p of ps) {
+      if (p.v !== undefined) pre.push(text(p.v), call0('str_text'));
+      else if (p.e.t === 'text') pre.push(flat(p.e), call0('str_text'));
+      else if (p.e.t === 'bool') pre.push(flat(conv(p.e, 'num')), O.i32(0), call0('str_num'));
+      else if (p.e.t === 'vec') { const r = reg(p.e); pre.push(r.pre, r.parts[0], O.i32(p.d ?? 0), call0('str_num'), text(', '), call0('str_text'), r.parts[1], O.i32(p.d ?? 0), call0('str_num')); }
+      else pre.push(flat(conv(p.e, 'num', p.node, 'Text')), O.i32(p.d ?? -1), call0('str_num'));
+    }
+    const l = tmp(I32); pre.push(call0('str_end'), O.set(l));
+    return R('text', [O.get(l)], pre, { stable: true, temp: true });
+  }
+  const call0 = n => { const f = need(libraryFns.get(n) || fns.get(n)); return () => O.call(f.f.i); };
+  // call a library function with already-built arguments
+  function callLib(n, as) {
+    const f = need(libraryFns.get(n) || fns.get(n) || die('internal: missing ' + n, null)); const pre = [];
+    const cs = as.map((a, i) => conv(a, f.ps[i].t)); for (const c of cs) pre.push(c.pre, c.parts);
+    pre.push(O.call(f.f.i)); if (!f.ret || f.ret === 'void') return { t: 'void', pre, parts: [], pre0: pre };
+    if (NP[f.ret] === 1) { const last = pre; return { t: f.ret, pre: [], parts: [last], pre0: pre }; }
+    const ls = Array.from({ length: NP[f.ret] }, () => tmp(wt(f.ret))); for (const l of ls.slice().reverse()) pre.push(O.set(l));
+    return R(f.ret, ls.map(l => O.get(l)), pre, { stable: true });
+  }
+
+  // Bind writes to declarations, not spellings. A read on the right, a shadow
+  // in an inner block or a different function cannot invalidate this binding.
+  const written = new WeakSet(), locals = new WeakSet();
+  function writes(block, outer = new Map()) {
+    const env = new Map(outer);
+    for (const x of block) {
+      if (x.k === 'let') { locals.add(x); env.set(x.n, x); }
+      if (x.k === 'place' && x.as) env.delete(x.as);
+      if (['set', 'tween', 'spring'].includes(x.k) && x.l.k === 'id') {
+        const d = env.get(x.l.n);
+        if (d) written.add(d);
+      }
+      const q = x.k === 'together' ? x.x : x;
+      if (q.k === 'for' || q.k === 'each') {
+        locals.add(q);
+        writes(q.b, new Map(env).set(q.n, q));
+      } else {
+        if (x.k === 'if') writes(x.a, env);
+        if (Array.isArray(x.b)) writes(x.b, env);
+      }
+    }
+  }
+  for (const d of user) {
+    for (const item of [d, ...(d.it || [])]) {
+      if (Array.isArray(item.b)) writes(item.b, new Map((item.ps || []).map(p => [p.n, p])));
+    }
+  }
+  const optimize = opt.optimize !== false;
+  const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
+  const bounds = Object.create(null), optimizations = { paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0 };
+  function checkedIndex(proven) {
+    const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
+    counts[proven ? 'proved' : 'checked']++;
+  }
+  // the smallest and largest whole number something can be, when that is certain
+  function range(x) {
+    if (x.k === 'num') return x.isInt && Math.abs(x.v) < 1e9 ? [x.v, x.v] : null; if (x.k === 'id') return lookup(x.n)?.range || null; if (x.k !== 'bin') return null;
+    const a = range(x.a), b = a && range(x.b); if (!b) return null; const v = x.op === '+' ? [a[0] + b[0], a[1] + b[1]] : x.op === '-' ? [a[0] - b[1], a[1] - b[0]] : x.op === '*' ? [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]] : null;
+    if (!v) return null; const r = [Math.min(...v), Math.max(...v)]; return Math.abs(r[0]) < 1e9 && Math.abs(r[1]) < 1e9 ? r : null;
+  }
+  function ends(x) { // while k < 100 { ... k += 1 ... }: short, and certain to end
+    const c = x.c, lt = c.k === 'bin' && (c.op === '<' || c.op === '<=') && c.a.k === 'id' && c.b.k === 'num' ? c : null; if (!lt || lookup(lt.a.n)?.t !== 'int') return false; const n = lt.a.n; let ok = true, step = 0;
+    const walk = o => { if (!o || typeof o !== 'object') return; if (Array.isArray(o)) { o.forEach(walk); return; } if (o.k === 'continue' || o.k === 'call' || o.k === 'let' && o.n === n || o.k === 'for' && o.n === n) ok = false; if (o.k === 'set' && o.l?.k === 'id' && o.l.n === n && !(o.op === '+=' && o.v.k === 'num' && o.v.isInt && o.v.v > 0)) ok = false; for (const v of Object.values(o)) if (v && typeof v === 'object') walk(v); }; walk(x.b);
+    for (const q of Array.isArray(x.b) ? x.b : x.b?.b || []) if (q.k === 'set' && q.l?.k === 'id' && q.l.n === n) step = q.v.v || 0; return ok && step > 0 && lt.b.v / step < 1e6;
+  }
+  // Keep integer indices in registers. Limit arithmetic here to avoid wraparound.
+  function whole(x, deep) {
+    if (F.lib) return null; if (x.k === 'num') return x.isInt && Math.abs(x.v) < 1e9 ? int(x.v) : null;
+    if (x.k === 'id') { const v = lookup(x.n); return v?.whole || null; }
+    if (deep && x.k === 'bin' && (x.op === '+' || x.op === '-')) { const a = whole(x.a, 0), b = whole(x.b, 0); if (a && b) return R('int', [[a.parts, b.parts, x.op === '+' ? O.add : O.sub]]); }
+    return null;
+  }
+
+  // ================================================================ names
+  function propRef(raw, p) { // raw: stable index expr
+    const sz = Math.log2(elSize(p.t)); const a = [raw.parts, O.i32(sz), O.shl], whose = raw.whose || 'other';
+    return { t: p.t, pre: raw.pre, load: () => { touch('r', '.' + p.n, whose); return loadAt(p.t, a, p.addr); }, store: e => { touch('w', '.' + p.n, whose); return storeAt(p.t, a, p.addr, e); } };
+  }
+  const PSEUDO = { pos: ['x', 'y'], vel: ['vx', 'vy'], size: ['w', 'h'] };
+  function pairRef(raw, ns) { const a = ns.map(n => propRef(raw, props.get(n))); return { t: 'vec', pre: raw.pre, load: () => R('vec', a.map(r => r.load().parts[0])), store: e => [e.pre, e.parts.map((p, i) => a[i].store(R('num', [p])))] }; }
+  const selfRaw = () => R('raw', [O.get(F.self)], [], { kind: F.kind, stable: true, whose: F.selfOwn ? 'own' : 'self' });
+  function globalRef(g) { gtype(g); if (g.addr === undefined) return die(`"${g.n}" is used before it has a value`, g.d); return { t: g.t, kind: g.kind, pre: [], g, load: () => { if (g.lib && ['dt','time','base_dt'].includes(g.n)) service('clock');
+      if (g.lib && g.n.startsWith('mouse_')) service('input');
+      if (g.lib && g.n === 'seed') service('random');
+      touch('r', g.n, 'other'); return loadAt(g.t, O.i32(0), g.addr); }, store: e => { touch('w', g.n, 'other'); return storeAt(g.t, O.i32(0), g.addr, e); } }; }
+  function gtype(g) {
+    if (g.t) return; if (g.busy) die(`"${g.n}" depends on itself`, g.d); g.busy = true;
+    if (g.d.ty) { g.t = typ(g.d.ty, g.d); g.kind = kinds.get(g.d.ty); }
+    else if (!g.d.v) die(`"${g.n}" needs a value`, g.d, `Like: let ${g.n} = 0`); else { begin('_t', [], [], { lib: g.lib }); const e = ex(g.d.v); end(); M.funcs.pop(); g.t = e.t === 'int' && !g.lib ? 'num' : e.t === 'raw' ? 'entity' : e.t; g.kind = e.kind; if (g.t === 'void') die(`"${g.n}" needs a value`, g.d); }
+    if (g.d.v && g.d.v.k === 'num' && g.lib && g.d.v.isInt && !g.d.ty) g.t = 'int';
+    g.addr = alloc(elSize(g.t)); layoutSig.push(g.n + g.t);
+  }
+  const typ = (n, node) => { if (kinds.has(n)) return 'entity'; if (n === 'position') return 'vec'; if (n === 'object') return 'entity'; if (NP[n]) return n; die(`I don't know the type "${n}"`, node, 'Types: num, int, bool, text, vec, color, entity, or the name of one of your objects'); };
+  const hasProp = n => props.has(n) && (props.get(n).base ? !props.get(n).hidden : F.kind?.own.has(n) );
+  const NS = new Set(['camera', 'world', 'mouse', 'hit']);
+
+  function names() { const r = new Set(); for (const s of F.scopes) for (const k of s.keys()) r.add(k); if (F.kind) for (const p of props.values()) if (p.base || F.kind.own.has(p.n)) r.add(p.n); for (const g of globals.values()) if (!g.lib || !g.n.includes('_')) r.add(g.n); for (const k of consts.keys()) r.add(k); for (const k of kinds.keys()) r.add(k); return r; }
+
+  // reference = something readable and writable
+  function ref(x) {
+    if (x.k === 'id') {
+      const v = lookup(x.n); if (v) return v.ref();
+      if (F.kind) { if (PSEUDO[x.n]) return pairRef(selfRaw(), PSEUDO[x.n]); if (hasProp(x.n)) return propRef(selfRaw(), props.get(x.n)); }
+      if (globals.has(x.n)) return globalRef(globals.get(x.n));
+      const nn = near(x.n, names()); die(`I don't know "${x.n}"`, x, ['key', 'keys', 'input', 'Input', 'keyboard'].includes(x.n) ? 'To ask for a key: held(left), pressed(space) or released(space)' : nn ? `Did you mean "${nn}"?` : x.n === 'self' ? '"self" only exists inside an object' : undefined);
+    }
+    if (x.k === 'get') {
+      if (x.o.k === 'id' && NS.has(x.o.n) && !lookup(x.o.n)) {
+        const pre = x.o.n + '_'; if (x.n === 'pos') { const a = globalRef(globals.get(pre + 'x')), b = globalRef(globals.get(pre + 'y')); return { t: 'vec', pre: [], load: () => R('vec', [a.load().parts[0], b.load().parts[0]]), store: e => [e.pre, a.store(R('num', [e.parts[0]])), b.store(R('num', [e.parts[1]]))] }; }
+        const g = globals.get(pre + x.n); if (!g) { const l = [...globals.keys()].filter(k => k.startsWith(pre)).map(k => k.slice(pre.length)); const nn = near(x.n, l); die(`"${x.o.n}" has no setting "${x.n}"`, x, nn ? `Did you mean ${x.o.n}.${nn}?` : `It has: ${l.join(', ')}`); }
+        return globalRef(g);
+      }
+      if (x.n in SWZ && !isEnt(x.o)) { // component of a vector variable
+        const r = refMaybe(x.o); if (r && NP[r.t] > SWZ[x.n] && FLT.has(r.t) && r.t !== 'num') { const i = SWZ[x.n]; return { t: 'num', pre: r.pre, load: () => R('num', [r.load().parts[i]]), store: e => { const cur = r.load(); const ps = cur.parts.slice(); ps[i] = e.parts[0]; return [e.pre, r.store(R(r.t, ps))]; } }; }
+      }
+      const o = ex(x.o); if (o.t !== 'entity' && o.t !== 'raw') return null;
+      const raw = reg(deref(o));
+      if (PSEUDO[x.n]) return pairRef(raw, PSEUDO[x.n]);
+      const p = props.get(x.n); if (!p || p.hidden) { const l = [...props.values()].filter(p => !p.hidden).map(p => p.n), nn = near(x.n, l); die(`No object has a property called "${x.n}"`, x, nn ? `Did you mean "${nn}"?` : undefined); }
+      if (o.kind && !p.base && !o.kind.own.has(x.n)) die(`${o.kind.n} has no property called "${x.n}"`, x, near(x.n, o.kind.own.keys()) ? `Did you mean "${near(x.n, o.kind.own.keys())}"?` : undefined);
+      return propRef(raw, p);
+    }
+    if (x.k === 'index') {
+      const a = x.o.k === 'id' && arrays.get(x.o.n); if (!a) die('Only arrays can use [ ]', x);
+      let fold = 0, ix = x.i; if (F.lib && ix.k === 'bin' && ix.op === '+' && ix.b.k === 'num' && ix.b.isInt) { fold = ix.b.v; ix = ix.a; } // constant part goes into the address
+      let i = whole(ix, 1) || conv(ex(ix), 'int', x.i, 'An array position');
+      const sure = !F.lib && range(ix), proved = optimize && sure && sure[0] >= 0 && sure[1] < a.len;
+      if (!F.lib) {
+        checkedIndex(proved);
+        if (sure && (sure[1] < 0 || sure[0] >= a.len)) {
+          warnings.push({ line: x.line, file: x.file, message: 'Index outside "' + a.n + '" (0..' + a.len + ')' });
+        }
+      }
+      if (!F.lib && !proved) {
+        const r = tmp(I32);
+        const guard = [O.get(r), O.i32(a.len), O.geu, { iff: 1, a: [
+          O.i32(lineOf(x)), O.get(r), O.i32(a.len), O.call(imp.past), O.i32(a.len), O.set(r)
+        ] }];
+        const proof = ix.k === 'id' && lookup(ix.n)?.proof;
+        if (proof) {
+          proof.checks.add(guard);
+          proof.length = Math.min(proof.length, a.len);
+        }
+        i = R('int', [O.get(r)], [i.pre, i.parts, O.set(r), guard]);
+      }
+      const es = elSize(a.t); let ad; if (i.lit !== undefined && F.lib) ad = O.i32(i.lit * es);
+      else { const l = tmp(I32), sh = Math.log2(es); i.pre = [i.pre, i.parts, Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(l)]; ad = O.get(l); }
+      const base = a.addr + fold * es, whose = ownPlace(x.i);
+      return { t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
+    }
+    return null;
+  }
+  function isEnt(o) { if (o.k === 'id') { if (o.n === 'self' || kinds.has(o.n)) return true; const v = lookup(o.n); if (v) return v.t === 'entity' || v.t === 'raw'; if (F.kind && hasProp(o.n)) return props.get(o.n).t === 'entity'; const g = globals.get(o.n); if (g) { gtype(g); return g.t === 'entity'; } return false; } if (o.k === 'get') return props.get(o.n)?.t === 'entity'; if (o.k === 'index') { const a = o.o.k === 'id' && arrays.get(o.o.n); return !a || a.t === 'entity'; } return o.k === 'call' || o.k === 'spawn'; }
+  function refMaybe(o) { return o.k === 'id' || o.k === 'get' || o.k === 'index' ? ref(o) : null; }
+
+  // ================================================================ expressions
+  const isColorish = t => t === 'color' || t === 'vec3';
+  function ex(x) {
+    switch (x.k) {
+      case 'num': return x.isInt ? int(x.v) : num(x.v);
+      case 'bool': return R('bool', [O.i32(x.v ? 1 : 0)], [], { stable: true });
+      case 'color': return R('color', x.v.map(v => O.f64(v)), [], { stable: true });
+      case 'str': return R('text', [text(x.v)], [], { stable: true });
+      case 'interp': return strOf(x.parts.map(p => p.v !== undefined ? p : { e: ex(p.x), d: p.d, node: x }));
+      case 'tuple': {
+        if (x.a.length > 4) die('Brackets can hold 2, 3 or 4 values', x);
+        const es = x.a.map(a => conv(ex(a), 'num', a, 'A position or color')); const any = es.some(e => e.pre.length);
+        const rs = any ? es.map(reg) : es; return R(['', '', 'vec', 'vec3', 'color'][es.length], rs.map(r => r.parts[0]), rs.map(r => r.pre), { stable: rs.every(r => r.stable) });
+      }
+      case 'id': {
+        if (x.n === 'self' && F.self !== null) return selfRaw();
+        const v = lookup(x.n); if (v) { const r = v.ref(); const e = r.load(); e.kind = v.kind; e.pre = [r.pre, e.pre].filter(p => p.length); return e; }
+        if (F.kind && (hasProp(x.n) || PSEUDO[x.n])) return ref(x).load();
+        if (consts.has(x.n)) { const c = consts.get(x.n); if (typeof c === 'string') return R('text', [text(c)], [], { stable: true }); if (Array.isArray(c)) return R(['', '', 'vec', 'vec3', 'color'][c.length], c.map(v => O.f64(v)), [], { stable: true }); return F.lib && Number.isInteger(c) ? int(c) : num(c); }
+        if (kinds.has(x.n)) { const k = kinds.get(x.n); const e = callLib('first_of', [int(k.id)]); return R('raw', e.parts, e.pre, { kind: k }); }
+        if (x.n === 'nothing' || x.n === 'none') return R('entity', [O.i32(0)]);
+        if (paints.has(x.n) || parts.has(x.n) || sounds.has(x.n)) die(`"${x.n}" is ${uniq.get(x.n)}, not a value`, x);
+        if (fns.has(x.n) && !fns.get(x.n).d.lib && !(F.lib && globals.get(x.n)?.lib)) die(`"${x.n}" is a function. Write ${x.n}() to run it`, x);
+        const r = ref(x); const e = r.load(); e.kind = r.kind; return e;
+      }
+      case 'get': {
+        if (/^(xy|rgb|xyz)$/.test(x.n)) { const e = reg(ex(x.o)); return R(x.n === 'xy' ? 'vec' : 'vec3', e.parts.slice(0, x.n.length), e.pre, { stable: true }); }
+        if (x.o.k !== 'id' && x.o.k !== 'get' && x.o.k !== 'index' && x.n in SWZ) { const e = ex(x.o); if (NP[e.t] > 1) { const r = reg(e); if (SWZ[x.n] >= NP[e.t]) die(`${TYPE_NAMES[e.t]} has no .${x.n}`, x); return R('num', [r.parts[SWZ[x.n]]], r.pre, { stable: true }); } }
+        const r = ref(x); if (!r) die(`This value has no property "${x.n}"`, x); const e = r.load(); e.pre = [r.pre, e.pre].filter(p => p.length); e.kind = r.kind; return e;
+      }
+      case 'index': { const r = ref(x), e = r.load(); e.pre = [r.pre, e.pre].filter(p => p.length); return e; }
+      case 'not': { const a = conv(ex(x.a), 'bool', x.a, '"not"'); return R('bool', [[a.parts, O.eqz]], a.pre); }
+      case 'neg': { const a = ex(x.a); if (a.t === 'int') return R('int', [[O.i32(0), a.parts, O.sub]], a.pre); if (!FLT.has(a.t)) die(`Can't make ${TYPE_NAMES[a.t]} negative`, x); return R(a.t, a.parts.map(p => [p, O.fneg]), a.pre); }
+      case 'logic': {
+        const a = conv(ex(x.a), 'bool', x.a, `"${x.op}"`), b = conv(ex(x.b), 'bool', x.b, `"${x.op}"`);
+        return R('bool', [[{ iff: 1, ty: I32, a: x.op === 'and' ? flat(b) : O.i32(1), b: x.op === 'and' ? O.i32(0) : flat(b) }]].map(c => [a.parts, c]), a.pre);
+      }
+      case 'cond': {
+        const c = conv(ex(x.c), 'bool', x.c, '"if"'); let a = ex(x.a), b = ex(x.b); if (a.t === 'raw') a = handle(a); if (b.t === 'raw') b = handle(b);
+        if (a.t !== b.t) { if (a.t === 'int' && b.t === 'num') a = conv(a, 'num'); else if (b.t === 'int' && a.t === 'num') b = conv(b, 'num'); else if (isColorish(a.t) && isColorish(b.t)) { a = conv(a, 'color'); b = conv(b, 'color'); } else die(`Both results must be the same type: one is ${TYPE_NAMES[a.t]} and the other is ${TYPE_NAMES[b.t]}`, x); }
+        const ls = a.parts.map(() => tmp(wt(a.t))), st = e => [e.pre, e.parts, ls.slice().reverse().map(l => O.set(l))];
+        return R(a.t, ls.map(l => O.get(l)), [flat(c), { iff: 1, a: st(a), b: st(b) }], { stable: true, kind: a.kind });
+      }
+      case 'bin': return bin(x);
+      case 'within': { const a = ex(x.a), p = toPos(a, x.a), q = x.of ? toPos(ex(x.of), x.of) : F.self !== null ? toPos(selfRaw(), x) : die('"within" needs "of" here, like: Player within 50 of (0, 0)', x); const r = reg(conv(ex(x.r), 'num', x.r, 'A distance')); const d = callLib('dist2', [p, q]); return R('bool', [[d.pre, d.parts, r.parts, r.parts, O.fmul, O.flt]], [r.pre]); }
+      case 'spawn': return spawn(x);
+      case 'call': return call(x);
+      case 'method': return method(x);
+    }
+    die('internal: cannot compile ' + x.k, x);
+  }
+  function toPos(e, n) { if (e.t === 'vec') return e; if (e.t === 'entity' || e.t === 'raw') { const r = reg(deref(e)); const l = pairRef(r, PSEUDO.pos).load(); l.pre = [r.pre]; return l; } die(`This needs a position or an object, but this is ${TYPE_NAMES[e.t]}`, n); }
+  const AR = { '+': [O.add, O.fadd], '-': [O.sub, O.fsub], '*': [O.mul, O.fmul], '/': [null, O.fdiv] }, CM = { '==': [O.eq, O.feq], '!=': [O.ne, O.fne], '<': [O.lt, O.flt], '>': [O.gt, O.fgt], '<=': [O.le, O.fle], '>=': [O.ge, O.fge] };
+  // units: only complains when both sides have a known unit and they disagree
+  const DIM = {}; for (const [d, l] of Object.entries({ 'a distance': 'x y w h world_none camera_x camera_y mouse_x mouse_y hit_x hit_y screen_w screen_h full_w full_h', 'a speed': 'vx vy hit_speed', 'a time': 'age dt time', 'a temperature': 'temperature skin world_air_temperature', 'a mass': 'mass', 'a density': 'density', 'an acceleration': 'world_gravity' })) for (const n of l.split(' ')) DIM[n] = d;
+  const UDIM = { len: 'a distance', 'len/s': 'a speed', 'len/s2': 'an acceleration', time: 'a time', temp: 'a temperature', mass: 'a mass', dens: 'a density', energy: 'an energy', power: 'a power', force: 'a force', press: 'a pressure', mol: 'an amount of substance', molar: 'an energy per mole', ang: 'an angle', 'ang/s': 'a turning speed' };
+  function dim(x) {
+    switch (x?.k) {
+      case 'num': return UDIM[x.unit] || null; case 'neg': return dim(x.a);
+      case 'id': { const v = lookup(x.n); if (v) return v.dim || null; if (F.kind && PSEUDO[x.n]) return x.n === 'vel' ? 'a speed' : 'a distance'; if (F.kind && hasProp(x.n)) return DIM[x.n] || dim(F.kind.own.get(x.n)?.v); const g = globals.get(x.n); return g ? (g.lib ? DIM[x.n] : dim(g.d?.v)) || null : null; }
+      case 'get': { if (x.o.k === 'id' && NS.has(x.o.n) && !lookup(x.o.n)) return x.n === 'pos' ? 'a distance' : DIM[x.o.n + '_' + x.n] || null; if ((x.n === 'x' || x.n === 'y') && !isEnt(x.o)) return dim(x.o); return x.n === 'vel' ? 'a speed' : x.n === 'pos' || x.n === 'size' ? 'a distance' : DIM[x.n] || null; }
+      case 'tuple': { const d = x.a.map(dim); return d.every(q => q && q === d[0]) ? d[0] : null; }
+      case 'bin': { const a = dim(x.a), b = dim(x.b); if (x.op === '+' || x.op === '-') return a && b ? a : null; if (x.op === '*' && a && b) { const s = [a, b].sort().join(); return { 'a speed,a time': 'a distance', 'a time,an acceleration': 'a speed' }[s] || null; } if (x.op === '/' && a && b) return a === b ? null : { 'a distance,a time': 'a speed', 'a speed,a time': 'an acceleration', 'a distance,a speed': 'a time' }[a + ',' + b] || null; return null; }
+    }
+    return null;
+  }
+  function same(a, b, x, verb) { if (F.lib || !a || !b || a === b) return; const s = new Set([a, b]); die(`${verb} ${a} and ${b}`, x, s.has('a distance') && s.has('a speed') ? 'To move something, multiply its speed by the time step: x += vx * dt' : s.has('a speed') && s.has('an acceleration') ? 'Multiply the acceleration by dt first' : 'These are different kinds of quantity'); }
+  function bin(x) { if (!F.lib && ('+-'.includes(x.op) || CM[x.op])) same(dim(x.a), dim(x.b), x, x.op === '+' ? "You can't add" : x.op === '-' ? "You can't subtract" : "You can't compare"); return binE(x.op, ex(x.a), ex(x.b), x); }
+  function binE(op, a, b, x) {
+    // left operand must be evaluated before the right one's setup code runs
+    if (b.pre.length && !a.stable) a = reg(a);
+    const pre = [a.pre, b.pre].filter(p => p.length);
+    if (CM[op]) {
+      if ((a.t === 'entity' || a.t === 'raw') && (b.t === 'entity' || b.t === 'raw')) { const p = handle(a), q = handle(b); return R('bool', [[p.parts, q.parts, CM[op][0]]], [p.pre, q.pre]); }
+      if (a.t === 'text' || b.t === 'text') { if (a.t !== b.t) die('Text can only be compared with text', x); const e = callLib('str_eq', [a, b]); return op === '==' ? e : R('bool', [[e.pre, e.parts, O.eqz]]); }
+      if (a.t === 'bool' && b.t === 'bool' || a.t === 'int' && b.t === 'int') return R('bool', [[a.parts, b.parts, CM[op][0]]], pre);
+      a = conv(a, 'num', x.a, 'A comparison'); b = conv(b, 'num', x.b, 'A comparison'); return R('bool', [[a.parts, b.parts, CM[op][1]]], pre);
+    }
+    if (['&', '|', '<<', '>>'].includes(op)) { a = conv(a, 'int', x.a); b = conv(b, 'int', x.b); return R('int', [[a.parts, b.parts, { '&': O.and, '|': O.or, '<<': O.shl, '>>': O.shru }[op]]], pre); }
+    if (op === '+' && (a.t === 'text' || b.t === 'text')) return strOf([{ e: a, node: x }, { e: b, node: x }]);
+    if (a.lit !== undefined && b.lit !== undefined && op !== '%') { const v = { '+': a.lit + b.lit, '-': a.lit - b.lit, '*': a.lit * b.lit, '/': a.lit / b.lit }[op]; return a.t === 'int' && b.t === 'int' && op !== '/' ? int(v) : num(v); }
+    if (a.t === 'int' && b.t === 'int' && op !== '/') { if (op === '%') { if (!F.lib) return binE(op, conv(a, 'num'), conv(b, 'num'), x); return R('int', [[a.parts, b.parts, O.rem]], pre); } return R('int', [[a.parts, b.parts, AR[op][0]]], pre); }
+    if (a.t === 'int' || a.t === 'bool') a = conv(a, 'num'); if (b.t === 'int' || b.t === 'bool') b = conv(b, 'num');
+    if (!FLT.has(a.t) || !FLT.has(b.t)) die(`Can't use "${op}" between ${TYPE_NAMES[a.t]} and ${TYPE_NAMES[b.t]}`, x);
+    if (op === '%') { a = reg(a); b = reg(b); return R(a.t, a.parts.map((p, i) => { const q = b.parts[i] ?? b.parts[0]; return [p, p, q, O.fdiv, O.ffloor, q, O.fmul, O.fsub]; }), [a.pre, b.pre]); }
+    const f = AR[op][1];
+    if (a.t === b.t) return R(a.t, a.parts.map((p, i) => [p, b.parts[i], f]), pre);
+    if (a.t === 'num') { a = reg(a); return R(b.t, b.parts.map((q, i) => b.t === 'color' && i === 3 ? q : [a.parts[0], q, f]), [a.pre, b.pre]); }
+    if (b.t === 'num') { b = reg(b); return R(a.t, a.parts.map((p, i) => a.t === 'color' && i === 3 ? p : [p, b.parts[0], f]), [a.pre, b.pre]); }
+    if (isColorish(a.t) && isColorish(b.t)) return binE(op, conv(a, 'color'), conv(b, 'color'), x);
+    die(`Can't use "${op}" between ${TYPE_NAMES[a.t]} and ${TYPE_NAMES[b.t]}`, x);
+  }
+
+  // ---------------------------------------------------------------- built-in functions
+  const map1 = op => (a, x) => { if (a[0].t === 'int') a[0] = conv(a[0], 'num'); fl(a[0], x); return R(a[0].t, a[0].parts.map(p => [p, op]), a[0].pre); };
+  const map2 = op => (a, x) => { let [p, q] = a; if (p.t === 'int' && q.t === 'int') { p = reg(p); q = reg(q); return R('int', [[p.parts, q.parts, p.parts, q.parts, op === O.fmin ? O.lt : O.gt, O.select]], [p.pre, q.pre]); } return lift([p, q], x, (u, v) => [u, v, op]); };
+  const fl = (e, x) => { if (!FLT.has(e.t)) die(`"${x.f}" needs numbers, but this is ${TYPE_NAMES[e.t]}`, x); };
+  function lift(as, x, f) { // componentwise, scalars spread
+    as = as.map(a => a.t === 'int' || a.t === 'bool' ? conv(a, 'num') : a); as.forEach(a => fl(a, x)); if (as.some(a => a.t === 'color') && as.some(a => a.t === 'vec3')) as = as.map(a => a.t === 'vec3' ? conv(a, 'color') : a);
+    const t = as.map(a => a.t).reduce((p, q) => NP[q] > NP[p] ? q : p), rs = as.map(reg);
+    if (rs.some(r => r.t !== t && r.t !== 'num')) die(`"${x.f}" got values of different sizes`, x);
+    return R(t, Array.from({ length: NP[t] }, (_, i) => f(...rs.map(r => r.parts[i] ?? r.parts[0]))), rs.map(r => r.pre));
+  }
+  const dotE = (a, b) => a.parts.map((p, i) => [p, b.parts[i], O.fmul, i ? O.fadd : []]);
+  const cl01 = c => [c, O.f64(0), O.fmax, O.f64(1), O.fmin];
+  const B = {
+    sqrt: map1(O.fsqrt), abs: map1(O.fabs), floor: map1(O.ffloor), ceil: map1(O.fceil),
+    round: (a, x) => lift(a, x, p => [p, O.f64(.5), O.fadd, O.ffloor]), fract: (a, x) => lift(a, x, p => [p, p, O.ffloor, O.fsub]),
+    min: map2(O.fmin), max: map2(O.fmax),
+    sq: (a, x) => lift(a, x, p => [p, p, O.fmul]), cube: (a, x) => lift(a, x, p => [p, p, O.fmul, p, O.fmul]),
+    sign: (a, x) => lift(a, x, p => [p, O.f64(0), O.fgt, p, O.f64(0), O.flt, O.sub, O.toF]),
+    clamp: (a, x) => a.length === 1 ? lift(a, x, cl01) : lift(a, x, (p, q, r) => [p, q, O.fmax, r, O.fmin]),
+    mix: (a, x) => lift(a, x, (p, q, k) => [p, q, p, O.fsub, k, O.fmul, O.fadd]),
+    step: (a, x) => lift(a, x, (e, v) => [v, e, O.fge, O.toF]),
+    smoothstep: (a, x) => { const k = reg(lift(a, x, (p, q, v) => cl01([v, p, O.fsub, q, p, O.fsub, O.fdiv]))); return R(k.t, k.parts.map(p => [p, p, O.fmul, O.f64(3), O.f64(2), p, O.fmul, O.fsub, O.fmul]), k.pre); },
+    length: (a, x) => { const v = reg(a[0]); if (NP[v.t] < 2) die('"length" needs a position or vector', x); return R('num', [[dotE(v, v), O.fsqrt]], v.pre); },
+    dot: (a, x) => { const p = reg(a[0]), q = reg(a[1]); if (p.t !== q.t) die('"dot" needs two vectors of the same size', x); return R('num', [dotE(p, q)], [p.pre, q.pre]); },
+    cross: (a, x) => { const p = reg(a[0]), q = reg(a[1]); if (p.t !== q.t || NP[p.t] < 2 || NP[p.t] > 3) die('"cross" needs two directions of the same kind', x); if (p.t === 'vec3') return R('vec3', [[1, 2], [2, 0], [0, 1]].map(([i, j]) => [p.parts[i], q.parts[j], O.fmul, p.parts[j], q.parts[i], O.fmul, O.fsub]), [p.pre, q.pre]); return R('num', [[p.parts[0], q.parts[1], O.fmul, p.parts[1], q.parts[0], O.fmul, O.fsub]], [p.pre, q.pre]); },
+    normalize: (a, x) => { const v = reg(a[0]); if (NP[v.t] < 2) die('"normalize" needs a vector', x); const l = tmp(F64); return R(v.t, v.parts.map(p => [p, O.get(l), O.fdiv]), [v.pre, dotE(v, v), O.fsqrt, O.f64(1e-12), O.fmax, O.set(l)]); },
+    distance: (a, x) => { const d = callLib('dist2', [toPos(a[0], x), toPos(a[1], x)]); return R('num', [[d.pre, d.parts, O.fsqrt]]); },
+    direction: (a, x) => { const p = reg(toPos(a[0], x)), q = reg(toPos(a[1], x)); return B.normalize([R('vec', [0, 1].map(i => [q.parts[i], p.parts[i], O.fsub]), [p.pre, q.pre])], x); },
+    angle_to: (a, x) => { const p = reg(toPos(a[0], x)), q = reg(toPos(a[1], x)); return R('num', [[q.parts[1], p.parts[1], O.fsub, q.parts[0], p.parts[0], O.fsub, O.call(imp.atan2)]], [p.pre, q.pre]); },
+    angle_of: a => { const p = reg(a[0]); return R('num', [[p.parts[1], p.parts[0], O.call(imp.atan2)]], p.pre); },
+    atan2: a => { const [p, q] = a.map(e => conv(e, 'num')); return R('num', [[p.parts, q.parts, O.call(imp.atan2)]], [p.pre, q.pre]); },
+    dir: a => { const t = reg(conv(a[0], 'num')); return R('vec', [[t.parts, call0('cos')], [t.parts, call0('sin')]], t.pre); },
+    rotate: a => { const v = reg(a[0]), t = reg(conv(a[1], 'num')), c = tmp(F64), s = tmp(F64); return R('vec', [[v.parts[0], O.get(c), O.fmul, v.parts[1], O.get(s), O.fmul, O.fsub], [v.parts[0], O.get(s), O.fmul, v.parts[1], O.get(c), O.fmul, O.fadd]], [v.pre, t.pre, t.parts, call0('cos'), O.set(c), t.parts, call0('sin'), O.set(s)]); },
+    exp: (a, x) => lift(a, x, p => [p, O.call(imp.exp)]), ln: (a, x) => lift(a, x, p => [p, O.call(imp.ln)]), pow: (a, x) => lift(a, x, (p, q) => [p, q, O.call(imp.pow)]),
+    int: a => conv(a[0], 'int'), num: a => conv(a[0], 'num'),
+    idiv: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.div]], [p.pre, q.pre]); },
+    xor: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.xor]], [p.pre, q.pre]); },
+    imul: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.mul]], [p.pre, q.pre]); },
+    vec: a => { const [p, q] = a.map(e => reg(conv(e, 'num'))); return R('vec', [p.parts[0], q.parts[0]], [p.pre, q.pre], { stable: true }); },
+    rgb: (a, x) => ex({ ...x, k: 'tuple', a: x.args }),
+    alpha_of: (a) => { const c = reg(conv(a[0], 'color')), k = conv(a[1], 'num'); return R('color', [...c.parts.slice(0, 3), k.parts[0]], [c.pre, k.pre]); },
+    random: (a, x) => { const r = callLib('rng', []); if (!a.length) return r; const lo = a.length > 1 ? reg(conv(a[0], 'num', x)) : num(0), hi = reg(conv(a[a.length - 1], 'num', x)); return R('num', [[lo.parts, hi.parts, lo.parts, O.fsub, r.pre, r.parts, O.fmul, O.fadd]], [lo.pre, hi.pre]); },
+    chance: (a, x) => { const r = callLib('rng', []), p = conv(a[0], 'num', x); return R('bool', [[r.pre, r.parts, p.parts, O.flt]], p.pre); },
+    exists: (a, x) => conv(a[0], 'bool', x),
+    saved: (a, x) => { service('storage'); notShared('reads saves'); if (a[0].t !== 'text') die('Write saved("name of the save")', x); return R('bool', [[a[0].parts, O.call(imp.saved)]], a[0].pre); },
+    // library-only memory access
+    load32: a => R('int', [[a[0].parts, O.ld(0x28, 0)]], a[0].pre), load8: a => R('int', [[a[0].parts, O.ld(0x2d, 0)]], a[0].pre),
+    store8: a => ({ t: 'void', pre: [flat(a[0]), flat(a[1]), O.ld(0x3a, 0)], parts: [] }), store32: a => ({ t: 'void', pre: [flat(a[0]), flat(a[1]), O.ld(0x36, 0)], parts: [] }),
+    copy: a => ({ t: 'void', pre: [flat(a[0]), flat(a[1]), flat(a[2]), 0xfc, 10, 0, 0], parts: [] }),
+    numbers: a => { service('assets'); notShared('reads a file'); return R('int', [[a.map(q => q.parts), O.call(imp.numbers)]], a.map(q => q.pre)); }, // reads a file full of numbers into memory
+    wipe: a => ({ t: 'void', pre: [flat(a[0]), O.i32(0), flat(a[1]), 0xfc, 11, 0], parts: [] }), // so many bytes set to nothing, in one go
+    at_slot: a => R('raw', a[0].parts, a[0].pre), as_int: a => R('int', a[0].parts, a[0].pre), as_text: a => R('text', a[0].parts, a[0].pre), slot_of: a => { const d = deref(a[0]); return R('int', d.parts, d.pre); }, handle_int: a => { const h = handle(a[0]); return R('int', h.parts, h.pre); }, as_entity: a => R('entity', a[0].parts, a[0].pre),
+  };
+  const LIBONLY = new Set(['load32', 'load8', 'store8', 'store32', 'copy', 'wipe', 'numbers', 'at_slot', 'slot_of', 'handle_int', 'as_entity', 'as_int', 'as_text']);
+  const ARITY = { min: 2, max: 2, mix: 3, step: 2, smoothstep: 3, dot: 2, cross: 2, distance: 2, direction: 2, angle_to: 2, atan2: 2, rotate: 2, pow: 2, vec: 2, chance: 1, idiv: 2 };
+  E.BUILTINS = Object.keys(B).filter(b => !LIBONLY.has(b)).concat(Object.keys(api));
+  const kindArg = (x, i) => { const a = x.args[i]; if (!a || a.k !== 'id' || !kinds.has(a.n)) die(`"${x.f}" needs the name of an object type, like ${x.f}(${[...kinds.keys()][0] || 'Enemy'})`, a || x); return kinds.get(a.n); };
+  function call(x) {
+    const n = x.f;
+    if (F.kind?.fns.has(n)) return invoke(F.kind.fns.get(n), x, selfRaw());
+    if (!F.lib && standard.has(n)) {
+      const { params, result, effect } = api[n];
+      if (params.length !== x.args.length) die('"' + n + '" needs ' + params.length + ' arguments', x);
+      if (effect) service(effect);
+      notShared('uses ' + n + ' on the host');
+      const args = x.args.map((a,i) => conv(ex(a), params[i], a, n));
+      order(args);
+      const code = [O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
+      if (result === 'void') return { t: 'void', pre: code, parts: [] };
+      const l = tmp(wt(result));
+      return R(result, [O.get(l)], [code,O.set(l)], { stable: true });
+    }
+    if (!F.lib && foreign.has(n)) {
+      const { d, slot } = foreign.get(n);
+      if (x.args.length !== d.ps.length) die('"' + n + '" needs ' + d.ps.length + ' arguments', x);
+      service('wasm'); notShared('calls an external Wasm module');
+      const args = x.args.map((a, i) => conv(ex(a), d.ps[i].ty, a));
+      order(args);
+      const pre = [args.map(flat), O.call(slot)];
+      if (!d.ret) return { t: 'void', pre, parts: [] };
+      const l = tmp(wt(d.ret));
+      return R(d.ret, [O.get(l)], [pre, O.set(l)], { stable: true });
+    }
+    if (F.lib && n === 'call_clone') { const as = x.args.map(a => conv(ex(a), 'int')); return { t: 'void', pre: [flat(as[1]), flat(as[2]), () => O.call(cloneF.i)], parts: [] }; }
+    if (F.lib && /^call_(draw|hit|init|finish)$/.test(n)) { const as = x.args.map(a => conv(ex(a), 'int')); const T = n.slice(5), ty = M.type(as.slice(1).map(() => I32), []); return { t: 'void', pre: [as.slice(1).map(flat), flat(as[0]), () => O.i32(tables[T]), O.add, 0x11, ...E.wasm.uleb(ty), 0], parts: [] }; }
+    if (F.lib && n === 'call_fiber') { const as = x.args.map(a => conv(ex(a), 'int')); return { t: 'void', pre: [flat(as[1]), flat(as[0]), 0x11, ...E.wasm.uleb(M.type([I32], [])), 0], parts: [] }; }
+    if (F.lib && n === 'addr') return R('int', [O.i32((arrays.get(x.args[0].n) || props.get(x.args[0].n)).addr)]);
+    if (n === 'count') { const k = kindArg(x, 0); const e = callLib('count_of', [int(k.id)]); return F.lib ? e : conv(e, 'num'); }
+    if (['amount', 'add', 'add_substance'].includes(n) && !(fns.has(n) && !fns.get(n).d.lib)) { const w = n === 'amount' ? 2 : 3; if (x.args.length !== w) die(n === 'amount' ? 'Write amount(Beaker, NaCl)' : `Write ${n}(Beaker, NaCl, 0.1mol)`, x); const s = x.args[1], f = s.k === 'id' ? s.n : s.k === 'str' ? s.v : null; if (f === null || !species.has(f)) die(`No reaction or object here uses ${f ? `"${f}"` : 'that substance'}`, s, species.size ? `Known here: ${[...species.keys()].join(', ')}` : undefined); return callLib(n === 'amount' ? 'amount_of' : 'add_amount', [conv(ex(x.args[0]), 'entity', x.args[0]), int(species.get(f)), ...(w === 3 ? [ex(x.args[2])] : [])]); }
+    if (n === 'ph') return callLib('ph_of', [conv(ex(x.args[0] || die('Write ph(Beaker)', x)), 'entity', x.args[0])]);
+    if (n === 'nearest') { const k = kindArg(x, 0); const p = x.args[1] ? toPos(ex(x.args[1]), x.args[1]) : toPos(selfRaw(), x); const e = callLib('nearest_of', [int(k.id), p, F.self !== null ? R('int', selfRaw().parts) : int(0)]); return R('raw', e.parts, e.pre, { kind: k }); }
+    if (n === 'held' || n === 'pressed' || n === 'released') { service('input'); const a = x.args[0]; if (!a || a.k !== 'id') die(`Write ${n}(space), using the name of a key or an input`, x); const ks = inputs.get(a.n) || [keyId(a.n, a)]; const bit = { held: 1, pressed: 2, released: 4 }[n], ka = arrays.get('keys').addr; return R('bool', [[ks.map((k, i) => [O.i32(0), O.ld(0x28, ka + k * 4), i ? O.or : []]), O.i32(bit), O.and, O.i32(0), O.ne]]); }
+    if ((n === 'min' || n === 'max') && x.args.length > 2 && !(fns.has(n) && !fns.get(n).d.lib)) return call({ ...x, args: [{ ...x, args: x.args.slice(0, -1) }, x.args[x.args.length - 1]] });      // the largest of three or more
+    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(ex); if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
+    const f = (F.lib && libraryFns.get(n)) || fns.get(n);
+    if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); die(`There is no function called "${n}"`, x, nn ? `Did you mean ${nn}(...)?` : undefined); }
+    return invoke(f, x, null);
+  }
+  // keep left-to-right evaluation when later arguments have setup code
+  function order(as) { let later = false; for (let i = as.length - 1; i >= 0; i--) { if (later && !as[i].stable) as[i] = reg(as[i]); if (as[i].pre.length || as[i].effect) later = true; } }
+
+  function need(f, as, x) { // compile a function the first time it is used
+    if (F) (F.fx ||= newFx()).calls.push({ f, self: F.callSelf || 'other' }); return need_(f, as, x);
+  }
+  function need_(f, as, x) {
+    if (f.state === 2) return f;
+    if (f.state === 1) { if (f.ret === undefined) { if (hasRet(f.d.b)) die(`"${f.n}" calls itself, so say what it returns, like: fn ${f.n}(...) -> num`, f.d.nt || f.d); f.ret = 'void'; } return f; }
+    f.state = 1; const d = f.d;
+    f.ps = d.ps.map((p, i) => { let t = p.ty ? typ(p.ty, d) : as && as[i] ? { int: 'num', raw: 'entity' }[as[i].t] || as[i].t : 'num', kind = p.ty ? kinds.get(p.ty) : as?.[i]?.kind; return { n: p.n, t, kind: p.ty ? kind : null }; });
+    f.ret = d.ret ? typ(d.ret, d) : hasRet(d.b) ? undefined : 'void';
+    if (f.timed && constrained(f)) die('A function with range checks or a loop budget cannot wait', d);
+    if (f.timed) { if (hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
+    const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < NP[p.t]; i++) wp.push(wt(p.t));
+    begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(NP[f.ret]).fill(wt(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
+    F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: NP[p.t] }, () => li++); F.scopes[0].set(p.n, localVar(p.t, s, p.kind)); }
+    for (const p of d.ps) {
+      if (!p.bounds) continue;
+      const v = lookup(p.n), [lo, hi] = p.bounds, value = v.ref().load().parts;
+      emit(value, O.i32(lo), O.lt, value, O.i32(hi), O.ge, O.or, { iff: 1,
+        a: violation(d, '"' + d.n + '" needs ' + p.n + ' in ' + lo + '..' + hi) });
+      if (!written.has(p)) v.range = [lo, hi - 1];
+    }
+    if (d.budget != null) {
+      const counter = tmp(I32);
+      emit(O.i32(d.budget), O.set(counter));
+      F.limit = { counter, fail: violation(d, '"' + d.n + '" exceeded its loop budget of ' + d.budget) };
+    }
+    body(d.b);
+    if (f.ret === undefined) f.ret = 'void';
+    if (f.ret !== 'void') { F.f.rs = Array(NP[f.ret]).fill(wt(f.ret)); emit(Array.from({ length: NP[f.ret] }, () => wt(f.ret) === F64 ? O.f64(0) : O.i32(0))); }
+    end(); f.state = 2; return f;
+  }
+  const hasRet = b => { if (!b) return false; return b.some(s => (s.k === 'return' && s.v) || hasRet(s.b?.length !== undefined ? s.b : null) || (s.k === 'if' && (hasRet(s.a)))); };
+  const localVar = (t, s, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => R(t, s.map(l => O.get(l)), [], { kind }), store: e => [e.pre, e.parts, s.slice().reverse().map(l => O.set(l))] }) });
+  const frameVar = (t, off, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => { const e = loadAt(t, O.get(F.fp), off); e.kind = kind; return e; }, store: e => storeAt(t, O.get(F.fp), off, e) }) });
+  function declare(n, t, kind, node) { let v; if (F.timed) { const c = NP[t]; if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: NP[t] }, () => tmp(wt(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
+
+  function invoke(f, x, self) {
+    const as = x.args.map(ex); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
+    order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, x.args[i], `"${f.ps[i].n}"`));
+    f.d.ps.forEach((p, i) => {
+      if (p.bounds && cs[i].lit !== undefined && (cs[i].lit < p.bounds[0] || cs[i].lit >= p.bounds[1]))
+        die('"' + f.n + '" needs ' + p.n + ' in ' + p.bounds.join('..'), x.args[i]);
+    });
+    if (f.timed) return startFiber(f.fib, self, f.ps, cs, x);
+    const pre = [self ? flat(self) : [], cs.map(flat), () => O.call(f.f.i)];
+    if (f.ret === 'void' || !f.ret) return { t: 'void', pre, parts: [] };
+    if (NP[f.ret] === 1) { const l = tmp(wt(f.ret)); return R(f.ret, [O.get(l)], [pre, O.set(l)], { stable: true }); }
+    const ls = Array.from({ length: NP[f.ret] }, () => tmp(wt(f.ret))); return R(f.ret, ls.map(l => O.get(l)), [pre, ls.slice().reverse().map(l => O.set(l))], { stable: true });
+  }
+  function method(x) {
+    const o = ex(x.o); if (o.t !== 'entity' && o.t !== 'raw') die(`Only objects can do "${x.f}()"`, x);
+    const raw = reg(deref(o)); let c = [...kinds.values()].filter(k => k.fns.has(x.f)); if (o.kind) c = c.filter(k => k === o.kind);
+    if (!c.length) { const l = (o.kind ? [o.kind] : [...kinds.values()]).flatMap(k => [...k.fns.keys()]), nn = near(x.f, l); die(o.kind ? `${o.kind.n} can't "${x.f}"` : `No object has a function called "${x.f}"`, x, nn ? `Did you mean ${nn}()?` : undefined); }
+    const kc = [raw.parts, O.i32(2), O.shl, O.ld(0x28, props.get('kind').addr)]; const pre = [raw.pre]; let ls = null, rt = 'void';
+    for (const k of c) { const r = invoke(k.fns.get(x.f), x, raw); if (r.t !== 'void') { rt = r.t; ls ||= r.parts.map(() => tmp(wt(rt))); } pre.push(kc, O.i32(k.id), O.eq, { iff: 1, a: [r.pre, r.parts, r.t !== 'void' ? ls.slice().reverse().map(l => O.set(l)) : []] }); }
+    return R(rt, ls ? ls.map(l => O.get(l)) : [], pre, { stable: true });
+  }
+  function assignWith(raw, k, w) { for (const a of w || []) { const p = PSEUDO[a.n] ? pairRef(raw, PSEUDO[a.n]) : props.has(a.n) && (props.get(a.n).base || k.own.has(a.n)) ? propRef(raw, props.get(a.n)) : die(`${k.n} has no property called "${a.n}"`, a.t, near(a.n, [...k.own.keys()]) ? `Did you mean "${near(a.n, [...k.own.keys()])}"?` : undefined); emit(p.store(conv(ex(a.v), p.t, a.v, `"${a.n}"`))); } }
+  function getKind(n, t) { return kinds.get(n) || die(`There is no object called "${n}"`, t, near(n, kinds.keys()) ? `Did you mean "${near(n, kinds.keys())}"?` : undefined); }
+  function spawnCode(k, atCode, w, node) { // emits, returns stable raw
+    const i = tmp(I32); const raw = R('raw', [O.get(i)], [], { stable: true, kind: k });
+    emit(flat(callLib('ent_new', [int(k.id)])), O.set(i), O.get(i), () => O.call(k.init.i));
+    atCode?.(raw); assignWith(raw, k, w); emit(O.get(i), () => O.call(k.finish.i)); return raw;
+  }
+  function spawn(x) {
+    const k = getKind(x.kind, x.kt); const pre = sub(() => { const at = x.at ? hold(toPos(ex(x.at), x.at)) : null; x._raw = spawnCode(k, r => { if (at) { emit(pairRef(r, PSEUDO.pos).store(at)); } else if (F.self !== null) emit(pairRef(r, PSEUDO.pos).store(pairRef(selfRaw(), PSEUDO.pos).load())); markSite(r, x); }, x.w, x); });
+    return R('raw', x._raw.parts, pre, { stable: true, kind: k });
+  }
+  const sites = []; function markSite(r, x) { if (x.atS === undefined || x.lib || !x.atE) return; const id = sites.length + 1; const s = x.r ? { s: x.r.atS, e: x.r.atE } : { s: x.atS, e: x.atE }; sites.push(s); emit(propRef(r, props.get('site')).store(int(id))); }
+
+  // ================================================================ fibers (code that waits)
+  const waits = new Map(), shape = b => { let h = 5381; const s = JSON.stringify(b, (k, v) => k === 'line' || k === 's' || k === 'e' || k === 'nt' || k === 'kt' || k === 'lib' || k === 'file' || k === 'hid' || k[0] === '_' || k.startsWith('at') && typeof v === 'number' || typeof v === 'number' ? undefined : v); for (let i = 0; i < s.length; i++) h = Math.imul(h, 33) + s.charCodeAt(i) | 0; return (h >>> 0).toString(36); };
+  function fiberFn(name, b, kind, ps, node) {
+    begin('fiber ' + name, [I32], [], { kind, timed: true, node }); const f = F.f; f.fx = F.fx = newFx(); F.slot = 0; F.textTop = SLOTS; F.texts = []; waits.set(f, { key: name.replace(/\d+/g, '') + ' ' + shape(b), texts: F.texts });
+    F.fp = tmp(I32); F.pc = tmp(I32); F.L = label(); if (kind) F.self = tmp(I32);
+    for (const p of ps || []) declare(p.n, p.t, p.kind, node);
+    F.blocks = [[]]; F.cur = F.blocks[0]; body(b); emit(call0f('fiber_end', O.get(0)), O.ret);
+    const N = F.blocks.length, Ls = F.blocks.map(label); let c = [O.get(F.pc), { table: Ls }];
+    for (let i = 0; i < N; i++) c = [{ blk: 'block', L: Ls[i], body: c }, F.blocks[i]];
+    const A = n => arrays.get(n).addr;
+    f.code = [O.get(0), O.i32(FRAME), O.mul, O.i32(A('fib_frame')), O.add, O.set(F.fp), O.get(0), O.i32(2), O.shl, O.ld(0x28, A('fib_pc')), O.set(F.pc),
+      kind ? [O.get(0), O.i32(2), O.shl, O.ld(0x28, A('fib_self')), O.i32(0xffff), O.and, O.set(F.self)] : [], { blk: 'loop', L: F.L, body: c }];
+    end(); return f;
+  }
+  const call0f = (n, ...a) => [a, call0(n)];
+  const newBlock = () => { F.blocks.push([]); return F.blocks.length - 1; };
+  const jump = k => [O.i32(k), O.set(F.pc), { br: F.L }];
+  const open = k => { F.cur = F.blocks[k]; };
+  const yieldTo = k => [O.get(0), O.i32(2), O.shl, O.i32(k), O.ld(0x36, arrays.get('fib_pc').addr), O.ret];
+  const wakeAt = c => [O.get(0), O.i32(3), O.shl, c, O.ld(0x39, arrays.get('fib_wake').addr)];
+  function startFiber(fib, self, ps, cs, x) { // returns void expr; caller joins if it is itself timed
+    const s = tmp(I32), slot = M.slot(fib), pre = []; const hs = self ? handle(self) : null; const vals = cs.map(reg); vals.forEach(v => pre.push(v.pre));
+    pre.push(O.i32(slot), hs ? flat(hs) : O.i32(0), F.timed && !F.bg ? O.get(0) : O.i32(-1), call0('fiber_new'), O.set(s));
+    let off = 0; const base = [O.get(s), O.i32(FRAME), O.mul]; vals.forEach((v, i) => { pre.push(storeAt(ps[i].t, base, arrays.get('fib_frame').addr + off * 8, R(v.t, v.parts))); off += NP[ps[i].t]; });
+    pre.push(O.get(s), call0('fiber_run')); return { t: 'void', pre, parts: [], fiber: true };
+  }
+  function join() { const k = newBlock(); emit(O.get(0), call0('fiber_wait'), { iff: 1, a: yieldTo(k) }, jump(k)); open(k); }
+
+  // ================================================================ statements
+  function body(b) { scoped(() => b.forEach(st)); }
+  const nested = b => sub(() => body(b));
+  function st(x) {
+    if (F.timed && isTimed(x)) {
+      if (['wait', 'until', 'tween'].includes(x.k)) service('clock');
+      return timedStmt(x);
+    }
+    switch (x.k) {
+      case 'let': { let e = ex(x.v), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = dim(x.v); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return; }
+      case 'set': return assign(x);
+      case 'if': { const c = conv(ex(x.c), 'bool', x.c, '"if"'); emit(flat(c), { iff: 1, a: nested(x.a), b: x.b ? nested(x.b) : null }); return; }
+      case 'while': {
+        const L = label(), B0 = label();
+        F.loops.push({ brk: () => ({ br: B0 }), cont: () => ({ br: L }) });
+        const loop = sub(() => {
+          const c = conv(ex(x.c), 'bool', x.c, '"while"');
+          if (!(x.c.k === 'bool' && x.c.v)) emit(flat(c), O.eqz, { br: B0, cond: true });
+          emit(charge(), !F.lib && ends(x) ? [] : guard(x));
+          body(x.b);
+          emit({ br: L });
+        });
+        F.loops.pop();
+        const slow = { blk: 'block', L: B0, body: [{ blk: 'loop', L, body: loop }] };
+        emit(optimize ? stridedStores(x, slow) : slow);
+        return;
+      }
+      case 'for': if (optimize && pairSearch(x)) return; return scoped(() => {
+        let a = ex(x.a), z = ex(x.z), by = x.by ? ex(x.by) : null; const T = [a, z, by].every(e => !e || e.t === 'int' || (e.lit !== undefined && Number.isInteger(e.lit))) || (a.t === 'int' && !by && !F.lib) ? 'int' : F.lib || a.t !== 'int' || by ? 'num' : 'int';
+        z = z.t === 'num' && T === 'int' && z.lit === undefined ? R('int', [[z.parts, O.fceil, O.toI]], z.pre) : z;
+        const known = T === 'int' && !F.lib && !by && fixedLocal(x);
+        const first = known && range(x.a), last = known && range(x.z);
+        const v = declare(x.n, T, null, x), vr = v.ref();
+        if (first && last) v.range = [first[0], Math.max(first[0], last[1] - 1)];
+        emit(vr.store(conv(a, T, x.a, 'A range')));
+        const zr = hold(conv(z, T, x.z, 'A range')), br = by ? hold(conv(by, T, x.by, 'A range')) : T === 'int' ? int(1) : num(1);
+        const Lo = label(), Br = label(), Co = label(); F.loops.push({ brk: () => ({ br: Br }), cont: () => ({ br: Co }) });
+        // Specialize a small, fixed outer loop before compiling any dependent
+        // inner bounds. Only expand two levels of straight-line arithmetic.
+        if (first && last && first[0] >= last[1] && !F.timed && simpleBlock(x.b, 40)) {
+          // Still type-check an empty loop and diagnose bad calls.
+          const prev = bounds[F.f.name];
+          bounds[F.f.name] = { proved: 0, checked: 0 };
+          nested(x.b);
+          if (prev) bounds[F.f.name] = prev; else delete bounds[F.f.name];
+          F.loops.pop();
+          return;
+        }
+        const count = first && last && first[0] === first[1] && last[0] === last[1] ? last[0] - first[0] : 0;
+        const expand = !F.timed && !F.share && count > 0 && count <= 8;
+        if (expand && !F.limit && x.b.length === 1 && x.b[0].k === 'for' && simpleBlock(x.b[0].b, 24)) {
+          optimizations.unrolled++;
+          for (let i = first[0]; i < last[0]; i++) {
+            v.range = [i, i];
+            emit(vr.store(int(i)), nested(x.b));
+          }
+          F.loops.pop();
+          return;
+        }
+        // Version only one loop at a time to bound emitted code size. The
+        // counter is immutable in the body and increments by exactly one.
+        if (first && first[0] >= 0 && !last && !F.share && !F.timed && !F.versioning &&
+            !(x.b.length === 1 && byteWrite(x.b[0], x.n))) {
+          v.proof = { length: Infinity, checks: new Set() };
+          F.versioning = true;
+        }
+        const step = { blk: 'block', L: Co, body: [charge(), nested(x.b)] };
+        if (v.proof) F.versioning = false;
+        const loop = { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [
+          vr.load().parts, zr.parts, T === 'int' ? O.ge : O.fge, { br: Br, cond: true }, step,
+          vr.store(R(T, [[vr.load().parts, br.parts, T === 'int' ? O.add : O.fadd]])), { br: Lo }
+        ] }] };
+        if (expand && simpleBlock(x.b, 40)) {
+          optimizations.unrolled++;
+          emit({ blk: 'block', L: Br, body: Array.from({ length: count }, (_, n) => [vr.store(int(first[0] + n)), step]) });
+        } else {
+          if (v.proof?.checks.size) {
+            optimizations.hoisted += v.proof.checks.size;
+            emit(zr.parts, O.i32(v.proof.length), O.leu, { iff: 1,
+              a: [withoutChecks(loop, v.proof.checks)], b: [loop] });
+          } else emit(optimize ? bulkStores(x, v, zr, loop) : loop);
+        }
+        F.loops.pop();
+      });
+      case 'each': return each(x);
+      case 'together': return together(x.x, x);
+      case 'break': case 'continue': { const l = F.loops[F.loops.length - 1]; if (!l) die(`"${x.k}" only works inside a loop`, x); emit(x.k === 'break' ? l.brk() : l.cont()); return; }
+      case 'return': {
+        if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
+        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = ex(x.v); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(NP[F.ret.ret]).fill(wt(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
+      }
+      case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
+      case 'spring': {
+        const r = ref(x.l); if (!r || r.t !== 'num') die('"spring" needs a number to move', x.l); emit(r.pre); let vr; const vn = '_spr' + (x.s + (x.lib ? 1e6 : 0));
+        if (F.kind) { if (!props.has(vn)) die('internal: spring', x); vr = propRef(selfRaw(), props.get(vn)); } else { let g = globals.get(vn); if (!g) { g = { n: vn, lib: 'x', t: 'num', addr: alloc(8), d: { v: null } }; globals.set(vn, g); layoutSig.push(vn); } vr = globalRef(g); }
+        const to = conv(ex(x.to), 'num', x.to), k = x.st ? conv(ex(x.st), 'num', x.st) : num(200), d = x.da ? conv(ex(x.da), 'num', x.da) : num(18);
+        const v = hold(callLib('spring_step', [r.load(), vr.load(), to, k, d])); emit(vr.store(v)); emit(r.store(R('num', [[r.load().parts, v.parts, loadAt('num', O.i32(0), globals.get('dt').addr).parts, O.fmul, O.fadd]]))); return;
+      }
+      case 'destroy': { const e = ex(x.a); if (e.t !== 'entity' && e.t !== 'raw') die('Only objects can be destroyed', x.a); emit(callLib('kill', [conv(e, 'entity')]).pre0); return; }
+      case 'emit': {
+        const p = parts.get(x.n) || die(`There are no particles called "${x.n}"`, x.nt, near(x.n, parts.keys()) ? `Did you mean "${near(x.n, parts.keys())}"?` : undefined), o = x.o;
+        const at = o.at ? toPos(ex(o.at), o.at) : F.self !== null ? pairRef(selfRaw(), PSEUDO.pos).load() : die('Say where: emit ' + x.n + ' at (x, y)', x);
+        const f = (k, d) => o[k] ? conv(ex(o[k]), 'num', o[k], `"${k}"`) : num(d), c = o.color ? conv(ex(o.color), 'color', o.color, 'A color') : R('color', [O.f64(0), O.f64(0), O.f64(0), O.f64(0)]), tg = o.toward ? conv(ex(o.toward), 'entity', o.toward, '"toward"') : R('entity', [O.i32(0)]);
+        emit(callLib('emit_particles', [int(p.id), f('count', 1), at, f('spread', 0), f('speed', 1), f('angle', 0), c, tg]).pre0); return;
+      }
+      case 'play': {
+        if (sounds.has(x.n)) { emit(callLib('sound_play', [int(sounds.get(x.n).id), x.o.volume ? ex(x.o.volume) : num(1), x.o.pitch ? ex(x.o.pitch) : num(1)]).pre0); return; }
+        if (musics.has(x.n)) { emit(globalRef(globals.get('music_now')).store(int(musics.get(x.n).id))); return; }
+        if (F.kind?.sprite) { const c = F.kind.sprite.clipIds?.get(x.n); if (c !== undefined) { emit(callLib('clip_play', [R('int', selfRaw().parts), int(c)]).pre0); return; } die(`${F.kind.n}'s sprite has no clip called "${x.n}"`, x.nt, `It has: ${[...F.kind.sprite.clipIds.keys()].join(', ')}`); }
+        die(`There is no sound, music or animation called "${x.n}"`, x.nt, near(x.n, [...sounds.keys(), ...musics.keys()]) ? `Did you mean "${near(x.n, [...sounds.keys(), ...musics.keys()])}"?` : undefined);
+      }
+      case 'stopmusic': emit(globalRef(globals.get('music_now')).store(int(-1))); return;
+      case 'shake': emit(callLib('camera_shake', [conv(ex(x.a), 'num', x.a)]).pre0); return;
+      case 'restart': emit(globalRef(globals.get('want_restart')).store(int(1))); return;
+      case 'load': if (x.a.k === 'id' && maps.has(x.a.n)) return loadMap(maps.get(x.a.n)); if (x.a.k === 'id' && !lookup(x.a.n) && !globals.has(x.a.n) && !consts.has(x.a.n) && !hasProp(x.a.n)) die(`There is no map called "${x.a.n}"`, x.a, 'A save is written with quotes: load "slot 1"'); // falls through
+      case 'save': { service('storage'); notShared('saves or loads'); let e = ex(x.a); if (e.t !== 'text') e = strOf([{ e, node: x }]); emit(flat(e), O.call(imp[x.k])); return; }
+      case 'assert': {
+        const c = conv(ex(x.a), 'bool', x.a, 'An assertion');
+        emit(flat(c), O.eqz, { iff: 1, a: violation(x, 'Assertion failed') });
+        return;
+      }
+      case 'log': { service('log'); notShared('writes to the log'); let e = ex(x.a); if (e.t !== 'text') e = strOf([{ e, node: x }]); emit(flat(e), O.call(imp.print)); return; }
+      case 'background': { if (F.timed) { const k = newBlock(), after = newBlock(); emit(call0f('fiber_fork', O.get(0), O.i32(k), O.i32(-1)), jump(after)); open(k); body(x.b); emit(call0f('fiber_end', O.get(0)), O.ret); open(after); return; } if (isTimed(x.b)) { emitFiber('background', x.b, x); return; } return body(x.b); }
+      case 'joint': { const a = conv(ex(x.a), 'entity', x.a), b = conv(ex(x.b), 'entity', x.b); const at = x.at ? toPos(ex(x.at), x.at) : toPos(ex(x.a), x.a); emit(callLib(x.type === 'pin' ? 'joint_pin' : 'joint_rope', x.type === 'pin' ? [a, b, at] : [a, b, x.len ? ex(x.len) : num(-1)]).pre0); return; }
+      case 'place': return place(x);
+      case 'build': return build(x);
+      case 'scatter': {
+        const k = getKind(x.kind, x.kt), n = hold(conv(ex(x.n), 'num', x.n)), a = hold(conv(ex(x.r.a), 'num')), b = hold(conv(ex(x.r.b), 'num')), sp = hold(x.o.spacing ? conv(ex(x.o.spacing), 'num') : num(0));
+        const ya = hold(x.o.y ? conv(ex(x.o.y.a), 'num') : num(0)), yb = hold(x.o.y?.b ? conv(ex(x.o.y.b), 'num') : ya), i = tmp(F64), L = label(), Q = label();
+        emit(O.f64(0), O.set(i), { blk: 'block', L: Q, body: [{ blk: 'loop', L, body: sub(() => { emit(O.get(i), n.parts, O.fge, { br: Q, cond: true }); const px = hold(callLib('scatter_x', [R('num', [O.get(i)]), n, a, b, sp])); const made = spawnCode(k, r => { const y = callLib('rng', []); emit(propRef(r, props.get('x')).store(px)); emit(propRef(r, props.get('y')).store(x.o.ground ? callLib('on_ground', [R('int', r.parts), px]) : R('num', [[ya.parts, yb.parts, ya.parts, O.fsub, y.parts, O.fmul, O.fadd]]))); }, x.w, x); if (x.o.ground && !(x.w || []).some(q => q.n === 'y')) emit(propRef(made, props.get('y')).store(callLib('on_ground', [R('int', made.parts), px]))); emit(O.get(i), O.f64(1), O.fadd, O.set(i), { br: L }); }) }] }); return;
+      }
+      case 'draw': return draw(x);
+      case 'wait': case 'until': case 'tween': case 'parallel': die(`This code runs every frame, so it can't wait`, x, 'Move it into an animation or fn and start it with: when, every, or on');
+    }
+    die('internal: statement ' + x.k, x);
+  }
+  // Pair independent searches with an early exit. Interleave two recurrence
+  // chains until one stops, then finish the other scalar. Numeric operations
+  // within each chain and the final additions keep their original order.
+  function pairSearch(x) {
+    if (F.lib || F.timed || F.share || F.limit || x.by || x.a.k !== 'num' || !x.a.isInt || x.a.v !== 0 ||
+        x.z.k !== 'id' || lookup(x.z.n)?.t !== 'int' || x.b.length < 3 || x.b.length > 20) return false;
+    const search = x.b.at(-2), reduce = x.b.at(-1), init = x.b.slice(0, -2);
+    if (search.k !== 'while' || search.b.length > 30 || reduce.k !== 'set' || reduce.op !== '+=' ||
+        reduce.l.k !== 'id' || !['num','int'].includes(lookup(reduce.l.n)?.t) ||
+        reduce.l.n === x.z.n || x.n === x.z.n) return false;
+    const stop = search.b.findIndex(s => s.k === 'if');
+    if (stop < 0) return false;
+    const branch = search.b[stop], temps = search.b.slice(0, stop), update = search.b.slice(stop + 1);
+    if (branch.b || branch.a.length !== 1 || branch.a[0].k !== 'break') return false;
+    const own = new Set([x.n]), acc = reduce.l.n;
+    if (own.has(acc)) return false;
+    const pure = q => {
+      if (q.k === 'num') return true;
+      if (q.k === 'id') return q.n !== acc && (own.has(q.n) || ['num','int'].includes(lookup(q.n)?.t));
+      if (q.k === 'neg') return pure(q.a);
+      return q.k === 'bin' && ['+','-','*','/','<','>','<=','>=','==','!='].includes(q.op) && pure(q.a) && pure(q.b);
+    };
+    const declarePure = q => {
+      if (q.k !== 'let' || own.has(q.n) || q.n === acc || q.n === x.z.n || lookup(q.n) ||
+          (q.ty && !['int','num'].includes(q.ty)) || !pure(q.v)) return false;
+      own.add(q.n);
+      return true;
+    };
+    if (!init.every(declarePure) || !pure(search.c) || !pure(reduce.v)) return false;
+    const state = new Set(own);
+    if (!temps.every(declarePure) || !pure(branch.c) || !update.every(q =>
+      q.k === 'set' && q.l.k === 'id' && q.l.n !== x.n && state.has(q.l.n) && pure(q.v))) return false;
+    // The counters stay equal until the first break. Require a fixed, finite
+    // trip limit and exactly one unit step. No speculative traps or host calls.
+    const c = search.c;
+    if (c.k !== 'bin' || c.op !== '<' || c.a.k !== 'id' || c.b.k !== 'num' ||
+        !c.b.isInt || c.b.v < 2 || c.b.v > 1000000) return false;
+    const start = init.find(q => q.n === c.a.n), increments = update.filter(q => q.l.n === c.a.n);
+    if (start?.ty !== 'int' || start.v.k !== 'num' || start.v.v !== 0 || increments.length !== 1 ||
+        increments[0].op !== '+=' || increments[0].v.k !== 'num' || increments[0].v.v !== 1) return false;
+
+    const make = (k, data) => ({ k, line: x.line, file: x.file, ...data });
+    const lit = v => make('num', { v, isInt: true }), id = n => make('id', { n });
+    const op = (a, sign, b) => make('bin', { op: sign, a, b });
+    const lane = suffix => {
+      const copy = q => {
+        if (Array.isArray(q)) return q.map(copy);
+        if (!q || typeof q !== 'object') return q;
+        const out = { ...q };
+        if ((q.k === 'id' || q.k === 'let') && own.has(q.n)) out.n += suffix;
+        for (const k of ['l','v','a','b','c']) if (q[k] && typeof q[k] === 'object') out[k] = copy(q[k]);
+        return out;
+      };
+      return copy;
+    };
+    const a = lane('$0'), b = lane('$1'), j = id('$pair'), twice = op(j, '+', j);
+    const bind = (suffix, v) => make('let', { n: x.n + suffix, ty: 'int', v });
+    const both = make('while', { c: a(c), b: [
+      ...a(temps), ...b(temps), a(branch), b(branch), ...a(update), ...b(update)
+    ] });
+    const loop = make('for', { n: j.n, a: lit(0), z: op(x.z, '>>', lit(1)), b: [
+      bind('$0', twice), ...a(init), bind('$1', op(twice, '+', lit(1))), ...b(init),
+      both, a(search), a(reduce), b(search), b(reduce)
+    ] });
+    const tail = make('if', { c: op(op(x.z, '&', lit(1)), '!=', lit(0)),
+      a: [bind('', op(x.z, '-', lit(1))), ...x.b] });
+    const program = [make('if', { c: op(x.z, '>', lit(0)), a: [loop, tail] })];
+    writes(program);
+    optimizations.paired++;
+    body(program);
+    return true;
+  }
+  // Match by node identity. Other accesses, including offsets, mutable
+  // indices and references shadowed by a nested binding, retain their guards.
+  function withoutChecks(code, checks) {
+    if (checks.has(code)) return [];
+    if (Array.isArray(code)) return code.map(c => withoutChecks(c, checks));
+    if (code?.blk) return { ...code, body: withoutChecks(code.body, checks) };
+    if (code?.iff) return { ...code, a: withoutChecks(code.a, checks), b: withoutChecks(code.b, checks) };
+    return code;
+  }
+  function simpleBlock(block, limit) {
+    // Limit expansion. Only unroll small straight-line arithmetic.
+    return block.length <= limit && block.every(s => s.k === 'let' || s.k === 'set');
+  }
+  function byteWrite(s, n) {
+    const l = s?.l;
+    if (s?.k !== 'set' || s.op !== '=' || s.v.k !== 'num' || !s.v.isInt ||
+        l.k !== 'index' || l.i.k !== 'id' || l.i.n !== n) return null;
+    const a = arrays.get(l.o.n);
+    return a?.t === 'byte' ? a : null;
+  }
+  // Check endpoints once. Fall back to the original instructions on any
+  // uncertain range so out-of-bounds diagnostics and partial writes survive.
+  function bulkStores(x, v, z, slow) {
+    if (F.lib || F.timed || F.limit || v.t !== 'int' || x.by || x.b.length !== 1) return slow;
+    const a = byteWrite(x.b[0], x.n);
+    if (!a) return slow;
+    optimizations.bulk++;
+    const i = v.ref().load().parts;
+    return [i, z.parts, O.le, z.parts, O.i32(a.len), O.leu, O.and, i, O.i32(0), O.ge, O.and,
+      { iff: 1, a: [O.i32(a.addr), i, O.add, O.i32(x.b[0].v.v), z.parts, i, O.sub, 0xfc, 11, 0], b: [slow] }];
+  }
+  function stridedStores(x, slow) {
+    const c = x.c, [put, add] = x.b;
+    if (F.lib || F.timed || F.share || F.limit || x.b.length !== 2 || c.k !== 'bin' || c.op !== '<=' ||
+        c.a.k !== 'id' || c.b.k !== 'id' || add.k !== 'set' || add.l.k !== 'id' ||
+        add.l.n !== c.a.n || add.op !== '+=' || add.v.k !== 'id') return slow;
+    const list = byteWrite(put, c.a.n);
+    const [index, last, step] = [c.a, c.b, add.v].map(id => lookup(id.n));
+    if (!list || [index, last, step].some(v => v?.t !== 'int') || index === last || index === step) return slow;
+    optimizations.stride++;
+    const r = index.ref(), i = r.load().parts, z = last.ref().load().parts, d = step.ref().load().parts;
+    const L = label(), lastFour = tmp(I32), tail = label(), done = label();
+    const putAt = offset => [i, offset, O.i32(put.v.v), O.ld(0x3a, list.addr)];
+    // The highest index in each group is i + 3*d. Guard the subtraction
+    // and the increment after the final write against signed overflow.
+    return [i, O.i32(0), O.ge, d, O.i32(0), O.gt, O.and, z, O.i32(list.len), O.ltu, O.and,
+      z, O.i32(2147483647), d, O.sub, O.le, O.and, d, O.i32(0x1fffffff), O.le, O.and,
+      { iff: 1, a: [
+        z, d, O.i32(3), O.mul, O.sub, O.set(lastFour),
+        { blk: 'block', L: done, body: [{ blk: 'loop', L, body: [
+          i, O.get(lastFour), O.gt, { br: done, cond: true },
+          putAt([]), putAt([d, O.add]), putAt([d, O.i32(2), O.mul, O.add]),
+          putAt([d, O.i32(3), O.mul, O.add]),
+          r.store(R('int', [[i, d, O.i32(4), O.mul, O.add]])), { br: L }
+        ] }] },
+        { blk: 'loop', L: tail, body: [i, z, O.le, { iff: 1, a: [
+          putAt([]), r.store(R('int', [[i, d, O.add]])), { br: tail }
+        ] }] }
+      ], b: [slow] }];
+  }
+  // Ask the host for the time once every 2^20 iterations, even on continue.
+  function guard(x) { if (F.lib) return []; const g = tmp(I32); return [O.get(g), O.i32(1), O.add, O.tee(g), O.i32(1048575), O.and, O.eqz, { iff: 1, a: [O.i32(lineOf(x)), O.call(imp.busy)] }]; }
+  function assign(x) {
+    const r = ref(x.l); if (!r) die("This can't be changed", x.l); if (x.l.k === 'id' && consts.has(x.l.n) && !lookup(x.l.n)) die(`"${x.l.n}" is a constant`, x.l);
+    if (r.g?.lib && !F.lib && ['dt', 'time'].includes(r.g.n)) die(`"${r.g.n}" is controlled by the engine`, x.l);
+    if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add");
+    emit(r.pre); let e = ex(x.v); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
+    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); } emit(r.store(e));
+  }
+  // which place of a list a line in a shared loop uses: place i, or places i * 8 to i * 8 + 7, belong to one turn of the loop and to no other
+  function ownPlace(ix) {
+    const S = F.share; if (!S || !S.n) return 'other'; const mine = q => q.k === 'id' && q.n === S.n && lookup(q.n) === S.v, val = q => { try { return cev(q); } catch { return null; } }, times = q => { if (q.k !== 'bin' || q.op !== '*') return 0; const k = mine(q.a) ? val(q.b) : mine(q.b) ? val(q.a) : null; return Number.isInteger(k) && k > 0 ? k : 0; };
+    if (mine(ix)) return 'own1'; const k0 = times(ix); if (k0) return 'own' + k0; if (ix.k === 'bin' && ix.op === '+') for (const [p, q] of [[ix.a, ix.b], [ix.b, ix.a]]) { const k = times(p), r = k && (range(q) || (val(q) !== null ? [val(q), val(q)] : null)); if (r && r[0] >= 0 && r[1] < k) return 'own' + k; } return 'other';
+  }
+  // together for ...: the turns of the loop are handed out to all cores. It is only allowed when no turn can touch what another turn uses, so the result is the same as with one core, to the last bit
+  function together(x, node) {
+    if (F.limit) die('A loop budget requires a serial loop', node);
+    if (F.share) die('"together" cannot stand inside another "together"', node, 'Leave out the inner one. The outer one already uses every core'); if (x.k !== 'for' && x.k !== 'each') die('Write: together for ...', node);
+    const outer = F, k = x.k === 'each' ? getKind(x.kind, x.kt) : null, f = mkv(`together ${x.line}`, [I32, I32]), used = new Map(), slotFor = { at: 0 }; shares++;
+    let from, to; if (k) { from = [O.i32(0)]; to = [O.i32(k.id * 4), O.ld(0x28, arrays.get('klist_n').addr)]; } else { if (x.by) die('A "together" loop goes one by one, so it has no "by"', x); const a = ex(x.a), z = ex(x.z); if (a.t !== 'int' && !(a.lit !== undefined && Number.isInteger(a.lit))) die('A "together" loop starts at a whole number, like 0', x.a); emit(a.pre); from = conv(R(a.t, a.parts, [], a), 'int').parts; const h = hold(z.t === 'num' && z.lit === undefined ? R('int', [[z.parts, O.fceil, O.toI]], z.pre) : conv(z, 'int', x.z)); to = h.parts; }
+    const seen = new Map(); for (const s of outer.scopes) for (const [n, v] of s) seen.set(n, v);
+    const inside = new Map(); for (const [n, v] of seen) inside.set(n, { t: v.t, kind: v.kind, dim: v.dim, range: v.range, ref: () => { let c = used.get(n); if (!c) { const regs = Array.from({ length: NP[v.t] }, () => tmp(wt(v.t))); c = { v, regs, at: slotFor.at }; slotFor.at += regs.length; if (slotFor.at > 64) die('This loop uses too many values from outside it', node); used.set(n, c); } return { t: v.t, kind: v.kind, pre: [], load: () => R(v.t, c.regs.map(l => O.get(l)), [], { kind: v.kind, stable: true }), store: () => die(`"${n}" is made outside this loop, and all turns of a "together" loop run at the same time, so none of them can change it`, x, 'Let each turn write its answer into a list, and add the list up in a plain loop after it') }; } });
+    const code = [], me = outer.self !== null ? { at: slotFor.at++ } : null; let fx;
+    into(f, { kind: outer.kind, lib: outer.lib, scopes: [inside, new Map()], cur: code, fx: newFx() }, () => {
+      if (me) F.self = tmp(I32); F.share = { n: null, v: null };
+      if (k) each(x, { from: 0, to: 1 }); else scoped(() => { const l = tmp(I32), v = { t: 'int', ref: () => ({ t: 'int', pre: [], load: () => R('int', [O.get(l)], [], { stable: true }), store: () => die(`"${x.n}" counts the turns and cannot be changed`, x) }) }; const p = range(x.a), q = range(x.z); if (p && q) v.range = [p[0], Math.max(p[0], q[1] - 1)]; F.scopes[F.scopes.length - 1].set(x.n, v); F.share = { n: x.n, v }; const Lo = label(), Br = label(), Co = label(); F.loops.push({ brk: () => die('A "together" loop cannot be left early: the other turns are already running', x), cont: () => ({ br: Co }) });
+        emit(O.get(0), O.set(l), { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: sub(() => { emit(O.get(l), O.get(1), O.ge, { br: Br, cond: true }, { blk: 'block', L: Co, body: nested(x.b) }, O.get(l), O.i32(1), O.add, O.set(l), { br: Lo }); }) }] }); });
+      fx = F.fx; f.locals = F.f.locals;
+    });
+    const FR = arrays.get('hand_frame').addr, reads = [], writes = []; for (const c of used.values()) { const e = c.v.ref().load(); writes.push(e.pre); e.parts.forEach((p, i) => { writes.push(O.i32(0), p, O.ld(wt(c.v.t) === F64 ? 0x39 : 0x36, FR + (c.at + i) * 8)); reads.push(O.i32(0), O.ld(wt(c.v.t) === F64 ? 0x2b : 0x28, FR + (c.at + i) * 8), O.set(c.regs[i])); }); } if (me) { writes.push(O.i32(0), O.get(outer.self), O.ld(0x36, FR + me.at * 8)); reads.push(O.i32(0), O.ld(0x28, FR + me.at * 8), O.set(2)); }
+    f.fx = fx;
+    (outer.fx ||= newFx()).calls.push({ f });
+    f.code = [reads, code]; emit(writes, O.i32(M.slot(f)), from, to, O.call(imp.together)); (outer.fx ||= newFx()).bad ||= 'uses "together" itself'; if (!outer.lib) checks.push({ fx, x, node });
+  }
+  const checks = [], WHY = [[/^(seed)$/, 'random numbers come one after the other from one row'], [/^(ring_p|sb_start|str_ring|heap_p|str_heap|str_tab)$/, 'texts are made one at a time'], [/^(free_n|top_slot|klist|klist_n|ent_n|dead_q|dead_n|\.alive|\.gen|free_list)$/, 'objects are made and removed one at a time'], [/^(p_n|p_\w+)$/, 'particles are made one at a time'], [/^(snd_n|music_now)$/, 'sounds are started one at a time'], [/^fib_/, 'waiting code is started one at a time']];
+  function checkShared() { // after everything is compiled: what does each shared loop touch, together with every function it calls?
+    for (const { fx, x, node } of checks) {
+      const w = new Map(), r = new Map(), add = (m, n, s) => (m.get(n) || m.set(n, new Set()).get(n)).add(s), seen = new Set(); let bad = null;
+      const walk = (q, self) => { bad ||= q.bad; for (const [m, src] of [[w, q.w], [r, q.r]]) for (const [n, s] of src) for (const v of s) add(m, n, v === 'self' ? self : v); for (const c of q.calls) { const s = c.self === 'self' ? self : c.self === 'own' ? 'own' : 'other', key = c.f.n + '|' + s; if (seen.has(key)) continue; seen.add(key); if (c.f.fx) walk(c.f.fx, s); } }; walk(fx, 'other');
+      const no = (m, h) => die(m, node, h), nice = n => n[0] === '.' ? `the property "${n.slice(1)}"` : `"${n}"`; for (const n of w.keys()) { const why = WHY.find(q => q[0].test(n)); if (why && !(bad && /^(ring_p|sb_start|str_ring|heap_p|str_heap|str_tab)$/.test(n))) no(`This loop cannot run on several cores: ${why[1]}`, 'Do that part in a plain loop, before or after this one'); }
+      if (bad) no(`This loop cannot run on several cores: it ${bad}`, 'Do that part in a plain loop after this one');
+      for (const [n, s] of w) { if (s.has('other')) no(`This loop cannot run on several cores: more than one turn may change ${nice(n)}`, n[0] === '.' ? `Each turn may only change its own ${x.k === 'each' ? x.n : 'place'}` : arrays.has(n) ? `Each turn may only change its own place, like ${n}[${x.n}]` : 'Let each turn write into a list, and add the list up in a plain loop after it'); if (s.size > 1) no(`This loop cannot run on several cores: it cuts ${nice(n)} into pieces of different sizes`, 'Use the same number everywhere, like list[i * 4 + 1]'); const q = r.get(n), own = [...s][0]; if (q && [...q].some(v => v !== own)) no(`This loop cannot run on several cores: one turn reads ${nice(n)} of another while that one changes it`, `Write the new value into a second ${n[0] === '.' ? 'property' : 'list'}, and take it over in another loop`); }
+    }
+  }
+  function each(x, part) {
+    const k = getKind(x.kind, x.kt);
+    scoped(() => {
+      const within = x.within ? hold(conv(ex(x.within), 'num', x.within)) : null, of = within ? hold(x.of ? toPos(ex(x.of), x.of) : F.self !== null ? toPos(selfRaw(), x) : die('"within" needs "of" here, like: within 50 of Player', x)) : null;
+      const j = tmp(I32), n = tmp(I32), i = tmp(I32); const raw = R('raw', [O.get(i)], [], { stable: true, kind: k, whose: part ? 'own' : undefined });
+      F.scopes[F.scopes.length - 1].set(x.n, { t: 'raw', kind: k, ref: () => ({ t: 'raw', kind: k, pre: [], load: () => raw, store: () => die(`"${x.n}" can't be changed`, x) }) });
+      if (part) emit(O.get(part.to), O.set(n), O.get(part.from), O.set(j)); else emit(O.i32(k.id * 4), O.ld(0x28, arrays.get('klist_n').addr), O.set(n), O.i32(0), O.set(j)); const Lo = label(), Br = label(), Co = label(); F.loops.push({ brk: () => part ? die('A "together" loop cannot be left early: the other turns are already running', x) : ({ br: Br }), cont: () => ({ br: Co }) });
+      emit({ blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [O.get(j), O.get(n), O.ge, { br: Br, cond: true }, { blk: 'block', L: Co, body: sub(() => {
+        emit(O.get(j), O.i32(2), O.shl, O.ld(0x28, arrays.get('klist').addr + k.id * MAX * 4), O.tee(i), O.i32(2), O.shl, O.ld(0x28, props.get('alive').addr), O.eqz, { br: Co, cond: true });
+        if (within) { if (!x.of && F.self !== null) emit(O.get(i), O.get(F.self), O.eq, { br: Co, cond: true }); const d = callLib('dist2', [toPos(raw, x), of]); emit(d.pre, d.parts, within.parts, within.parts, O.fmul, O.fge, { br: Co, cond: true }); }
+        if (x.where) emit(flat(conv(ex(x.where), 'bool', x.where)), O.eqz, { br: Co, cond: true });
+        emit(charge()); body(x.b);
+      }) }, O.get(j), O.i32(1), O.add, O.set(j), { br: Lo }] }] }); F.loops.pop();
+    });
+  }
+  function build(x) {
+    const k = getKind(x.kind, x.kt), o = x.o, f = (n, d) => o[n] ? conv(ex(o[n]), 'num', o[n], `"${n}"`) : num(d), id = int(k.id);
+    if (x.what === 'mortar') { emit(callLib('mortar_kind', [id, f('mortar', 0)]).pre0, O.drop); return; }
+    const at = toPos(ex(o.at), o.at);
+    if (x.what === 'wall') { if (!o.size) die('A wall needs a size, like: size 4m x 2m', x); emit(callLib('wall_build', [id, at, conv(ex(o.size[0]), 'num'), conv(ex(o.size[1]), 'num'), f('mortar', 0)]).pre0); return; }
+    if (!k.items.some(i => i.k === 'shape')) die(`${k.n} needs a shape to be used as a stone`, x.kt, `Add: shape box 16 x 16`);
+    emit(callLib('arch_build', [id, at, f('span', 100), f('thick', 16), o.stones ? conv(ex(o.stones), 'int') : int(15), int(o.pointed ? 1 : 0), f('mortar', 0)]).pre0);
+  }
+  function place(x) {
+    const k = getKind(x.kind, x.kt), r = x.r; const at = r.at ? hold(toPos(ex(r.at), r.at)) : null, of = r.of ? hold(deref(needEnt(ex(r.of), r.of))) : null, gap = hold(r.gap ? conv(ex(r.gap), 'num') : num(0)), sh = hold(r.shift ? conv(ex(r.shift), 'num') : num(0));
+    const raw = spawnCode(k, q => { if (at) { emit(pairRef(q, PSEUDO.pos).store(at)); x.atS = r.atS; x.atE = r.atE; markSite(q, x); } }, x.w, x);
+    if (of) emit(callLib('place_rel', [R('int', raw.parts), R('int', of.parts), int(['on', 'under', 'above', 'left', 'right', 'inside'].indexOf(r.rel)), gap, sh, int(r.keep ? 1 : 0)]).pre0);
+    if (x.as) { const v = declare(x.as, F.timed ? 'entity' : 'raw', k, x); emit(v.ref().store(F.timed ? handle(raw) : raw)); }
+  }
+  const needEnt = (e, n) => e.t === 'entity' || e.t === 'raw' ? e : die('This needs an object', n);
+  function loadMap(m) {
+    const rows = m.rows.replace(/^\r?\n/, '').replace(/\r?\n[ \t]*$/, '').split(/\r?\n/); const ind = Math.min(...rows.filter(r => r.trim()).map(r => r.match(/^ */)[0].length)); const g = rows.map(r => r.slice(ind)); const T = m.tile, H = g.length, W = Math.max(...g.map(r => r.length));
+    const seen = g.map(r => new Uint8Array(W)); const put = (k, x, y, w, h) => { const raw = spawnCode(k, r => emit(pairRef(r, PSEUDO.pos).store(R('vec', [O.f64(x), O.f64(y)]))), null, m); if (w) emit([['w', w], ['h', h]].map(([n, v]) => propRef(raw, props.get(n)).store(num(v))), O.get(+0 || raw.parts[0][1]), () => O.call(k.finish.i)); };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = g[y][x]; if (!c || c === '.' || c === ' ' || seen[y][x]) continue; const l = m.legend[c]; if (!l) die(`The map uses "${c}", but the legend doesn't say what it is`, m.rt, `Add a line like: "${c}" Stone`);
+      const k = getKind(l.kind, l.kt);
+      if (k.flags.has('fixed') || k.flags.has('water')) { let w = 1; while (g[y][x + w] === c && !seen[y][x + w]) w++; let h = 1; const ok = r => { for (let i = 0; i < w; i++) if (g[r]?.[x + i] !== c || seen[r][x + i]) return false; return true; }; while (y + h < H && ok(y + h)) h++; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) seen[y + j][x + i] = 1; put(k, (x + w / 2) * T, (y + h / 2) * T, w * T, h * T); }
+      else { const s = k.items.find(i => i.k === 'shape'); const hh = s?.size ? safeC(s.size[1]) : s?.r ? safeC(s.r) * 2 : T; put(k, (x + .5) * T, (y + 1) * T - hh / 2, 0); }
+    }
+    emit(callLib('map_size', [num(W * T), num(H * T)]).pre0);
+  }
+  const safeC = x => { try { return cev(x); } catch { return 16; } };
+
+  // ---------------------------------------------------------------- timed statements
+  function timedStmt(x) {
+    switch (x.k) {
+      case 'wait': { const k = newBlock(); emit(wakeAt([loadAt('num', O.i32(0), globals.get('time').addr).parts, flat(conv(ex(x.d), 'num', x.d, '"wait"')), O.fadd]), yieldTo(k)); open(k); return; }
+      case 'until': { const k = newBlock(), z = newBlock(); emit(jump(k)); open(k); emit(flat(conv(ex(x.c), 'bool', x.c, '"wait until"')), { iff: 1, a: jump(z) }, wakeAt(O.f64(0)), yieldTo(k)); open(z); return; }
+      case 'if': { const c = conv(ex(x.c), 'bool', x.c, '"if"'), a = newBlock(), b = x.b ? newBlock() : 0, z = newBlock(); emit(flat(c), { iff: 1, a: jump(a) }, jump(x.b ? b : z)); open(a); body(x.a); emit(jump(z)); if (x.b) { open(b); body(x.b); emit(jump(z)); } open(z); return; }
+      case 'while': { const s = newBlock(), z = newBlock(); emit(jump(s)); open(s); const c = conv(ex(x.c), 'bool', x.c, '"while"'); emit(flat(c), O.eqz, { iff: 1, a: jump(z) }); F.loops.push({ brk: () => jump(z), cont: () => jump(s) }); body(x.b); F.loops.pop(); if (x.c.k === 'bool') emit(callLib('fiber_spin', [R('int', [O.get(0)])]).pre0, O.get(0), O.i32(2), O.shl, O.ld(0x28, arrays.get('fib_spin').addr), O.i32(100000), O.gt, { iff: 1, a: yieldTo(s) }); emit(jump(s)); open(z); return; }
+      case 'for': return scoped(() => {
+        const v = declare(x.n, 'num', null, x).ref(), z = declare('_z' + x.s, 'num', null, x).ref(), b = declare('_b' + x.s, 'num', null, x).ref(); emit(v.store(conv(ex(x.a), 'num', x.a)), z.store(conv(ex(x.z), 'num', x.z)), b.store(x.by ? conv(ex(x.by), 'num', x.by) : num(1)));
+        const s = newBlock(), c = newBlock(), e = newBlock(); emit(jump(s)); open(s); emit(v.load().parts, z.load().parts, O.fge, { iff: 1, a: jump(e) }); F.loops.push({ brk: () => jump(e), cont: () => jump(c) }); body(x.b); F.loops.pop(); emit(jump(c)); open(c); emit(v.store(R('num', [[v.load().parts, b.load().parts, O.fadd]])), jump(s)); open(e);
+      });
+      case 'each': return scoped(() => {
+        const k = getKind(x.kind, x.kt), j = declare('_j' + x.s, 'int', null, x).ref(), v = declare(x.n, 'entity', k, x).ref(); emit(j.store(int(0)));
+        const s = newBlock(), c = newBlock(), e = newBlock(), b = newBlock(); emit(jump(s)); open(s); emit(j.load().parts, O.i32(k.id * 4), O.ld(0x28, arrays.get('klist_n').addr), O.ge, { iff: 1, a: jump(e) });
+        emit(v.store(handle(R('raw', [[j.load().parts, O.i32(2), O.shl, O.ld(0x28, arrays.get('klist').addr + k.id * MAX * 4)]])))); emit(flat(conv(v.load(), 'bool')), O.eqz, { iff: 1, a: jump(c) });
+        if (x.within) { const d = callLib('dist2', [toPos(v.load(), x), x.of ? toPos(ex(x.of), x.of) : toPos(selfRaw(), x)]); const w = reg(conv(ex(x.within), 'num', x.within)); emit(w.pre, d.pre, d.parts, w.parts, w.parts, O.fmul, O.fge, { iff: 1, a: jump(c) }); }
+        if (x.where) emit(flat(conv(ex(x.where), 'bool', x.where)), O.eqz, { iff: 1, a: jump(c) }); emit(jump(b)); open(b);
+        F.loops.push({ brk: () => jump(e), cont: () => jump(c) }); body(x.b); F.loops.pop(); emit(jump(c)); open(c); emit(j.store(R('int', [[j.load().parts, O.i32(1), O.add]])), jump(s)); open(e);
+      });
+      case 'parallel': {
+        const ks = x.b.map(() => newBlock()), after = newBlock(); for (const k of ks) emit(call0f('fiber_fork', O.get(0), O.i32(k), O.get(0))); emit(jump(after));
+        x.b.forEach((s, i) => { open(ks[i]); scoped(() => st(s)); emit(call0f('fiber_end', O.get(0)), O.ret); }); open(after); join(); return;
+      }
+      case 'do': { const e = ex(x.v); emit(e.pre); join(); return; }
+      case 'tween': return scoped(() => {
+        let r = ref(x.l); if (!r) die("This can't be animated", x.l); if (!FLT.has(r.t)) die(`Only numbers, positions and colors can be animated, and this is ${TYPE_NAMES[r.t]}`, x.l);
+        const a = declare('_a' + x.s, r.t, null, x).ref(), z = declare('_z' + x.s, r.t, null, x).ref(), t = declare('_t' + x.s, 'num', null, x).ref(), d = declare('_d' + x.s, 'num', null, x).ref();
+        emit(r.pre); const cv = e => conv(e, r.t, x.to, 'This animation'); emit(a.store(reg(x.from ? cv(ex(x.from)) : r.load())), z.store(reg(cv(ex(x.to)))), d.store(conv(ex(x.d), 'num', x.d)), t.store(num(0)));
+        const s = newBlock(), e = newBlock(); emit(jump(s)); open(s); emit(t.store(R('num', [[t.load().parts, loadAt('num', O.i32(0), globals.get('dt').addr).parts, O.fadd]])));
+        const kk = hold(callLib('ease', [int(EASE[x.ease] ?? 1), t.load(), d.load()])); r = ref(x.l); emit(r.pre); const A = a.load(), Z = z.load(); emit(r.store(reg(R(r.t, A.parts.map((p, i) => [p, Z.parts[i], p, O.fsub, kk.parts, O.fmul, O.fadd])))));
+        emit(t.load().parts, d.load().parts, O.fge, { iff: 1, a: jump(e) }, wakeAt(O.f64(0)), yieldTo(s)); open(e);
+      });
+    }
+    if (x.k === 'together') die('A "together" loop cannot wait: all its turns run at the same moment', x, 'Put the wait before or after the loop');
+    die('internal: timed ' + x.k, x);
+  }
+  // run a block: directly if it never waits, otherwise as a new fiber that sees nothing local except named captures
+  function emitFiber(name, b, node, caps = []) { const ps = caps.map(c => ({ n: c.n, t: 'entity', kind: c.kind })); const fib = fiberFn(name, b, F.kind, ps, node); (F.fx ||= newFx()).calls.push({ f: fib }); const bg = F.bg; F.bg = true; emit(startFiber(fib, F.self !== null ? selfRaw() : null, ps, caps.map(c => handle(c.e)), node).pre); F.bg = bg; }
+  function run(b, name, node, caps = []) { if (isTimed(b)) emitFiber(name, b, node, caps); else scoped(() => { for (const c of caps) F.scopes[F.scopes.length - 1].set(c.n, { t: c.e.t, kind: c.kind, ref: () => ({ t: c.e.t, kind: c.kind, pre: [], load: () => ({ ...c.e, kind: c.kind }), store: () => die(`"${c.n}" can't be changed`, node) }) }); b.forEach(st); }); }
+
+  // ---------------------------------------------------------------- drawing
+  function draw(x) {
+    const o = x.o, f = (k, d) => o[k] ? conv(ex(o[k]), 'num', o[k], `"${k}"`) : num(d), self = F.self !== null;
+    const col = o.color ? hold(conv(ex(o.color), 'color', o.color, '"color"')) : R('color', [1, 1, 1, 1].map(v => O.f64(v)), [], { stable: true });
+    const alpha = o.alpha ? R('color', [...col.parts.slice(0, 3), [col.parts[3], flat(f('alpha', 1)), O.fmul]]) : col;
+    const at = () => o.at ? toPos(ex(o.at), o.at) : self ? pairRef(selfRaw(), PSEUDO.pos).load() : die(`Say where: ${x.cmd} at (x, y)`, x);
+    const L = (n, ...a) => emit(callLib(n, a).pre0); const fill = o.fill ? int(1 + paintId(o.fill, o.fillTok)) : int(0);
+    switch (x.cmd) {
+      case 'circle': { let rx, ry; if (o.size) { rx = binE('*', conv(ex(o.size[0]), 'num'), num(.5), x); ry = binE('*', conv(ex(o.size[1]), 'num'), num(.5), x); } else { rx = hold(f('radius', 4)); ry = rx; } return L('d_shape', int(1), at(), rx, ry, f('angle', 0), num(0), num(0), fill, alpha, f('glow', 0)); }
+      case 'box': { if (!o.size) die('A box needs a size, like: size 10 x 20', x); return L('d_shape', int(0), at(), binE('*', conv(ex(o.size[0]), 'num'), num(.5), x), binE('*', conv(ex(o.size[1]), 'num'), num(.5), x), f('angle', 0), f('round', 0), f('outline', 0), fill, alpha, f('glow', 0)); }
+      case 'ngon': { const r = hold(f('radius', 8)); return L('d_shape', int(8), at(), r, r, f('angle', 0), f('sides', 6), f('round', 0), int(0), alpha, f('glow', 0)); }
+      case 'ring': { const r = hold(f('radius', 8)); return L('d_shape', int(5), at(), r, r, f('angle', 0), f('width', 1), f('arc', Math.PI * 2), int(0), alpha, f('glow', 0)); }
+      case 'glow': { const r = hold(f('radius', 20)); return L('d_shape', int(7), at(), r, r, num(0), num(0), num(0), int(0), alpha, f('strength', 1)); }
+      case 'line': { const w = hold(f('width', 1)); return L('d_line', toPos(ex(o.from), o.from), toPos(ex(o.to), o.to), w, o.end ? f('end', 1) : w, alpha, f('glow', 0)); }
+      case 'limb': { const w = hold(f('width', 2)); return L('d_limb', toPos(ex(o.from), o.from), toPos(ex(o.to), o.to), f('upper', 10), f('lower', 10), w, o.end ? f('end', 1) : w, f('bend', 1), alpha, f('glow', 0)); }
+      case 'text': { let e = ex(x.a); if (e.t !== 'text') e = strOf([{ e, node: x }]); const al = { left: 0, center: 1, right: 2 }[o.align || 'left'] ?? die('align is left, center or right', x), fo = { pixel: 0, serif: 1, sans: 2 }[o.font || (cfg.pixel ? 'pixel' : 'serif')] ?? die('font is pixel, serif or sans', x); emit(e.pre); return L('d_text', R('text', e.parts), at(), f('size', cfg.pixel ? 8 : 24), int(al), int(fo), alpha, f('glow', 0)); }
+      case 'image': { const s = sprites.get(x.a) || die(`There is no sprite called "${x.a}"`, x); return L('d_sprite', binE('+', int(s.first), o.frame ? conv(ex(o.frame), 'int') : int(0), x), at(), f('scale', 1), f('scale', 1), f('angle', 0), alpha, f('glow', 0), num(0)); }
+      case 'light': return L('d_light', at(), f('radius', 60), o.color ? conv(col, 'color') : R('color', [1, .85, .6, 1].map(v => O.f64(v))), binE('*', f('power', 1), o.flicker ? callLib('flicker', [f('flicker', .15)]) : num(1), x), f('angle', 0), f('cone', 7));
+    }
+  }
+  const usedFills = []; function paintId(n, t) { const p = paints.get(n) || die(`There is no paint called "${n}"`, t, near(n, paints.keys()) ? `Did you mean "${near(n, paints.keys())}"?` : undefined); let i = usedFills.indexOf(n); if (i < 0) i = usedFills.push(n) - 1; return i; }
+
+  // ================================================================ sprites, particles, materials -> tables
+  let frameN = 0, clipN = 0; const frames = [], clips = [];
+  for (const s of sprites.values()) {
+    s.first = frameN; s.frameIds = new Map(); s.clipIds = new Map();
+    if (!s.frames.length) die('This sprite has no frames', s.d);
+    for (const fr of s.frames) { const rows = fr.rows.replace(/^\r?\n/, '').replace(/\r?\n[ \t]*$/, '').split(/\r?\n/), ind = Math.min(...rows.filter(r => r.trim()).map(r => r.match(/^ */)[0].length)), g = rows.map(r => r.slice(ind)), w = Math.max(...g.map(r => r.length)), px = [];
+      g.forEach((r, y) => { for (let x = 0; x < w; x++) { const c = r[x]; if (c && c !== '.' && c !== ' ') { const p = s.palette[c]; if (!p) die(`The drawing uses "${c}", which isn't in the palette`, fr.t); px.push([x, y, p]); } } }); s.frameIds.set(fr.n, frameN++); frames.push({ w, h: g.length, px }); }
+    for (const c of s.clips) { s.clipIds.set(c.n, clipN++); clips.push({ fps: c.fps, once: c.once, f: c.f.map(n => s.frameIds.get(n) ?? die(`There is no frame called "${n}"`, c.t)) }); }
+  }
+
+  // ================================================================ object types
+  for (const k of kinds.values()) {
+    const sp = k.items.find(i => i.k === 'sprite'); if (sp) k.sprite = sprites.get(sp.n) || die(`There is no sprite called "${sp.n}"`, sp.nt, near(sp.n, sprites.keys()) ? `Did you mean "${near(sp.n, sprites.keys())}"?` : undefined);
+    // properties first so any object can refer to any other
+    let ci = 0; for (const it of k.items) {
+      if (it.k === 'prop') { const b = props.get(it.n); if (b?.base) continue; let t; if (it.ty) t = typ(it.ty, it); else { begin('_t', [I32], [], { kind: k, self: 0 }); const e = ex(it.v); end(); M.funcs.pop(); t = e.t === 'int' ? 'num' : e.t === 'raw' ? 'entity' : e.t; if (t === 'void') die(`"${it.n}" needs a value`, it); } if (b && b.t !== t) die(`"${it.n}" is ${TYPE_NAMES[b.t]} in another object, but ${TYPE_NAMES[t]} here`, it, 'A property name must hold the same type everywhere'); if (!b) addProp(it.n, t, false); k.own.set(it.n, it); }
+      if (['when', 'every'].includes(it.k)) { it.hid ??= `_${it.k}_${k.n}_${k.rules = (k.rules || 0) + 1}`; if (!props.has(it.hid)) addProp(it.hid, it.k === 'when' ? 'int' : 'num', true, { hidden: true }); }
+      if (it.k === 'chain') { it.hid = '_chain' + ci++; if (!props.has(it.hid)) addProp(it.hid, 'int', true, { hidden: true }); if (it.o.at === undefined) it.o.at = null; if (it.cn && !props.has(it.cn)) { addProp(it.cn, 'int', false); k.own.set(it.cn, it); } }
+    }
+    const springs = x => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(springs); if (x.k === 'spring') { const n = '_spr' + (x.s + (x.lib ? 1e6 : 0)); if (!props.has(n)) addProp(n, 'num', true, { hidden: true }); } for (const v of Object.values(x)) if (v && typeof v === 'object') springs(v); };
+    springs(k.items);
+  }
+  for (const g of globals.values()) gtype(g);
+  const ref2 = (n, i, p) => [O.i32(0), p, O.ld(0x39, arrays.get(n).addr + i * 8)];
+  const tables = {}; const tabFns = { draw: [], hit: [] };
+  const mkv = (n, ps) => { const f = M.func(n); f.ps = ps; return f; };
+  for (const k of kinds.values()) { k.init = mkv('init ' + k.n, [I32]); k.finish = mkv('finish ' + k.n, [I32]); k.tick = mkv('tick ' + k.n, []); k.drawF = mkv('draw ' + k.n, [I32]); k.hitF = mkv('hit ' + k.n, [I32, I32]); k.dieF = mkv('die ' + k.n, [I32]); k.keepF = mkv('keep ' + k.n, []); }
+  const cloneF = mkv('clone', [I32, I32]);
+  const into = (f, o, fn) => { stack.push(F); F = { f, scopes: [new Map()], cur: f.code, kind: null, self: null, timed: false, loops: [], nl: f.ps.length, slotTop: 0, ...o }; fn(); F = stack.pop(); };
+  const setp = (n, e) => emit(propRef(selfRaw(), props.get(n)).store(conv(e, props.get(n).t)));
+  const getp = n => propRef(selfRaw(), props.get(n)).load();
+  const loopKind = (k, fn) => { const j = tmp(I32), n = tmp(I32), i = tmp(I32); F.self = i; F.kind = k; const Lo = label(), Br = label(), Co = label(); emit(O.i32(k.id * 4), O.ld(0x28, arrays.get('klist_n').addr), O.set(n), { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [O.get(j), O.get(n), O.ge, { br: Br, cond: true }, { blk: 'block', L: Co, body: sub(() => { emit(O.get(j), O.i32(2), O.shl, O.ld(0x28, arrays.get('klist').addr + k.id * MAX * 4), O.tee(i), O.i32(2), O.shl, O.ld(0x28, props.get('alive').addr), O.eqz, { br: Co, cond: true }); fn(); }) }, O.get(j), O.i32(1), O.add, O.set(j), { br: Lo }] }] }); };
+  function ticker(it, name) { // when / every / at / always, for objects and top level
+    const H = it.hid; const cell = () => F.self !== null ? propRef(selfRaw(), props.get(H)) : globalRef(globals.get(H));
+    if (it.k === 'always') { if (isTimed(it.b)) { const bad = it.b.find(isTimed); if (bad.k !== 'do') die(`This code runs every frame, so it can't wait`, bad, 'Put it in an animation and start it with "when" or "every"'); } const go = () => { F.bg = true; body(it.b); F.bg = false; }; if (it.c) emit(flat(conv(ex(it.c), 'bool', it.c, '"while"')), { iff: 1, a: sub(go) }); else emit({ blk: 'block', L: label(), body: sub(go) }); }
+    else if (it.k === 'when') { const c = hold(conv(ex(it.c), 'bool', it.c, '"when"')), r = cell(); emit(c.parts, r.load().parts, O.eqz, O.and, { iff: 1, a: sub(() => { emit(r.store(R('int', c.parts))); run(it.b, name + ' when', it); }), b: [r.store(R('int', c.parts))] }); }
+    else if (it.k === 'every') { const r = cell(), d = hold(conv(ex(it.d), 'num', it.d)); emit(r.store(R('num', [[r.load().parts, loadAt('num', O.i32(0), globals.get('dt').addr).parts, O.fadd]])), r.load().parts, d.parts, O.fge, { iff: 1, a: sub(() => { emit(r.store(R('num', [[r.load().parts, d.parts, O.fsub]]))); run(it.b, name + ' every', it); }) }); }
+    else if (it.k === 'at') { const d = hold(conv(ex(it.d), 'num', it.d)), t = F.self !== null ? hold(getp('age')) : hold(globalRef(globals.get('time')).load()); emit(t.parts, d.parts, O.fge, t.parts, loadAt('num', O.i32(0), globals.get('dt').addr).parts, O.fsub, d.parts, O.flt, O.and, { iff: 1, a: sub(() => run(it.b, name + ' at', it)) }); }
+    else if (it.k === 'on' && (it.ev === 'press' || it.ev === 'release')) { const ks = it.keys.flatMap(n => inputs.get(n) || [keyId(n, it)]), ka = arrays.get('keys').addr; emit(ks.map((k, i) => [O.i32(0), O.ld(0x28, ka + k * 4), i ? O.or : []]), O.i32(it.ev === 'press' ? 2 : 4), O.and, { iff: 1, a: sub(() => run(it.b, name + ' key', it)) }); }
+    else if (it.k === 'on' && it.ev === 'click') { emit(globalRef(globals.get('mouse_pressed')).load().parts, { iff: 1, a: sub(() => run(it.b, name + ' click', it)) }); }
+  }
+  // functions in a "return" inside always blocks must not skip other handlers: wrap each in its own function
+  function isolated(k, it, i) { const f = mkv(`${k ? k.n + ' ' : ''}${it.k} ${it.ev || ''}#${i}`, k ? [I32] : []); into(f, { kind: k, self: k ? 0 : null }, () => ticker(it, k ? k.n : 'game')); return f; }
+  const hasReturn = b => JSON.stringify(b, (kk, v) => kk === 'c' ? undefined : v).includes('"k":"return"');
+
+  for (const k of kinds.values()) {
+    const m = k.mat ? mats.get(k.mat) : null, fl = k.flags, shape = k.items.find(i => i.k === 'shape');
+    into(k.init, { kind: k, self: 0 }, () => {
+      for (const p of props.values()) if (!p.base && p.n[0] !== '_') emit(propRef(selfRaw(), p).store(R(p.t, Array(NP[p.t]).fill(wt(p.t) === F64 ? O.f64(0) : O.i32(0)))));
+        else if (p.hidden) emit(propRef(selfRaw(), p).store(R(p.t, [wt(p.t) === F64 ? O.f64(0) : O.i32(0)])));
+      if (m) { setp('mat', int(m.id)); for (const n of ['density', 'friction', 'bounce']) if (m[n] !== undefined) setp(n, num(m[n])); if (m.color) setp('color', R('color', m.color.map(v => O.f64(v)))); }
+      if (k.sprite) { const f = frames[k.sprite.first]; setp('frame', int(k.sprite.first)); setp('w', num(f.w)); setp('h', num(f.h)); setp('clip', int(-1)); if (k.sprite.clips.length) emit(callLib('clip_play', [R('int', selfRaw().parts), int([...k.sprite.clipIds.values()][0])]).pre0); }
+      if (shape) { const sz = i => conv(ex(shape.size[i]), 'num', shape); setp('shape', int({ none: 0, box: 1, circle: 2, capsule: 3, ngon: 4, poly: 5 }[shape.s])); if (shape.pts) { shape.pts.forEach((q, i) => { const v = hold(conv(ex(q), 'vec', q, 'A corner')); emit(ref2('tmp_cx', i, v.parts[0]), ref2('tmp_cy', i, v.parts[1])); }); emit(callLib('poly_set', [R('int', selfRaw().parts), int(0), int(shape.pts.length)]).pre0); setp('tex_x', num(0)); setp('tex_y', num(0)); } if (shape.size) { setp('w', sz(0)); setp('h', sz(1)); } if (shape.r) { const r = hold(conv(ex(shape.r), 'num', shape)); setp('w', binE('*', r, num(2), shape)); setp('h', binE('*', r, num(2), shape)); } if (shape.n) setp('sides', ex(shape.n)); }
+      const fillIt = k.items.find(i => i.k === 'fill'); if (fillIt) setp('fill', int(1 + paintId(fillIt.n, fillIt.nt)));
+      for (const n of ['fixed', 'upright', 'sensor', 'floating', 'ghost', 'water', 'oneway', 'bullet']) if (fl.has(n)) setp({ floating: 'weight', ghost: 'solid' }[n] || n, int(n === 'floating' || n === 'ghost' ? 0 : 1));
+      if ((fl.has('fixed') || fl.has('shadow')) && !fl.has('shadowless') && !fl.has('sensor') && !fl.has('water')) setp('shadow', int(1)); if (fl.has('unlit')) setp('lit', int(0)); if (fl.has('water')) { setp('color', R('color', [45, 111, 143, 255].map(v => O.f64(v / 255)), [], { stable: true })); setp('alpha', num(.65)); setp('layer', int(2)); }
+      const seen = new Map(); for (const it of k.items) if (it.k === 'prop') { if (seen.has(it.n) && !it.lib && seen.get(it.n) === k.d) die(`"${it.n}" is set twice in ${k.n}`, it); const p = props.get(it.n); emit(propRef(selfRaw(), p).store(conv(it.v.k === 'num' || true ? ex(it.v) : 0, p.t, it.v, `"${it.n}"`))); }
+    });
+    into(k.finish, { kind: k, self: 0 }, () => {
+      for (const it of k.items) if (it.k === 'holds') emit(callLib('add_amount', [handle(selfRaw()), int(species.get(it.f)), conv(ex(it.v), 'num', it.v, 'An amount')]).pre0);
+      emit(callLib('body_setup', [R('int', selfRaw().parts)]).pre0, callLib('resize', [R('int', selfRaw().parts)]).pre0);
+      for (const it of k.items) if (it.k === 'chain') { const o = it.o, f = (n, d) => o[n] ? conv(ex(o[n]), 'num', o[n], `"${n}"`) : num(d), at = o.at ? hold(conv(ex(o.at), 'vec', o.at)) : R('vec', [O.f64(0), O.f64(0)], [], { stable: true }); const c = hold(callLib('chain_new', [R('int', selfRaw().parts), f('links', 8), f('length', 5), at, f('weight', 1), f('drag', .04), f('wave', 0), f('stiff', 0), getp(it.hid)])); setp(it.hid, c); if (it.cn) setp(it.cn, c); }
+      for (const it of k.items) if (it.k === 'on' && it.ev === 'start') emit(O.get(0), call0(null_(k, it)));
+    });
+    const T = k.items.filter(it => ['when', 'every', 'at', 'always'].includes(it.k) || (it.k === 'on' && ['press', 'release', 'click'].includes(it.ev)));
+    into(k.tick, {}, () => { loopKind(k, () => {
+      setp('age', binE('+', getp('age'), globalRef(globals.get('dt')).load(), k.d));
+      for (const it of k.items) if (it.k === 'control') { const o = it.o, f = (n, d) => o[n] ? conv(ex(o[n]), 'num', o[n], `"${n}"`) : num(d); emit(callLib(it.m === 'platformer' ? 'platformer_control' : it.m === 'topdown' ? 'topdown_control' : die('control is platformer or topdown', it), it.m === 'platformer' ? [R('int', selfRaw().parts), f('speed', 110), f('jump', 40)] : [R('int', selfRaw().parts), f('speed', 100)]).pre0); }
+      T.forEach((it, i) => { if (hasReturn(it.b)) { const f = isolated(k, it, i); emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
+    }); });
+    into(k.drawF, { kind: k, self: 0, inDraw: true }, () => {
+      for (const it of k.items) if (it.k === 'chain' && it.o.behind) drawChain(it);
+      if (fl.has('water') && !k.sprite && !k.items.some(it => it.k === 'drawblock')) emit(callLib('draw_water_ent', [R('int', selfRaw().parts)]).pre0);
+      if (!fl.has('water') && (k.sprite || shape && shape.s !== 'none')) emit(callLib(k.sprite ? 'draw_sprite_ent' : 'draw_shape_ent', [R('int', selfRaw().parts)]).pre0);
+      for (const it of k.items) if (it.k === 'chain' && !it.o.behind) drawChain(it);
+      for (const it of k.items) if (it.k === 'kindlight') { const d = it.d; if (d.o.at) { d.o = { ...d.o, at: { k: 'bin', op: '+', a: { k: 'get', o: { k: 'id', n: 'self' }, n: 'pos', line: it.line }, b: d.o.at, line: it.line, s: it.s, e: it.e } }; } draw(d); }
+      for (const it of k.items) if (it.k === 'drawblock') { if (isTimed(it.b)) die("Drawing code can't wait", it.b.find(isTimed)); body(it.b); }
+    });
+    into(k.hitF, { kind: k, self: 0 }, () => {
+      const other = R('raw', [O.get(1)], [], { stable: true });
+      for (const it of k.items) if (it.k === 'on' && it.ev === 'hit') { const hk = it.kind ? getKind(it.kind, it.kt) : null, go = () => run(it.b, k.n + ' hit', it, [{ n: it.as, e: other, kind: hk }]); if (hk) emit(O.get(1), O.i32(2), O.shl, O.ld(0x28, props.get('kind').addr), O.i32(hk.id), O.eq, { iff: 1, a: sub(go) }); else emit({ iff: 1 } && sub(go)); }
+      if (m?.brittle && !fl.has('fixed') && !fl.has('upright')) emit(getp('alive').parts, { iff: 1, a: sub(() => { const r = callLib('breaks_from', [R('int', [O.get(0)]), R('int', [O.get(1)])]); emit(r.pre, r.parts, { iff: 1, a: sub(brk) }); }) });
+      function brk() { emit(callLib('shatter', [R('int', selfRaw().parts)]).pre0); for (const it of k.items) if (it.k === 'on' && it.ev === 'break') run(it.b, k.n + ' break', it); }
+    });
+    into(k.dieF, { kind: k, self: 0 }, () => { for (const it of k.items) if (it.k === 'on' && it.ev === 'destroy') { F.self = 0; const kd = F.kind; run(it.b, k.n + ' destroy', it); F.kind = kd; } });
+    into(k.keepF, {}, () => { const ks = k.items.filter(i => i.k === 'keep'); if (ks.length) loopKind(k, () => ks.forEach(it => assign({ k: 'set', op: '=', l: it.l, v: it.v, line: it.line, s: it.s, e: it.e }))); });
+  }
+  into(cloneF, {}, () => { const skip = new Set(['gen', 'alive', 'kind', 'site']); for (const p of props.values()) { if (skip.has(p.n) || p.n.startsWith('_chain')) continue; emit(propRef(R('raw', [O.get(0)], [], { stable: true }), p).store(propRef(R('raw', [O.get(1)], [], { stable: true }), p).load())); } });
+  function null_(k, it) { const n = `_start${k.id}_${it.s}`; if (!fns.has(n)) { const f = mkv(n, [I32]); fns.set(n, { n, f, state: 2, ps: [], ret: 'void', d: {} }); into(f, { kind: k, self: 0 }, () => run(it.b, k.n + ' start', it)); } return n; }
+  function drawChain(it) { const o = it.o, w = hold(o.width ? conv(ex(o.width), 'num', o.width) : num(3)), c = hold(o.color ? conv(ex(o.color), 'color', o.color) : getp('color')); emit(callLib('chain_draw', [getp(it.hid), w, o.end ? conv(ex(o.end), 'num', o.end) : num(1), c, o.tip ? conv(ex(o.tip), 'color', o.tip) : c, o.glow ? conv(ex(o.glow), 'num', o.glow) : num(0)]).pre0); }
+
+  // ================================================================ whole-program functions
+  const exp = (n, ps, fn, rs = []) => { const f = mkv(n, ps); f.rs = rs; M.exports.push([n, f]); into(f, {}, fn); return f; };
+  top.forEach((it, i) => { if (['when', 'every'].includes(it.k)) { it.hid = `_top${it.k}${i}`; globals.set(it.hid, { n: it.hid, lib: 'x', t: it.k === 'when' ? 'int' : 'num', addr: alloc(8), d: {} }); layoutSig.push(it.hid); } });
+  exp('init', [], () => {
+    for (const g of globals.values()) if (g.lib && g.d?.v) { let e = g.n === 'seed' && opt.seed !== undefined ? int(opt.seed | 0) : ex(g.d.v); emit(globalRef(g).store(conv(e, g.t, g.d.v))); }
+    emit(callLib('core_init', []).pre0); F.lib = undefined;
+    emit(globalRef(globals.get('dt')).store(num(1 / cfg.tick)), globalRef(globals.get('screen_w')).store(num(cfg.width)), globalRef(globals.get('screen_h')).store(num(cfg.height)), globalRef(globals.get('pixel_mode')).store(int(cfg.pixel ? 1 : 0)));
+    if (worldNode) for (const o of worldNode.o) { const g = globals.get('world_' + o.n); if (!g) { const l = [...globals.keys()].filter(k => k.startsWith('world_')).map(k => k.slice(6)); die(`"world" has no setting "${o.n}"`, o.t, near(o.n, l) ? `Did you mean "${near(o.n, l)}"?` : `Settings: ${l.join(', ')}`); } if (o.v === null) die(`"${o.n}" needs a value`, o.t); emit(globalRef(g).store(conv(ex(o.v), g.t, o.v, `"${o.n}"`))); }
+    for (const g of globals.values()) if (!g.lib && g.d?.v) { let e = conv(ex(g.d.v), g.t, g.d.v); if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]); emit(globalRef(g).store(e)); }
+    const starts = top.filter(t => t.k === 'on' && t.ev === 'start'); for (const it of starts) run(it.b, 'start', it);
+    if (!starts.length) { const sc = [...fns.values()].find(f => f.d.scene); if (sc) emit(invoke(sc, { args: [], f: sc.n, line: sc.d.line, s: sc.d.s, e: sc.d.e }, null).pre); }
+  });
+  exp('step', [], () => {
+    emit(callLib('step_begin', []).pre0);
+    top.forEach((it, i) => { if (['when', 'every', 'at', 'always'].includes(it.k) || (it.k === 'on' && ['press', 'release', 'click'].includes(it.ev))) emit(O.call(isolated(null, it, i).i)); });
+    for (const k of kinds.values()) emit(O.call(k.tick.i));
+    emit(callLib('fibers_tick', []).pre0, callLib('physics_step', []).pre0); if (fns.has('solid_tick')) emit(callLib('solid_tick', []).pre0); if (fns.has('scene_tick')) emit(callLib('scene_tick', []).pre0);
+    for (const k of kinds.values()) emit(O.call(k.keepF.i));
+    const ks = top.filter(t => t.k === 'keep'); ks.forEach(it => assign({ k: 'set', op: '=', l: it.l, v: it.v, line: it.line, s: it.s, e: it.e }));
+    emit(callLib('step_end', []).pre0);
+    const i = tmp(I32); emit({ blk: 'block', L: F.x = label(), body: [{ blk: 'loop', L: F.y = label(), body: sub(() => { emit(callLib('next_dead', []).parts, O.tee(i), O.eqz, { br: F.x, cond: true }); for (const k of kinds.values()) if (k.items.some(t => t.k === 'on' && t.ev === 'destroy')) emit(O.get(i), O.i32(2), O.shl, O.ld(0x28, props.get('kind').addr), O.i32(k.id), O.eq, { iff: 1, a: [O.get(i), O.call(k.dieF.i)] }); emit({ br: F.y }); }) }] });
+    emit(callLib('sweep_dead', []).pre0);
+    for (const p of props.values()) for (let i = 0; i < NP[p.t]; i++) emit(O.i32(0), wt(p.t) === F64 ? O.f64(0) : O.i32(0), O.ld(ST[p.t], p.addr + i * 8)); // slot 0 is "nothing" and stays empty
+  });
+  exp('render', [], () => {
+    emit(callLib('render_world', []).pre0);
+    for (const t of top) if (t.k === 'drawblock') { if (isTimed(t.b)) die("Drawing code can't wait", t.b.find(isTimed)); body(t.b); }
+    emit(callLib('render_front', []).pre0); for (const h of huds) { if (isTimed(h.b)) die("The hud is drawn every frame, so it can't wait", h.b.find(isTimed)); body(h.b); } emit(callLib('render_end', []).pre0);
+  });
+  exp('part', [I32, I32, I32], () => emit(O.get(1), O.get(2), O.get(0), 0x11, ...E.wasm.uleb(M.type([I32, I32], [])), 0));
+  exp('fresh', [I32], () => { const i = tmp(I32); emit(flat(callLib('ent_new', [R('int', [O.get(0)])])), O.set(i)); for (const k of kinds.values()) emit(O.get(0), O.i32(k.id), O.eq, { iff: 1, a: [O.get(i), () => O.call(k.init.i)] }); emit(O.get(i)); }, [I32]);
+  exp('edit_setup', [I32], () => { emit(callLib('body_setup', [R('int', [O.get(0)])]).pre0); });
+  tests.forEach((test, i) => {
+    if (isTimed(test.b)) die('A test runs immediately and cannot wait', test);
+    exp('test_' + i, [], () => body(test.b));
+  });
+  for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
+  // compile everything the program never calls too, so mistakes are still reported
+  for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
+  const known = new Set(['when', 'every', 'at', 'always', 'on', 'drawblock', 'keep']); for (const t of top) if (t.k === 'on' && ['hit', 'destroy', 'break'].includes(t.ev)) die(`"on ${t.ev}" belongs inside an object`, t);
+
+  // ================================================================ paints (GPU code)
+  const uniforms = new Map(); const gl = E.glsl({ paints, fns, consts, globals, gtype: g => gtype(g), die, near, uniforms, cev });
+  const wanted = new Set([...usedFills, ...layers.map(l => l.n), ...(post ? [post.n] : []), ...paints.keys()]);
+  for (const l of [...layers, ...(post ? [post] : [])]) if (!paints.has(l.n)) die(`There is no paint called "${l.n}"`, l.nt, near(l.n, paints.keys()) ? `Did you mean "${near(l.n, paints.keys())}"?` : undefined);
+  const paintSrc = {}; for (const n of wanted) paintSrc[n] = gl.paint(n);
+
+  // ================================================================ finish memory image
+  tables.draw = M.table.length; M.table.push(mkv('nop', [I32])); for (const k of kinds.values()) M.table.push(k.drawF);
+  const nop2 = mkv('nop2', [I32, I32]); for (const T of ['init', 'finish']) { tables[T] = M.table.length; M.table.push(mkv('nop_' + T, [I32])); for (const k of kinds.values()) M.table.push(k[T]); } tables.hit = M.table.length; M.table.push(nop2); for (const k of kinds.values()) M.table.push(k.hitF);
+  const stateEnd = mem = (mem + 4095) & ~4095; const mark = [];
+  const letters = []; // every letter beyond plain A to z gets its own number from 128 on, so a text keeps one byte for each letter
+  const letter = c => { const k = c.codePointAt(0); if (k < 128) return k; let i = letters.indexOf(c); if (i < 0) { i = letters.push(c) - 1; if (i > 127) die(`This game uses more than 128 different special letters; "${c}" is one too many`, null); } return 128 + i; };
+  for (const t of texts.values()) { const b = [...t.s.normalize('NFC')].map(letter); t.ref = alloc(4 + b.length, 4); mark.push([t.ref, [b.length & 255, b.length >> 8 & 255, 0, 0, ...b]]); }
+  const bytes = new ArrayBuffer(8), bv = new DataView(bytes); const poke = (n, i, v) => { const a = arrays.get(n), z = elSize(a.t); if (i >= a.len) die(`Too many entries for ${n}`, null); if (a.t === 'num') bv.setFloat64(0, v, true); else if (a.t === 'f32') bv.setFloat32(0, v, true); else bv.setInt32(0, v, true); mark.push([a.addr + i * z, [...new Uint8Array(bytes, 0, z)]]); };
+  for (const p of parts.values()) {
+    const o = Object.fromEntries(p.o.map(q => [q.n, { v: rng(q.v), t: q.t }])); const okk = ['color', 'size', 'life', 'speed', 'angle', 'gravity', 'drag', 'glow', 'shape', 'spin', 'swirl', 'layer', 'fade', 'pull', 'stretch', 'light', 'area']; for (const n in o) if (!okk.includes(n)) die(`Particles have no setting "${n}"`, o[n].t, near(n, okk) ? `Did you mean "${near(n, okk)}"?` : `Settings: ${okk.join(', ')}`);
+    const two = (n, a, b) => { const v = o[n]?.v; if (v === undefined) return [a, b ?? a]; if (typeof v === 'number') return [v, v]; if (v.from !== undefined) return [v.from, v.to]; if (v.a !== undefined) return [v.a, v.b]; return [v, v]; };
+    const c = two('color', [1, 1, 1, 1]).map(x => x.length === 3 ? [...x, 1] : x), S = [...c[0], ...c[1], ...two('size', 2, 0), ...two('life', .8), ...two('speed', 40), ...two('angle', 0, Math.PI * 2), two('gravity', 0)[0], two('drag', 1)[0], two('glow', 0)[0], { square: 0, circle: 1, glow: 2, spark: 3 }[o.shape?.v ?? 'square'] ?? die('Particle shapes: square, circle, glow, spark', o.shape.t), two('spin', 0)[1], two('swirl', 0)[0], two('layer', 1)[0], two('pull', 6)[0], two('light', 0)[0], two('area', 0)[0]];
+    S.forEach((v, i) => poke('ps_def', p.id * 32 + i, v));
+  }
+  for (const m of mats.values()) [m.density ?? 1000, m.stiffness ?? 0, m.strength ?? 0, m.dynamic ?? 1, m.brittle ?? 0, m.conductivity ?? 0.5, m.heat ?? 1000, m.melts ?? 0, m.fusion ?? 3e5, m.ignites ?? 0, m.emissivity ?? 0.9, m.burn?.joules ?? 0, m.burn?.oxygen ?? 0].forEach((v, i) => v && poke('mat_def', m.id * 16 + i, v));
+  const energies = {}; reactions.forEach((d, r) => { const h = E.chem.check(d, die), g = n => d.set.find(s => s.n === n), u = (n, un) => { const s = g(n); if (!s) return undefined; if (s.v.unit && s.v.unit !== un) die(`"${n}" needs ${un === 'molar' ? 'an energy per mole, like 50kJ/mol' : 'a plain number'}`, s.t); return cev(s.v); }; const all = [...d.l.map(q => [q.f, -q.c]), ...d.r.map(q => [q.f, q.c])]; if (all.length > 8) die('A reaction can have up to 8 substances', d.eqt);
+    const H = h ?? -u('releases', 'molar'); energies[d.n] = H; [H, Math.log(u('rate') ?? 1e3), u('barrier', 'molar') ?? 0, d.l.length, d.r.length].forEach((v, i) => poke('rx_def', r * 8 + i, v)); all.forEach(([f, c], i) => { poke('rx_sub', r * 16 + i * 2, species.get(f)); poke('rx_sub', r * 16 + i * 2 + 1, c); }); });
+  for (const [f, i] of species) if (E.chem.ACID[f]) poke('sp_def', i, E.chem.ACID[f]);
+  clips.forEach((c, i) => { poke('clip_def', i * 4, c.fps); poke('clip_def', i * 4 + 1, c.f.length); poke('clip_def', i * 4 + 2, c.once ? 1 : 0); c.f.forEach((f, j) => poke('clip_frames', i * 16 + j, f)); if (c.f.length > 16) die('A clip can have up to 16 frames', null); });
+  const idNames = m => { const r = []; for (const [n, v] of m) r[v.id] = n; return Array.from(r, v => v ?? ''); };
+  const total = mem; M.pages = Math.ceil((total + 65536) / 65536); M.data = mark;
+  checkShared();
+  const effects = checkEffects();
+  // External instances have their own memory and cannot be cloned into workers.
+  const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
+  return {
+    standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
+    effects,
+    externals: [...foreign.values()].map(({d}) =>
+      ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
+    wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
+    energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
+    files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
+    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
+  };
+};
+})(globalThis.EID ??= {});

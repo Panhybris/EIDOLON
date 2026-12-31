@@ -1,0 +1,28 @@
+# Toolchain and rendered outputs
+node_modules/
+film/build/
+film/obj/
+film/out/
+*.spv
+*.eid3
+*.wasm
+*.cjs
+*.mp4
+*.mov
+*.exr
+*.wav
+*.webp
+*.png
+*.jpg
+!media/eclipse-4k.mp4
+!media/eclipse.webp
+!media/eclipse.jpg
+# Machine-local settings
+.env
+.env.*
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db
+*.user
+*.log

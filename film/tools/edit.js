@@ -1,0 +1,242 @@
+// Validate a recorded .eid edit and resolve media before starting a render.
+'use strict';
+const fs = require('node:fs'), path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const E = require('../../src/node');
+
+function command(bin, args, cwd) {
+  const r = spawnSync(bin,args,{cwd,windowsHide:true,maxBuffer:64*1024*1024});
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw Error(bin + ' failed\n' + r.stderr.toString().slice(-1800));
+  return r;
+}
+function probe(file) {
+  const res = command('ffprobe',['-v','error','-show_streams','-show_format','-of','json',file]);
+  return JSON.parse(res.stdout);
+}
+// Sample all attached layers in one forward simulation. Check the generation
+// as well as the slot so a destroyed object never hands its track to a new one.
+function follow(p,game,film) {
+  const attached=p.layers.filter(a=>a.follow!==undefined);
+  if (!attached.length) return;
+  const count=film.edits.length, hz=game.c.cfg.tick;
+  if (!Number.isFinite(hz) || hz<=0 || hz>10000) throw Error('Invalid simulation tick rate');
+  let tick=0;
+  const last=Math.max(...attached.map(a=>a.last));
+  for(let i=0;i<last;i++) {
+    const target=Math.floor(i*hz/p.fps);
+    game.step(target-tick); tick=target;
+    if(film.edits.length!==count) throw Error('Declare film edits during startup only');
+    for(const a of attached) {
+      if(i<a.first || i>=a.last) continue;
+      const slot=a.follow&65535;
+      if(!slot || !game.p('alive',slot) || game.p('gen',slot)!==(a.follow>>>16))
+        throw Error(a.line+' — tracked entity is gone at frame '+i);
+      const point=[Math.round(a.x+game.p('x',slot)),Math.round(a.y+game.p('y',slot))];
+      if(!point.every(Number.isSafeInteger)) throw Error('Invalid tracked position at frame '+i);
+      (a.motion??=[]).push(point);
+    }
+  }
+}
+function position(layer,t) {
+  let prev = {t:0,x:layer.x,y:layer.y};
+  for (const q of layer.keys) {
+    if (t <= q.t) {
+      const u = Math.max(0,(t-prev.t)/(q.t-prev.t));
+      const f = q.smooth ? u*u*(3-2*u) : u;
+      return [prev.x+(q.x-prev.x)*f,prev.y+(q.y-prev.y)*f];
+    }
+    prev = q;
+  }
+  return [prev.x,prev.y];
+}
+function read(file, params = new Map(), seed = 1) {
+  const folder = path.dirname(path.resolve(file));
+  const film = { edits:[], params, used:new Set(), controls:new Map() };
+  const game = E.run(fs.readFileSync(file,'utf8'), { folder, film, seed });
+  try {
+    const p = resolve(film,params,folder,file);
+    p.controls=Array.from(film.controls.values(),c=>({...c,value:c.type==='num'?Number(params.get(c.name)??c.default):params.get(c.name)??c.default}));
+    follow(p,game,film);
+    return p;
+  } finally { game.game.team?.stop(); }
+}
+function resolve(film,params,folder,file) {
+  for (const k of params.keys()) if (!film.used.has(k)) throw Error('Unknown film parameter "' + k + '"');
+  const p = {layers:[],audio:[],warnings:[]}, media = new Map();
+  let current, edit;
+  const fail = s => { throw Error((edit?.line || file) + ' — ' + s); };
+  const range = (n,l,h,k) => { if (!Number.isFinite(n) || n<l || n>h) fail(k+' must be within '+l+'..'+h); };
+  const color = c => {
+    if (!/^#?[\da-fA-F]{6}$/.test(c)) fail('Write a six-digit RGB colour');
+    return '0x'+c.replace('#','');
+  };
+  const asset = name => {
+    const f = path.resolve(folder,name);
+    if (!fs.statSync(f,{throwIfNoEntry:false})?.isFile()) fail('Missing file '+name);
+    return f;
+  };
+  const track = (f,kind,need) => {
+    if (!media.has(f)) media.set(f,probe(f));
+    const data = media.get(f);
+    const s = data.streams.find(s=>s.codec_type===kind);
+    if (!s) fail('No '+kind+' stream in '+f);
+    const d = Number(s.duration ?? data.format.duration);
+    const still = kind==='video' && /^(png|jpeg|webp|bmp|tiff|exr)_pipe$|^image2$/.test(data.format.format_name);
+    if (!still && Number.isFinite(d) && need > d+0.001) fail(path.basename(f)+' ends at '+d+' s, need '+need+' s');
+    return still;
+  };
+  const interval = (at,d) => {
+    range(at,0,p.duration,'Start');
+    range(d,1/p.fps-1e-8,p.duration-at+1e-8,'Duration');
+  };
+  for (edit of film.edits) {
+    const {values:v,line}=edit;
+    const kind=edit.kind==='scene'?'clip':edit.kind;
+    if (v.some(n=>typeof n==='number' && !Number.isFinite(n))) fail('Non-finite edit value');
+    if (kind==='begin') {
+      if (p.width) fail('Use only one film_begin');
+      const [width,height,fps,duration]=v;
+      range(width,16,8192,'Width'); range(height,16,8192,'Height');
+      if (width%2 || height%2) fail('Use even output dimensions');
+      range(fps,1,120,'Frames per second'); range(duration,1/fps,86400,'Duration');
+      const frames=Math.round(fps*duration);
+      if (Math.abs(frames-fps*duration)>1e-6) fail('Duration must cover whole frames');
+      Object.assign(p,{width,height,fps,duration,frames});
+    } else if (!p.width) fail('Start with film_begin');
+    else if (['clip','disc','card','title'].includes(kind)) {
+      const [value,at,d,...args]=v;
+      interval(at,d);
+      const offset=kind==='clip'?args.shift():0;
+      const [x,y,w,h]=args;
+      current={kind,at,d,x,y,offset,line,keys:[],opacity:1,fadeIn:0,fadeOut:0,start:1,end:1};
+      if (kind==='disc') {
+        range(w,1,4096,'Disc diameter'); range(h,0,w/2,'Ring thickness');
+        Object.assign(current,{w,h:w,stroke:h,color:color(value)});
+      } else if (kind==='title') {
+        range(w,1,2048,'Text size');
+        if (!value || value.includes('\0')) fail('Empty or invalid title');
+        Object.assign(current,{text:value,size:w,color:color(h)});
+      } else {
+        range(w,1,8192,'Layer width'); range(h,1,8192,'Layer height');
+        Object.assign(current,{w,h});
+        if (kind==='clip') {
+          range(offset,0,1e8,'Source offset');
+          current.file=asset(value);
+          if (edit.kind==='scene') {
+            if (!/\.eid$/i.test(value)) fail('film_scene expects an EIDOLON source file');
+            current.scene={controls:[],shutter:0,samples:1};
+          }
+        } else current.color=color(value);
+      }
+      p.layers.push(current);
+    } else if (kind==='audio') {
+      const [bus,name,at,d,offset,gain]=v;
+      if (!['voice','bed','effect'].includes(bus)) fail('Expected voice, bed or effect');
+      range(offset,0,1e8,'Source offset'); range(gain,0,16,'Gain'); interval(at,d);
+      const f=asset(name);
+      track(f,'audio',offset+d);
+      p.audio.push({file:f,bus,at,d,offset,gain,line});
+      current=null;
+    } else if (kind==='master') {
+      range(v[0],-40,-10,'LUFS'); range(v[1],-9,0,'True peak');
+      p.master={lufs:v[0],peak:v[1]};
+    } else if (kind==='grade') {
+      p.lut=asset(v[0]);
+      if (!/\.cube$/i.test(p.lut)) fail('A grade needs a .cube LUT');
+    } else {
+      if (!current) fail('Put film_'+kind+' after a visual layer');
+      const a=current;
+      if (kind==='control'||kind==='param') {
+        if (!a.scene) fail('Put film_'+kind+' after film_scene');
+        if (!v[0] || v[0].includes('=') || a.scene.controls.some(c=>c[0]===v[0])) fail('Invalid or duplicate control '+v[0]);
+        a.scene.controls.push([v[0],String(v[1])]);
+      } else if (kind==='shutter') {
+        if (!a.scene) fail('Put film_shutter after film_scene');
+        range(v[0],0,360,'Shutter angle'); range(v[1],1,32,'Time samples');
+        if((v[0]>0)!==(v[1]>1)) fail('An open shutter needs multiple time samples, a closed shutter needs one');
+        [a.scene.shutter,a.scene.samples]=v;
+      } else if (kind==='follow') {
+        if (a.keys.length || a.follow!==undefined) fail('Use a single motion source per layer');
+        a.follow=v[0];
+      } else if (kind==='speed') {
+        if (a.kind!=='clip') fail('Only a video clip can change speed');
+        v.forEach(s=>range(s,0.05,16,'Playback speed'));
+        [a.start,a.end]=v;
+      } else if (kind==='mask') {
+        if (a.kind==='title') fail('Masks apply to clips and cards');
+        a.mask=asset(v[0]);
+        a.maskStill=track(a.mask,'video',a.d);
+      } else if (kind==='opacity') {
+        range(v[0],0,1,'Opacity'); a.opacity=v[0];
+      } else if (kind==='fade') {
+        range(v[0],0,a.d,'Fade in'); range(v[1],0,a.d-v[0]+1e-8,'Fade out');
+        [a.fadeIn,a.fadeOut]=v;
+      } else if (kind==='move'||kind==='key') {
+        if (a.follow!==undefined) fail('Use either keyframes or entity tracking');
+        const [t,x,y]=kind==='key'?v:[a.d,...v];
+        if (t <= (a.keys.at(-1)?.t ?? 0) || t>a.d || a.keys.length>=128) fail('Use up to 128 increasing local key times inside the layer');
+        a.keys.push({t,x,y,smooth:kind==='move'});
+      }
+    }
+  }
+  if (!p.layers.length) fail('Add at least one visual layer');
+  if (p.master && !p.audio.length) fail('Mastering needs an audio track');
+  for (const a of p.layers) {
+    edit=a;
+    if (a.file) {
+      a.take=a.d*(a.start+a.end)/2;
+      if(a.scene) {
+        const scene=require('./studio/build').compile(a.file,new Map(a.scene.controls));
+        if (a.offset+a.take>scene.frames/scene.fps+.00001) fail('3D shot too short for this edit');
+        if (scene.spp%a.scene.samples) fail('Time samples must divide the sample budget');
+        Object.assign(a.scene,{fps:scene.fps,frames:scene.frames,spp:scene.spp,parameters:scene.controls,
+          checkMotion:!!(scene.guards.length||scene.focus.length)});
+        a.still=false;
+      } else a.still=track(a.file,'video',a.offset+a.take);
+      if (a.still && (a.offset||a.start!==1||a.end!==1)) fail('Still pictures have no offset or speed');
+    }
+    a.first=Math.round(a.at*p.fps+1e-8);
+    a.last=Math.round((a.at+a.d)*p.fps+1e-8);
+    if (a.last<=a.first) fail('The visual layer does not cover a frame');
+  }
+  return p;
+}
+function inspect(p, frame) {
+  const time=frame/p.fps;
+  const layers=[];
+  for (const [index,a] of p.layers.entries()) {
+    if (frame<a.first||frame>=a.last) continue;
+    const t=(frame-a.first)/p.fps;
+    const [x,y]=a.motion?.[frame-a.first]??position(a,t);
+    const speed=a.start+(a.end-a.start)*t/a.d;
+    const source=a.kind==='clip'?a.offset+t*(a.start+speed)/2:undefined;
+    layers.push({index,kind:a.kind,line:a.line,x:Math.round(x),y:Math.round(y),source});
+  }
+  return {frame,time,layers,audio:p.audio.filter(a=>time>=a.at && time<a.at+a.d).map(a=>a.line)};
+}
+function audit(p) {
+  // A nested 3D shot may have focus or framing obligations. Check each take once.
+  const seenTakes=new Set();
+  for(const a of p.layers) if(a.scene?.checkMotion) {
+    const id=JSON.stringify([a.file,a.scene.controls]);
+    if(seenTakes.has(id)) continue;
+    seenTakes.add(id);
+    const child=command(process.execPath,[path.join(__dirname,'../../tools/eid.js'),'studio','check',a.file,
+      ...a.scene.controls.flatMap(([k,v])=>['--set',k+'='+v])]);
+    for(const w of JSON.parse(child.stdout.toString()).warnings)
+      p.warnings.push(path.basename(a.file)+' source frame '+w.firstFrame+' — '+w.track+' '+w.rule+' ('+w.frames+' frames)');
+  }
+  const seen=new Set(), warn=(s,i)=>{if(!seen.has(s)){seen.add(s);p.warnings.push('Frame '+i+' — '+s);}};
+  for (let i=0;i<p.frames;i++) {
+    const {layers}=inspect(p,i);
+    if (!layers.length) warn('No visible layers scheduled',i);
+    for (const {index,x,y,line} of layers) {
+      const a=p.layers[index];
+      if (x>=p.width||y>=p.height||(a.w && x+a.w<=0)||(a.h && y+a.h<=0)) warn(line+' is outside the picture',i);
+      if (a.kind==='title' && (x<0||y<0||y+a.size>p.height)) warn(line+' title may be cropped',i);
+    }
+  }
+  return p.warnings;
+}
+module.exports={command,probe,read,inspect,audit,position};

@@ -1,0 +1,839 @@
+// Solid things in three dimensions. Metres, kilograms, seconds; y is up.
+// Any shape can touch any other, hollow ones too: each shape knows its distance to every point of space (a signed distance),
+// and its edges, rims and points are looked up in the distance of the other one.
+// The pushing apart works like the flat physics: small sub-steps, soft contacts, impulses kept from one step to the next (Catto, "Solver2D", 2024).
+const SOLIDS = 1024
+const SO_FEATS = 40960
+const SO_CT = 16384
+const SO_GRID = 4000000
+let solid_n: int = 1                  // 0 is "nothing"
+let solid_gravity = 9.81
+let solid_subs: int = 8
+let so_hz = 60.0                      // how stiff a contact is: 60 holds ten boxes on each other within 11 mm
+let so_sweeps: int = 3
+let solid_air = 0.0                   // how much of the speed the air takes each second
+array so_k: int[SOLIDS]               // 1 ball, 2 box, 3 rod with round ends, 4 drum, 5 ring, 6 flat ground, 7 any model
+array so_s: vec3[SOLIDS]              // its measures
+array so_p: vec3[SOLIDS]
+array so_q: color[SOLIDS]             // which way it is turned (a quaternion x, y, z, w)
+array so_v: vec3[SOLIDS]
+array so_w: vec3[SOLIDS]              // turning speed, radians a second
+array so_im: num[SOLIDS]              // 1 / mass, 0 = cannot be moved
+array so_ii: vec3[SOLIDS]             // 1 / inertia about the three axes it spins about without wobbling
+array so_iq: color[SOLIDS]            // how those axes lie in it
+array so_m0: vec3[SOLIDS]             // the same, turned into the world
+array so_m1: vec3[SOLIDS]
+array so_m2: vec3[SOLIDS]
+array so_mu: num[SOLIDS]
+array so_e: num[SOLIDS]
+array so_far: num[SOLIDS]             // no part of it is further from its middle than this
+array so_f0: int[SOLIDS]
+array so_fn: int[SOLIDS]
+array so_hit: num[SOLIDS]             // the hardest push it got in this step, in newton seconds
+array so_g: int[SOLIDS]
+let so_feats: int = 0
+array fe_k: int[SO_FEATS]             // 0 a point, 1 a straight edge, 2 a rim
+array fe_a: vec3[SO_FEATS]
+array fe_b: vec3[SO_FEATS]
+array fe_r: num[SO_FEATS]             // how thick it is
+array fe_c: num[SO_FEATS]             // how wide a rim is
+// distances of models, stored as a block of little cells
+let so_grids: int = 0
+let so_cells: int = 0
+array gr_n: vec3[64]
+array gr_o: vec3[64]
+array gr_h: num[64]
+array gr_at: int[64]
+array so_grid: f32[SO_GRID]
+// contacts
+let ct_n: int = 0
+let ct_old_n: int = 0
+let ct_flip: int = 0
+array ct_a: int[SO_CT * 2]
+array ct_b: int[SO_CT * 2]
+array ct_nor: vec3[SO_CT * 2]
+array ct_la: vec3[SO_CT * 2]          // the touching point as the first one carries it with it
+array ct_lb: vec3[SO_CT * 2]
+array ct_ra: vec3[SO_CT * 2]
+array ct_rb: vec3[SO_CT * 2]
+array ct_t1: vec3[SO_CT * 2]
+array ct_t2: vec3[SO_CT * 2]
+array ct_m: vec3[SO_CT * 2]           // how heavy the pair feels along the push and across it
+array ct_j: vec3[SO_CT * 2]           // the push so far: straight, and two ways across
+array ct_vn: num[SO_CT * 2]
+array ct_top: num[SO_CT * 2]
+array ct_land: num[SO_CT * 2]         // the part of the push that was a landing
+array tmp_so_hash: int[8192]
+array tmp_so_x: num[SOLIDS]
+array tmp_so_ord: int[SOLIDS]
+array tmp_cd: color[256]              // possible contacts of one pair: place (as the first one sees it) and gap
+array tmp_cn: vec3[256]
+array tmp_cp: vec3[256]
+let cd_n: int = 0
+
+fn so_turn(q: color, v: vec3) -> vec3 { let u = (q.r, q.g, q.b)  let t = cross(u, v) * 2  return v + t * q.a + cross(u, t) }
+fn so_back(q: color, v: vec3) -> vec3 { let u = (0 - q.r, 0 - q.g, 0 - q.b)  let t = cross(u, v) * 2  return v + t * q.a + cross(u, t) }
+fn so_mul(a: color, b: color) -> color { return (a.a * b.r + a.r * b.a + a.g * b.b - a.b * b.g, a.a * b.g - a.r * b.b + a.g * b.a + a.b * b.r, a.a * b.b + a.r * b.g - a.g * b.r + a.b * b.a, a.a * b.a - a.r * b.r - a.g * b.g - a.b * b.b) }
+
+// ------------------------------------------------ how far a point is from a shape, and which way is out: (way x, y, z, distance)
+fn so_cell(at: int, nx: int, nxy: int, x: int, y: int, z: int) -> num { return so_grid[at + x + y * nx + z * nxy] }
+fn so_dist(b: int, p: vec3) -> color {
+  let k = so_k[b]
+  let s = so_s[b]
+  if k == 1 { let l = length(p)  if l < 0.000000001 { return (0, 1, 0, 0 - s.x) }  return (p.x / l, p.y / l, p.z / l, l - s.x) }
+  if k == 2 {
+    let qx = abs(p.x) - s.x
+    let qy = abs(p.y) - s.y
+    let qz = abs(p.z) - s.z
+    let gx = if p.x < 0 then -1.0 else 1.0
+    let gy = if p.y < 0 then -1.0 else 1.0
+    let gz = if p.z < 0 then -1.0 else 1.0
+    if qx <= 0 and qy <= 0 and qz <= 0 {
+      if qx >= qy and qx >= qz { return (gx, 0, 0, qx) }
+      if qy >= qz { return (0, gy, 0, qy) }
+      return (0, 0, gz, qz)
+    }
+    let ox = max(qx, 0)
+    let oy = max(qy, 0)
+    let oz = max(qz, 0)
+    let l = sqrt(ox * ox + oy * oy + oz * oz)
+    return (gx * ox / l, gy * oy / l, gz * oz / l, l)
+  }
+  if k == 3 { let y = clamp(p.y, 0 - s.y, s.y)  let d = (p.x, p.y - y, p.z)  let l = length(d)  if l < 0.000000001 { return (1, 0, 0, 0 - s.x) }  return (d.x / l, d.y / l, d.z / l, l - s.x) }
+  if k == 4 {
+    let o = sqrt(p.x * p.x + p.z * p.z)
+    let ux = if o > 0.000000001 then p.x / o else 1.0
+    let uz = if o > 0.000000001 then p.z / o else 0.0
+    let qr = o - s.x
+    let qy = abs(p.y) - s.y
+    let gy = if p.y < 0 then -1.0 else 1.0
+    if qr <= 0 and qy <= 0 { if qr > qy { return (ux, 0, uz, qr) }  return (0, gy, 0, qy) }
+    let a = max(qr, 0)
+    let c = max(qy, 0)
+    let l = sqrt(a * a + c * c)
+    return (ux * a / l, gy * c / l, uz * a / l, l)
+  }
+  if k == 5 {
+    let o = sqrt(p.x * p.x + p.z * p.z)
+    let ux = if o > 0.000000001 then p.x / o else 1.0
+    let uz = if o > 0.000000001 then p.z / o else 0.0
+    let a = o - s.x
+    let l = sqrt(a * a + p.y * p.y)
+    if l < 0.000000001 { return (0, 1, 0, 0 - s.y) }
+    return (ux * a / l, p.y / l, uz * a / l, l - s.y)
+  }
+  if k == 6 { return (0, 1, 0, p.y) }
+  if k == 7 {
+    let g = so_g[b]
+    let h = gr_h[g]
+    let n = gr_n[g]
+    let q = (p - gr_o[g]) / h
+    let cx = clamp(q.x, 0, n.x - 1.001)
+    let cy = clamp(q.y, 0, n.y - 1.001)
+    let cz = clamp(q.z, 0, n.z - 1.001)
+    let ix = int(floor(cx))
+    let iy = int(floor(cy))
+    let iz = int(floor(cz))
+    let fx = cx - ix
+    let fy = cy - iy
+    let fz = cz - iz
+    let nx = int(n.x)
+    let nxy = nx * int(n.y)
+    let at = gr_at[g] + ix + iy * nx + iz * nxy
+    let a0 = so_grid[at]
+    let a1 = so_grid[at + 1]
+    let a2 = so_grid[at + nx]
+    let a3 = so_grid[at + nx + 1]
+    let a4 = so_grid[at + nxy]
+    let a5 = so_grid[at + nxy + 1]
+    let a6 = so_grid[at + nxy + nx]
+    let a7 = so_grid[at + nxy + nx + 1]
+    let b0 = a0 + (a1 - a0) * fx
+    let b1 = a2 + (a3 - a2) * fx
+    let b2 = a4 + (a5 - a4) * fx
+    let b3 = a6 + (a7 - a6) * fx
+    let c0 = b0 + (b1 - b0) * fy
+    let c1 = b2 + (b3 - b2) * fy
+    let d = c0 + (c1 - c0) * fz
+    let gx = ((a1 - a0) * (1 - fy) + (a3 - a2) * fy) * (1 - fz) + ((a5 - a4) * (1 - fy) + (a7 - a6) * fy) * fz
+    let gy = (b1 - b0) * (1 - fz) + (b3 - b2) * fz
+    let gz = c1 - c0
+    let ex = (q.x - cx) * h
+    let ey = (q.y - cy) * h
+    let ez = (q.z - cz) * h
+    let far = sqrt(ex * ex + ey * ey + ez * ez)
+    if far > 0 { gx = gx / h * d + ex  gy = gy / h * d + ey  gz = gz / h * d + ez  d = sqrt(gx * gx + gy * gy + gz * gz) }
+    let l = sqrt(gx * gx + gy * gy + gz * gz)
+    if l < 0.000000000001 { return (0, 1, 0, d) }
+    return (gx / l, gy / l, gz / l, d)
+  }
+  return (0, 1, 0, 1000000)
+}
+
+// ------------------------------------------------ making things
+fn so_new(k: int, sx, sy, sz, kg) -> int {
+  if solid_n >= SOLIDS { log "There is no room for more than {SOLIDS - 1} solid things in 3D. This one was not made"  return 0 }
+  let b = solid_n
+  solid_n += 1
+  so_k[b] = k
+  so_s[b] = (sx, sy, sz)
+  so_p[b] = (0, 0, 0)
+  so_q[b] = (0, 0, 0, 1)
+  so_v[b] = (0, 0, 0)
+  so_w[b] = (0, 0, 0)
+  so_im[b] = if kg > 0 then 1 / kg else 0
+  so_ii[b] = (0, 0, 0)
+  so_iq[b] = (0, 0, 0, 1)
+  so_mu[b] = 0.5
+  so_e[b] = 0
+  so_f0[b] = so_feats
+  so_fn[b] = 0
+  return b
+}
+fn so_feat(b: int, k: int, a: vec3, e: vec3, r, c) {
+  if so_feats >= SO_FEATS { return }
+  let f = so_feats
+  so_feats += 1
+  fe_k[f] = k  fe_a[f] = a  fe_b[f] = e  fe_r[f] = r  fe_c[f] = c
+  so_fn[b] += 1
+}
+fn so_inertia(b: int, x, y, z) { if so_im[b] > 0 { so_ii[b] = (1 / max(x, 0.000000000001), 1 / max(y, 0.000000000001), 1 / max(z, 0.000000000001)) } }
+fn solid_ball(radius, kg) -> int {
+  let b = so_new(1, radius, 0, 0, kg)
+  if b == 0 { return 0 }
+  so_feat(b, 0, (0, 0, 0), (0, 0, 0), radius, 0)
+  let i = 0.4 * kg * radius * radius
+  so_inertia(b, i, i, i)
+  so_far[b] = radius
+  return b
+}
+fn solid_box(wide, high, deep, kg) -> int {
+  let x = wide / 2
+  let y = high / 2
+  let z = deep / 2
+  let b = so_new(2, x, y, z, kg)
+  if b == 0 { return 0 }
+  for i in 0..4 {
+    let s = if i % 2 == 0 then -1.0 else 1.0
+    let t = if i < 2 then -1.0 else 1.0
+    so_feat(b, 1, (0 - x, s * y, t * z), (x, s * y, t * z), 0, 0)
+    so_feat(b, 1, (s * x, 0 - y, t * z), (s * x, y, t * z), 0, 0)
+    so_feat(b, 1, (s * x, t * y, 0 - z), (s * x, t * y, z), 0, 0)
+  }
+  so_inertia(b, kg / 3 * (y * y + z * z), kg / 3 * (x * x + z * z), kg / 3 * (x * x + y * y))
+  so_far[b] = sqrt(x * x + y * y + z * z)
+  return b
+}
+fn solid_rod(radius, long, kg) -> int {                   // round ends included in the length; it stands upright
+  let h = max(long / 2 - radius, 0)
+  let b = so_new(3, radius, h, 0, kg)
+  if b == 0 { return 0 }
+  so_feat(b, 1, (0, 0 - h, 0), (0, h, 0), radius, 0)
+  let vc = 2 * h
+  let vs = 4 / 3 * radius
+  let mc = kg * vc / (vc + vs)
+  let ms = kg - mc
+  let r2 = radius * radius
+  let side = mc * (r2 / 4 + h * h / 3) + ms * (0.4 * r2 + h * h + 0.75 * h * radius)
+  so_inertia(b, side, mc * r2 / 2 + ms * 0.4 * r2, side)
+  so_far[b] = h + radius
+  return b
+}
+fn solid_drum(radius, high, kg) -> int {
+  let h = high / 2
+  let b = so_new(4, radius, h, 0, kg)
+  if b == 0 { return 0 }
+  so_feat(b, 2, (0, 0 - h, 0), (0, 1, 0), 0, radius)
+  so_feat(b, 2, (0, h, 0), (0, 1, 0), 0, radius)
+  let side = kg * (radius * radius / 4 + h * h / 3)
+  so_inertia(b, side, kg * radius * radius / 2, side)
+  so_far[b] = sqrt(radius * radius + h * h)
+  return b
+}
+fn solid_ring(radius, thick, kg) -> int {                 // radius to the middle of the round bar, which is "thick" across; it lies flat
+  let r = thick / 2
+  let b = so_new(5, radius, r, 0, kg)
+  if b == 0 { return 0 }
+  so_feat(b, 2, (0, 0, 0), (0, 1, 0), r, radius)
+  let side = kg * (radius * radius / 2 + 5 * r * r / 8)
+  so_inertia(b, side, kg * (radius * radius + 3 * r * r / 4), side)
+  so_far[b] = radius + r
+  return b
+}
+fn solid_ground(y) -> int { let b = so_new(6, 0, 0, 0, 0)  so_p[b] = (0, y, 0)  so_far[b] = 1000000000  return b }
+// any 3D model. The machine around the game measures it once: its middle, its inertia, points on its skin and its distance to every place near it
+array tmp_so_load: num[24]
+fn solid_model(file: text, tall, kg) -> int {             // tall in metres, 0 = as big as it is in the file. Its place is the place of its middle of mass
+  tmp_so_load[0] = tall
+  let n = numbers(file, "solid head", addr(tmp_so_load), 24)
+  if n < 20 { log "The model {file} could not be read, so it is not in the scene"  return 0 }
+  let b = so_new(7, 0, 0, 0, kg)
+  if b == 0 { return 0 }
+  let g = 0 - 1
+  for i in 0..so_grids { if gr_h[i] == tmp_so_load[6] and gr_o[i].x == tmp_so_load[3] and gr_o[i].y == tmp_so_load[4] and gr_n[i].x == tmp_so_load[0] and gr_n[i].z == tmp_so_load[2] { g = i } }
+  if g < 0 {
+    let cells = int(tmp_so_load[0] * tmp_so_load[1] * tmp_so_load[2])
+    if so_grids >= 64 or so_cells + cells > SO_GRID { log "There is no room for the shape of {file}"  so_k[b] = 0  return 0 }
+    g = so_grids
+    so_grids += 1
+    gr_n[g] = (tmp_so_load[0], tmp_so_load[1], tmp_so_load[2])
+    gr_o[g] = (tmp_so_load[3], tmp_so_load[4], tmp_so_load[5])
+    gr_h[g] = tmp_so_load[6]
+    gr_at[g] = so_cells
+    let got = numbers(file, "solid cells", addr(so_grid) + so_cells * 4, cells)
+    so_cells += cells
+  }
+  so_g[b] = g
+  so_inertia(b, tmp_so_load[8] * kg, tmp_so_load[9] * kg, tmp_so_load[10] * kg)
+  so_iq[b] = (tmp_so_load[16], tmp_so_load[17], tmp_so_load[18], tmp_so_load[19])
+  so_far[b] = tmp_so_load[7]
+  let pts = int(tmp_so_load[11])
+  let at = so_feats
+  if at + pts > SO_FEATS { log "{file} has too many points for this scene"  so_k[b] = 0  return 0 }
+  let got2 = numbers(file, "solid points", addr(fe_a) + at * 24, pts * 3)
+  for i in 0..pts { fe_k[at + i] = 0  fe_r[at + i] = 0  fe_c[at + i] = 0 }
+  so_feats = at + pts
+  so_fn[b] = pts
+  return b
+}
+fn solid_put(b: int, x, y, z) { so_p[b] = (x, y, z) }
+fn solid_turn(b: int, ax, ay, az, angle) { let a = normalize((ax, ay, az)) * sin(angle / 2)  so_q[b] = so_mul((a.x, a.y, a.z, cos(angle / 2)), so_q[b]) }
+fn solid_speed(b: int, x, y, z) { so_v[b] = (x, y, z) }
+fn solid_spin(b: int, x, y, z) { so_w[b] = (x, y, z) }
+fn solid_push(b: int, x, y, z, px, py, pz) {              // a knock in newton seconds at a place in the world
+  so_axes(b)
+  so_v[b] = so_v[b] + (x, y, z) * so_im[b]
+  so_w[b] = so_w[b] + so_ang(b, cross((px, py, pz) - so_p[b], (x, y, z)))
+}
+fn solid_hold(b: int) { so_im[b] = 0  so_ii[b] = (0, 0, 0)  so_v[b] = (0, 0, 0)  so_w[b] = (0, 0, 0) }
+fn solid_rough(b: int, friction) { so_mu[b] = friction }
+fn solid_springy(b: int, back) { so_e[b] = back }
+fn solid_where(b: int) -> vec3 { return so_p[b] }
+fn solid_way(b: int) -> color { return so_q[b] }
+fn solid_moving(b: int) -> vec3 { return so_v[b] }
+fn solid_gap(a: int, x, y, z) -> num { return so_dist(a, so_back(so_q[a], (x, y, z) - so_p[a])).a }
+
+// ------------------------------------------------ touching
+fn so_axes(b: int) {
+  let i = so_ii[b]
+  let q = so_mul(so_q[b], so_iq[b])
+  let x = so_turn(q, (1, 0, 0))
+  let y = so_turn(q, (0, 1, 0))
+  let z = so_turn(q, (0, 0, 1))
+  so_m0[b] = x * (i.x * x.x) + y * (i.y * y.x) + z * (i.z * z.x)
+  so_m1[b] = x * (i.x * x.y) + y * (i.y * y.y) + z * (i.z * z.y)
+  so_m2[b] = x * (i.x * x.z) + y * (i.y * y.z) + z * (i.z * z.z)
+}
+fn so_ang(b: int, l: vec3) -> vec3 { return (dot(so_m0[b], l), dot(so_m1[b], l), dot(so_m2[b], l)) }
+// one possible contact: a place on the feature, as b sees it
+// A point just inside near an edge cannot tell which face it came through. The push of the step before knows: step back that way and look from there
+let so_old_a: int = 0
+let so_old_n: int = 0
+let so_new_way: vec3 = (0, 0, 0)
+fn so_reach(b: int, d: vec3) -> num {                     // how far a shape goes in a direction, from its middle
+  let u = so_back(so_q[b], d)
+  let s = so_s[b]
+  let k = so_k[b]
+  if k == 1 { return s.x }
+  if k == 2 { return abs(u.x) * s.x + abs(u.y) * s.y + abs(u.z) * s.z }
+  if k == 3 { return abs(u.y) * s.y + s.x }
+  if k == 4 { return abs(u.y) * s.y + sqrt(max(1 - u.y * u.y, 0)) * s.x }
+  if k == 5 { return s.y + sqrt(max(1 - u.y * u.y, 0)) * s.x }
+  if k == 6 { return if u.y > 0.999999 then 0 else 1000000000 }
+  let m = 0.0
+  for f in so_f0[b]..so_f0[b] + so_fn[b] { m = max(m, dot(fe_a[f], u)) }
+  return m
+}
+fn so_way_out(a: int, b: int) {
+  so_new_way = (0, 0, 0)
+  let best = 0.0 - max(0.02, min(so_far[a], so_far[b]) * 0.1)
+  for i in 0..7 {
+    let e = if i % 3 == 0 then (1, 0, 0) else if i % 3 == 1 then (0, 1, 0) else (0, 0, 1)
+    let d = if i < 3 then so_turn(so_q[a], e) else so_turn(so_q[b], e)
+    let c = so_p[a] - so_p[b]
+    if i == 6 { if so_k[a] == 6 or so_k[b] == 6 or dot(c, c) < 0.000001 { continue }  d = normalize(c) }
+    for t in 0..2 {
+      let g = if t == 0 then d else d * (0 - 1)
+      let v = dot(c, g) - so_reach(a, g * (0 - 1)) - so_reach(b, g)
+      if v > best + 0.000001 { best = v  so_new_way = g }
+    }
+  }
+}
+fn so_out(b: int, p: vec3, r, side) -> color {
+  let d = so_dist(b, p)
+  if d.a > 0 { return d }
+  if so_old_n == 0 and dot(so_new_way, so_new_way) == 0 { return d }
+  let w = so_turn(so_q[b], p) + so_p[b]
+  let best = 1000000.0
+  let g = (0, 0, 0)
+  for o in so_old_a..so_old_a + so_old_n { let e = so_turn(so_q[ct_b[o]], ct_lb[o]) + so_p[ct_b[o]] - w  let l = dot(e, e)  if l < best { best = l  g = ct_nor[o] } }
+  if so_old_n == 0 { g = so_new_way }
+  g = so_back(so_q[b], g) * side
+  let k = 0.004
+  while k < 0.04 {
+    let q = so_dist(b, p + g * k)
+    if q.a >= 0 { return (q.r, q.g, q.b, q.a - k * (q.r * g.x + q.g * g.y + q.b * g.z)) }
+    k = k * 2.5
+  }
+  return d
+}
+fn so_found(b: int, p: vec3, r, side) {
+  let d = so_out(b, p, r, side)
+  let gap = d.a - r
+  let n = (d.r, d.g, d.b)
+  let at = p - n * (d.a - gap / 2)                        // halfway between the two skins
+  let w = so_turn(so_q[b], at) + so_p[b]
+  for i in 0..cd_n { let e = tmp_cp[i] - w  if dot(e, e) < 0.000001 { if gap < tmp_cd[i].a { tmp_cd[i] = (0, 0, side, gap)  tmp_cn[i] = so_turn(so_q[b], n) * side }  return } }
+  if cd_n >= 256 { return }
+  tmp_cp[cd_n] = w
+  tmp_cd[cd_n] = (0, 0, side, gap)
+  tmp_cn[cd_n] = so_turn(so_q[b], n) * side
+  cd_n += 1
+}
+fn so_probe(a: int, b: int, reach, side) {                // the edges, rims and points of a, looked up in the distance of b
+  let qa = so_q[a]
+  let qb = so_q[b]
+  let base = so_back(qb, so_p[a] - so_p[b])
+  let far = so_far[b]
+  for f in so_f0[a]..so_f0[a] + so_fn[a] {
+    let r = fe_r[f]
+    let near_ = reach + r
+    let p = base + so_back(qb, so_turn(qa, fe_a[f]))
+    if fe_k[f] == 0 { if dot(p, p) < (far + near_) * (far + near_) { if so_dist(b, p).a < near_ { so_found(b, p, r, side) } } }
+    else if fe_k[f] == 1 {
+      let e = base + so_back(qb, so_turn(qa, fe_b[f])) - p
+      let long = length(e)
+      if so_dist(b, p + e * 0.5).a > near_ + long / 2 { continue }
+      let best = 1000000000.0
+      let bt = 0.0
+      let m = 0
+      while m <= 8 { let t = num(m) / 8  let d = so_dist(b, p + e * t).a  if d < best { best = d  bt = t }  m += 1 }
+      if best < near_ + long / 16 {
+        let lo = max(bt - 0.125, 0)
+        let hi = min(bt + 0.125, 1)
+        for i in 0..22 { let u = lo + (hi - lo) * 0.381966  let v = hi - (hi - lo) * 0.381966  if so_dist(b, p + e * u).a <= so_dist(b, p + e * v).a { hi = v } else { lo = u } }
+        let mid = (lo + hi) / 2
+        let dm = so_dist(b, p + e * mid).a
+        if best < dm { mid = bt  dm = best }
+        if dm < near_ {
+          let flat = max(dm, r) + 0.0005                  // every part that is already inside pushes back, not only the lowest
+          // an edge that lies flat touches along a stretch: find both ends of it
+          let a0 = mid
+          let a1 = mid
+          let s = 0
+          let out0 = 0.0 - 1
+          let out1 = 2.0
+          while s <= 8 { let t = num(s) / 8  if t < mid { if so_dist(b, p + e * t).a > flat { out0 = t  a0 = mid } else if a0 == mid { a0 = t } }  s += 1 }
+          s = 8
+          while s >= 0 { let t = num(s) / 8  if t > mid { if so_dist(b, p + e * t).a > flat { out1 = t  a1 = mid } else if a1 == mid { a1 = t } }  s -= 1 }
+          if out0 >= 0 { for i in 0..14 { let t = (out0 + a0) / 2  if so_dist(b, p + e * t).a > flat { out0 = t } else { a0 = t } } }
+          if out1 <= 1 { for i in 0..14 { let t = (out1 + a1) / 2  if so_dist(b, p + e * t).a > flat { out1 = t } else { a1 = t } } }
+          if (a1 - a0) * long > 0.004 { so_found(b, p + e * a0, r, side)  so_found(b, p + e * a1, r, side) }
+          else { so_found(b, p + e * mid, r, side) }
+          if bt > 0 and so_dist(b, p).a < near_ { so_found(b, p, r, side) }
+          if bt < 1 and so_dist(b, p + e).a < near_ { so_found(b, p + e, r, side) }
+        }
+      }
+    }
+    else {
+      let c = fe_c[f]
+      if dot(p, p) < (far + near_ + c) * (far + near_ + c) and so_dist(b, p).a < near_ + c {
+        let u = so_back(qb, so_turn(qa, (1, 0, 0))) * c
+        let v = so_back(qb, so_turn(qa, (0, 0, 1))) * c
+        let step_ = 0.39269908169872414
+        let best = 1000000000.0
+        let bt = 0.0
+        let top = 0.0 - 1000000000
+        for m in 0..16 { let t = m * step_  let d = so_dist(b, p + u * cos(t) + v * sin(t)).a  if d < best { best = d  bt = t }  if d > top { top = d }  tmp_so_x[SOLIDS - 1 - m] = d }
+        let slap = top - best < c * 0.6                      // it comes down nearly flat: then every part of the rim that can land in this step is watched
+        if best < near_ + c * 0.2 {
+          let flat_n = 0
+          for m in 0..16 { if tmp_so_x[SOLIDS - 1 - m] < best + 0.0005 { flat_n += 1 } }
+          for m in 0..16 {                                 // every place where the rim comes nearest, there may be several
+            let d = tmp_so_x[SOLIDS - 1 - m]
+            if d <= tmp_so_x[SOLIDS - 1 - (m + 1) % 16] and d <= tmp_so_x[SOLIDS - 1 - (m + 15) % 16] and d < near_ + c * 0.2 {
+              let lo = (m - 1) * step_
+              let hi = (m + 1) * step_
+              for i in 0..24 { let x = lo + (hi - lo) * 0.381966  let y = hi - (hi - lo) * 0.381966  if so_dist(b, p + u * cos(x) + v * sin(x)).a <= so_dist(b, p + u * cos(y) + v * sin(y)).a { hi = y } else { lo = x } }
+              let t = (lo + hi) / 2
+              let w = p + u * cos(t) + v * sin(t)
+              if so_dist(b, w).a < near_ { so_found(b, w, r, side) }
+            }
+            else if (flat_n >= 4 and d < near_ and d < best + 0.0005) or d < r + 0.0005 or (slap and d < near_ - 0.0095) { let t = m * step_  so_found(b, p + u * cos(t) + v * sin(t), r, side) }
+          }
+        }
+      }
+    }
+  }
+}
+// Two things with flat faces (box, drum, ground): the face that is pushed against is known, so nothing has to be guessed from distances.
+// The other one's face is cut to the outline of this one, and every corner left over is a contact, pushing straight along the face
+array tmp_fa: vec3[64]
+array tmp_fb: vec3[64]
+fn so_flat(a: int, b: int, reach) -> bool {
+  let ka = so_k[a]
+  let kb = so_k[b]
+  if (ka != 2 and ka != 4 and ka != 6) or (kb != 2 and kb != 4 and kb != 6) { return false }
+  let c = so_p[a] - so_p[b]
+  let best = 0.0 - 1000000000
+  let g = (0, 0, 0)
+  let ref = 0
+  for i in 0..6 {
+    let k = if i < 3 then ka else kb
+    if k == 2 or i % 3 == 1 {
+      let e = if i % 3 == 0 then (1, 0, 0) else if i % 3 == 1 then (0, 1, 0) else (0, 0, 1)
+      let d = if i < 3 then so_turn(so_q[a], e) else so_turn(so_q[b], e)
+      for t in 0..2 {
+        let h = if t == 0 then d else d * (0 - 1)
+        let v = dot(c, h) - so_reach(a, h * (0 - 1)) - so_reach(b, h)
+        if v > best + 0.0002 { best = v  g = h  ref = if i < 3 then 1 else 2 }
+      }
+    }
+  }
+  if best > reach { return true }                          // apart: there is nothing to touch
+  // edge across edge, or the round side of a drum: then it is not a matter of faces
+  if ka != 6 and kb != 6 {
+    for i in 0..3 { for j in 0..3 {
+      if (ka == 4 and i != 1) or (kb == 4 and j != 1) { continue }
+      let u = so_turn(so_q[a], if i == 0 then (1, 0, 0) else if i == 1 then (0, 1, 0) else (0, 0, 1))
+      let w = so_turn(so_q[b], if j == 0 then (1, 0, 0) else if j == 1 then (0, 1, 0) else (0, 0, 1))
+      let x = cross(u, w)
+      if dot(x, x) > 0.0001 { x = normalize(x)  if dot(x, c) < 0 { x = x * (0 - 1) }  if dot(c, x) - so_reach(a, x * (0 - 1)) - so_reach(b, x) > best + 0.0005 { return false } }
+    } }
+    for i in 0..2 { if (if i == 0 then ka else kb) == 4 { let u = so_turn(so_q[if i == 0 then a else b], (0, 1, 0))  let x = c - u * dot(c, u)  if dot(x, x) > 0.00000001 { x = normalize(x)  if dot(c, x) - so_reach(a, x * (0 - 1)) - so_reach(b, x) > best + 0.0005 { return false } } } }
+  }
+  let r = if ref == 1 then a else b                        // whose face it is
+  let o = if ref == 1 then b else a                        // who lies on it
+  let out = if ref == 1 then g * (0 - 1) else g            // out of that face
+  let plane = dot(so_p[r], out) + so_reach(r, out)
+  // the face of the other one that looks at it
+  let n = 0
+  let q = so_q[o]
+  let l = so_back(q, out * (0 - 1))
+  let s = so_s[o]
+  if so_k[o] == 2 {
+    let ax = if abs(l.x) >= abs(l.y) and abs(l.x) >= abs(l.z) then 0 else if abs(l.y) >= abs(l.z) then 1 else 2
+    for i in 0..4 {
+      let u = if i == 0 or i == 3 then 0.0 - 1 else 1.0
+      let v = if i < 2 then 0.0 - 1 else 1.0
+      let p = if ax == 0 then (sign(l.x) * s.x, u * s.y, v * s.z) else if ax == 1 then (u * s.x, sign(l.y) * s.y, v * s.z) else (u * s.x, v * s.y, sign(l.z) * s.z)
+      tmp_fa[n] = so_turn(q, p) + so_p[o]
+      n += 1
+    }
+  }
+  else {
+    let side = sqrt(l.x * l.x + l.z * l.z)
+    let dx = if side > 0.000001 then l.x / side else 1.0
+    let dz = if side > 0.000001 then l.z / side else 0.0
+    if abs(l.y) > 0.5 { for i in 0..16 { let t = i * 0.39269908169872414  let x = cos(t)  let z = sin(t)  tmp_fa[n] = so_turn(q, ((dx * x - dz * z) * s.x, sign(l.y) * s.y, (dz * x + dx * z) * s.x)) + so_p[o]  n += 1 } }
+    else { tmp_fa[0] = so_turn(q, (dx * s.x, 0 - s.y, dz * s.x)) + so_p[o]  tmp_fa[1] = so_turn(q, (dx * s.x, s.y, dz * s.x)) + so_p[o]  n = 2 }
+  }
+  // cut to the outline of the face below
+  let sides = if so_k[r] == 6 then 0 else if so_k[r] == 4 then (if abs(so_back(so_q[r], out).y) > 0.5 then 16 else 0) else 4
+  let m = so_back(so_q[r], out)
+  let sr = so_s[r]
+  for i in 0..sides {
+    let e = (0, 0, 0)
+    let lim = 0.0
+    if so_k[r] == 4 { let t = i * 0.39269908169872414  e = (cos(t), 0, sin(t))  lim = sr.x }
+    else {
+      let k = if abs(m.x) > 0.5 then 1 + i / 2 else if abs(m.y) > 0.5 then (i / 2) * 2 else i / 2
+      let w = if i % 2 == 0 then 1.0 else 0.0 - 1
+      e = if k == 0 then (w, 0, 0) else if k == 1 then (0, w, 0) else (0, 0, w)
+      lim = if k == 0 then sr.x else if k == 1 then sr.y else sr.z
+    }
+    e = so_turn(so_q[r], e)
+    lim = lim + dot(so_p[r], e) + 0.0001
+    let k = 0
+    for j in 0..n {
+      let p = tmp_fa[j]
+      let z = tmp_fa[(j + 1) % n]
+      let dp = dot(p, e) - lim
+      let dq = dot(z, e) - lim
+      if dp <= 0 and k < 64 { tmp_fb[k] = p  k += 1 }
+      if (dp > 0) != (dq > 0) and k < 64 and (n > 2 or j == 0) { tmp_fb[k] = p + (z - p) * (dp / (dp - dq))  k += 1 }
+    }
+    n = k
+    for j in 0..n { tmp_fa[j] = tmp_fb[j] }
+    if n == 0 { break }
+  }
+  for i in 0..n {
+    let gap = dot(tmp_fa[i], out) - plane
+    if gap < reach and cd_n < 256 {
+      let w = tmp_fa[i] - out * (gap / 2)
+      let twice = false
+      for j in 0..cd_n { let e = tmp_cp[j] - w  if dot(e, e) < 0.000001 { twice = true  if gap < tmp_cd[j].a { tmp_cd[j] = (0, 0, 1, gap)  tmp_cp[j] = w } } }
+      if not twice { tmp_cp[cd_n] = w  tmp_cd[cd_n] = (0, 0, 1, gap)  tmp_cn[cd_n] = g  cd_n += 1 }
+    }
+  }
+  return cd_n > 0
+}
+fn so_pair(a: int, b: int, step) {
+  let sum = so_far[a] + so_far[b]
+  let d = so_p[a] - so_p[b]
+  let speed = length(so_v[a] - so_v[b]) + length(so_w[a]) * min(so_far[a], 100) + length(so_w[b]) * min(so_far[b], 100)
+  let reach = 0.01 + speed * step * 1.5
+  if so_k[a] == 6 { if so_p[b].y - so_p[a].y > so_far[b] + reach { return } }
+  else if so_k[b] == 6 { if so_p[a].y - so_p[b].y > so_far[a] + reach { return } }
+  else if dot(d, d) > (sum + reach) * (sum + reach) { return }
+  cd_n = 0
+  so_old_n = 0
+  let q0 = tmp_so_hash[(a * 1031 + b) & 8191]
+  let old0 = (1 - ct_flip) * SO_CT
+  if q0 > 0 { so_old_a = old0 + q0 - 1  while q0 + so_old_n <= ct_old_n and ct_a[so_old_a + so_old_n] == a and ct_b[so_old_a + so_old_n] == b { so_old_n += 1 } }
+  so_new_way = (0, 0, 0)
+  if not so_flat(a, b, reach) {
+    if so_old_n == 0 { so_way_out(a, b) }
+    so_probe(a, b, reach, 1)
+    so_probe(b, a, reach, -1)
+  }
+  if cd_n == 0 { return }
+  // keep up to eight: the deepest first, then always the one furthest from those already kept
+  let base = ct_flip * SO_CT
+  let from = ct_n
+  let kept = 0
+  while kept < min(8, cd_n) {
+    let pick = 0 - 1
+    let best = 0.0 - 1000000000
+    for i in 0..cd_n {
+      if tmp_cd[i].r == 0 {
+        let v = 0.0 - tmp_cd[i].a
+        if kept > 0 { v = 1000000000  for j in from..ct_n { let e = so_turn(so_q[a], ct_la[base + j]) + so_p[a] - tmp_cp[i]  v = min(v, dot(e, e)) }  if v < 0.000004 { v = 0.0 - 1 }  if tmp_cd[i].a > 0.01 { v = v * 0.1 } }
+        if v > best { best = v  pick = i }
+      }
+    }
+    if pick < 0 or (kept > 0 and best <= 0) or ct_n >= SO_CT { break }
+    let c = base + ct_n
+    let n = tmp_cn[pick]
+    let gap = tmp_cd[pick].a
+    tmp_cd[pick] = (1, 0, tmp_cd[pick].b, gap)
+    ct_a[c] = a
+    ct_b[c] = b
+    ct_nor[c] = n
+    let ra = tmp_cp[pick] + n * (gap / 2) - so_p[a]
+    let rb = tmp_cp[pick] - n * (gap / 2) - so_p[b]
+    ct_ra[c] = ra
+    ct_rb[c] = rb
+    ct_la[c] = so_back(so_q[a], ra)
+    ct_lb[c] = so_back(so_q[b], rb)
+    let t1 = if abs(n.x) > 0.57 then normalize((n.y, 0 - n.x, 0)) else normalize((0, n.z, 0 - n.y))
+    let t2 = cross(n, t1)
+    ct_t1[c] = t1
+    ct_t2[c] = t2
+    ct_m[c] = (so_heavy(a, b, ra, rb, n), so_heavy(a, b, ra, rb, t1), so_heavy(a, b, ra, rb, t2))
+    let rv = so_v[a] + cross(so_w[a], ra) - so_v[b] - cross(so_w[b], rb)
+    ct_vn[c] = dot(rv, n)
+    ct_top[c] = 0
+    ct_land[c] = 0
+    ct_j[c] = (0, 0, 0)
+    // the same place as in the last step? then start with the push it had
+    let h = (a * 1031 + b) & 8191
+    let q = tmp_so_hash[h]
+    let old = (1 - ct_flip) * SO_CT
+    while q > 0 and q <= ct_old_n {
+      let o = old + q - 1
+      if ct_a[o] != a or ct_b[o] != b { break }
+      let e = ct_la[o] - ct_la[c]
+      if dot(e, e) < 0.0004 and dot(ct_nor[o], n) > 0.9 { let j = ct_j[o]  let t = ct_t1[o] * j.y + ct_t2[o] * j.z  ct_j[c] = (j.x, dot(t, t1), dot(t, t2))  break }
+      q += 1
+    }
+    ct_n += 1
+    kept += 1
+  }
+}
+fn so_heavy(a: int, b: int, ra: vec3, rb: vec3, n: vec3) -> num {
+  let x = cross(ra, n)
+  let y = cross(rb, n)
+  let k = so_im[a] + so_im[b] + dot(x, so_ang(a, x)) + dot(y, so_ang(b, y))
+  return if k > 0 then 1 / k else 0
+}
+fn so_push(c: int, l: vec3) {
+  let a = ct_a[c]
+  let b = ct_b[c]
+  so_v[a] = so_v[a] + l * so_im[a]
+  so_w[a] = so_w[a] + so_ang(a, cross(ct_ra[c], l))
+  so_v[b] = so_v[b] - l * so_im[b]
+  so_w[b] = so_w[b] - so_ang(b, cross(ct_rb[c], l))
+}
+fn so_solve(c: int, h, soft: int) {
+  let a = ct_a[c]
+  let b = ct_b[c]
+  let n = ct_nor[c]
+  let ra = ct_ra[c]
+  let rb = ct_rb[c]
+  let j = ct_j[c]
+  let m = ct_m[c]
+  let gap = dot(so_p[a] + so_turn(so_q[a], ct_la[c]) - so_p[b] - so_turn(so_q[b], ct_lb[c]), n)
+  // stop first, then hold: friction before the push, so that the push has the last word
+  let rv = so_v[a] + cross(so_w[a], ra) - so_v[b] - cross(so_w[b], rb)
+  let t1 = ct_t1[c]
+  let t2 = ct_t2[c]
+  let j1 = j.y - m.y * dot(rv, t1)
+  let j2 = j.z - m.z * dot(rv, t2)
+  let lim = sqrt(so_mu[a] * so_mu[b]) * j.x
+  let l = sqrt(j1 * j1 + j2 * j2)
+  if l > lim { let k = if l > 0 then lim / l else 0  j1 = j1 * k  j2 = j2 * k }
+  so_push(c, t1 * (j1 - j.y) + t2 * (j2 - j.z))
+  let vn = dot(so_v[a] + cross(so_w[a], ra) - so_v[b] - cross(so_w[b], rb), n)
+  let bias = 0.0
+  let ms = 1.0
+  let is = 0.0
+  if gap > 0 { bias = gap / h }
+  else if soft == 1 {
+    let hz = min(if so_im[a] == 0 or so_im[b] == 0 then so_hz * 2 else so_hz, 0.25 / h)
+    let om = 6.283185307179586 * hz
+    let a1 = 20 + h * om
+    let a2 = h * om * a1
+    let a3 = 1 / (1 + a2)
+    bias = max(om / a1 * (gap + 0.0005), -3)             // half a millimetre may stay: it keeps the contact from flickering
+    if gap > -0.0005 { bias = 0.0 }
+    ms = a2 * a3
+    is = a3
+  }
+  let nw = max(j.x - m.x * ms * (vn + bias) - is * j.x, 0)
+  so_push(c, n * (nw - j.x))
+  if nw > ct_top[c] { ct_top[c] = nw }
+  ct_j[c] = (nw, j1, j2)
+}
+// something lands: all its corners must stop it together, or it would be thrown sideways by whichever is worked out first
+fn so_arrives(c0: int, h) -> bool {
+  let any = false
+  for c in c0..c0 + ct_n { if (ct_j[c].x == 0 and ct_vn[c] < -0.2) or ct_land[c] > 0 { let n = ct_nor[c]  let a = ct_a[c]  let b = ct_b[c]  let vn = dot(so_v[a] + cross(so_w[a], ct_ra[c]) - so_v[b] - cross(so_w[b], ct_rb[c]), n)  if vn < (if ct_land[c] > 0 then -0.0001 else -0.2) and vn * h + so_open(c) < 0 { any = true  if ct_land[c] == 0 { ct_vn[c] = vn } } } }
+  return any
+}
+fn so_open(c: int) -> num { let a = ct_a[c]  let b = ct_b[c]  return dot(so_p[a] + so_turn(so_q[a], ct_la[c]) - so_p[b] - so_turn(so_q[b], ct_lb[c]), ct_nor[c]) }
+let so_left = 0.0
+fn so_stop(c: int, h) {
+  let a = ct_a[c]
+  let b = ct_b[c]
+  let n = ct_nor[c]
+  let j = ct_j[c]
+  let vn = dot(so_v[a] + cross(so_w[a], ct_ra[c]) - so_v[b] - cross(so_w[b], ct_rb[c]), n)
+  let nw = max(j.x - ct_m[c].x * (vn + max(so_open(c), 0) / h), 0)
+  so_push(c, n * (nw - j.x))
+  if so_left < abs(nw - j.x) * (so_im[a] + so_im[b]) { so_left = abs(nw - j.x) * (so_im[a] + so_im[b]) }
+  ct_land[c] += nw - j.x
+  if nw > ct_top[c] { ct_top[c] = nw }
+  ct_j[c] = (nw, j.y, j.z)
+}
+fn so_calm(c0: int) { for c in c0..c0 + ct_n { if ct_land[c] > 0 { let j = ct_j[c]  let x = max(j.x - ct_land[c], 0)  ct_j[c] = j * (if j.x > 0 then x / j.x else 0)  ct_land[c] = 0 } } }
+fn so_land(c0: int, h) {
+  if so_arrives(c0, h) {
+    for k in 0..60 { so_left = 0  for c in c0..c0 + ct_n { so_stop(c, h) }  let i = c0 + ct_n  while i > c0 { i -= 1  so_stop(i, h) }  if so_left < 0.00002 { break } }
+  }
+}
+fn so_touch(step) {
+  // who is near whom: sorted from left to right
+  let m = 0
+  for b in 1..solid_n { if so_k[b] > 0 { so_axes(b)  let x = so_p[b].x - min(so_far[b], 100000)  let i = m  while i > 0 and tmp_so_x[tmp_so_ord[max(i - 1, 0)]] > x { tmp_so_ord[i] = tmp_so_ord[i - 1]  i -= 1 }  tmp_so_ord[i] = b  tmp_so_x[b] = x  m += 1 } }
+  ct_flip = 1 - ct_flip
+  ct_old_n = ct_n
+  ct_n = 0
+  wipe(addr(tmp_so_hash), 8192 * 4)
+  let old = (1 - ct_flip) * SO_CT
+  let k = ct_old_n
+  while k > 0 { k -= 1  tmp_so_hash[(ct_a[old + k] * 1031 + ct_b[old + k]) & 8191] = k + 1 }
+  for i in 0..m {
+    let a = tmp_so_ord[i]
+    let end = tmp_so_x[a] + min(so_far[a], 100000) * 2 + 0.05 + length(so_v[a]) * step * 2
+    for j in i + 1..m {
+      let b = tmp_so_ord[j]
+      if tmp_so_x[b] - length(so_v[b]) * step * 2 > end { if so_far[a] < 100 { break } }
+      if so_im[a] + so_im[b] > 0 { if a < b { so_pair(a, b, step) } else { so_pair(b, a, step) } }
+    }
+  }
+}
+fn so_move(step, subs: int) -> num {                     // gives back how much time it really used
+  let used = step
+  let h = step / subs
+  let c0 = ct_flip * SO_CT
+  for s in 0..subs {
+    for b in 1..solid_n {
+      if so_im[b] > 0 {
+        so_v[b] = so_v[b] - (0, solid_gravity * h, 0)
+        if solid_air > 0 { let f = 1 / (1 + solid_air * h)  so_v[b] = so_v[b] * f  so_w[b] = so_w[b] * f }
+        // a turning thing whose three inertias differ tumbles by itself (Euler): solved backwards, so it never gains speed from nothing
+        let q = so_mul(so_q[b], so_iq[b])
+        let w = so_back(q, so_w[b])
+        let v = so_ii[b]
+        let ix = 1 / v.x
+        let iy = 1 / v.y
+        let iz = 1 / v.z
+        if abs(ix - iy) + abs(iy - iz) > 0.000000000001 {
+          let fx = h * w.y * w.z * (iz - iy)
+          let fy = h * w.z * w.x * (ix - iz)
+          let fz = h * w.x * w.y * (iy - ix)
+          // one Newton step on the middle of the interval
+          let gx = w.x - 0.5 * fx * v.x
+          let gy = w.y - 0.5 * fy * v.y
+          let gz = w.z - 0.5 * fz * v.z
+          w = (w.x - h * gy * gz * (iz - iy) * v.x, w.y - h * gz * gx * (ix - iz) * v.y, w.z - h * gx * gy * (iy - ix) * v.z)
+          so_w[b] = so_turn(q, w)
+        }
+        so_axes(b)
+      }
+    }
+    so_calm(c0)
+    for c in c0..c0 + ct_n { let j = ct_j[c]  so_push(c, ct_nor[c] * j.x + ct_t1[c] * j.y + ct_t2[c] * j.z) }
+    so_land(c0, h)
+    for c in c0..c0 + ct_n { so_solve(c, h, 1) }
+    for b in 1..solid_n {
+      if so_im[b] > 0 {
+        so_p[b] = so_p[b] + so_v[b] * h + (0, solid_gravity * h * h / 2, 0) * (if ct_n == 0 then 1 else 0)
+        let w = so_w[b]
+        let q = so_q[b]
+        let a = length(w) * h
+        if a > 0.0000000001 { let e = w * (h / a * sin(a / 2))  let r = so_mul((e.x, e.y, e.z, cos(a / 2)), q)  so_q[b] = r * (1 / sqrt(r.r * r.r + r.g * r.g + r.b * r.b + r.a * r.a)) }
+      }
+    }
+    so_land(c0, h)
+    for k in 0..so_sweeps { let i = c0 + ct_n  while i > c0 { i -= 1  so_solve(i, h, 0) } }
+    // a hit can make the far end of a thing faster than it was before: then stop here and look again at who touches whom
+    if s < subs - 1 { let rest = (subs - 1 - s) * h / dt  let must = false  for c in c0..c0 + ct_n { if min(max(so_hurry(ct_a[c]), so_hurry(ct_b[c])), 64) * rest > 1.5 { must = true  break } }  if must { used = (s + 1) * h  break } }
+  }
+  // bouncing back: all corners of a thing together, or it would leave with a turn it never had
+  for k in 0..40 {
+    so_left = 0
+    for i in 0..ct_n * 2 {
+      let c = if i < ct_n then c0 + i else c0 + ct_n * 2 - 1 - i
+      let a = ct_a[c]
+      let b = ct_b[c]
+      let e = max(so_e[a], so_e[b])
+      if e > 0 and ct_vn[c] < -0.3 and ct_top[c] > 0 {
+        let vn = dot(so_v[a] + cross(so_w[a], ct_ra[c]) - so_v[b] - cross(so_w[b], ct_rb[c]), ct_nor[c])
+        let j = ct_j[c]
+        let nw = max(j.x - ct_m[c].x * (vn + e * ct_vn[c]), 0)
+        so_push(c, ct_nor[c] * (nw - j.x))
+        so_left = max(so_left, abs(nw - j.x) * (so_im[a] + so_im[b]))
+        ct_j[c] = (nw, j.y, j.z)
+        ct_top[c] = max(ct_top[c], nw)
+      }
+    }
+    if so_left < 0.00002 { break }
+  }
+  for c in c0..c0 + ct_n { so_hit[ct_a[c]] = max(so_hit[ct_a[c]], ct_top[c])  so_hit[ct_b[c]] = max(so_hit[ct_b[c]], ct_top[c]) }
+  so_calm(c0)
+  return used
+}
+fn solid_tick() {
+  if solid_n <= 1 or dt <= 0 { return }
+  for b in 1..solid_n { so_hit[b] = 0 }
+  // when something fast is about to touch: more and shorter steps, so that it can neither pass through nor turn through
+  let left = dt
+  let step = dt
+  let n = 0
+  while left > dt * 0.000001 and n < 200 {
+    step = min(step, left)
+    so_touch(step)
+    let need = 1.0
+    for c in ct_flip * SO_CT..ct_flip * SO_CT + ct_n { need = max(need, max(so_hurry(ct_a[c]), so_hurry(ct_b[c]))) }
+    let fine = dt / min(need, 64)
+    if fine < step { step = fine }
+    left -= so_move(step, max(int(ceil(solid_subs * step / dt)), 2))
+    step = fine
+    n += 1
+  }
+}
+// no edge may travel further in one step than the thing is thick, or it is through before anyone looked
+fn so_thin(b: int) -> num { let s = so_s[b]  let k = so_k[b]  return if k == 2 then min(s.x, min(s.y, s.z)) else if k == 4 then min(s.x, s.y) else if k == 5 then s.y else if k == 1 or k == 3 then s.x else so_far[b] }
+fn so_hurry(b: int) -> num { if so_im[b] == 0 { return 0 }  return max((length(so_v[b]) + length(so_w[b]) * so_far[b]) * dt / so_thin(b), max(length(so_v[b]) * dt / so_far[b], length(so_w[b]) * dt * 2)) }

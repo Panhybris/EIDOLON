@@ -1,0 +1,5 @@
+const p=new Float64Array(35),no=new Uint8Array(2000001);
+exports.mandel=()=>{ let n=700,c=0; for(let y=0;y<n;y++)for(let x=0;x<n;x++){ let cr=x*2.0/n-1.5,ci=y*2.0/n-1.0,zr=0,zi=0; let k=0; while(k<100){ let a=zr*zr,b=zi*zi; if(a+b>4.0)break; zi=2.0*zr*zi+ci; zr=a-b+cr; k++; } c+=k; } return c; }
+exports.planets=()=>{ for(let i=0;i<5;i++){ p[i*7]=i*1.5+0.3; p[i*7+1]=i*i*0.2-1.0; p[i*7+2]=0.1*i; p[i*7+3]=0; p[i*7+4]=0.5-0.2*i; p[i*7+5]=0.05*i; p[i*7+6]=1.0/(i+1.0); }
+ for(let s=0;s<200000;s++){ for(let i=0;i<5;i++)for(let j=i+1;j<5;j++){ let a=i*7,b=j*7; let dx=p[a]-p[b],dy=p[a+1]-p[b+1],dz=p[a+2]-p[b+2],d2=dx*dx+dy*dy+dz*dz+0.01,m=0.0005/(d2*Math.sqrt(d2)),ma=p[a+6]*m,mb=p[b+6]*m; p[a+3]-=dx*mb; p[a+4]-=dy*mb; p[a+5]-=dz*mb; p[b+3]+=dx*ma; p[b+4]+=dy*ma; p[b+5]+=dz*ma; } for(let i=0;i<5;i++){ let a=i*7; p[a]+=0.0005*p[a+3]; p[a+1]+=0.0005*p[a+4]; p[a+2]+=0.0005*p[a+5]; } } return p[0]+p[7]+p[15]; }
+exports.primes=()=>{ let n=2000000,c=0; for(let i=0;i<=n;i++)no[i]=0; for(let i=2;i<=n;i++)if(!no[i]){ c++; for(let j=i+i;j<=n;j+=i)no[j]=1; } return c; }

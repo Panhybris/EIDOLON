@@ -1,0 +1,20 @@
+// The same entities can play in the game and drive layers in a film.
+game "Impact" { size 640 x 360 metre 80 }
+object Floor { shape box 640 x 18 fixed bounce 1 color #57727a }
+object Ball { shape circle 15 material iron bounce 0.88 color #ffa079 }
+
+on start {
+  film_begin(640, 360, 30, 3)
+  film_card("0c1a21", 0, 3, 0, 0, 640, 360)
+  film_card("57727a", 0, 3, 0, 306, 640, 2)
+  film_title("I M P A C T     /     0 2", 0, 3, 28, 328, 12, "eef4dc")
+  spawn Floor at (320,315)
+  for i in 0..8 {
+    let ball = spawn Ball at (64+i*73, 42+i*27)
+    let ink = if i == 0 then "fba16b" else "9cdccf"
+    film_disc(ink, 0, 3, -15, -15, 30, 0)
+    film_follow(ball)
+  }
+  camera.x = 320
+  camera.y = 180
+}

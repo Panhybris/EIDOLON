@@ -1,0 +1,248 @@
+// ECLIPSE | a table-top planetarium, built in metres.
+// The transit, dial, machined bands, moon and optical glass share one clock.
+fn band(r: num, w: num, depth: num) needs { film } {
+  // Radiused shoulders catch the window light on the edge of each band.
+  let f = 0.00072
+  studio_section(r-w+f,-depth)
+  studio_section(r+w-f,-depth)
+  studio_section(r+w,-depth+f)
+  studio_section(r+w,depth-f)
+  studio_section(r+w-f,depth)
+  studio_section(r-w+f,depth)
+  studio_section(r-w,depth-f)
+  studio_section(r-w,-depth+f)
+  studio_section(r-w+f,-depth)
+  studio_lathe(0,0.42,0,320)
+}
+
+fn brass() needs { film } {
+  studio_paint("ebb361",0.298,0.83,0.08,0)
+  studio_surface("steel")
+}
+
+fn enamel() needs { film } {
+  studio_paint("102b3b",0.26,0.24,0.43,0)
+  studio_surface("ceramic")
+}
+
+fn dial() needs { film } {
+  brass()
+  band(0.303,0.018,0.011)
+  studio_turn(90,0,0)
+  enamel()
+  band(0.303,0.013,0.0114)
+  studio_turn(90,0,0)
+  brass()
+  for i in 0..2 {
+    let r = 0.29+0.026*i
+    studio_ring(0,0.42,0.0117,r,0.0013)
+    studio_ring(0,0.42,-0.0117,r,0.0013)
+  }
+  for i in 0..180 {
+    let a = 0.03490658504*i
+    let l = 0.005
+    if i%5 == 0 { l = 0.012 }
+    if i%15 == 0 { l = 0.018 }
+    let r = 0.313-l*0.5
+    studio_box(r*sin(a),0.42+r*cos(a),0.01153,0.0019,l,0.0007,0.0001)
+    studio_turn(0,0,-2*i)
+    if i%15 == 0 {
+      studio_ball(0.295*sin(a),0.42+0.295*cos(a),0.012,0.0039)
+    }
+  }
+  // Twelve ruby pivots and a fine ratchet track around the dial.
+  for i in 0..120 {
+    let a = 0.05235987756*i
+    studio_box(0.322*sin(a),0.42+0.322*cos(a),0,0.005,0.005,0.014,0.0006)
+    studio_turn(0,0,-3*i)
+    if i%10 == 0 {
+      studio_paint("af3618",0.15,0.22,0.35,0.3)
+      studio_ball(0.295*sin(a),0.42+0.295*cos(a),0.0149,0.0021)
+      brass()
+    }
+  }
+  for i in 0..2 {
+    let s = 2*i-1
+    studio_ball(s*0.319,0.42,0,0.021)
+    studio_ring(s*0.324,0.42,0,0.022,0.0025)
+    studio_turn(0,90,0)
+    studio_box(s*0.302,0.42,0,0.044,0.008,0.009,0.003)
+  }
+}
+
+// Each meridian has a milled rim and two outboard rails.
+// The lathe turns about Y while the rails start in the XY plane.
+fn swing(tilt: num, phase: num, rate: num, bias: num) needs { film } {
+  for i in 0..9 {
+    let t = i*0.5
+    studio_key(t,0,0.42,0,tilt+bias,phase+rate*t,0,1)
+  }
+}
+fn meridian(r: num, tilt: num, phase: num, rate: num) needs { film } {
+  brass()
+  band(r,0.0048,0.009)
+  swing(tilt,phase,rate,0)
+  enamel()
+  band(r+0.0046,0.0008,0.0047)
+  swing(tilt,phase,rate,0)
+  brass()
+  for k in 0..2 {
+    studio_ring(0,0.42,0,r-0.007-0.005*k,0.0017)
+    swing(tilt,phase,rate,-90)
+  }
+}
+
+// Transit across the face of the miniature sun. The shutter samples
+// the same orbit as the keyframed meridians, even in a slow close-up.
+fn orbit(phase: num, speed: num, radius: num, tilt: num) needs { film } {
+  for i in 0..97 {
+    let t = i/24.0
+    let a = phase+speed*t
+    studio_key(t,radius*sin(a),0.42+radius*cos(a)*sin(tilt),radius*cos(a)*cos(tilt),0,t*65,0,1)
+  }
+}
+fn planets() needs { film } {
+  studio_paint(film_text("sun","ffb14f"),0.48,0,0,6.5)
+  studio_ball(0,0.42,0,0.061)
+  studio_track("sun",0,0,0)
+  studio_paint("ffad3f",0.41,0.2,0,2.1)
+  studio_ring(0,0.42,0,0.071,0.001)
+  studio_ring(0,0.42,0,0.075,0.00055)
+  studio_paint("151921",0.46,0.37,0.05,0)
+  studio_surface("basalt")
+  studio_ball(0,0.42,0,0.052)
+  orbit(-2.01,0.92,0.133,0.078)
+  studio_track("moon",0,0,0)
+  studio_paint("36d8ff",0.045,0,0,0)
+  studio_glass(1.54,0.061)
+  studio_ball(0,0.42,0,0.032)
+  orbit(2.4,-1.23,0.191,-0.65)
+  studio_track("glass",0,0,0)
+  brass()
+  studio_ball(0,0.42,0,0.009)
+  orbit(-0.74,1.53,0.228,0.32)
+  studio_ring(0,0.42,0,0.133,0.0018)
+  studio_turn(85.53,0,0)
+  studio_ring(0,0.42,0,0.191,0.0017)
+  studio_turn(127.24,0,0)
+  studio_ring(0,0.42,0,0.228,0.0013)
+  studio_turn(71.67,0,0)
+}
+
+fn foot() needs { film } {
+  enamel()
+  studio_section(0,-0.022)
+  studio_section(0.218,-0.022)
+  studio_section(0.218,0.029)
+  studio_arc(0.218,0.056,0.084,0.019,0.05,0.065)
+  studio_arc(0.025,0.087,0.079,0.1,0,0.121)
+  studio_lathe(0,0,0,320)
+  brass()
+  for i in 0..3 {
+    studio_ring(0,0.018+i*0.006,0,0.218,0.0019)
+    studio_turn(90,0,0)
+    studio_ring(0,0.075+i*0.007,0,0.043,0.0026)
+    studio_turn(90,0,0)
+  }
+  studio_ring(0,0.042,0,0.175,0.0015)
+  studio_turn(90,0,0)
+  studio_ring(0,0.014,0,0.278,0.002)
+  studio_turn(90,0,0)
+  studio_section(0,0.003)
+  studio_section(0.284,0.003)
+  studio_section(0.284,0.013)
+  studio_section(0,0.013)
+  studio_lathe(0,0,0,320)
+  for j in 0..108 {
+    let a = 0.058177642*j
+    let length = 0.014
+    if j%9 == 0 { length = 0.036 }
+    studio_box(0.248*sin(a),0.0131,0.248*cos(a),0.002,0.0009,length,0)
+    studio_turn(0,j*3.333333,0)
+  }
+}
+
+film "Eclipse" 4s at 60 size 3840x2160 {
+  sky(#142844,exposure:1.19,bloom:0.105,spp:48,bounces:7)
+  grade(1.28,1.05,0.015,0.33,0.051)
+  atmosphere(0.0065,0.25)
+  starburst(film_num("rays",1.04),film_num("angle",13))
+  let iris = film_num("fstop",3.8)
+  lens(0,-0.51,0.64,1.08, -0.084,0.416,0, 60,1.052,iris)
+  lens(1.1,-0.28,0.563,1.39, -0.021,0.401,0, 53,1.316,iris)
+  lens(2.4,0.074,0.487,1.643, 0,0.38,0, 49,1.542,iris)
+  lens(4,0.596,0.364,1.817, 0,0.368,0, 47,1.846,iris)
+  curve("smooth")
+  area(-0.74,0.96,0.64, 0,0.36,0, 0.39,0.92, 7.74,6.21,4.75)
+  area(0.68,1.16,-0.46, 0,0.41,0, 0.24,0.82, 2.98,7.89,12.76)
+  area(-0.29,1.21,-0.39, 0,0.36,0, 0.99,0.13, 3.13,3.83,5.79)
+  area(0.51,0.31,0.85, 0,0.34,0, 0.113,0.66, 1.28,0.925,0.72)
+  lamp(-0.078,0.456,0.021,0.022,0.071,0.038,0.009)
+  lamp(0.082,0.39,-0.01,0.021,0.052,0.021,0.004)
+  area(0.31,0.807,1.12, 0,0.5,0, 0.86,0.52, 4.9,5.12,6.44)
+  area(1.134,0.647,-1.13, 0,0.46,-1.998, 0.3,1.13, 1.26,3.8,6.42)
+  // A ribbed observatory with a star chart sunk into the far wall.
+  paint(#081a30,0.86,emission:0.23)
+  box(0,0.5,-2.62, 12,6,0.1)
+  for j in 0..540 {
+    let a = sin(j*83.7)
+    let b = cos(j*32.1)
+    let r = 0.0019
+    if j%7 == 0 { r = 0.0048 }
+    paint(#c2eaff,0.34,emission:2.41+1.6*b)
+    if j%5 == 0 { paint(#ffb257,0.42,emission:5.64) }
+    ball(3.1*a,0.76+1.113*b,-2.43,r)
+  }
+  for j in 0..8 {
+    paint(#bf8a44,0.33,metalness:0.91,emission:0.045)
+    ring(-0.24,0.28,-2.38,0.644+j*0.238,0.0015)
+  }
+  for j in 0..12 {
+    let x = -2.31+j*0.42
+    let z = -1.84+0.18*x*x
+    paint(#082538,0.42,metalness:0.28,clearcoat:0.2)
+    box(x,0.77,z,0.107,1.56,0.092,0.024)
+    brass()
+    box(x,0.77,z+0.048,0.004,1.56,0.004)
+    enamel()
+    section(0,0.001)
+    section(0.081,0.001)
+    section(0.081,0.017)
+    arc(0.08,0.037,0.03,0.016,0.032,0.114)
+    arc(0.038,0.154,0.079,0.148,0,0.158)
+    lathe(x,0,z+0.034,64)
+    brass()
+    ring(x,0.135,z+0.034,0.046,0.0024)
+    turn(90,0,0)
+    ring(x,0.023,z+0.034,0.079,0.0024)
+    turn(90,0,0)
+    paint(#ffc77d,0.34,emission:10.4)
+    ball(x,0.162,z+0.07,0.0085)
+  }
+  // Dust catches a rim light near the mechanism.
+  for j in 0..104 {
+    let x = 1.04*cos(64.39*j)
+    let y = 0.416+0.342*sin(37.51*j)
+    let z = -0.37+0.669*sin(14.499*j)
+    paint(#f5b651,0.47,emission:2.74+1.57*cos(j*31.15))
+    ball(x,y,z,0.00077)
+    key(0,x,y,z)
+    key(4,x+0.11+0.067*sin(4.5*j),y+0.063*cos(38.1*j),z+0.056)
+  }
+  paint(#141319,0.27,metalness:0.48,clearcoat:0.67)
+  surface("wood")
+  box(0,-0.022,0,12,0.05,9)
+  foot()
+  dial()
+  let drive = film_num("drive",1)
+  meridian(0.274,67,-49,38*drive)
+  meridian(0.254,51,128,-51*drive)
+  planets()
+  guard("moon",0,240,0.04,80)
+  guard("sun",0,240,0.04,80)
+  guard("glass",0,240,0.04,80)
+  // The escapement beats twice a second. These are synthesized impacts.
+  for j in 0..8 {
+    knock(0.18+j*0.5,0,0.072,0,830+92*(j%2),0.048,0.17)
+  }
+}

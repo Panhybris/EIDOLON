@@ -1,0 +1,735 @@
+#version 460
+#include "common.glsl"
+// EID1 carries rigid transforms, time-sampled water and layered materials.
+// Isolate this kernel from the much larger character and volume pipeline.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform accelerationStructureEXT scene;
+layout(push_constant) uniform P { int s0,sn,y0,total; };
+uint pixel, sampleID;
+const vec3 Y=vec3(.2126,.7152,.0722);
+float peak(vec3 v){return max(v.x,max(v.y,v.z));}
+float fifth(float x){return x*x*x*x*x;}
+vec3 fresnel(vec3 f,float wh){return mix(f,vec3(1),fifth(1.-sat(wh)));}
+// Scramble each dimension separately. A stationary surface sees a stable
+// sample set even when frames are rendered in a different order.
+// Permute within the smallest power-of-two domain, skipping values
+// outside the requested count. Each operation is bijective in that
+// domain. Unlike cyclic offsets, this decorrelates successive bounces
+// and sampled lights even for 24, 48 or 96 samples.
+uint shuffleSample(uint h){
+  if(total<=1)return 0u;
+  uint mask=(1u<<uint(findMSB(total-1)+1))-1u;
+  uint i=sampleID;
+  do {
+    i=(i^(h>>16))&mask;
+    i=(i*(h|1u))&mask;
+    i^=i>>3;
+    i=(i*0x6c8e9cf5u+(h>>5))&mask;
+    i^=i>>1;
+    i=(i*((h>>10)|1u))&mask;
+    i^=i>>5;
+  }while(i>=uint(total));
+  return i;
+}
+vec2 sequence(uint dim) {
+  uint h=hash(pixel+dim*0x9e3779b9u);
+  uint i=shuffleSample(h);
+  return vec2((float(i)+float(h&65535u)/65536.)/float(total),
+              float(bitfieldReverse(i)^hash(h))*2.32830643654e-10);
+}
+vec3 unpackN(uint e) {
+  vec2 p=vec2(e&65535u,e>>16)/65535.*2.-1.;
+  vec3 v=vec3(p.x,1.-abs(p.x)-abs(p.y),p.y);
+  if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
+  return normalize(v);
+}
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet; bool water; };
+// Unpolarized air-to-water Fresnel reflectance. Use the same factor for
+// sampling, direct light and bounced paths, including at the horizon.
+vec3 reflectance(Surface s,float cosine){
+  if(!s.water)return fresnel(s.f0,cosine);
+  float c=sat(cosine),ior=1.333;
+  float g=sqrt(sq(ior)-1.+sq(c));
+  float rs=(c-g)/(c+g),rp=(sq(ior)*c-g)/(sq(ior)*c+g);
+  return vec3(.5*(sq(rs)+sq(rp)));
+}
+// Object-space film of water and micro-roughness. Anchoring to local
+// positions prevents the texture from sliding across moving pieces.
+float lattice(vec3 p) {
+  vec3 i=floor(p),u=fract(p);u*=u*(3.-2.*u);
+  uint n=uint(int(i.x))+uint(int(i.y))*113u+uint(int(i.z))*1091u;
+  vec4 a=vec4(r01(n),r01(n+113u),r01(n+1091u),r01(n+1204u));
+  vec4 b=vec4(r01(n+1u),r01(n+114u),r01(n+1092u),r01(n+1205u));
+  vec4 z=mix(a,b,u.x);
+  return mix(mix(z.x,z.y,u.y),mix(z.z,z.w,u.y),u.z);
+}
+void patina(vec3 pos,mat3 m,vec3 d,float surfaceType,inout Surface s){
+  float footprint=s.t*F.lens/float(F.W);
+  float coverage=1.-smoothstep(.002,.011,footprint);
+  float amount=F.wet*coverage;
+  if(amount<=.001)return;
+  float stains=lattice(pos*23.)*.53+lattice(pos*88.)*.27+lattice(pos*297.)*.2;
+  float grooves=lattice(pos*vec3(48.,570.,83.));
+  float brushed=smoothstep(.71,.91,grooves)*smoothstep(.42,.64,stains);
+  float worn=smoothstep(.56,.78,stains)*.46+brushed*.89;
+  vec3 p=pos*138.;
+  vec3 grain=vec3(lattice(p),lattice(p+vec3(37,13,9)),lattice(p+vec3(1,80,5)))-.5;
+  float wet=s.coat>0.?smoothstep(.74,.97,lattice(pos*179.)):0.;
+  float strength=amount*(.039+.091*worn+.81*wet);
+  // Fine detail has a finite footprint. Fade the weave before individual
+  // threads stop resolving, leaving only the broader variation in the dye.
+  if(surfaceType==1.){
+    s.fabric=amount;
+    vec2 yarn=vec2(pos.x+.37*pos.z,pos.y-.27*pos.z)*vec2(1310.,1610.);
+    float pattern=sin(yarn.x+sin(yarn.y*.45))*cos(yarn.y);
+    float weave=pattern*(1.-smoothstep(.00045,.0029,footprint));
+    strength+=amount*(.118+.045*weave);
+    s.diffuse*=1.+amount*(.148*weave+.75*(stains-.5));
+    s.f0*=.56;
+  }else if(surfaceType==2.){
+    s.skin=amount;
+    s.diffuse*=1.+vec3(.11,.06,-.064)*(stains-.5);
+    strength*=.69;
+    s.f0=vec3(.028);
+  }else if(surfaceType==3.){
+    float scratch=smoothstep(.57,.87,lattice(pos*vec3(1270.,13.,1160.)));
+    s.alpha*=1.+scratch*1.72;
+    strength*=.44;
+    grain.y*=.036;
+  }else if(surfaceType==4.){
+    float pebble=lattice(pos*224.)+lattice(pos*479.)*.27;
+    strength+=amount*(.049+.087*smoothstep(.48,.75,pebble));
+    s.diffuse*=1.+.42*(pebble-.62);
+  }
+  vec3 normal=normalize(s.n+strength*normalize(m*grain+vec3(.000001)));
+  if(dot(normal,d)<-.002&&dot(normal,s.g)>.5)s.n=normal;
+  s.alpha=clamp(s.alpha*(1.+amount*((stains-.52)*2.34+.84*brushed-.81*wet)),.0025,1.);
+  s.diffuse*=1.+amount*(.52*(stains-.55)-.35*worn);
+  s.f0=mix(s.f0,vec3(.24),amount*brushed*.54);
+}
+// Return the scalar height and its three derivatives from the same
+// eight corners. Fade unresolved detail before it can sparkle in motion.
+vec4 relief(vec3 pos,vec3 freq,float footprint){
+  float keep=1.-smoothstep(.26,.94,footprint*max(freq.x,max(freq.y,freq.z)));
+  if(keep<.0001)return vec4(0);
+  vec3 p=pos*freq,cell=floor(p),t=p-cell;
+  vec3 u=t*t*(3.-2.*t),du=6.*t*(1.-t);
+  uint h=uint(int(cell.x))*1597u+uint(int(cell.y))*3583u+uint(int(cell.z))*7699u;
+  vec4 a=vec4(r01(h),r01(h+3583u),r01(h+7699u),r01(h+11282u));
+  h+=1597u;
+  vec4 b=vec4(r01(h),r01(h+3583u),r01(h+7699u),r01(h+11282u));
+  vec4 x=mix(a,b,u.x);
+  vec2 y=mix(x.xz,x.yw,u.y),dx=mix((b-a).xz,(b-a).yw,u.y);
+  vec3 grad=vec3(mix(dx.x,dx.y,u.z),mix(x.y-x.x,x.w-x.z,u.z),y.y-y.x);
+  return keep*vec4(grad*du*freq,mix(y.x,y.y,u.z)-.5);
+}
+// Log reflectance and roughness residuals, synthesised from a learned
+// power spectrum. Mips run from 512 squared to a single texel. The indices
+// come from the reader's fixed, validated buffer length.
+vec4 microLevel(IBuf map,vec2 uv,int level,out vec2 slope){
+  int n=512>>level,start=(4*(512*512-n*n))/3;
+  vec2 p=fract(uv)*float(n)-.5,t=fract(p);
+  ivec2 v=ivec2(floor(p)),a=v&(n-1),b=(v+ivec2(1))&(n-1);
+  vec4 c00=unpackUnorm4x8(map.i[start+a.x+a.y*n]);
+  vec4 c01=unpackUnorm4x8(map.i[start+a.x+b.y*n]);
+  vec4 c10=unpackUnorm4x8(map.i[start+b.x+a.y*n]);
+  vec4 c11=unpackUnorm4x8(map.i[start+b.x+b.y*n]);
+  vec4 x=mix(c00,c10,t.x),y=mix(c01,c11,t.x);
+  slope=vec2(mix(c10.g-c00.g,c11.g-c01.g,t.y),y.g-x.g);
+  return (mix(x,y,t.y)*255.-128.)/64.;
+}
+void microSurface(Inst obj,uint id,vec3 pos,mat3 m,vec3 d,float distanceSoFar,inout Surface s){
+  vec3 localN=abs(s.g*m);
+  vec3 u=localN.x>max(localN.y,localN.z)?vec3(0,1,0):vec3(1,0,0);
+  vec3 v=localN.z>max(localN.x,localN.y)?vec3(0,1,0):vec3(0,0,1);
+  bool paper=obj.finish.w==7.,wood=obj.finish.w==11.;
+  float span=obj.tint;
+  vec2 uv=vec2(dot(pos,u),dot(pos,v))/span;
+  // Faces folded from one sheet share a phase. Boards use different cuts.
+  if(!paper)uv+=vec2(r01(id+1931u),r01(id+397u));
+  if(wood)uv.y+=.013*sin(7.*uv.x+2.7*uv.y)+.034*sin(3.1*uv.x+1.5*uv.y);
+  float footprint=(s.t+distanceSoFar)*F.lens/(float(F.W)*max(.0001,length(m[0]))*span);
+  float lod=clamp(log2(max(.01,440.*footprint)*inversesqrt(max(.12,-dot(s.n,d)))),0.,9.);
+  int level=int(lod);
+  vec2 da,db;
+  IBuf map=IBuf(obj.att);
+  vec4 a=microLevel(map,uv,level,da),b=microLevel(map,uv,min(9,level+1),db);
+  vec4 signal=mix(a,b,fract(lod));
+  vec2 grad=mix(da,db,fract(lod))*exp2(-.65*lod);
+  float strength=paper?.33:wood?.90:.81;
+  s.diffuse=clamp(s.diffuse*exp2(signal.rgb*strength),0.,1.);
+  float roughScale=exp2(clamp(signal.w,-.85,.85)*2.);
+  s.alpha=clamp(s.alpha*roughScale,.003,1.);
+  s.coatR=clamp(s.coatR*roughScale,.003,.55);
+  vec3 slope=normalize(m*u)*grad.x+normalize(m*v)*grad.y;
+  vec3 normal=normalize(s.n-(paper?.75:.56)*(slope-s.n*dot(slope,s.n)));
+  if(dot(normal,d)<-.003&&dot(normal,s.g)>.5)s.n=normal;
+  if((obj.seed&0x40000000u)!=0u){
+    // Wick moisture up from the waterline in the sheet's rest frame.
+    float edge=.012+.014*(lattice(pos*33.)-.5)+.009*signal.g;
+    float damp=1.-smoothstep(edge-.028,edge+.017,pos.y);
+    s.diffuse*=mix(vec3(1.),vec3(.48,.53,.56),damp);
+    s.sheet*=1.+.55*damp;
+    s.alpha*=mix(1.,.64,damp);
+    s.f0=mix(s.f0,vec3(.021),damp);
+  }
+}
+// Deep-water limit of gravity-capillary dispersion, with SI wave numbers.
+// Add slopes only where a wavelength is resolvable. Fold the remainder
+// into the microfacet variance instead of aliasing the moving glitter.
+vec2 smallWave(vec2 p,vec2 k,float steepness,float phase,float width,inout float variance){
+  float f=length(k);
+  float omega=sqrt(f*(9.81+.0000728*f*f));
+  float gain=1.-smoothstep(.85,3.10,width*f);
+  variance+=.5*sq(steepness)*(1.-sq(gain));
+  return k*(steepness*gain*cos(dot(p,k)+phase-omega*F.time)/f);
+}
+// Follow the local intersection of a floating sheet and the deformed water.
+// The spare packet mask selects only wet sheets. Project the overhang onto
+// the water tangent plane and use a linearized capillary meniscus (metres).
+vec3 contactSlope(vec3 p,vec3 up,float width){
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,0x10,p,.00004,up,.084);
+  while(rayQueryProceedEXT(q)){}
+  if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return vec3(0);
+  Inst obj=inst[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)];
+  int j=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)*3;
+  VBuf verts=VBuf(obj.vtx);IBuf ix=IBuf(obj.idx);
+  vec3 a=verts.v[ix.i[j]].p,b=verts.v[ix.i[j+1]].p,c=verts.v[ix.i[j+2]].p;
+  mat3 m=mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true));
+  vec3 n=normalize(cross(m*(b-a),m*(c-a)));
+  float h=dot(n,up);
+  vec3 toward=(n-h*up)*sign(h);
+  float planar=max(length(toward),.0001);
+  float t=rayQueryGetIntersectionTEXT(q,true);
+  float distance=t*abs(h)/planar;
+  float fade=(1.-smoothstep(.050,.084,t))*smoothstep(.025,.18,abs(h));
+  float span=sqrt(.002725*.002725+.25*sq(width));
+  return toward*(fade*.32*(.002725/span)*exp(-distance/span)/planar);
+}
+void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float previousDistance,inout Surface s){
+  if(material==7)s.sheet=.113;
+  if(material==9){
+    // Air to water. A dark opaque scattering approximation below the interface.
+    s.f0=vec3(sq((1.333-1.)/(1.333+1.)));
+    s.coat=0.;
+  }
+  // A diffuse bounce has no resolved image. Smooth paths retain surface
+  // detail, with a growing footprint for the length already travelled.
+  if(previousDistance<0.)return;
+  float scale=max(length(m[0]),.0001);
+  float footprint=(s.t+previousDistance)*F.lens/(float(F.W)*scale);
+  float width=footprint*inversesqrt(max(.075,-dot(s.n,d)));
+  vec3 gradient;
+  float variance=0.;
+  if(material==7){
+    // Slivers of pulp embedded in a coarser sheet. Rotate the cross fibres
+    // and their gradients together, so raking light reveals the same fibres.
+    vec4 cloud=relief(pos,vec3(34.,39.,31.),width);
+    vec4 pulp=relief(pos,vec3(141.,231.,194.),width);
+    mat3 crossCut=mat3(.8,0.,-.6, 0.,1.,0., .6,0.,.8);
+    vec4 fibre=relief(pos,vec3(117.,695.,760.),width);
+    vec4 crossFibre=relief(crossCut*pos,vec3(152.,799.,667.),width);
+    vec3 thread=fibre.xyz+crossFibre.xyz*crossCut;
+    gradient=cloud.xyz*.00043+pulp.xyz*.00035+thread*.000115;
+    float density=.046*cloud.w+.108*pulp.w+.14*(fibre.w+crossFibre.w);
+    s.sheet*=1.-.7*density;
+    float fleck=smoothstep(.22,.47,fibre.w+.31*pulp.w);
+    s.diffuse*=exp(vec3(.69,.86,1.08)*density-vec3(.09,.13,.17)*fleck);
+    s.f0=vec3(.032);
+    s.alpha*=1.+.27*pulp.w+.34*fleck;
+    variance=.008*smoothstep(.00028,.0013,width);
+  }else if(material==8){
+    vec4 stone=relief(pos,vec3(12.,31.,16.),width);
+    vec4 grain=relief(pos,vec3(154.),width);
+    gradient=.016*stone.xyz+.00125*grain.xyz;
+    float damp=1.-smoothstep(.02,.31,s.p.y+.08*stone.w);
+    s.diffuse*=max(.15,1.+.92*stone.w+.36*grain.w)*mix(1.,.51,damp);
+    s.coat*=damp;s.alpha*=mix(1.48,.61,damp);
+    variance=.006*smoothstep(.002,.009,width);
+  }else if(material==9){
+    bool moving=(inst[instanceId].seed&0x20000000u)!=0u;
+    float t=moving?F.time:0.;
+    vec4 ripples=relief(pos-vec3(.17,0.,.04)*t,vec3(15.,10.,59.),width);
+    vec4 capillary=relief(pos-vec3(.09,0.,.052)*t,vec3(106.,19.,143.),width);
+    gradient=.00076*ripples.xyz+.00013*capillary.xyz;
+    variance=.00039*smoothstep(.0018,.012,width);
+    if(moving){
+      // Short wave trains are refracted by a slower, advected wind field.
+      // Let the longer undulations carry the packet of shorter waves.
+      // Break up parallel trains with a smooth, translating gust envelope.
+      vec2 flow=pos.xz-vec2(.34,.06)*t;
+      vec4 gust=relief(vec3(flow,1.),vec3(3.2,5.7,1.),width);
+      vec2 p=pos.xz+.008*vec2(ripples.w,capillary.w)+vec2(.019,.011)*gust.w;
+      float wind=1.65+1.34*gust.w;
+      vec2 wave=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
+      wave+=smallWave(p,vec2(95.,24.),.018,3.83,width,variance);
+      wave+=smallWave(p,vec2(43.,127.),.016,.87,width,variance);
+      wave+=smallWave(p,vec2(131.,-151.),.015,2.38,width,variance);
+      wave+=smallWave(p,vec2(332.,172.),.011,4.76,width,variance);
+      wave+=smallWave(p,vec2(-102.,528.),.008,1.95,width,variance);
+      wave+=smallWave(p,vec2(36.,-96.),.028,3.55,width,variance);
+      wave+=smallWave(p,vec2(-9.,-209.),.016,1.78,width,variance);
+      wave+=smallWave(p,vec2(122.,-376.),.011,.51,width,variance);
+      wave+=smallWave(p,vec2(210.,73.),.017,4.43,width,variance);
+      wave+=smallWave(p,vec2(-52.,320.),.013,5.87,width,variance);
+      wave+=smallWave(p,vec2(416.,-401.),.008,2.52,width,variance);
+      wave+=smallWave(p,vec2(114.,682.),.006,5.23,width,variance);
+      // Narrow crosswind capillaries. Their wavelengths are 5 to 9 mm.
+      // Damp each unresolved mode continuously into the variance.
+      wave+=smallWave(p,vec2(-593.,-444.),.009,.28,width,variance);
+      wave+=smallWave(p,vec2(188.,898.),.008,2.1,width,variance);
+      wave+=smallWave(p,vec2(745.,-901.),.006,5.2,width,variance);
+      gradient.xz+=wind*wave;
+      variance*=sq(wind);
+      // A contact ray travels at most 84 mm. The host expands the wet
+      // sheets' world bounds by 85 mm before each shutter sample.
+      if(previousDistance==0.&&width<.014&&all(greaterThanEqual(s.p,F.keyDir))&&all(lessThanEqual(s.p,F.keyCol)))
+        gradient+=(contactSlope(s.p,s.n,width)*m/scale)*(1.-smoothstep(.009,.014,width));
+      s.alpha*=.34+.31*wind;
+      // Scattered return from submerged water, attenuated at glancing angles.
+      float mu=sqrt(max(0.,1.-(1.-sq(dot(s.n,d)))/sq(1.333)));
+      // Preserve the local density variation under sky illumination.
+      // Direct lighting below uses the actual direction to each source.
+      float side=clamp(1.+.35*ripples.w+.19*capillary.w,.42,1.65);
+      vec3 scatter=mix(vec3(.26,.55,.72),vec3(1.03,1.47,1.4),mu);
+      s.diffuse*=scatter*mix(vec3(1.),vec3(side),vec3(.37,.95,.77));
+    }
+  }else if(material==15){
+    // Porous lime render. Dark runnels follow the wall under the pigment.
+    vec4 patchy=relief(pos,vec3(13.,6.,13.),width);
+    vec4 runoff=relief(pos,vec3(76.,5.,76.),width);
+    vec4 sand=relief(pos,vec3(260.),width);
+    gradient=.0028*patchy.xyz+.00042*runoff.xyz+.00032*sand.xyz;
+    float stain=smoothstep(.04,.44,runoff.w+.52*patchy.w);
+    s.diffuse*=exp(.51*patchy.w+.34*sand.w-vec3(.32,.28,.25)*stain);
+    s.alpha=max(.48,s.alpha+.21*patchy.w+.08*sand.w);
+    s.f0=vec3(.027);
+    variance=.004*smoothstep(.001,.007,width);
+  }else if(material==11){
+    // Cut a different section from the log for each board. Keep the cut in
+    // object space so the grain, finish and pores stay attached in motion.
+    float cut=r01(instanceId*1171u+53u),offset=r01(instanceId*61u+919u);
+    vec3 p=pos+vec3(1.7*cut,0.,.048*offset);
+    vec4 warp=relief(p,vec3(7.,11.,13.),width);
+    vec4 streak=relief(p,vec3(18.,48.,93.),width);
+    // Offset the rings around an occasional branch. The bend decays before
+    // the next section and the pore field follows the deflected growth.
+    vec2 knotUV=vec2(fract(p.x/.46)-.5,p.z-.15*(cut-.38))*vec2(6.5,30.);
+    float knot=exp(-dot(knotUV,knotUV))*smoothstep(.07,.37,offset);
+    vec3 grainPos=p+vec3(0.,.007,.019)*warp.w;
+    grainPos.z+=.0031*streak.w+.037*knot*knotUV.y+.003*sin(33.*p.x+19.*p.z);
+    vec2 radial=grainPos.yz+vec2(.064+.052*cut,.058+.084*offset);
+    float r=length(radial);
+    float phase=(850.+cut*415.)*(r+.006*warp.w+.00056*streak.w-.008*knot)
+               +2.7*sin(64.*r+2.*offset)+1.2*sin(12.*p.x+14.*p.z);
+    float gain=1.-smoothstep(.0012,.0038,width);
+    float band=sin(phase)+.28*sin(2.*phase);
+    float late=(smoothstep(.12,1.,band)-.32)*gain;
+    vec4 fibre=relief(grainPos,vec3(42.,231.,355.),width);
+    vec4 vessel=relief(grainPos,vec3(141.,417.,727.),width);
+    float pore=smoothstep(.14,.41,vessel.w+.22*fibre.w)*(.86-.54*late);
+    vec3 radialN=vec3(0,radial/max(r,1e-5));
+    gradient=.00020*fibre.xyz+.000123*vessel.xyz+.0010*warp.xyz+.00029*streak.xyz
+             +.018*cos(phase)*gain*radialN;
+    // The darker bands absorb more short wavelengths. The return from
+    // fibres under the finish changes with both viewing and light direction.
+    float density=.51*warp.w+.39*streak.w+.62*fibre.w-.40*late-.68*pore
+                  -.70*knot*knot+.24*(offset-.5);
+    s.diffuse*=exp(clamp(vec3(.72,1.04,1.31)*density,-1.7,.6));
+    s.fibreAxis=normalize(m*vec3(1.,.026*warp.x+.011*streak.x,
+                         .016*warp.x-.58*knot*knotUV.x*knotUV.y));
+    s.alpha*=1.+.56*pore+.18*late+.12*warp.w;
+    s.coatR=.052*(1.+.75*pore+.56*fibre.w+.35*warp.w);
+    variance=.0007*smoothstep(.00042,.0023,width);
+  }else if(material==12){
+    // An absorbing red film over a tinted base with a glossier wet centre.
+    vec4 pool=relief(pos,vec3(32.),width);
+    vec4 film=relief(pos,vec3(340.),width);
+    float thickness=clamp(.65+.88*pool.w+.23*film.w,.07,1.);
+    float gloss=smoothstep(.28,.64,thickness);
+    s.diffuse*=exp(-vec3(1.13,3.8,3.35)*thickness);
+    gradient=mix(.0002,.000036,gloss)*film.xyz+.00046*pool.xyz;
+    s.coat=gloss*.48;s.coatF0=.024;
+    s.alpha=mix(.24,.022,gloss);
+    s.f0=vec3(.024);
+  }else{
+    // Pooling mineral glaze over a wheel-thrown body. Slight variation
+    // in absorption and roughness carries into the reflected light.
+    vec4 wash=relief(pos,vec3(32.,14.,32.),width);
+    vec4 clay=relief(pos,vec3(81.,255.,81.),width);
+    vec4 mineral=relief(pos,vec3(413.),width);
+    vec4 pores=relief(pos,vec3(963.),width);
+    float oxide=smoothstep(.25,.49,mineral.w+.35*pores.w+.17*wash.w);
+    float wheel=1250.*pos.y+2.7*wash.w;
+    float lines=(1.-smoothstep(.001,.0035,width));
+    gradient=.00026*wash.xyz+.00016*clay.xyz+.000052*mineral.xyz+.000038*pores.xyz;
+    gradient.y+=.012*lines*cos(wheel);
+    s.diffuse*=exp(vec3(.53,.37,.31)*wash.w+.29*clay.w+.19*mineral.w
+                   +.037*sin(wheel)*lines-vec3(.48,.79,.92)*oxide);
+    s.coatR=.031*(1.+.69*clay.w+.51*mineral.w+1.04*oxide+.31*wash.w);
+    s.alpha*=1.+.4*wash.w+.61*oxide;
+    variance=.00022*smoothstep(.00022,.001,width);
+  }
+  // Only the tangential component of the surface gradient modifies the normal.
+  vec3 slope=m*gradient/scale;
+  slope-=s.n*dot(slope,s.n);
+  vec3 n=normalize(s.n-slope);
+  if(dot(n,d)<-.002&&dot(n,s.g)>.5)s.n=n;
+  s.alpha=clamp(sqrt(sq(s.alpha)+variance),.0025,1.);
+  s.diffuse=clamp(s.diffuse,vec3(0),vec3(1));
+}
+bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,255,o,.00017,d,300.);
+  while(rayQueryProceedEXT(q)){}
+  if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
+  int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
+  int j=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)*3;
+  Inst obj=inst[i];
+  VBuf verts=VBuf(obj.vtx); IBuf ix=IBuf(obj.idx);
+  Vtx a=verts.v[ix.i[j]],b=verts.v[ix.i[j+1]],c=verts.v[ix.i[j+2]];
+  vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
+  mat3 m=mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true));
+  s.t=rayQueryGetIntersectionTEXT(q,true);
+  s.p=o+d*s.t;
+  // Normals use the inverse transpose when a limb or piece of cloth stretches.
+  mat3 normalMatrix=mat3(cross(m[1],m[2]),cross(m[2],m[0]),cross(m[0],m[1]));
+  s.g=normalize(normalMatrix*cross(b.p-a.p,c.p-a.p));
+  if(dot(s.g,d)>0.)s.g=-s.g;
+  s.n=a.n==0u?s.g:normalize(normalMatrix*(unpackN(a.n)*(1.-uv.x-uv.y)+unpackN(b.n)*uv.x+unpackN(c.n)*uv.y));
+  if(dot(s.n,s.g)<0.)s.n=-s.n;
+  if(dot(s.n,d)>-.001)s.n=s.g;
+  s.alpha=max(.0025,sq(obj.surface.a));
+  s.diffuse=obj.surface.rgb*(1.-obj.finish.x);
+  s.f0=mix(vec3(.04),obj.surface.rgb,obj.finish.x);
+  s.coat=obj.finish.y;
+  s.coatR=.01;s.coatF0=.04;
+  if(obj.finish.w>=5.&&obj.finish.w<=6.){
+    float ior=float(obj.seed)*.00001;
+    s.coatR=max(.0025,sq(obj.finish.w-5.));
+    s.coatF0=sq((ior-1.)/(ior+1.));
+    s.f0=mix(vec3(sq((obj.tint-1.)/(obj.tint+1.))),obj.surface.rgb,obj.finish.x);
+  }
+  s.sheet=0.;s.fabric=0.;s.skin=0.;s.fibreAxis=vec3(0);
+  s.emission=obj.surface.rgb*obj.finish.z;
+  s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
+  if(obj.finish.w==13.){
+    s.eta=obj.tint;
+    s.absorption=-log(clamp(obj.surface.rgb,vec3(.00001),vec3(1)))/max(.001,float(obj.seed)*.00001);
+    s.diffuse=vec3(0);s.coat=0.;
+    s.f0=vec3(sq((s.eta-1.)/(s.eta+1.)));
+  }else if(obj.finish.w==14.){
+    // Two interfaces, RGB wavelength samples and a dielectric substrate.
+    float film=obj.tint,cosIn=clamp(-dot(s.n,d),0.,1.);
+    float cosFilm=sqrt(max(0.,1.-(1.-cosIn*cosIn)/(film*film)));
+    float r0=(1.-film)/(1.+film),r1=(film-1.52)/(film+1.52);
+    vec3 phase=(2.*TAU*film*cosFilm*float(obj.seed)*.00001)/vec3(610.,550.,460.);
+    vec3 crossTerm=2.*r0*r1*cos(phase);
+    s.f0=clamp((r0*r0+r1*r1+crossTerm)/(1.+sq(r0*r1)+crossTerm),0.,1.);
+  }else if(obj.finish.w>=7.&&obj.finish.z==0.)
+    detailMaterial(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,int(obj.finish.w),uint(i),footprintDistance,s);
+  else if(bounce==0&&F.wet>0.&&obj.finish.z==0.)
+    patina(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,obj.finish.w,s);
+  if((obj.seed&0x80000000u)!=0u&&footprintDistance>=0.&&obj.finish.z==0.)
+    microSurface(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
+  return true;
+}
+bool clearRay(vec3 p,vec3 l,float distance){
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255,p,.00019,l,max(.0002,distance-.0005));
+  while(rayQueryProceedEXT(q)){}
+  return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT;
+}
+float distribution(float a2,float nh,float nv,float nl){
+  float ggx=a2/(PI*sq(max(.000001,1.+(a2-1.)*nh*nh)));
+  float mask=nl*sqrt(mix(nv*nv,1.,a2))+nv*sqrt(mix(nl*nl,1.,a2));
+  return ggx*.5/max(mask,.0001);
+}
+// One sample from the emitter and one from each narrow reflection lobe.
+// Power weights combine the estimates without counting a highlight twice.
+vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u);
+float reflectionDensity(float alpha,float nh,float nv){
+  float a2=alpha*alpha;
+  float D=a2/(PI*sq(max(.000001,1.+(a2-1.)*nh*nh)));
+  return .5*D/max(.000001,nv+sqrt(a2+(1.-a2)*nv*nv));
+}
+float weight(float a,float b){return a*a/max(1e-22,a*a+b*b);}
+// A diffusing panel has less output at its seams. Use the same radiance
+// in the area and reflection estimators and normalize the integrated flux.
+float softEdge(vec2 p){
+  vec2 edge=smoothstep(vec2(0.),vec2(.073),.5-abs(p));
+  return edge.x*edge.y/(.927*.927);
+}
+vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,vec2 u){
+  float a=coat?s.coatR:s.alpha;
+  vec3 h=glossy(s.n,v,a,u);
+  vec3 ray=reflect(-v,h);
+  float nl=dot(ray,s.n);
+  if(nl<=0.||dot(ray,s.g)<=0.)return vec3(0);
+  Lamp panel=lamps[index],axis=lamps[index+24];
+  vec3 normal=cross(axis.p,axis.c);
+  float area=length(normal);
+  normal/=area;
+  float facing=dot(ray,normal);
+  if(abs(facing)<.00001)return vec3(0);
+  float distance=dot(panel.p-origin,normal)/facing;
+  if(distance<=.0002)return vec3(0);
+  vec3 xy=origin+ray*distance-panel.p;
+  if(abs(dot(xy,axis.p))>.5*dot(axis.p,axis.p)||abs(dot(xy,axis.c))>.5*dot(axis.c,axis.c))return vec3(0);
+  if(!clearRay(origin,ray,distance))return vec3(0);
+  float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
+  float pdf=reflectionDensity(a,nh,nv),other=sq(distance)/(area*abs(facing));
+  float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
+  vec3 Fh=coat?vec3(fc):(1.-fc)*reflectance(s,vh);
+  float spec=distribution(a*a,nh,nv,nl);
+  vec2 st=vec2(dot(xy,axis.p)/dot(axis.p,axis.p),dot(xy,axis.c)/dot(axis.c,axis.c));
+  return panel.c*Fh*(softEdge(st)*weight(pdf,other)*spec*nl/(area*max(1e-9,pdf)));
+}
+vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
+  Lamp light=lamps[index];
+  vec3 delta=light.p-s.p;
+  bool panel=light.spare>0.;
+  float projection=1.;
+  if(panel){
+    Lamp edges=lamps[index+24];
+    delta+=edges.p*(xi.x-.5)+edges.c*(xi.y-.5);
+    projection=abs(dot(normalize(cross(edges.p,edges.c)),normalize(delta)));
+  }
+  float d2=max(dot(delta,delta),.00001);
+  vec3 l=delta*inversesqrt(d2);
+  vec3 glint=vec3(0);
+  float baseScale=1.,coatScale=1.;
+  float nl=dot(s.n,l);
+  if(panel){
+    float pLight=d2/max(1e-10,PI*sq(light.r)*projection);
+    float nh=sat(dot(s.n,normalize(l+v)));
+    if(s.alpha<.37){
+      glint+=reflectedPanel(s,v,origin,nv,index,false,sequence(256u+uint(index)));
+      baseScale=weight(pLight,reflectionDensity(s.alpha,nh,nv));
+    }
+    if(s.coat>0.){
+      glint+=reflectedPanel(s,v,origin,nv,index,true,sequence(288u+uint(index)));
+      coatScale=weight(pLight,reflectionDensity(s.coatR,nh,nv));
+    }
+  }
+  // Divide the diffuse budget between both sides of a single thin sheet.
+  // Trace visibility from its light-facing side. Folded layers shadow it.
+  if(nl<=0.){
+    if(s.sheet==0.||dot(l,s.g)>=0.)return glint;
+    float a=xi.y*TAU;
+    vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
+    vec3 back=s.p-s.g*.00032;
+    vec3 ray=(panel?s.p+delta:dest)-back;
+    if(!clearRay(back,normalize(ray),length(ray)))return glint;
+    float power=projection*(panel?softEdge(xi-.5):1.)/(d2+(panel?0.:.5*sq(light.r)));
+    return glint+s.diffuse*(1.-s.f0)*light.c*(-nl*s.sheet*power/PI);
+  }
+  // Integrate the specular lobe over the apparent source size instead of
+  // drawing a sharp specular spike from a different point on every sample.
+  float solidAngle=panel?0.:.25*sq(light.r)/d2;
+  vec3 h=normalize(l+v);
+  float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
+  vec3 Fh=reflectance(s,vh);
+  vec3 value=(1.-Fh)*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  if(s.water){
+    // Scattered light beneath the facets. Compare the incident angle
+    // on the ripple and the underlying triangle, leaving specular energy alone.
+    float facing=clamp(2.6*(nl-dot(s.g,l)),-.5,.57);
+    value+=(1.-Fh)*s.diffuse*vec3(.37,.95,.77)*(facing/PI);
+  }
+  if(dot(s.fibreAxis,s.fibreAxis)>.5){
+    // A broad cone about the fibre axis. Redistribute part of the coloured
+    // diffuse return instead of tinting the white specular reflection.
+    float mismatch=dot(l+v,s.fibreAxis);
+    float cone=exp(-7.3*mismatch*mismatch);
+    float across=1.-sq(dot(v,s.fibreAxis));
+    value+=(1.-Fh)*s.diffuse*(.43*across*(cone-.36)/PI);
+  }
+  if(s.fabric>0.){
+    // Grazing surfaces show the soft return from the nap of a wool coat.
+    float nap=pow(1.-nh*nh,1.53)*(.23+.77*fifth(1.-nv));
+    value+=s.fabric*(vec3(.075)+.19*sqrt(s.diffuse))*nap;
+  }
+  if(s.skin>0.){
+    // Short-range diffuse wrap, with a warmer falloff at the terminator.
+    float wrap=(1.-nl)/(.32+nl);
+    value+=s.skin*s.diffuse*wrap*vec3(.062,.025,.013);
+  }
+  if(s.coat>0.){
+    float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
+    value=mix(value,coatScale*vec3(distribution(min(1.,sq(s.coatR)+solidAngle),nh,nv,nl)),fc);
+  }
+  float a=xi.y*TAU;
+  vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
+  vec3 ray=panel?s.p+delta-origin:dest-origin;
+  if(!clearRay(origin,normalize(ray),length(ray)))return glint;
+  float emission=panel?softEdge(xi-.5):1.;
+  return glint+nl*value*light.c*projection*emission/(d2+(panel?0.:.5*sq(light.r)));
+}
+// Visible GGX normals, sampled in the local tangent frame.
+vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
+  vec3 t=normalize(cross(abs(n.y)>.96?vec3(1,0,0):vec3(0,1,0),n)),b=cross(n,t);
+  mat3 frame=mat3(t,b,n);
+  vec3 V=normalize((v*frame)*vec3(alpha,alpha,1.));
+  float a=TAU*u.x;
+  float z=mix(1.,-V.z,u.y);
+  vec3 cap=vec3(vec2(cos(a),sin(a))*sqrt(max(0.,1.-z*z)),z);
+  return normalize(frame*((V+cap)*vec3(alpha,alpha,1.)));
+}
+// A latitude-longitude upper hemisphere lights all rays in scene-linear
+// space. Clamp the zenith, wrap longitude, and fade to the base colour
+// below the horizon where a sky-only photograph has no ground.
+vec3 environment(vec3 d){
+  if(F.boxB.z<.5)return F.skyLow;
+  float x=fract(.5+F.boxB.x+atan(d.x,-d.z)/TAU)*2048.-.5;
+  float y=clamp(acos(clamp(d.y,0.,1.))*(1024./PI)-.5,0.,511.);
+  int a=int(floor(x))&2047,b=(a+1)&2047,j=int(y)*2048,k=min(j+2048,511*2048);
+  vec3 row0=mix(Uall[j+a].rgb,Uall[j+b].rgb,fract(x));
+  vec3 row1=mix(Uall[k+a].rgb,Uall[k+b].rgb,fract(x));
+  vec3 light=max(vec3(0.),mix(row0,row1,fract(y)))*F.boxB.y;
+  return F.skyLow*mix(vec3(1.),light,smoothstep(-.075,.0,d.y));
+}
+vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
+  geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
+  vec3 L=vec3(0),T=vec3(1);
+  bool specular=true;
+  float medium=1.,travel=0.;
+  vec3 extinction=vec3(0);
+  for(int k=0;k<F.bounces;k++){
+    Surface s;
+    if(!intersect(o,d,k,specular?travel:-1.,s))return L+T*environment(d);
+    travel+=s.t;
+    if(medium>1.)T*=exp(-s.t*extinction);
+    vec3 v=-d;
+    float nv=max(.0001,sat(dot(s.n,v)));
+    vec3 fr=reflectance(s,nv);
+    float coat=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-nv));
+    if(k==0){
+      geo=vec4(s.n,s.t);
+      // Roughness is in [0,1]. Tag water separately to preserve its slope guide.
+      guide=vec4(max(vec3(.06),s.diffuse+fr*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));
+    }
+    if(peak(s.emission)>0.){
+      if(k==0) guide=vec4(1,1,1,-1);
+      vec3 e=T*s.emission;
+      // Suppress isolated high-energy paths through small luminous signs.
+      if(!specular)e*=min(1.,.28/max(peak(e),.0001));
+      return L+e;
+    }
+    uint dim=4u+uint(k)*40u;
+    o=s.p+s.g*.00032;
+    if(k==0){
+      for(int j=0;j<F.nLamps;j++)
+        L+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
+    } else if(F.nLamps>0){
+      int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
+      vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
+      L+=add*min(1.,4./max(.0001,peak(add)));
+    }
+    if(k+1==F.bounces)break;
+    if(s.eta>0.){
+      // Isolated closed dielectric in air. Choose a ray with the exact
+      // unpolarized Fresnel probability, including total internal reflection.
+      float nextMedium=medium>1.?1.:s.eta;
+      float ratio=medium/nextMedium;
+      float ct2=1.-ratio*ratio*max(0.,1.-nv*nv);
+      float ct=sqrt(max(0.,ct2));
+      float rs=(medium*nv-nextMedium*ct)/(medium*nv+nextMedium*ct);
+      float rp=(nextMedium*nv-medium*ct)/(nextMedium*nv+medium*ct);
+      if(ct2<=0.||sequence(dim+28u).x<.5*(rs*rs+rp*rp)){
+        d=reflect(-v,s.n);
+      }else{
+        d=refract(-v,s.n,ratio);
+        o=s.p-s.g*.00032;
+        T*=ratio*ratio;
+        medium=nextMedium;
+        extinction=medium>1.?s.absorption:vec3(0);
+      }
+      specular=true;
+      continue;
+    }
+    float ws=max(.001,peak(fr))*(1.-coat);
+    float wd=peak(s.diffuse*(1.-fr))*(1.-coat);
+    float sum=ws+wd+coat;
+    float u=sequence(dim+28u).x*sum;
+    vec2 r=sequence(dim+29u);
+    if(u<ws+coat){
+      bool top=u<coat;
+      float alpha=top?s.coatR:s.alpha;
+      vec3 h=glossy(s.n,v,alpha,r);
+      d=reflect(-v,h);
+      float nl=dot(d,s.n);
+      if(dot(d,s.g)<=0.||nl<=0.)break;
+      float mask=2.*nl/(nl+sqrt(mix(nl*nl,1.,sq(alpha))));
+      float hv=sat(dot(h,v));
+      if(top) T*=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-hv))*mask*sum/coat;
+      else T*=reflectance(s,hv)*mask*(1.-coat)*sum/ws;
+      specular=alpha<.22;
+    } else {
+      float a=TAU*r.x;
+      d=basis(s.n,vec3(vec2(cos(a),sin(a))*sqrt(r.y),sqrt(1.-r.y)));
+      if(dot(d,s.g)<=0.)break;
+      if(s.sheet>0.&&sequence(dim+30u).x<s.sheet){
+        d=-d;
+        o=s.p-s.g*.00032;
+      }
+      T*=s.diffuse*(1.-fr)*(1.-coat)*sum/wd;
+      specular=false;
+    }
+    if(peak(T)<.002)break;
+  }
+  return L;
+}
+// Homogeneous camera-path extinction with an analytic integral for
+// single scattering from each soft point light. Only enabled on request.
+vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
+  float depth=min(distance,100.);
+  float trans=exp(-F.fog*depth);
+  vec3 scatter=F.fogCol*(1.-trans);
+  for(int j=0;j<F.nLamps;j++){
+    Lamp lamp=lamps[j];
+    vec3 v=lamp.p-eye;
+    float along=dot(ray,v);
+    float h=sqrt(sq(lamp.r)+dot(v-ray*along,v-ray*along)+.0001);
+    float sum=(atan((depth-along)/h)+atan(along/h))/h;
+    float c=along*inversesqrt(dot(v,v)+.0001);
+    float phase=.75/(4.*PI*pow(max(.25,1.25-c),1.5));
+    scatter+=.27*lamp.c*F.fog*phase*sum*exp(-F.fog*clamp(along,0.,depth));
+  }
+  return color*trans+scatter;
+}
+void main(){
+  ivec2 px=ivec2(gl_GlobalInvocationID.xy); px.y+=y0;
+  if(px.x>=F.W||px.y>=F.H)return;
+  int id=px.y*F.W+px.x;
+  pixel=hash(uint(id)+uint(F.seed)*7919u);
+  vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
+  for(int i=0;i<sn;i++){
+    sampleID=uint(i+s0);
+    vec2 jitter=sequence(0u);
+    jitter=.5+sign(jitter-.5)*(1.-sqrt(max(vec2(0),1.-2.*abs(jitter-.5))))*.89;
+    vec2 uv=(vec2(px)+jitter-.5*vec2(F.W,F.H))*F.lens/float(F.W);
+    vec3 d=F.fwd+uv.x*F.right-uv.y*F.up,o=F.cam;
+    if(F.aperture>0.){
+      // Rotate a stratified sunflower disc independently of the pixel filter.
+      // Decoupling these dimensions removes bands on defocused highlights.
+      uint h=hash(pixel^0x2cabac87u);
+      uint stratum=shuffleSample(h);
+      vec2 u=vec2(fract(float(stratum)*.61803398875+r01(h)),
+                  (float(stratum)+.5)/float(total));
+      vec3 target=o+d*F.focus;
+      o+=(cos(TAU*u.x)*F.right+sin(TAU*u.x)*F.up)*(F.aperture*sqrt(u.y));
+      d=target-o;
+    }
+    vec4 g,al;
+    vec3 c=path(o,normalize(d),g,al);
+    if(F.fog>0.)c=air(c,o,normalize(d),g.w);
+    if(any(isnan(c))||any(isinf(c)))c=vec3(0);
+    c*=min(1.,20./max(.0001,peak(c)));
+    sum+=vec4(c,sq(dot(Y,c)));geo+=g;guide+=al;
+  }
+  if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
+  else {acc[id]+=sum;aux[id]+=geo;aux2[id]+=guide;}
+}
+

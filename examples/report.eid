@@ -1,0 +1,45 @@
+// Summarize a CSV file with a name and a measured duration in milliseconds.
+fn report(data: text, title: text) -> text needs {} {
+  let rows = csv_rows(data)
+  let count_ok = 0
+  let total = 0.0
+  let rejected = 0
+  let fastest = 0.0
+  let winner = ""
+  for i in 1..json_count(rows) {
+    let row = json_at(rows, i)
+    if json_count(row) == 1 { if trim(json_string(json_at(row, 0))) == "" { continue } }
+    if json_count(row) != 2 { rejected += 1 continue }
+    let name = trim(json_string(json_at(row, 0)))
+    let raw = trim(json_string(json_at(row, 1)))
+    if name == "" or not is_number(raw) { rejected += 1 continue }
+    let value = parse_number(raw)
+    if value < 0 { rejected += 1 continue }
+    if count_ok == 0 or value < fastest { fastest = value winner = name }
+    total += value
+    count_ok += 1
+  }
+  let result = json_object()
+  result = json_put(result, "title", json_quote(title))
+  result = json_put(result, "measurements", number_text(count_ok))
+  result = json_put(result, "rejected", number_text(rejected))
+  if count_ok > 0 {
+    result = json_put(result, "fastest", json_quote(winner))
+    result = json_put(result, "mean_ms", number_text(total / count_ok))
+  }
+  return json_format(result)
+}
+
+on start {
+  let data = if has_file("samples") then read_text("samples") else read_stdin()
+  let title = if arg_count() > 0 then argument(0) else "Timing report"
+  let summary = report(data, title)
+  log summary
+  write_text("report", summary)
+}
+
+test "empty input" {
+  let empty = report("", "Test")
+  assert json_number(json_get(empty, "measurements")) == 0
+  assert not json_has(empty, "mean_ms")
+}

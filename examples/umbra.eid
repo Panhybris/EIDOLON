@@ -1,0 +1,49 @@
+// An eclipse study made from geometry. No media or image files are needed.
+fn orbit(radius: num, start: num, speed: num, size: int, ink: text) needs { film } {
+  let x = 672 - size / 2
+  let y = 265 - size / 2
+  film_disc(ink, 0, 5, int(x + radius * cos(start)), int(y + radius * sin(start)), size, 0)
+  for sample in 1..31 {
+    let t = sample / 6.0
+    let angle = start + speed * t
+    film_key(t, int(x + radius * cos(angle)), int(y + radius * sin(angle)))
+  }
+}
+
+on start {
+  film_begin(960, 540, 30, 5)
+  let sky = "101824"
+  let ivory = "f8edd8"
+  let sun = film_text("sun", "ff8156")
+  let rate = film_num("rate", 1)
+  film_card(sky, 0, 5, 0, 0, 960, 540)
+
+  // The paths and the orbiting markers share the same centre.
+  for i in 0..5 {
+    let r = 150 + 19 * i
+    film_disc("567183", 0, 5, 672-r, 265-r, 2*r, 1)
+    film_opacity(0.55)
+  }
+  film_disc(sun, 0, 5, 543, 136, 258, 0)
+  film_disc("ffc17e", 0, 5, 543, 136, 258, 3)
+  film_disc(sky, 0, 5, 331, 84, 242, 0)
+  film_move(771, 188)
+  film_disc("2a3644", 0, 5, 331, 84, 242, 1)
+  film_move(771, 188)
+  orbit(150, 0.9, rate * 0.98, 12, ivory)
+  orbit(188, 2.45, rate * 0.6, 20, "84d9d4")
+  orbit(226, 4.65, rate * 0.44, 8, sun)
+
+  film_card(sun, 0, 5, 54, 53, 26, 3)
+  film_title("E I D O L O N     /     0 1", 0, 5, 94, 49, 14, ivory)
+  film_title(film_text("title","UMBRA"), 0, 5, 48, 230, 78, ivory)
+  film_move(48, 207)
+  film_title("A   S T U D Y   I N   O R B I T S", 0, 5, 55, 318, 14, "84d9d4")
+  film_fade(0.65, 0.35)
+  film_card("3a4b59", 0, 5, 54, 472, 246, 1)
+  film_disc(sun, 0, 5, 50, 468, 9, 0)
+  film_move(296, 468)
+  film_title("01", 0, 1.65, 319, 464, 16, ivory)
+  film_title("02", 1.65, 1.7, 319, 464, 16, ivory)
+  film_title("03", 3.35, 1.65, 319, 464, 16, ivory)
+}

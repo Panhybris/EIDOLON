@@ -1,0 +1,27 @@
+// Fit distance = offset + speed * seconds to four measurements.
+// One row per sample. The first column represents the constant term.
+fn fit() -> text needs {} {
+  return math_solve("[[1,0],[1,1],[1,2],[1,3]]","[2,5,8,11]")
+}
+
+on start {
+  log fit()
+  log math_stats("[2,5,8,11]")
+  log math_fft("[1,0,-1,0]")
+  log math_fresnel(1,1,1.5)
+  log math_delay(3.43,343)
+}
+
+test "two coefficients" {
+  let answer = fit()
+  assert abs(json_number(json_at(answer,0))-2) < 0.00001
+  assert abs(json_number(json_at(answer,1))-3) < 0.00001
+}
+
+test "optics and wave motion" {
+  assert abs(math_fresnel(1,1,1.5)-0.04) < 0.00001
+  assert math_fresnel(0.1,1.5,1) == 1
+  assert math_wave(2.8,8,9.81) > 4
+  assert math_vibration(0,440,0.12) == 0
+  assert abs(math_delay(3.43,343)-0.01) < 0.00001
+}

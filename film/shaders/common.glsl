@@ -1,0 +1,27 @@
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_GOOGLE_include_directive : enable
+struct Frame { vec3 cam; float time; vec3 right; float lens; vec3 up; float focus; vec3 fwd; float aperture; int W,H,spp,seed; vec3 keyDir; float keySoft; vec3 keyCol; float fog; vec3 skyLow; float fogHeight; vec3 skyHigh; int nLamps; float exposure,bloom,grain,vignette; int frame,people,set_,bounces; vec3 fogCol; float wet; vec3 boxA; float stainOn; vec3 boxB; float rain; float bend; float clay; };
+struct Inst { uvec2 vtx, idx, att; float tint; uint seed; int kind, who; vec4 surface, finish; };
+struct Vtx { vec3 p; uint n; };
+struct Lamp { vec3 p; float r; vec3 c; float spare; };
+layout(buffer_reference, scalar) readonly buffer VBuf { Vtx v[]; };
+layout(buffer_reference, scalar) readonly buffer IBuf { uint i[]; };
+layout(buffer_reference, scalar) writeonly buffer OBuf { vec4 v[]; };
+layout(scalar, binding=1) readonly buffer B1 { Frame F; };
+layout(scalar, binding=2) readonly buffer B2 { Inst inst[]; };
+layout(scalar, binding=3) readonly buffer B3 { vec4 Uall[]; };   // linear upper hemisphere
+layout(scalar, binding=4) readonly buffer B4 { Lamp lamps[]; };
+layout(scalar, binding=5) buffer B5 { vec4 acc[]; };             // summed light
+layout(scalar, binding=6) buffer B6 { vec4 aux[]; };             // summed normal, depth
+layout(scalar, binding=7) buffer B7 { vec4 aux2[]; };            // summed colour of the first surface
+layout(scalar, binding=8) buffer B8 { uint outp[]; };
+layout(scalar, binding=9) buffer B9 { vec4 pyr[]; };
+const float PI=3.14159265359, TAU=6.28318530718;
+uint hash(uint x){ x^=x>>16; x*=0x7feb352dU; x^=x>>15; x*=0x846ca68bU; return x^(x>>16); }
+float r01(uint u){ return float(hash(u)>>8)*(1./16777216.); }
+float sat(float v){ return clamp(v,0.,1.); }
+float sq(float a){ return a*a; }
+vec3 basis(vec3 n,vec3 l){ float s=n.z>=0.?1.:-1.,a=-1./(s+n.z),b=n.x*n.y*a; return l.x*vec3(1.+s*n.x*n.x*a,s*b,-s*n.x)+l.y*vec3(b,s+n.y*n.y*a,-n.y)+l.z*n; }

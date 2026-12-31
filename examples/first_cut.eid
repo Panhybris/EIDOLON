@@ -1,0 +1,7 @@
+edit "Relay" 2s at 60 size 1280x720 {
+  card(#101926,0,2, 0,0,1280,720)
+  disc(#ff9568,0,2, 170,310,100)
+  move(1010,310)
+  title("First light",0,2, 170,500,56,#ffeedd)
+  fade(0.25,0.4)
+}

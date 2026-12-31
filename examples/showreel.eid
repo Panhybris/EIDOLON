@@ -1,0 +1,14 @@
+// Three procedural 3D programs edited together. All clip times are seconds.
+game "Aftershock" { size 960 x 540 }
+on start {
+  film_begin(960, 540, 30, 8)
+  film_scene("sundown.eid", 0, 2, 0, 0, 0, 960, 540)
+  film_shutter(144, 4)
+  film_scene("breakthrough.eid", 2, 2, 0, 0, 0, 960, 540)
+  film_control("title", film_text("title", "EIDOLON"))
+  film_param("speed", film_num("speed", 6.6))
+  film_shutter(144, 4)
+  film_scene("faultline.eid", 4, 4, 0, 0, 0, 960, 540)
+  film_param("eject", film_num("eject", 2.26))
+  film_shutter(144, 4)
+}

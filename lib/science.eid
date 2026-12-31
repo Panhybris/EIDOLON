@@ -1,0 +1,867 @@
+// EIDOLON science library: cutting, fracture, structures, heat, fire and chemistry.
+// Everything is in SI units (kg, m, s, K, J, Pa, mol). PPM is pixels per metre.
+// Objects are treated as slabs one metre deep.
+// Sources and simplifications for every number are listed in docs/SCIENCE.md.
+
+prop mat: int
+prop temperature: num = 293.15
+prop skin: num = 293.15
+prop molten: num
+prop burning: int
+prop fuel: num = 1
+prop toughness: num = 1
+prop pn: int
+prop tex_x: num
+prop tex_y: num
+prop litres: num = 1
+prop reacting: num
+prop cuts: int
+
+let world_air_temperature: num = 293.15
+let world_heat_speed: num = 1
+let world_toughness: num = 1
+let world_oxygen: num = 0.21
+
+const SIGMA = 0.00000005670374419
+const GAS_R = 8.314462618
+
+// material: density friction bounce stiffness strength conductivity heat melts fusion ignites emissivity (heat = specific heat capacity)
+material stone     { density 2700  friction 0.7   bounce 0.05  stiffness 50e9   strength 15e6   dynamic 4  brittle 1  conductivity 2.8   heat 790   melts 1500  fusion 335000  emissivity 0.93  color #7d7a86 }
+material granite   { density 2700  friction 0.7   bounce 0.05  stiffness 50e9   strength 15e6   dynamic 4  brittle 1  conductivity 2.8   heat 790   melts 1500  fusion 335000  emissivity 0.93  color #6d6a72 }
+material limestone { density 2500  friction 0.7   bounce 0.05  stiffness 40e9   strength 7e6    dynamic 4  brittle 1  conductivity 1.3   heat 840   emissivity 0.93  color #b8ab92 }
+material brick     { density 1900  friction 0.7   bounce 0.05  stiffness 15e9   strength 6e6    dynamic 4  brittle 1  conductivity 0.6   heat 840   emissivity 0.93  color #8c4a38 }
+material concrete  { density 2400  friction 0.7   bounce 0.05  stiffness 30e9   strength 4e6    dynamic 4  brittle 1  conductivity 0.8   heat 880   emissivity 0.92  color #8f8f8c }
+material glass     { density 2500  friction 0.4   bounce 0.05  stiffness 72e9   strength 45e6   dynamic 1  brittle 1  conductivity 0.8   heat 840   melts 1700  fusion 400000  emissivity 0.92  color #a8dcf066 }
+material ice       { density 917   friction 0.03  bounce 0.05  stiffness 9e9    strength 1.7e6  dynamic 4  brittle 1  conductivity 1.6   heat 2090  melts 273.15  fusion 334000  emissivity 0.97  color #bfe6ff }
+material wood      { density 500   friction 0.5   bounce 0.12  stiffness 10e9   strength 80e6   conductivity 0.12  heat 1700  ignites 573  burns C6H10O5  emissivity 0.9  color #9a6a3c }
+material oak       { density 700   friction 0.5   bounce 0.1   stiffness 12e9   strength 100e6  conductivity 0.15  heat 1700  ignites 755  burns C6H10O5  emissivity 0.9  color #8a5a30 }
+material cork      { density 240   friction 0.7   bounce 0.3   stiffness 20e6   strength 1.5e6  conductivity 0.04  heat 1900  ignites 573  burns C6H10O5  emissivity 0.9  color #c9a06a }
+material iron      { density 7870  friction 0.4   bounce 0.15  stiffness 211e9  strength 250e6  conductivity 79.5  heat 450   melts 1811  fusion 247000  emissivity 0.7  color #8b8f99 }
+material steel     { density 7850  friction 0.4   bounce 0.2   stiffness 200e9  strength 400e6  conductivity 50.2  heat 490   melts 1700  fusion 260000  emissivity 0.7  color #aab2c0 }
+material metal     { density 7850  friction 0.4   bounce 0.2   stiffness 200e9  strength 400e6  conductivity 50.2  heat 490   melts 1700  fusion 260000  emissivity 0.7  color #aab2c0 }
+material copper    { density 8960  friction 0.4   bounce 0.15  stiffness 117e9  strength 210e6  conductivity 385   heat 385   melts 1358  fusion 205000  emissivity 0.6  color #c47a4a }
+material gold      { density 19300 friction 0.4   bounce 0.1   stiffness 79e9   strength 120e6  conductivity 314   heat 129   melts 1337  fusion 63700  emissivity 0.3  color #e8b84a }
+material rubber    { density 1100  friction 0.9   bounce 0.8   stiffness 5e6    strength 15e6   conductivity 0.16  heat 2000  emissivity 0.94  color #d8485a }
+material bone      { density 1900  friction 0.5   bounce 0.2   stiffness 18e9   strength 130e6  dynamic 1  brittle 1  conductivity 0.4   heat 1300  emissivity 0.9  color #e8dcc0 }
+material flesh     { density 1050  friction 0.6   bounce 0.05  stiffness 1e6    strength 1e6    conductivity 0.5   heat 3500  emissivity 0.98  color #b86a6a }
+
+array mat_def: num[1024]
+// one row per material, 16 numbers: density stiffness strength dynamic brittle conductivity heat melts fusion ignites emissivity burn_J_per_kg oxygen_kg_per_kg
+
+// ------------------------------------------------ polygons
+array poly_x: num[MAX * 8]
+array poly_y: num[MAX * 8]
+array tmp_cx: num[64]
+array tmp_cy: num[64]
+let geo_area: num = 0
+let geo_x: num = 0
+let geo_y: num = 0
+let geo_i: num = 0
+
+fn poly_measure(b: int, n: int) {
+  // exact area, centre of mass and second moment (shoelace formula)
+  let a = 0.0
+  let cx = 0.0
+  let cy = 0.0
+  let m = 0.0
+  for i in 0..n {
+    let j = if i + 1 == n then 0 else i + 1
+    let x0 = tmp_cx[b + i]
+    let y0 = tmp_cy[b + i]
+    let x1 = tmp_cx[b + j]
+    let y1 = tmp_cy[b + j]
+    let c = x0 * y1 - x1 * y0
+    a += c
+    cx += (x0 + x1) * c
+    cy += (y0 + y1) * c
+    m += c * (x0 * x0 + x0 * x1 + x1 * x1 + y0 * y0 + y0 * y1 + y1 * y1)
+  }
+  a = a / 2
+  geo_area = abs(a)
+  if geo_area < 0.000001 { geo_x = 0  geo_y = 0  geo_i = 0  return }
+  geo_x = cx / (6 * a)
+  geo_y = cy / (6 * a)
+  geo_i = abs(m) / 12 - geo_area * (geo_x * geo_x + geo_y * geo_y)
+}
+fn poly_set(i: int, b: int, n: int) {
+  // use the points in the scratch buffer (local to i) as its new shape; the object keeps its place in the world
+  let e = at_slot(i)
+  poly_measure(b, n)
+  let gx = geo_x
+  let gy = geo_y
+  let x0 = 1e300
+  let x1 = -1e300
+  let y0 = 1e300
+  let y1 = -1e300
+  for k in 0..n {
+    let x = tmp_cx[b + k] - gx
+    let y = tmp_cy[b + k] - gy
+    poly_x[i * 8 + k] = x
+    poly_y[i * 8 + k] = y
+    x0 = min(x0, x)  x1 = max(x1, x)  y0 = min(y0, y)  y1 = max(y1, y)
+  }
+  e.pn = n
+  e.shape = 5
+  e.w = x1 - x0
+  e.h = y1 - y0
+  let c = cos(e.angle)
+  let s = sin(e.angle)
+  let rx = gx * c - gy * s
+  let ry = gx * s + gy * c
+  e.x += rx
+  e.y += ry
+  e.vx -= e.spin * ry
+  e.vy += e.spin * rx
+  e.tex_x += gx
+  e.tex_y += gy
+}
+fn poly_load(i: int) -> int {
+  // current outline of any shape, in its own space, into the scratch buffer
+  let e = at_slot(i)
+  let hw = e.w / 2
+  let hh = e.h / 2
+  if e.shape == 5 { for k in 0..e.pn { tmp_cx[k] = poly_x[i * 8 + k]  tmp_cy[k] = poly_y[i * 8 + k] }  return e.pn }
+  if e.shape == 1 {
+    tmp_cx[0] = -hw  tmp_cy[0] = -hh  tmp_cx[1] = hw  tmp_cy[1] = -hh  tmp_cx[2] = hw  tmp_cy[2] = hh  tmp_cx[3] = -hw  tmp_cy[3] = hh
+    return 4
+  }
+  let n = if e.shape == 4 then clamp_i(e.sides, 3, 8) else 8
+  // an octagon with the same area as the circle it replaces
+  let grow = if e.shape == 4 then 1 else 1.0541
+  for k in 0..n { let a = (k + (if e.shape == 4 then 0 else 0.5)) * 6.283185307179586 / n  tmp_cx[k] = cos(a) * hw * grow  tmp_cy[k] = sin(a) * hh * grow }
+  return n
+}
+fn poly_body(i: int) {
+  let e = at_slot(i)
+  let n = poly_load(i)
+  poly_measure(0, n)
+  e.mass = e.density * geo_area / (PPM * PPM)
+  if e.fixed == 1 or e.mass <= 0 { e.invm = 0  e.invi = 0 }
+  else { e.invm = 1 / e.mass  e.invi = if e.upright == 1 then 0 else geo_area / (e.mass * geo_i) }
+}
+fn clip_side(n: int, to: int, nx, ny, d) -> int {
+  // keep the part of the outline where p . n <= d
+  let m = 0
+  for i in 0..n {
+    let j = if i + 1 == n then 0 else i + 1
+    let ax = tmp_cx[i]
+    let ay = tmp_cy[i]
+    let bx = tmp_cx[j]
+    let by_ = tmp_cy[j]
+    let da = ax * nx + ay * ny - d
+    let db = bx * nx + by_ * ny - d
+    if da <= 0 { tmp_cx[to + m] = ax  tmp_cy[to + m] = ay  m += 1 }
+    if (da < 0 and db > 0) or (da > 0 and db < 0) { let t = da / (da - db)  tmp_cx[to + m] = ax + (bx - ax) * t  tmp_cy[to + m] = ay + (by_ - ay) * t  m += 1 }
+  }
+  // drop points that sit on top of each other
+  let k = 0
+  for i in 0..m {
+    let p = if k == 0 then to + m - 1 else to + k - 1
+    if abs(tmp_cx[to + i] - tmp_cx[p]) + abs(tmp_cy[to + i] - tmp_cy[p]) > 0.0001 or m < 4 { tmp_cx[to + k] = tmp_cx[to + i]  tmp_cy[to + k] = tmp_cy[to + i]  k += 1 }
+  }
+  m = k
+  // the solver handles eight corners: merge the flattest one if there are nine
+  while m > 8 {
+    let best = 1e300
+    let w = 0
+    for i in 0..m {
+      let a = to + (i + m - 1) % m
+      let b = to + i
+      let c = to + (i + 1) % m
+      let ar = abs((tmp_cx[b] - tmp_cx[a]) * (tmp_cy[c] - tmp_cy[a]) - (tmp_cy[b] - tmp_cy[a]) * (tmp_cx[c] - tmp_cx[a]))
+      if ar < best { best = ar  w = i }
+    }
+    for i in w..m - 1 { tmp_cx[to + i] = tmp_cx[to + i + 1]  tmp_cy[to + i] = tmp_cy[to + i + 1] }
+    m -= 1
+  }
+  return m
+}
+fn cut_slot(i: int, a: vec, b: vec, smallest) -> int {
+  // split one object along the line a-b. Returns the new piece, or 0
+  let e = at_slot(i)
+  if e.body == 0 or e.fixed == 1 or e.alive == 0 { return 0 }
+  let la = rotate(a - (e.x, e.y), -e.angle)
+  let lb = rotate(b - (e.x, e.y), -e.angle)
+  let dx = lb.x - la.x
+  let dy = lb.y - la.y
+  let l = sqrt(dx * dx + dy * dy)
+  if l < 0.001 { return 0 }
+  let nx = dy / l
+  let ny = -dx / l
+  let d = la.x * nx + la.y * ny
+  let n = poly_load(i)
+  let p = clip_side(n, 16, nx, ny, d)
+  let q = clip_side(n, 32, -nx, -ny, -d)
+  if p < 3 or q < 3 { return 0 }
+  poly_measure(32, q)
+  let a2 = geo_area
+  poly_measure(16, p)
+  let a1 = geo_area
+  if a1 < smallest or a2 < smallest { return 0 }
+  let j = ent_new(e.kind)
+  if j == 0 { return 0 }
+  call_clone(e.kind, j, i)
+  let f = at_slot(j)
+  e.cuts += 1
+  f.cuts = e.cuts
+  if CHEM > 0 { split_amounts(i, j, a2 / (a1 + a2)) }
+  poly_set(i, 16, p)
+  poly_set(j, 32, q)
+  poly_body(i)
+  poly_body(j)
+  wake(e)
+  wake(f)
+  // joints stay with whichever piece now holds the anchor
+  for k in 0..j_n {
+    if slot_of(j_a[k]) == i { joint_move(k, 1, i, j, nx, ny, d) }
+    if slot_of(j_b[k]) == i { joint_move(k, 0, i, j, nx, ny, d) }
+  }
+  return j
+}
+fn joint_move(k: int, first: int, i: int, j: int, nx, ny, d) {
+  let e = at_slot(i)
+  let f = at_slot(j)
+  let ax = if first == 1 then j_ax[k] else j_bx[k]
+  let ay = if first == 1 then j_ay[k] else j_by[k]
+  // before the cut both pieces shared one origin; the texture offset records how far each moved
+  let keep = ax * nx + ay * ny <= d
+  let g = if keep then e else f
+  let ox = ax - (g.tex_x - cut_x)
+  let oy = ay - (g.tex_y - cut_y)
+  if first == 1 { j_a[k] = g  j_ax[k] = ox  j_ay[k] = oy } else { j_b[k] = g  j_bx[k] = ox  j_by[k] = oy }
+}
+let cut_x: num = 0
+let cut_y: num = 0
+fn cut(e: entity, a: vec, b: vec) -> entity {
+  let i = slot_of(e)
+  if i == 0 { return as_entity(0) }
+  cut_x = e.tex_x
+  cut_y = e.tex_y
+  return at_slot(cut_slot(i, a, b, 6))
+}
+fn crosses(i: int, a: vec, b: vec) -> bool {
+  // does the blade's path pass through this object's outline?
+  let e = at_slot(i)
+  let r = max(e.w, e.h)
+  if min(a.x, b.x) > e.x + r or max(a.x, b.x) < e.x - r or min(a.y, b.y) > e.y + r or max(a.y, b.y) < e.y - r { return false }
+  let la = rotate(a - (e.x, e.y), -e.angle)
+  let lb = rotate(b - (e.x, e.y), -e.angle)
+  let n = poly_load(i)
+  for k in 0..n {
+    let m = if k + 1 == n then 0 else k + 1
+    let p = (tmp_cx[k], tmp_cy[k])
+    let q = (tmp_cx[m], tmp_cy[m])
+    if cross(lb - la, p - la) * cross(lb - la, q - la) < 0 and cross(q - p, la - p) * cross(q - p, lb - p) < 0 { return true }
+  }
+  return false
+}
+fn cut_all(a: vec, b: vec) -> num {
+  let top = top_slot
+  let n = 0
+  for i in 1..top {
+    let e = at_slot(i)
+    if e.alive == 1 and e.body == 1 and e.fixed == 0 and e.upright == 0 {
+      if crosses(i, a, b) { cut_x = e.tex_x  cut_y = e.tex_y  if cut_slot(i, a, b, 6) != 0 { n += 1 } }
+    }
+  }
+  return n
+}
+
+// ------------------------------------------------ fracture
+array tmp_piece: int[128]
+fn impact_stress(a: int, b: int, speed) -> num {
+  // one-dimensional impact: both bodies share the stress v * Z1 Z2 / (Z1 + Z2), with Z = sqrt(stiffness * density)
+  let ma = at_slot(a).mat * 16
+  let mb = at_slot(b).mat * 16
+  if ma == 0 or mb == 0 { return 0 }
+  let za = sqrt(mat_def[ma + 1] * mat_def[ma])
+  let zb = sqrt(mat_def[mb + 1] * mat_def[mb])
+  return speed / PPM * za * zb / (za + zb)
+}
+fn breaks_from(a: int, b: int) -> bool {
+  let e = at_slot(a)
+  let m = e.mat * 16
+  if e.fixed == 1 or e.upright == 1 or m == 0 or e.body == 0 { return false }
+  if mat_def[m + 4] == 0 { return false }
+  return impact_stress(a, b, hit_speed) > mat_def[m + 2] * mat_def[m + 3] * world_toughness * e.toughness
+}
+fn shatter(i: int) {
+  let e = at_slot(i)
+  let c = e.color
+  c.a = 1
+  let at = (hit_x, hit_y)
+  if abs(hit_x - e.x) + abs(hit_y - e.y) > e.w + e.h { at = (e.x, e.y) }
+  let area = e.w * e.h
+  let small = max(7, area / 40)
+  let n = 1
+  tmp_piece[0] = i
+  let m = e.mat * 16
+  let lines = clamp_i(int(1 + hit_speed / PPM / 4) + (if mat_def[m + 3] < 2 then 2 else 0), 2, 6)
+  let base = rng() * 3.14159
+  emit shards count clamp(area / 24, 4, 26) at at spread min(e.w, e.h) / 4 color c
+  // cracks run out from the point of impact
+  for k in 0..lines {
+    let a = base + (k + rng() * 0.7) * 3.14159 / lines
+    let o = at + ((e.x, e.y) - at) * (rng() * 0.8)
+    let d = (cos(a), sin(a))
+    let now = n
+    for q in 0..now {
+      if n < 120 {
+        let s = tmp_piece[q]
+        cut_x = at_slot(s).tex_x
+        cut_y = at_slot(s).tex_y
+        let j = cut_slot(s, o - d * 1000, o + d * 1000, small)
+        if j != 0 { tmp_piece[n] = j  n += 1 }
+      }
+    }
+  }
+  if area < 60 { kill(e) }
+}
+
+// ------------------------------------------------ structures: joints that carry load and fail
+array w_len: num[JMAX]
+array w_nx: num[JMAX]
+array w_ny: num[JMAX]
+array w_ang: num[JMAX]
+array w_ia: num[JMAX]
+array w_max: num[JMAX]
+array w_use: num[JMAX]
+let broken_joints: int = 0
+
+fn weld_pair(a: int, b: int, strength) -> bool {
+  hull(a)
+  hull(b)
+  if a > b { let t = a  a = b  b = t }
+  collide(a, b, 1.5)
+  if m_n < 2 or j_n >= JMAX { return false }
+  let ea = at_slot(a)
+  let eb = at_slot(b)
+  let j = j_n
+  let mid = ((m_x0 + m_x1) / 2, (m_y0 + m_y1) / 2)
+  joint_add(2, ea, eb, mid, mid, 0)
+  let nl = rotate((m_nx, m_ny), -ea.angle)
+  w_nx[j] = nl.x
+  w_ny[j] = nl.y
+  w_len[j] = sqrt((m_x0 - m_x1) * (m_x0 - m_x1) + (m_y0 - m_y1) * (m_y0 - m_y1)) / PPM
+  w_ang[j] = eb.angle - ea.angle
+  w_ia[j] = 0
+  w_max[j] = strength
+  w_use[j] = 0
+  return true
+}
+fn weld(a: entity, b: entity, strength) { weld_pair(slot_of(a), slot_of(b), strength) }
+fn wall_build(k: int, at: vec, across, up, strength) {
+  // running bond: every other row is shifted by half a stone, with half stones at the ends. "at" is the bottom middle
+  let row = 0
+  let y = at.y
+  let left = at.x - across / 2
+  while y - at.y > 0.01 - up {
+    let x = left
+    let first = (row & 1) == 1
+    let h = 8.0
+    while x < left + across - 0.5 {
+      let i = ent_new(k)
+      if i == 0 { return }
+      call_init(k, i)
+      let e = at_slot(i)
+      let w = if first then e.w / 2 else e.w
+      first = false
+      if x + w > left + across - e.w * 0.3 { w = left + across - x }
+      e.w = w
+      h = e.h
+      e.x = x + w / 2
+      e.y = y - h / 2
+      e.vx = 0  e.vy = 0
+      call_finish(k, i)
+      x += w
+    }
+    y -= h
+    row += 1
+  }
+  if strength > 0 { mortar_kind(k, strength) }
+}
+fn mortar_kind(k: int, strength) -> num {
+  // bond every touching pair of this kind, and whatever fixed thing it stands on
+  let n = 0
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and e.kind == k and e.body == 1 {
+      for j in 1..top_slot {
+        let f = at_slot(j)
+        if j != i and f.alive == 1 and f.body == 1 and ((f.kind == k and j > i) or (f.kind != k and f.fixed == 1)) {
+          if abs(e.x - f.x) < (e.w + f.w) / 2 + e.h / 2 + 2 and abs(e.y - f.y) < (e.h + f.h) / 2 + e.w / 2 + 2 { if weld_pair(i, j, strength) { n += 1 } }
+        }
+      }
+    }
+  }
+  return n
+}
+fn joints_load(hh) {
+  // turn this tick's joint impulses into newtons, then into stress on the joint face
+  let j = 0
+  while j < j_n {
+    let gone = false
+    if j_type[j] == 2 {
+      let a = at_slot(slot_of(j_a[j]))
+      let n = rotate((w_nx[j], w_ny[j]), a.angle)
+      let f = 1 / (hh * PPM)
+      let pull = -(j_ix[j] * n.x + j_iy[j] * n.y) * f
+      let shear = abs(j_iy[j] * n.x - j_ix[j] * n.y) * f
+      let moment = abs(w_ia[j]) * f / PPM
+      let l = w_len[j]
+      let tension = pull / l + 6 * moment / (l * l)
+      let s = w_max[j] * world_toughness
+      // shear is resisted by the bond plus friction where the joint is pressed together (Mohr-Coulomb)
+      let grip = 1.2 * s + 0.7 * max(0, -pull / l)
+      let use = max(tension / s, (shear / l) / grip)
+      w_use[j] = w_use[j] * 0.6 + max(use, 0) * 0.4
+      if w_use[j] > 1 { gone = true }
+    }
+    if gone {
+      let a = at_slot(slot_of(j_a[j]))
+      wake(a)
+      wake(j_b[j])
+      let p = (a.x, a.y) + rotate((j_ax[j], j_ay[j]), a.angle)
+      emit dust count 4 at p spread 4
+      broken_joints += 1
+      joint_drop(j)
+    } else { j += 1 }
+  }
+}
+particles dust { color #b8b0a4aa -> #b8b0a400  size 3 -> 9  life 0.4s..1.1s  speed 6..30  gravity -10  drag 2.5  shape circle }
+particles embers { color #ffd080 -> #ff4010  size 1.6 -> 0.6  life 0.5s..1.8s  speed 8..36  angle -130deg..-50deg  gravity -60  drag 1.2  swirl 240  glow 2.5 }
+particles droplets { color #cfeaff -> #8fc4e800  size 3 -> 2  life 0.5s..1.2s  speed 5..30  gravity 400  drag 0.3  shape circle  glow 0.1 }
+
+fn arch_build(k: int, at: vec, span, thick, stones: int, pointed: int, strength) {
+  // wedge-shaped stones on a curve; "at" is the middle of the opening at the height where the arch springs
+  let n = stones
+  let half_n = idiv(n, 2)
+  let r = span / 2
+  let first = 0
+  if pointed == 1 { n = half_n * 2 }
+  for q in 0..n {
+    let i = ent_new(k)
+    if i == 0 { return }
+    call_init(k, i)
+    let e = at_slot(i)
+    let c = at
+    let ri = r
+    let a0 = 3.141592653589793 + 3.141592653589793 * q / n
+    let a1 = 3.141592653589793 + 3.141592653589793 * (q + 1) / n
+    if pointed == 1 {
+      // equilateral Gothic arch: two arcs, each centred on the opposite springing point
+      ri = span
+      if q < half_n { c = at + (r, 0)  a0 = 3.141592653589793 + 1.0471975511965976 * q / half_n  a1 = 3.141592653589793 + 1.0471975511965976 * (q + 1) / half_n }
+      else { c = at - (r, 0)  a0 = 5.235987755982989 + 1.0471975511965976 * (q - half_n) / half_n  a1 = 5.235987755982989 + 1.0471975511965976 * (q - half_n + 1) / half_n }
+    }
+    let ro = ri + thick
+    e.x = 0  e.y = 0  e.angle = 0
+    let m = 4
+    tmp_cx[0] = c.x + cos(a0) * ri  tmp_cy[0] = c.y + sin(a0) * ri
+    tmp_cx[1] = c.x + cos(a0) * ro  tmp_cy[1] = c.y + sin(a0) * ro
+    tmp_cx[2] = c.x + cos(a1) * ro  tmp_cy[2] = c.y + sin(a1) * ro
+    tmp_cx[3] = c.x + cos(a1) * ri  tmp_cy[3] = c.y + sin(a1) * ri
+    if pointed == 1 and q == half_n - 1 { tmp_cx[2] = at.x  tmp_cy[2] = c.y - sqrt(ro * ro - r * r) }
+    if pointed == 1 and q == half_n { tmp_cx[1] = at.x  tmp_cy[1] = c.y - sqrt(ro * ro - r * r) }
+    e.vx = 0  e.vy = 0  e.spin = 0
+    poly_set(i, 0, m)
+    e.tex_x = e.x
+    e.tex_y = e.y
+    call_finish(k, i)
+    if q == 0 { first = i }
+  }
+  if strength > 0 { mortar_kind(k, strength) }
+}
+
+// ------------------------------------------------ heat
+const AIR_X = 112
+const AIR_Y = 64
+const AIR_N = AIR_X * AIR_Y
+const AIR_CELL = 8
+array air_t: num[AIR_N]
+array air_o: num[AIR_N]
+array air_s: num[AIR_N]
+array air_u: num[AIR_N]
+array air_v: num[AIR_N]
+array tmp_a0: num[AIR_N]
+array tmp_a1: num[AIR_N]
+array tmp_a2: num[AIR_N]
+array tmp_a3: num[AIR_N]
+array tmp_a4: num[AIR_N]
+array air_p: num[AIR_N]
+array air_solid: int[AIR_N]
+let air_on: num = 0
+let air_ox: num = 0
+let air_oy: num = 0
+let heat_now: num = 0
+
+fn heat_capacity(i: int) -> num { let e = at_slot(i)  return e.mass * mat_def[e.mat * 16 + 6] }
+fn body_mass(i: int) -> num { return at_slot(i).mass }
+fn surface(i: int) -> num {
+  // metres squared of outside, for a slab one metre deep
+  let e = at_slot(i)
+  if e.shape == 2 or e.shape == 4 { return 3.14159265 * e.w / PPM }
+  if e.shape == 5 { return 1.7 * (e.w + e.h) / PPM }
+  return 2 * (e.w + e.h) / PPM
+}
+fn skin_share(i: int, s) -> num {
+  // the outer centimetre heats up first; it holds this share of the heat capacity
+  let e = at_slot(i)
+  return clamp(0.01 * s * e.density / max(e.mass, 0.0001), 0.02, 0.5)
+}
+fn add_heat(e: entity, joules) {
+  let i = slot_of(e)
+  if e.mat == 0 or i == 0 { return }
+  let c = heat_capacity(i)
+  let f = skin_share(i, surface(i))
+  if c > 0 { e.skin += joules / (c * f) }
+}
+fn heat_body(e: entity, joules) {
+  // heat spread evenly through the whole object
+  let i = slot_of(e)
+  if e.mat == 0 or i == 0 { return }
+  let c = heat_capacity(i)
+  if c > 0 { e.skin += joules / c  e.temperature += joules / c }
+}
+fn air_index(px, py) -> int {
+  let x = int(floor((px - air_ox) / AIR_CELL))
+  let y = int(floor((py - air_oy) / AIR_CELL))
+  if x < 1 or y < 1 or x >= AIR_X - 1 or y >= AIR_Y - 1 { return -1 }
+  return y * AIR_X + x
+}
+fn heat_tick() {
+  let step = dt * world_heat_speed
+  // conduction through every contact, using the exact exponential exchange so heat is never created or lost
+  for c in 0..c_count {
+    let a = c_a[c]
+    let b = c_b[c]
+    let ea = at_slot(a)
+    let eb = at_slot(b)
+    if ea.mat > 0 and eb.mat > 0 and abs(ea.skin - eb.skin) > 0.01 and ea.sensor + eb.sensor == 0 {
+      let l = 0.05 * min(ea.w, eb.w)
+      if c_n[c] == 2 { let z = c * 32  l = sqrt((tmp_q[z] - tmp_q[z + 16]) * (tmp_q[z] - tmp_q[z + 16]) + (tmp_q[z + 1] - tmp_q[z + 17]) * (tmp_q[z + 1] - tmp_q[z + 17])) }
+      let ka = mat_def[ea.mat * 16 + 5]
+      let kb = mat_def[eb.mat * 16 + 5]
+      let g = l / PPM / (0.005 / ka + 0.005 / kb + 0.001)
+      let ca = heat_capacity(a) * skin_share(a, surface(a))
+      let cb = heat_capacity(b) * skin_share(b, surface(b))
+      if eb.fixed == 1 { cb = 1e12 }
+      if ea.fixed == 1 { ca = 1e12 }
+      if ca > 0 and cb > 0 {
+        let ce = ca * cb / (ca + cb)
+        let q = ce * (ea.skin - eb.skin) * (1 - exp(-g * step / ce))
+        ea.skin -= q / ca
+        eb.skin += q / cb
+      }
+    }
+  }
+  heat_now = 0
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and e.mat > 0 and e.body == 1 and e.mass > 0 and (e.fixed == 0 or mat_def[e.mat * 16 + 9] > 0) {      // a wooden roof burns like a loose plank; a fixed floor of stone is so big that it stays as cold as it is
+      let m = e.mat * 16
+      let s = surface(i)
+      let f = skin_share(i, s)
+      let c = heat_capacity(i)
+      let cs = c * f
+      let cc = c - cs
+      let k = if air_on > 0 then air_index(e.x, e.y - e.h / 2 - 2) else -1
+      // the air on all four sides counts: a log above a flame is heated from below. Moving air takes and gives more (McAdams 1954: 5.7 + 3.8 v)
+      let ta = if air_on > 0 then (air_near(e.x, e.y - e.h / 2 - 5) + air_near(e.x, e.y + e.h / 2 + 5) + air_near(e.x - e.w / 2 - 5, e.y) + air_near(e.x + e.w / 2 + 5, e.y)) / 4 else world_air_temperature
+      let breeze = if k >= 0 then sqrt(air_u[k] * air_u[k] + air_v[k] * air_v[k]) / PPM else 0
+      if e.wet > 0 { ta = 285 }
+      if abs(e.skin - ta) > 0.02 or abs(e.skin - e.temperature) > 0.02 or e.burning == 1 {
+        // still air 10 W/m2K, water about 500; plus Stefan-Boltzmann radiation, linearised
+        let h = (if e.wet > 0 then 500 else max(10, 5.7 + 3.8 * breeze)) + mat_def[m + 10] * SIGMA * (e.skin * e.skin + ta * ta) * (e.skin + ta)
+        e.skin = ta + (e.skin - ta) * exp(-h * s * step / cs)
+        let g = mat_def[m + 5] * s / max(min(e.w, e.h) / PPM * 0.25, 0.005)
+        let ce = cs * cc / (cs + cc)
+        let q = ce * (e.skin - e.temperature) * (1 - exp(-g * step / ce))
+        e.skin -= q / cs
+        e.temperature += q / cc
+      }
+      // melting soaks up heat without getting hotter (latent heat of fusion)
+      let tm = mat_def[m + 7]
+      if tm > 0 {
+        let mean = e.skin * f + e.temperature * (1 - f)
+        if (mean > tm and e.molten < 1) or (mean < tm and e.molten > 0) {
+          let dm = (mean - tm) * c / (e.mass * mat_def[m + 8])
+          let before = e.molten
+          e.molten = clamp(before + dm)
+          let left = (mean - tm) * c - (e.molten - before) * e.mass * mat_def[m + 8]
+          e.temperature = tm + left / c
+          e.skin = tm + left / c
+        }
+        if e.molten >= 1 { emit droplets count clamp(e.w * e.h / 12, 6, 60) at (e.x, e.y) spread e.w / 2  kill(e) }
+      }
+      // burning: surface-limited, about 11 g of wood per square metre per second in normal air
+      let ti = mat_def[m + 9]
+      if ti > 0 {
+        // the wood gives off gas; the flame feeds on the air that flows in from the sides, not on the air it has just used up above itself
+        let ox = if k >= 0 then max(air_o[k], ox_near(e.x - e.w / 2 - 10, e.y), ox_near(e.x + e.w / 2 + 10, e.y)) else world_oxygen
+        if e.burning == 0 and e.skin >= ti and ox > 0.15 { e.burning = 1  air_on = 1 }
+        if e.burning == 1 and (e.wet > 0 or ox < 0.13 or e.skin < ti * 0.62) { e.burning = 0 }
+        if e.burning == 1 {
+          air_on = 1
+          let rate = 0.011 * s * clamp(ox / 0.21) * step
+          let used = min(rate, e.mass * 0.5)
+          let j = used * mat_def[m + 11]
+          let was = e.mass
+          let shrink = sqrt((was - used) / was)
+          // about a fifth of the heat returns to the surface and keeps it burning
+          e.skin = min(e.skin + j * 0.2 / cs, 1150)
+          heat_now += j / step
+          flame_shines(i, j)
+          fire_into_air(e.x, e.y - e.h / 2, max(e.w / 2, 5), j * 0.8 / world_heat_speed, used * mat_def[m + 12] / world_heat_speed, used * 0.015 / world_heat_speed)
+          e.fuel = max(0, e.fuel - used / was)
+          e.w = e.w * shrink
+          e.h = e.h * shrink
+          if e.shape == 5 { for v in 0..e.pn { poly_x[i * 8 + v] = poly_x[i * 8 + v] * shrink  poly_y[i * 8 + v] = poly_y[i * 8 + v] * shrink } }
+          body_setup(i)
+          if chance(0.12) { emit embers count 1 at (e.x, e.y - e.h / 2) spread e.w / 2 }
+          if e.w * e.h < 14 or e.fuel < 0.12 { emit embers count 6 at (e.x, e.y) spread 4  kill(e) }
+        }
+      }
+    }
+  }
+}
+fn ox_near(px, py) -> num { let k = air_index(px, py)  return if k < 0 then world_oxygen else if air_solid[k] == 1 then 0 else air_o[k] }
+fn air_near(px, py) -> num { let k = air_index(px, py)  return if k < 0 then world_air_temperature else air_t[k] }
+// a wood flame sends about a third of its heat out as light; that is what sets the next log on fire (SFPE handbook: 0.3 to 0.4)
+fn flame_shines(i: int, joules) {
+  let e = at_slot(i)
+  for n in 0..body_n {
+    let q = tmp_bodies[n]
+    let o = at_slot(q)
+    if q != i and o.alive == 1 and o.mat > 0 and (o.fixed == 0 or mat_def[o.mat * 16 + 9] > 0) and o.wet <= 0 {
+      let dx = o.x - e.x
+      let dy = o.y - (e.y - e.h / 2 - 12)
+      let r = sqrt(dx * dx + dy * dy) / PPM
+      if r < 3 {
+        let caught = 0.33 * joules / (6.2831853 * max(r, 0.15)) * max(o.w, o.h) / PPM * 0.9
+        o.skin = min(o.skin + caught / (heat_capacity(q) * skin_share(q, surface(q))), 1150)
+        o.asleep = 0
+      }
+    }
+  }
+}
+fn fire_into_air(px, py, r, joules, oxygen, soot) {
+  // share heat, oxygen use and soot between the cells above the surface
+  let n = int(clamp(r / AIR_CELL, 0, 6))
+  let cells = 2 * n + 1
+  let vol = (AIR_CELL / PPM) * (AIR_CELL / PPM)
+  for d in 0..cells {
+    let k = air_index(px + (d - n) * AIR_CELL, py - 4)
+    if k >= 0 {
+      let mass = 1.2 * vol * 293 / max(air_t[k], 200)
+      air_t[k] = min(air_t[k] + joules / cells / (mass * 1005), 2300)
+      air_o[k] = max(0, air_o[k] - oxygen / cells / mass)
+      air_s[k] += soot / cells / vol
+    }
+  }
+}
+
+// ------------------------------------------------ air: Stam's stable fluids with heat, oxygen and smoke
+fn advect(src: int, dst: int, keep) {
+  // follow the wind backwards from each cell and read what was there
+  let w = num(AIR_X - 1) - 0.001
+  let h = num(AIR_Y - 1) - 0.001
+  let s = dt / AIR_CELL
+  for y in 1..AIR_Y - 1 {
+    for x in 1..AIR_X - 1 {
+      let k = y * AIR_X + x
+      let fx = clamp(x - tmp_a3[k] * s, 0, w)
+      let fy = clamp(y - tmp_a4[k] * s, 0, h)
+      let ix = int(fx)
+      let iy = int(fy)
+      let u = fx - ix
+      let v = fy - iy
+      let q = iy * AIR_X + ix
+      let a = field(src, q) * (1 - u) + field(src, q + 1) * u
+      let b = field(src, q + AIR_X) * (1 - u) + field(src, q + AIR_X + 1) * u
+      let r = a * (1 - v) + b * v
+      if dst == 0 { tmp_a0[k] = r } else if dst == 1 { tmp_a1[k] = r } else { tmp_a2[k] = r }
+    }
+  }
+}
+fn field(f: int, k: int) -> num {
+  if f == 0 { return air_t[k] }
+  if f == 1 { return air_o[k] }
+  if f == 2 { return air_s[k] }
+  if f == 3 { return tmp_a3[k] }
+  return tmp_a4[k]
+}
+fn air_reset() { for k in 0..AIR_N { air_t[k] = world_air_temperature  air_o[k] = world_oxygen  air_s[k] = 0  air_u[k] = 0  air_v[k] = 0  air_p[k] = 0 } }
+fn air_follow() {
+  // the grid travels with the camera, one whole cell at a time
+  let wx = floor((camera_x - AIR_X * AIR_CELL / 2) / AIR_CELL) * AIR_CELL
+  let wy = floor((camera_y - AIR_Y * AIR_CELL / 2) / AIR_CELL) * AIR_CELL
+  let sx = int((wx - air_ox) / AIR_CELL)
+  let sy = int((wy - air_oy) / AIR_CELL)
+  if sx == 0 and sy == 0 { return }
+  air_ox = wx
+  air_oy = wy
+  for k in 0..AIR_N { tmp_a0[k] = air_t[k]  tmp_a1[k] = air_o[k]  tmp_a2[k] = air_s[k]  tmp_a3[k] = air_u[k]  tmp_a4[k] = air_v[k] }
+  for y in 0..AIR_Y { for x in 0..AIR_X {
+    let k = y * AIR_X + x
+    let qx = x + sx
+    let qy = y + sy
+    if qx >= 0 and qx < AIR_X and qy >= 0 and qy < AIR_Y { let q = qy * AIR_X + qx  air_t[k] = tmp_a0[q]  air_o[k] = tmp_a1[q]  air_s[k] = tmp_a2[q]  air_u[k] = tmp_a3[q]  air_v[k] = tmp_a4[q] }
+    else { air_t[k] = world_air_temperature  air_o[k] = world_oxygen  air_s[k] = 0  air_u[k] = 0  air_v[k] = 0 }
+  } }
+}
+fn air_tick() {
+  air_follow()
+  for k in 0..AIR_N { air_solid[k] = 0 }
+  for n in 0..body_n {
+    let e = at_slot(tmp_bodies[n])
+    if e.fixed == 1 and e.shape == 1 and e.sensor == 0 {
+      let x0 = clamp_i(int(ceil((e.x - e.w / 2 - air_ox) / AIR_CELL)), 0, AIR_X)
+      let x1 = clamp_i(int(floor((e.x + e.w / 2 - air_ox) / AIR_CELL)), 0, AIR_X)
+      let y0 = clamp_i(int(ceil((e.y - e.h / 2 - air_oy) / AIR_CELL)), 0, AIR_Y)
+      let y1 = clamp_i(int(floor((e.y + e.h / 2 - air_oy) / AIR_CELL)), 0, AIR_Y)
+      for y in y0..y1 { for x in x0..x1 { air_solid[y * AIR_X + x] = 1 } }
+    }
+  }
+  let g = world_gravity
+  let calm = 1 / (1 + 0.35 * dt)
+  for k in 0..AIR_N {
+    // hot air rises: Archimedes with the added mass of the air it must push aside
+    let t = air_t[k]
+    air_v[k] = clamp((air_v[k] - g * (t - world_air_temperature) / (t + world_air_temperature) * dt) * calm, -900, 900)
+    air_u[k] = clamp(air_u[k] * calm + (world_wind - air_u[k]) * 0.2 * dt, -900, 900)
+    if air_solid[k] == 1 { air_u[k] = 0  air_v[k] = 0 }
+  }
+  // swirl that the coarse grid would otherwise lose (vorticity confinement)
+  for y in 1..AIR_Y - 1 { for x in 1..AIR_X - 1 { let k = y * AIR_X + x  tmp_a0[k] = (air_v[k + 1] - air_v[k - 1] - air_u[k + AIR_X] + air_u[k - AIR_X]) * 0.5 } }
+  for y in 2..AIR_Y - 2 { for x in 2..AIR_X - 2 {
+    let k = y * AIR_X + x
+    let nx = abs(tmp_a0[k + 1]) - abs(tmp_a0[k - 1])
+    let ny = abs(tmp_a0[k + AIR_X]) - abs(tmp_a0[k - AIR_X])
+    let l = sqrt(nx * nx + ny * ny) + 0.001
+    air_u[k] += ny / l * tmp_a0[k] * 7 * dt
+    air_v[k] -= nx / l * tmp_a0[k] * 7 * dt
+  } }
+  // keep the flow incompressible: pressure pushes back wherever air would pile up
+  for y in 1..AIR_Y - 1 { for x in 1..AIR_X - 1 { let k = y * AIR_X + x  tmp_a1[k] = (air_u[k + 1] - air_u[k - 1] + air_v[k + AIR_X] - air_v[k - AIR_X]) * 0.5 } }
+  for it in 0..18 {
+    for y in 1..AIR_Y - 1 { for x in 1..AIR_X - 1 { let k = y * AIR_X + x  air_p[k] = (air_p[k - 1] + air_p[k + 1] + air_p[k - AIR_X] + air_p[k + AIR_X] - tmp_a1[k]) * 0.25 } }
+  }
+  for y in 1..AIR_Y - 1 { for x in 1..AIR_X - 1 { let k = y * AIR_X + x  air_u[k] -= (air_p[k + 1] - air_p[k - 1]) * 0.5  air_v[k] -= (air_p[k + AIR_X] - air_p[k - AIR_X]) * 0.5  if air_solid[k] == 1 { air_u[k] = 0  air_v[k] = 0 } } }
+  for k in 0..AIR_N { tmp_a3[k] = air_u[k]  tmp_a4[k] = air_v[k] }
+  advect(3, 0, 1)
+  advect(4, 1, 1)
+  for y in 1..AIR_Y - 1 { for x in 1..AIR_X - 1 { let k = y * AIR_X + x  air_u[k] = tmp_a0[k]  air_v[k] = tmp_a1[k] } }
+  advect(0, 0, 1)
+  advect(1, 1, 1)
+  advect(2, 2, 1)
+  let hottest = 0.0
+  let vol = (AIR_CELL / PPM) * (AIR_CELL / PPM)
+  for y in 1..AIR_Y - 1 { for x in 1..AIR_X - 1 {
+    let k = y * AIR_X + x
+    // flames cool mostly by radiating (fourth power), then by mixing
+    let t = tmp_a0[k]
+    let q = t / 1000
+    air_t[k] = max(world_air_temperature, t - (q * q * q * q * 520 + (t - world_air_temperature) * 0.35) * dt)
+    air_o[k] = tmp_a1[k] + (world_oxygen - tmp_a1[k]) * 0.8 * dt
+    air_s[k] = tmp_a2[k] * (1 - 0.25 * dt)
+    hottest = max(hottest, air_t[k] + air_s[k] * 4000)
+  } }
+  // calm air costs nothing
+  if hottest < world_air_temperature + 4 and heat_now <= 0 { air_on = 0 }
+}
+// flames and smoke: the simulated air itself is the picture. The card adds the detail that is smaller than a cell
+fn air_draw() { if air_on > 0 { put(air_ox + AIR_X * AIR_CELL / 2, air_oy + AIR_Y * AIR_CELL / 2, AIR_X * AIR_CELL / 2, AIR_Y * AIR_CELL / 2, 0, 11, time % 1000, world_air_temperature, #ffffff, 0, 0, PPM) } }
+fn air_temperature(p: vec) -> num { let k = air_index(p.x, p.y)  return if k < 0 or air_on <= 0 then world_air_temperature else air_t[k] }
+fn heat_air(p: vec, joules) { if air_on <= 0 { air_on = 1  air_follow()  air_reset() }  fire_into_air(p.x, p.y, 1, joules, 0, 0) }
+
+// ------------------------------------------------ chemistry
+// amounts are moles of each substance held by each object; reactions are checked for balance when compiled
+array amt: num[CHEM * (MAX * SPECIES + 1)]
+array rx_def: num[1024]
+array rx_sub: num[1024]
+// rx_def, 8 per reaction: joules_per_mol, ln(A), barrier J/mol, reactants, products
+// rx_sub, 16 per reaction: up to 8 pairs of (species, coefficient), negative = used up
+
+array sp_def: num[256]
+fn ph_of(e: entity) -> num {
+  // strong acids and bases split completely; what is left after neutralising sets the pH (25 C water, Kw = 1e-14)
+  if CHEM == 0 or e.litres <= 0 { return 7 }
+  let net = 0.0
+  for s in 0..SPECIES { net += sp_def[s] * amt[slot_of(e) * SPECIES + s] }
+  let c = net / e.litres
+  let h = (c + sqrt(c * c + 0.00000000000004)) / 2
+  if c < 0 { h = 0.00000000000001 / ((sqrt(c * c + 0.00000000000004) - c) / 2) }
+  return -ln(h) / 2.302585092994046
+}
+fn metres(px) -> num { return px / PPM }
+fn kinetic_energy(e: entity) -> num {
+  // joules: straight-line plus turning
+  let i = if e.invi > 0 then 1 / e.invi else 0
+  return 0.5 * (e.mass * (e.vx * e.vx + e.vy * e.vy) + i * e.spin * e.spin) / (PPM * PPM)
+}
+fn momentum_x(e: entity) -> num { return e.mass * e.vx / PPM }
+fn amount_of(e: entity, s: int) -> num { return if CHEM == 0 or slot_of(e) == 0 then 0 else amt[slot_of(e) * SPECIES + s] }
+fn add_amount(e: entity, s: int, mol) { if CHEM > 0 and slot_of(e) != 0 { let k = slot_of(e) * SPECIES + s  amt[k] = max(0, amt[k] + mol) } }
+fn split_amounts(i: int, j: int, f) { for s in 0..SPECIES { let m = amt[i * SPECIES + s]  amt[j * SPECIES + s] = m * f  amt[i * SPECIES + s] = m * (1 - f) } }
+fn pour(from: entity, to: entity, share) {
+  // move part of everything one object holds into another, heat included
+  let a = slot_of(from)
+  let b = slot_of(to)
+  if CHEM == 0 or a == 0 or b == 0 { return }
+  let v = from.litres * share
+  let hot = v * from.temperature + to.litres * to.temperature
+  to.litres += v
+  from.litres -= v
+  if to.litres > 0 { to.temperature = hot / to.litres  to.skin = to.temperature }
+  for s in 0..SPECIES { let m = amt[a * SPECIES + s] * share  amt[a * SPECIES + s] -= m  amt[b * SPECIES + s] += m }
+}
+fn react_tick() {
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and e.litres > 0 {
+      let heat = 0.0
+      let step = dt / 4
+      for sub in 0..4 {
+        for r in 0..REACTIONS {
+          let d = r * 8
+          let z = r * 16
+          let n = int(rx_def[d + 3])
+          // Arrhenius rate times the concentration of each reactant
+          let k = exp(rx_def[d + 1] - rx_def[d + 2] / (GAS_R * max(e.temperature, 1)))
+          let rate = k * e.litres
+          let limit = 1e300
+          for q in 0..n {
+            let have = amt[i * SPECIES + int(rx_sub[z + q * 2])]
+            let co = -rx_sub[z + q * 2 + 1]
+            limit = min(limit, have / co)
+            rate = rate * (have / e.litres)
+          }
+          if limit > 0.000000001 and rate > 0 {
+            // never use more than is there: the exact answer for the last reactant to run out
+            let x = limit * (1 - exp(-rate * step / limit))
+            for q in 0..int(rx_def[d + 4]) + n { let k2 = i * SPECIES + int(rx_sub[z + q * 2])  amt[k2] = max(0, amt[k2] + x * rx_sub[z + q * 2 + 1]) }
+            heat -= x * rx_def[d]
+            e.temperature -= x * rx_def[d] / (e.litres * 4184)
+          }
+        }
+      }
+      e.skin = e.temperature
+      e.reacting = heat / dt
+    }
+  }
+}
+
+fn science_tick() {
+  if HEAT > 0 {
+    if air_on > 0 and air_ox == 0 and air_oy == 0 { air_follow()  air_reset() }
+    heat_tick()
+    if air_on > 0 { air_tick() }
+  }
+  if CHEM > 0 { react_tick() }
+}
+fn ignite(e: entity) {
+  // hold a flame to it until the surface is well past its ignition temperature
+  let t = mat_def[e.mat * 16 + 9]
+  if t > 0 and e.wet <= 0 { e.skin = max(e.skin, t + 250)  if e.burning == 0 { e.burning = 1  air_on = max(air_on, 1) } }
+}

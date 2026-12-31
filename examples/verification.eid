@@ -1,0 +1,22 @@
+game "A checked track" { metre 100 }
+array speed: num[4]
+
+fn sample(i: int[0..4]) -> num needs {} {
+  return speed[i]
+}
+
+fn fill_track() needs { random } budget 4 {
+  for i in 0..4 { speed[i] = random(1, 3) }
+}
+
+test "all four samples are in range" {
+  fill_track()
+  for i in 0..4 {
+    assert sample(i) >= 1
+    assert sample(i) < 3
+  }
+}
+
+test "new games start with empty samples" {
+  assert sample(3) == 0
+}

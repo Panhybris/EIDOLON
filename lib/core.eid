@@ -1,0 +1,977 @@
+// EIDOLON core library, written in EIDOLON.
+// Objects, time, text, particles, chains, camera and drawing.
+
+// ------------------------------------------------ properties every object has
+prop x: num
+prop y: num
+prop vx: num
+prop vy: num
+prop angle: num
+prop spin: num
+prop w: num = 16
+prop h: num = 16
+prop sx: num = 1
+prop sy: num = 1
+prop scale: num = 1
+prop real: num = 1         // the scale that is already built into w and h
+prop alpha: num = 1
+prop glow: num
+prop flash: num
+prop color: color = #ffffff
+prop age: num
+prop density: num = 1000
+prop full_w: num
+prop full_h: num
+prop variety: num
+prop friction: num = 0.5
+prop bounce: num
+prop drag: num
+prop weight: num = 1
+prop mass: num
+prop invm: num
+prop invi: num
+prop round: num
+prop kind: int
+prop gen: int
+prop alive: int
+prop shape: int
+prop solid: int = 1
+prop body: int
+prop sides: int = 6
+prop fixed: int
+prop upright: int
+prop sensor: int
+prop water: int
+prop oneway: int
+prop bullet: int
+prop shadow: int
+prop lit: int = 1
+prop layer: int
+prop fill: int
+prop frame: int
+prop clip: int = -1
+prop clip_t: num
+prop flip: int
+prop grounded: int
+prop asleep: int
+prop still: num
+prop wet: num
+prop site: int
+prop coyote: num
+prop jumpbuf: num
+prop bond: entity
+prop bond_x: num
+prop bond_y: num
+
+// ------------------------------------------------ world settings
+let world_gravity: num = 9.81 * PPM
+let world_wind: num = 0
+let world_ambient: color = #ffffff
+let world_background: color = #0b0a12
+let world_light: num = 1
+let world_bounce_light: num = 1
+let world_bloom: num = 0.5
+let world_exposure: num = 1
+let world_saturation: num = 1
+let world_contrast: num = 1
+let world_tint: color = #ffffff
+let world_vignette: num = 0.25
+let world_grain: num = 0
+let world_fringe: num = 0
+let world_letterbox: num = 0
+let world_speed: num = 1
+let world_quality: num = 1
+let world_brush: num = 0
+let world_hear: num = 1
+
+let camera_x: num = 0
+let camera_y: num = 0
+let camera_zoom: num = 1
+let camera_angle: num = 0
+let camera_left: num = -1000000
+let camera_right: num = 1000000
+let camera_top: num = -1000000
+let camera_bottom: num = 1000000
+let camera_trauma: num = 0
+let cam_ox: num = 0
+let cam_oy: num = 0
+let cam_oa: num = 0
+
+let mouse_x: num = 0
+let mouse_y: num = 0
+let mouse_sx: num = 0
+let mouse_sy: num = 0
+let mouse_down: bool = false
+let mouse_pressed: bool = false
+let mouse_released: bool = false
+
+let hit_speed: num = 0
+let hit_x: num = 0
+let hit_y: num = 0
+let hit_nx: num = 0
+let hit_ny: num = 0
+
+let dt: num = 0
+let base_dt: num = 0
+let time: num = 0
+let tick: int = 0
+let screen_w: num = 480
+let screen_h: num = 270
+let pixel_mode: int = 0
+let want_restart: int = 0
+let music_now: int = -1
+let snd_n: int = 0
+let seed: int = 77003
+array keys: int[64]
+array tmp_snd: num[256]
+array hand_frame: num[64]     // what the turns of a "together" loop need from outside it
+
+// ------------------------------------------------ maths
+fn rng() -> num {
+  // xorshift: the same seed always gives the same game
+  seed = xor(seed, seed << 13)
+  seed = xor(seed, seed >> 17)
+  seed = xor(seed, seed << 5)
+  return num(seed & 7) / 8 + num((seed >> 3) & 268435455) / 2147483648
+}
+fn sin(a) -> num {
+  let q = floor(a * 0.15915494309189535 + 0.5)
+  let r = a - q * 6.283185307179586
+  if r > 1.5707963267948966 { r = 3.141592653589793 - r }
+  if r < -1.5707963267948966 { r = -3.141592653589793 - r }
+  let s = r * r
+  return r * (1 + s * (-0.16666666666666666 + s * (0.008333333333333333 + s * (-0.0001984126984126984 + s * (0.0000027557319223985893 + s * (-0.00000002505210838544172 + s * 0.00000000016059043836821613))))))
+}
+fn cos(a) -> num { return sin(a + 1.5707963267948966) }
+fn tan(a) -> num { return sin(a) / cos(a) }
+fn dist2(a: vec, b: vec) -> num { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
+fn toward(value, target, rate) -> num { return value + (target - value) * (1 - exp(-rate * dt)) }
+fn approach(value, target, rate) -> num {
+  let m = rate * dt
+  if value < target { return min(value + m, target) }
+  return max(value - m, target)
+}
+fn wrap_angle(a) -> num { return a - floor(a / 6.283185307179586 + 0.5) * 6.283185307179586 }
+fn turn_toward(a, target, rate) -> num { return a + wrap_angle(target - a) * (1 - exp(-rate * dt)) }
+fn spring_step(x, v, to, k, d) -> num { return v + ((to - x) * k - v * d) * min(dt, 0.02) }
+fn wave(speed, amount) -> num { return sin(time * speed * 6.283185307179586) * amount }
+fn hash2(ix: int, iy: int) -> num {
+  let n = imul(ix, 374761393) + imul(iy, 668265263)
+  n = imul(xor(n, n >> 13), 1274126177)
+  return num(xor(n, n >> 16) & 65535) / 65536
+}
+fn noise(p: vec) -> num {
+  let fx = floor(p.x)
+  let fy = floor(p.y)
+  let ix = int(fx)
+  let iy = int(fy)
+  let u = p.x - fx
+  let v = p.y - fy
+  u = u * u * (3 - 2 * u)
+  v = v * v * (3 - 2 * v)
+  return mix(mix(hash2(ix, iy), hash2(ix + 1, iy), u), mix(hash2(ix, iy + 1), hash2(ix + 1, iy + 1), u), v)
+}
+fn ease(kind: int, t, d) -> num {
+  if t >= d { return 1 }
+  let k = t / d
+  if kind == 0 { return k }
+  if kind == 1 { return k * k * (3 - 2 * k) }
+  if kind == 2 { return k * k * k }
+  if kind == 3 { return 1 - (1 - k) * (1 - k) * (1 - k) }
+  if kind == 4 {
+    let n = 7.5625
+    if k < 0.363636 { return n * k * k }
+    if k < 0.727272 { return n * (k - 0.545454) * (k - 0.545454) + 0.75 }
+    if k < 0.909090 { return n * (k - 0.818181) * (k - 0.818181) + 0.9375 }
+    return n * (k - 0.954545) * (k - 0.954545) + 0.984375
+  }
+  if kind == 5 { return pow(2, -10 * k) * sin((k * 10 - 0.75) * 2.0943951) + 1 }
+  if kind == 6 { return 1 + 2.70158 * (k - 1) * (k - 1) * (k - 1) + 1.70158 * (k - 1) * (k - 1) }
+  return if k > 0.5 then 1 else 0
+}
+fn lobe(w, m, s1, s2) -> num { let t = (w - m) * (if w < m then s1 else s2)  return exp(-0.5 * t * t) }
+fn spectrum(nm) -> color {
+  // the color of light of one wavelength (380 to 780 nm): CIE 1931 curves as fitted by Wyman 2013, then to screen red, green, blue
+  let x = 0.362 * lobe(nm, 442, 0.0624, 0.0374) + 1.056 * lobe(nm, 599.8, 0.0264, 0.0323) - 0.065 * lobe(nm, 501.1, 0.0490, 0.0382)
+  let y = 0.821 * lobe(nm, 568.8, 0.0213, 0.0247) + 0.286 * lobe(nm, 530.9, 0.0613, 0.0322)
+  let z = 1.217 * lobe(nm, 437, 0.0845, 0.0278) + 0.681 * lobe(nm, 459, 0.0385, 0.0725)
+  let r = max(0, 3.2406 * x - 1.5372 * y - 0.4986 * z)
+  let g = max(0, -0.9689 * x + 1.8758 * y + 0.0415 * z)
+  let b = max(0, 0.0557 * x - 0.2040 * y + 1.0570 * z)
+  return (pow(min(r, 1.5) / 1.5, 0.4545), pow(min(g, 1.5) / 1.5, 0.4545), pow(min(b, 1.5) / 1.5, 0.4545), 1)
+}
+fn flicker(amount) -> num { return 1 - amount + amount * noise((time * 9, 3.3)) * 2 }
+
+// ------------------------------------------------ objects
+array klist: int[KINDS * MAX]
+array klist_n: int[KINDS + 1]
+array free_list: int[MAX]
+array dead_q: int[MAX]
+let free_n: int = 0
+let top_slot: int = 1
+let dead_n: int = 0
+let dead_i: int = 0
+let ent_n: int = 0
+let full_said = false
+
+fn ent_new(k: int) -> int {
+  let i = 0
+  if free_n > 0 { free_n -= 1  i = free_list[free_n] }
+  else if top_slot < MAX { i = top_slot  top_slot += 1 }
+  else {
+    if not full_said { full_said = true  log "There is no room for more than {MAX - 1} objects at once. The rest was not made. Destroy some first, or draw small things as particles" }
+    return 0
+  }
+  let e = at_slot(i)
+  e.x = 0  e.y = 0  e.vx = 0  e.vy = 0  e.angle = 0  e.spin = 0
+  e.w = 16  e.h = 16  e.sx = 1  e.sy = 1  e.scale = 1  e.real = 1  e.alpha = 1  e.glow = 0  e.flash = 0
+  e.color = #ffffff
+  e.variety = fract(num(i) * 0.61803398875 + num(e.gen) * 0.38196601)
+  e.mat = 0  e.temperature = world_air_temperature  e.skin = world_air_temperature  e.molten = 0  e.burning = 0  e.fuel = 1  e.toughness = 1  e.pn = 0  e.tex_x = 0  e.tex_y = 0  e.litres = 1  e.reacting = 0  e.cuts = 0  e.full_w = 16  e.full_h = 16
+  if CHEM > 0 { for s in 0..SPECIES { amt[i * SPECIES + s] = 0 } }
+  e.age = 0  e.density = 1000  e.friction = 0.5  e.bounce = 0  e.drag = 0  e.weight = 1
+  e.mass = 0  e.invm = 0  e.invi = 0  e.round = 0
+  e.shape = 0  e.solid = 1  e.body = 0  e.sides = 6  e.fixed = 0  e.upright = 0  e.sensor = 0  e.water = 0  e.oneway = 0  e.bullet = 0
+  e.shadow = 0  e.lit = 1  e.layer = 0  e.fill = 0  e.frame = 0  e.clip = -1  e.clip_t = 0  e.flip = 0
+  e.grounded = 0  e.asleep = 0  e.still = 0  e.wet = 0  e.site = 0  e.coyote = 0  e.jumpbuf = 0
+  e.bond = as_entity(0)
+  e.rig = 0
+  e.kind = k
+  e.gen = (e.gen + 1) & 32767
+  e.alive = 1
+  klist[k * MAX + klist_n[k]] = i
+  klist_n[k] += 1
+  ent_n += 1
+  return i
+}
+fn kill(e: entity) {
+  let i = slot_of(e)
+  if i == 0 { return }
+  let o = at_slot(i)
+  if o.alive == 0 { return }
+  o.alive = 0
+  o.gen = (o.gen + 1) & 32767
+  dead_q[dead_n] = i
+  dead_n += 1
+  if o.body == 1 { wake_everything() }
+}
+fn next_dead() -> int {
+  if dead_i >= dead_n { return 0 }
+  dead_i += 1
+  return dead_q[dead_i - 1]
+}
+fn sweep_dead() {
+  if dead_n == 0 { return }
+  for k in 1..KINDS {
+    let n = klist_n[k]
+    let j = 0
+    let base = k * MAX
+    for i in 0..n {
+      let s = klist[base + i]
+      if at_slot(s).alive == 1 { klist[base + j] = s  j += 1 }
+    }
+    klist_n[k] = j
+  }
+  for i in 0..dead_n { free_list[free_n] = dead_q[i]  free_n += 1  ent_n -= 1  at_slot(dead_q[i]).body = 0 }
+  dead_n = 0
+  dead_i = 0
+}
+fn first_of(k: int) -> int {
+  let n = klist_n[k]
+  for i in 0..n { let s = klist[k * MAX + i]  if at_slot(s).alive == 1 { return s } }
+  return 0
+}
+fn count_of(k: int) -> int {
+  let n = klist_n[k]
+  let c = 0
+  for i in 0..n { c += at_slot(klist[k * MAX + i]).alive }
+  return c
+}
+fn nearest_of(k: int, p: vec, me: int) -> int {
+  let n = klist_n[k]
+  let best = 0
+  let bd = 1e300
+  for i in 0..n {
+    let s = klist[k * MAX + i]
+    let e = at_slot(s)
+    if e.alive == 1 and s != me {
+      let d = (e.x - p.x) * (e.x - p.x) + (e.y - p.y) * (e.y - p.y)
+      if d < bd { bd = d  best = s }
+    }
+  }
+  return best
+}
+fn scatter_x(i, n, a, b, spacing) -> num {
+  // even slots with a random nudge, so nothing overlaps
+  let slot = (b - a) / max(n, 1)
+  let free = max(0, slot - spacing)
+  return a + slot * (i + 0.5) + (rng() - 0.5) * free
+}
+fn on_ground(me: int, px) -> num {
+  let best = 1e300
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and e.fixed == 1 and e.shape == 1 and e.solid == 1 and e.sensor == 0 and i != me and e.kind != at_slot(me).kind and abs(e.x - px) <= e.w / 2 { best = min(best, e.y - e.h / 2) }
+  }
+  return if best > 1e200 then 0 else best - at_slot(me).h / 2
+}
+fn place_rel(i: int, o: int, rel: int, gap, shift, keep: int) {
+  let a = at_slot(i)
+  let b = at_slot(o)
+  let floor_y = b.y + b.h / 2 - a.h / 2
+  if rel == 0 { a.x = b.x + shift  a.y = b.y - b.h / 2 - a.h / 2 - gap }
+  else if rel == 1 { a.x = b.x + shift  a.y = b.y + b.h / 2 + a.h / 2 + gap }
+  else if rel == 2 { a.x = b.x + shift  a.y = b.y - b.h / 2 - a.h / 2 - gap }
+  else if rel == 3 { a.x = b.x - b.w / 2 - a.w / 2 - gap  a.y = floor_y + shift }
+  else if rel == 4 { a.x = b.x + b.w / 2 + a.w / 2 + gap  a.y = floor_y + shift }
+  else { a.x = b.x + shift  a.y = b.y + gap }
+  if keep == 1 { a.bond = b  a.bond_x = a.x - b.x  a.bond_y = a.y - b.y }
+}
+fn map_size(w, h) { camera_left = 0  camera_top = 0  camera_right = w  camera_bottom = h }
+fn can_see(a: vec, b: vec) -> bool {
+  let d = b - a
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and e.body == 1 and e.fixed == 1 and e.sensor == 0 {
+      let t0 = 0.0
+      let t1 = 1.0
+      let hit = true
+      if abs(d.x) < 1e-9 { if abs(a.x - e.x) > e.w / 2 { hit = false } }
+      else { let p = (e.x - e.w / 2 - a.x) / d.x  let q = (e.x + e.w / 2 - a.x) / d.x  t0 = max(t0, min(p, q))  t1 = min(t1, max(p, q)) }
+      if abs(d.y) < 1e-9 { if abs(a.y - e.y) > e.h / 2 { hit = false } }
+      else { let p = (e.y - e.h / 2 - a.y) / d.y  let q = (e.y + e.h / 2 - a.y) / d.y  t0 = max(t0, min(p, q))  t1 = min(t1, max(p, q)) }
+      if hit and t0 <= t1 { return false }
+    }
+  }
+  return true
+}
+fn pick_at(px, py) -> int {
+  let best = 0
+  let ba = 1e300
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and abs(px - e.x) <= max(e.w / 2, 5) and abs(py - e.y) <= max(e.h / 2, 5) and e.w * e.h < ba { best = i  ba = e.w * e.h }
+  }
+  return best
+}
+
+// ------------------------------------------------ fibers: code that waits
+const FIBERS = 2048
+array fib_frame: byte[FIBERS * 256]
+array fib_fn: int[FIBERS]
+array fib_pc: int[FIBERS]
+array fib_self: int[FIBERS]
+array fib_parent: int[FIBERS]
+array fib_pgen: int[FIBERS]
+array fib_gen: int[FIBERS]
+array fib_pending: int[FIBERS]
+array fib_join: int[FIBERS]
+array fib_act: int[FIBERS]
+array fib_ran: int[FIBERS]
+array fib_spin: int[FIBERS]
+array fib_wake: num[FIBERS]
+let fib_hi: int = 0
+let fib_hint: int = 0
+
+fn fiber_alloc(parent: int) -> int {
+  let s = fib_hint
+  while s < FIBERS - 1 and fib_act[s] == 1 { s += 1 }
+  fib_hint = s + 1
+  if s >= fib_hi { fib_hi = s + 1 }
+  fib_gen[s] += 1
+  fib_pc[s] = 0
+  fib_pending[s] = 0
+  fib_join[s] = 0
+  fib_ran[s] = -1
+  fib_wake[s] = 0
+  fib_act[s] = if s == FIBERS - 1 then 0 else 1
+  fib_parent[s] = parent
+  if parent >= 0 and fib_act[s] == 1 { fib_pgen[s] = fib_gen[parent]  fib_pending[parent] += 1 }
+  return s
+}
+fn fiber_new(f: int, me: int, parent: int) -> int {
+  let s = fiber_alloc(parent)
+  fib_fn[s] = f
+  fib_self[s] = me
+  return s
+}
+fn fiber_run(s: int) {
+  if fib_act[s] == 0 { return }
+  fib_join[s] = 0
+  fib_spin[s] = 0
+  fib_ran[s] = tick
+  call_fiber(fib_fn[s], s)
+}
+fn fiber_fork(s: int, pc: int, parent: int) {
+  let c = fiber_alloc(parent)
+  copy(addr(fib_frame) + c * 256, addr(fib_frame) + s * 256, 256)
+  fib_fn[c] = fib_fn[s]
+  fib_self[c] = fib_self[s]
+  fib_pc[c] = pc
+  fiber_run(c)
+}
+fn fiber_end(s: int) {
+  fib_act[s] = 0
+  if s < fib_hint { fib_hint = s }
+  let p = fib_parent[s]
+  if p >= 0 {
+    if fib_gen[p] == fib_pgen[s] and fib_act[p] == 1 {
+      fib_pending[p] -= 1
+      if fib_pending[p] == 0 and fib_join[p] == 1 { fiber_run(p) }
+    }
+  }
+}
+fn fiber_wait(s: int) -> int {
+  if fib_pending[s] > 0 { fib_join[s] = 1  return 1 }
+  return 0
+}
+fn fiber_spin(s: int) { fib_spin[s] += 1 }
+fn fibers_tick() {
+  let s = 0
+  while s < fib_hi {
+    if fib_act[s] == 1 {
+      let me = fib_self[s]
+      if me != 0 and at_slot(me & 65535).gen != me >> 16 { fiber_end(s) }
+      else if fib_join[s] == 0 and fib_ran[s] != tick and fib_wake[s] <= time + 0.000001 { fiber_run(s) }
+    }
+    s += 1
+  }
+  while fib_hi > 0 and fib_act[max(fib_hi - 1, 0)] == 0 { fib_hi -= 1 }
+}
+
+// ------------------------------------------------ text
+array str_ring: byte[65536]
+array str_heap: byte[262144]
+array str_tab: int[4096]
+let ring_p: int = 0
+let heap_p: int = 0
+let sb_start: int = 0
+
+fn str_begin() { ring_p = (ring_p + 3) & 2147483644  if ring_p > 64000 { ring_p = 0 }  sb_start = ring_p  ring_p += 4 }
+fn str_ch(c: int) { if ring_p < 65530 { str_ring[ring_p] = c  ring_p += 1 } }
+fn str_text(t: int) { let n = load32(t)  for i in 0..n { str_ch(load8(t + 4 + i)) } }
+fn str_int(v) {
+  if v >= 10 { str_int(floor(v / 10)) }
+  str_ch(48 + int(v - floor(v / 10) * 10))
+}
+fn str_num(v, d: int) {
+  if v != v { str_text(text_addr("a broken number"))  return }          // the root of a negative number, nothing divided by nothing
+  if abs(v) > 1e300 { if v < 0 { str_ch(45) }  str_text(text_addr("infinity"))  return }
+  let digits = d
+  if d < 0 { digits = if abs(v - round(v)) < 0.0001 then 0 else 2 }
+  let m = 1.0
+  for i in 0..digits { m = m * 10 }
+  let q = floor(abs(v) * m + 0.5)
+  if v < 0 and q > 0 { str_ch(45) }
+  str_int(floor(q / m))
+  if digits > 0 {
+    str_ch(46)
+    let f = q - floor(q / m) * m
+    for i in 0..digits { m = m / 10  let c = floor(f / m + 0.0000001)  str_ch(48 + int(c))  f = f - c * m }
+  }
+}
+fn str_end() -> int { store32(addr(str_ring) + sb_start, ring_p - sb_start - 4)  return addr(str_ring) + sb_start }
+fn str_same(a: int, b: int) -> bool {
+  let n = load32(a)
+  if n != load32(b) { return false }
+  for i in 0..n { if load8(a + 4 + i) != load8(b + 4 + i) { return false } }
+  return true
+}
+fn str_eq(a: text, b: text) -> bool { return str_same(text_addr(a), text_addr(b)) }
+fn text_addr(a: text) -> int { return as_int(a) }
+fn str_keep(t: text) -> text {
+  let p = as_int(t)
+  let n = load32(p)
+  let h = 5381
+  for i in 0..n { h = imul(h, 33) + load8(p + 4 + i) }
+  h = (h >> 4) & 4095
+  for k in 0..64 {
+    let q = str_tab[(h + k) & 4095]
+    if q == 0 {
+      if heap_p + n + 8 > 262144 { heap_p = 0  for z in 0..4096 { str_tab[z] = 0 } }
+      let a = addr(str_heap) + heap_p
+      copy(a, p, n + 4)
+      heap_p = (heap_p + n + 7) & 2147483644
+      str_tab[(h + k) & 4095] = a
+      return as_text(a)
+    }
+    if str_same(q, p) { return as_text(q) }
+  }
+  return t
+}
+
+// ------------------------------------------------ sound and camera
+fn sound_play(id: int, volume, pitch) {
+  if snd_n < 60 { tmp_snd[snd_n * 4] = id  tmp_snd[snd_n * 4 + 1] = volume  tmp_snd[snd_n * 4 + 2] = pitch  snd_n += 1 }
+}
+fn camera_shake(a) { camera_trauma = min(1, camera_trauma + (if a > 1 then a / 20 else a)) }
+fn camera_follow(e: entity, rate) {
+  camera_x = toward(camera_x, e.x, rate)
+  camera_y = toward(camera_y, e.y, rate)
+  camera_clamp()
+}
+fn camera_clamp() {
+  let hw = screen_w / 2 / camera_zoom
+  let hh = screen_h / 2 / camera_zoom
+  camera_x = if camera_right - camera_left < hw * 2 then (camera_left + camera_right) / 2 else clamp(camera_x, camera_left + hw, camera_right - hw)
+  camera_y = if camera_bottom - camera_top < hh * 2 then (camera_top + camera_bottom) / 2 else clamp(camera_y, camera_top + hh, camera_bottom - hh)
+}
+
+// ------------------------------------------------ controls
+fn key(i: int) -> bool { return (keys[i] & 1) != 0 }
+fn platformer_control(i: int, speed, jump) {
+  let e = at_slot(i)
+  let move = 0.0
+  if key(0) or key(12) { move -= 1 }
+  if key(1) or key(15) { move += 1 }
+  e.friction = 0
+  let rate = if e.grounded == 1 then 14 else 8
+  e.vx = toward(e.vx, move * speed, rate)
+  if move < 0 { e.flip = 1 }
+  if move > 0 { e.flip = 0 }
+  e.coyote = if e.grounded == 1 then 0.09 else e.coyote - dt
+  let jk = keys[4] | keys[2] | keys[34]
+  if (jk & 2) != 0 { e.jumpbuf = 0.11 }
+  let g = world_gravity * e.weight
+  if e.jumpbuf > 0 and e.coyote > 0 { e.vy = -sqrt(2 * g * jump)  e.coyote = 0  e.jumpbuf = 0  e.grounded = 0 }
+  e.jumpbuf -= dt
+  if e.vy < 0 and (jk & 1) == 0 { e.vy = e.vy + g * 1.6 * dt }
+  if e.vy > 0 { e.vy = min(e.vy + g * 0.4 * dt, 520) }
+}
+fn topdown_control(i: int, speed) {
+  let e = at_slot(i)
+  let mx = 0.0
+  let my = 0.0
+  if key(0) or key(12) { mx -= 1 }
+  if key(1) or key(15) { mx += 1 }
+  if key(2) or key(34) { my -= 1 }
+  if key(3) or key(30) { my += 1 }
+  if mx != 0 and my != 0 { mx = mx * 0.7071  my = my * 0.7071 }
+  e.vx = toward(e.vx, mx * speed, 14)
+  e.vy = toward(e.vy, my * speed, 14)
+  e.weight = 0
+  e.friction = 0
+  if mx < 0 { e.flip = 1 }
+  if mx > 0 { e.flip = 0 }
+}
+
+// ------------------------------------------------ sprite clips
+array clip_def: num[1024]
+array clip_frames: int[4096]
+fn clip_play(i: int, c: int) { let e = at_slot(i)  if e.clip != c { e.clip = c  e.clip_t = 0  e.frame = clip_frames[c * 16] } }
+fn clips_tick() {
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 and e.clip >= 0 {
+      e.clip_t += dt * clip_def[e.clip * 4]
+      let n = clip_def[e.clip * 4 + 1]
+      let f = floor(e.clip_t)
+      if clip_def[e.clip * 4 + 2] > 0 { f = min(f, n - 1) } else { f = f % n }
+      e.frame = clip_frames[e.clip * 16 + int(f)]
+    }
+  }
+}
+
+// ------------------------------------------------ particles
+const PMAX = 16384
+array ps_def: num[2048]
+array p_x: f32[PMAX]
+array p_y: f32[PMAX]
+array p_vx: f32[PMAX]
+array p_vy: f32[PMAX]
+array p_t: f32[PMAX]
+array p_life: f32[PMAX]
+array p_rot: f32[PMAX]
+array p_rnd: f32[PMAX]
+array p_id: int[PMAX]
+array p_to: entity[PMAX]
+array p_tint: int[PMAX]
+let p_n: int = 0
+
+particles shards { color #ffffff -> #ffffff00  size 3 -> 1  life 0.4s..0.9s  speed 30..140  gravity 500  drag 0.6  spin 8 }
+particles splash { color #bfe8ff -> #5aa9d600  size 2 -> 1  life 0.3s..0.7s  speed 30..110  angle -150deg..-30deg  gravity 420  drag 0.5  glow 0.3 }
+
+fn emit_particles(id: int, count, at: vec, spread, speed, angle, tint: color, to: entity) {
+  let d = id * 32
+  let n = int(floor(count + rng()))
+  let packed = 0
+  if tint.a > 0 { packed = (int(clamp(tint.r) * 255) << 24) | (int(clamp(tint.g) * 255) << 16) | (int(clamp(tint.b) * 255) << 8) | 255 }
+  let area = max(spread, ps_def[d + 25])
+  for i in 0..n {
+    if p_n >= PMAX { return }
+    let k = p_n
+    let a = ps_def[d + 14] + (ps_def[d + 15] - ps_def[d + 14]) * rng() + angle
+    let v = (ps_def[d + 12] + (ps_def[d + 13] - ps_def[d + 12]) * rng()) * speed
+    let q = rng() * 6.283185307179586
+    let r = sqrt(rng()) * area
+    p_x[k] = at.x + cos(q) * r
+    p_y[k] = at.y + sin(q) * r
+    p_vx[k] = cos(a) * v
+    p_vy[k] = sin(a) * v
+    p_t[k] = 0
+    p_life[k] = ps_def[d + 10] + (ps_def[d + 11] - ps_def[d + 10]) * rng()
+    p_rot[k] = rng() * 6.283185307179586
+    p_rnd[k] = rng()
+    p_id[k] = id
+    p_to[k] = to
+    p_tint[k] = packed
+    p_n += 1
+  }
+}
+fn particles_tick() {
+  let i = 0
+  while i < p_n {
+    let d = p_id[i] * 32
+    let t = p_t[i] + dt
+    p_t[i] = t
+    let gone = t >= p_life[i]
+    if not gone {
+      let vx = p_vx[i]
+      let vy = p_vy[i]
+      let k = 1 / (1 + ps_def[d + 17] * dt)
+      vx = (vx + world_wind * ps_def[d + 17] * dt) * k
+      vy = (vy + ps_def[d + 16] * dt) * k
+      let sw = ps_def[d + 21]
+      if sw != 0 {
+        let n = noise((p_x[i] * 0.02 + p_rnd[i] * 9, p_y[i] * 0.02 + time * 0.4)) * 12.56
+        vx += cos(n) * sw * dt
+        vy += sin(n) * sw * dt
+      }
+      let to = slot_of(p_to[i])
+      if to != 0 {
+        let e = at_slot(to)
+        let dx = e.x - p_x[i]
+        let dy = e.y - p_y[i]
+        let l = sqrt(dx * dx + dy * dy) + 0.001
+        let f = t / p_life[i]
+        let pull = ps_def[d + 23] * 60 * f
+        vx = mix(vx, dx / l * pull, min(1, f * f * 10 * dt * 6))
+        vy = mix(vy, dy / l * pull, min(1, f * f * 10 * dt * 6))
+        if l < 6 and f > 0.2 { gone = true }
+      }
+      p_vx[i] = vx
+      p_vy[i] = vy
+      p_x[i] = p_x[i] + vx * dt
+      p_y[i] = p_y[i] + vy * dt
+    }
+    if gone {
+      p_n -= 1
+      let j = p_n
+      p_x[i] = p_x[j]  p_y[i] = p_y[j]  p_vx[i] = p_vx[j]  p_vy[i] = p_vy[j]  p_t[i] = p_t[j]  p_life[i] = p_life[j]
+      p_rot[i] = p_rot[j]  p_rnd[i] = p_rnd[j]  p_id[i] = p_id[j]  p_to[i] = p_to[j]  p_tint[i] = p_tint[j]
+    } else { i += 1 }
+  }
+}
+fn particles_draw(layer: int) {
+  for i in 0..p_n {
+    let d = p_id[i] * 32
+    if int(ps_def[d + 22]) == layer {
+      let k = p_t[i] / p_life[i]
+      let s = mix(ps_def[d + 8], ps_def[d + 9], k) * (0.7 + p_rnd[i] * 0.6)
+      let c0 = (ps_def[d], ps_def[d + 1], ps_def[d + 2], ps_def[d + 3])
+      let c1 = (ps_def[d + 4], ps_def[d + 5], ps_def[d + 6], ps_def[d + 7])
+      let c = mix(c0, c1, k)
+      let tint = p_tint[i]
+      if tint != 0 { c = (num((tint >> 24) & 255) / 255, num((tint >> 16) & 255) / 255, num((tint >> 8) & 255) / 255, c.a) }
+      let shape = int(ps_def[d + 19])
+      let g = ps_def[d + 18]
+      let at = (p_x[i], p_y[i])
+      if shape == 0 { d_shape(0, at, s / 2, s / 2, p_rot[i] + ps_def[d + 20] * p_t[i], 0, 0, 0, c, g) }
+      else if shape == 1 { d_shape(1, at, s / 2, s / 2, 0, 0, 0, 0, c, g) }
+      else if shape == 2 { d_shape(7, at, s, s, 0, 0, 0, 0, c, max(g, 0.2)) }
+      else { let v = (p_vx[i], p_vy[i])  d_line(at, at - v * 0.045, s / 2, 0.2, c, g) }
+      if ps_def[d + 24] > 0 and light_n < 200 { d_light(at, ps_def[d + 24], c, 0.5 * (1 - k), 0, 7) }
+    }
+  }
+}
+
+// ------------------------------------------------ chains: capes, tails, ropes, hair
+const CHAINS = 256
+array ch_x: num[CHAINS * 32]
+array ch_y: num[CHAINS * 32]
+array ch_px: num[CHAINS * 32]
+array ch_py: num[CHAINS * 32]
+array ch_own: entity[CHAINS]
+array ch_n: int[CHAINS]
+array ch_def: num[CHAINS * 8]
+let ch_top: int = 1
+
+fn chain_new(owner: int, links, length, at: vec, weight, drag, wave, stiff, old: int) -> int {
+  let c = old
+  if c == 0 {
+    c = 1
+    while c < ch_top and exists(ch_own[c]) { c += 1 }
+    if c >= CHAINS { return 0 }
+    if c >= ch_top { ch_top = c + 1 }
+  }
+  let e = at_slot(owner)
+  ch_own[c] = e
+  ch_n[c] = int(clamp(links, 2, 32))
+  let d = c * 8
+  ch_def[d] = length  ch_def[d + 1] = at.x  ch_def[d + 2] = at.y  ch_def[d + 3] = weight  ch_def[d + 4] = drag  ch_def[d + 5] = wave  ch_def[d + 6] = stiff
+  for i in 0..32 {
+    let k = c * 32 + i
+    ch_x[k] = e.x + at.x  ch_y[k] = e.y + at.y + i * length * 0.9
+    ch_px[k] = ch_x[k]  ch_py[k] = ch_y[k]
+  }
+  return c
+}
+fn chain_point(c: int, i: int) -> vec { return (ch_x[c * 32 + i], ch_y[c * 32 + i]) }
+fn chains_tick() {
+  let g = world_gravity * dt * dt
+  for c in 1..ch_top {
+    let e = slot_of(ch_own[c])
+    if e != 0 {
+      let o = at_slot(e)
+      let d = c * 8
+      let b = c * 32
+      let n = ch_n[c]
+      let len = ch_def[d] * o.scale
+      let ox = ch_def[d + 1] * (if o.flip == 1 then -1 else 1)
+      let ca = cos(o.angle)
+      let sa = sin(o.angle)
+      let rx = o.x + ox * ca - ch_def[d + 2] * sa
+      let ry = o.y + ox * sa + ch_def[d + 2] * ca
+      let damp = 1 - ch_def[d + 4]
+      let wave = ch_def[d + 5]
+      if abs(rx - ch_x[b]) + abs(ry - ch_y[b]) > 300 { for i in 0..n { ch_x[b + i] = rx  ch_y[b + i] = ry + i * len  ch_px[b + i] = rx  ch_py[b + i] = ry + i * len } }
+      for i in 1..n {
+        let k = b + i
+        let px = ch_x[k]
+        let py = ch_y[k]
+        let blow = (world_wind + sin(time * 5 + i * 0.7) * wave) * dt * dt * 6
+        ch_x[k] = px + (px - ch_px[k]) * damp + blow
+        ch_y[k] = py + (py - ch_py[k]) * damp + g * ch_def[d + 3]
+        ch_px[k] = px
+        ch_py[k] = py
+      }
+      for it in 0..6 {
+        ch_x[b] = rx
+        ch_y[b] = ry
+        for i in 1..n {
+          let k = b + i
+          let dx = ch_x[k] - ch_x[k - 1]
+          let dy = ch_y[k] - ch_y[k - 1]
+          let l = sqrt(dx * dx + dy * dy) + 0.000001
+          let f = (l - len) / l
+          if i == 1 { ch_x[k] -= dx * f  ch_y[k] -= dy * f }
+          else { ch_x[k] -= dx * f * 0.5  ch_y[k] -= dy * f * 0.5  ch_x[k - 1] += dx * f * 0.5  ch_y[k - 1] += dy * f * 0.5 }
+        }
+      }
+    }
+  }
+}
+fn chain_draw(c: int, w0, w1, col: color, tip: color, glow) {
+  if c == 0 { return }
+  let b = c * 32
+  let n = ch_n[c]
+  for i in 1..n {
+    let k = (i - 1) / (n - 1)
+    let q = i / (n - 1)
+    d_line((ch_x[b + i - 1], ch_y[b + i - 1]), (ch_x[b + i], ch_y[b + i]), mix(w0, w1, k), mix(w0, w1, q), mix(col, tip, k), glow)
+  }
+}
+
+// ------------------------------------------------ drawing: writes GPU instances directly
+const IMAX = 49152
+array tmp_inst: f32[IMAX * 20]
+array tmp_poly: f32[65536]
+let poly_n: int = 0
+let cur_heat: num = 0
+let cur_seed: num = 0
+array tmp_light: f32[256 * 12]
+array tmp_frames: f32[4096]
+array tmp_glyph: f32[5376]          // 3 kinds of writing, 224 letters each, 8 numbers a letter
+array tmp_order: int[MAX]
+array tmp_bucket: int[66]
+let inst_n: int = 0
+let hud_at: int = 0
+let light_n: int = 0
+let cur_flags: num = 2
+
+fn put(a, b, c, d, e, kind, p0, p1, col: color, glow, p2, p3) {
+  if inst_n >= IMAX { return }
+  let i = inst_n * 20
+  tmp_inst[i] = a  tmp_inst[i + 1] = b  tmp_inst[i + 2] = c  tmp_inst[i + 3] = d  tmp_inst[i + 4] = e  tmp_inst[i + 5] = kind  tmp_inst[i + 6] = p0  tmp_inst[i + 7] = p1
+  tmp_inst[i + 8] = col.r  tmp_inst[i + 9] = col.g  tmp_inst[i + 10] = col.b  tmp_inst[i + 11] = col.a  tmp_inst[i + 12] = glow  tmp_inst[i + 13] = p2  tmp_inst[i + 14] = p3  tmp_inst[i + 15] = cur_flags  tmp_inst[i + 16] = cur_heat  tmp_inst[i + 19] = cur_seed
+  inst_n += 1
+}
+fn d_shape(kind: int, p: vec, hw, hh, ang, p0, p1, fill: int, col: color, glow) { put(p.x, p.y, hw, hh, ang, kind, p0, p1, col, glow, fill, 0) }
+fn d_line(a: vec, b: vec, w0, w1, col: color, glow) {
+  let d = b - a
+  let l = sqrt(d.x * d.x + d.y * d.y)
+  put((a.x + b.x) / 2, (a.y + b.y) / 2, l / 2, max(w0, w1) / 2, atan2(d.y, d.x), 3, w0 / 2, w1 / 2, col, glow, 0, 0)
+}
+fn d_limb(a: vec, b: vec, l1, l2, w0, w1, bend, col: color, glow) {
+  // two-bone inverse kinematics: the knee or elbow finds its own place
+  let d = b - a
+  let l = clamp(sqrt(d.x * d.x + d.y * d.y), abs(l1 - l2) + 0.01, l1 + l2 - 0.01)
+  let base = atan2(d.y, d.x)
+  let c = clamp((l1 * l1 + l * l - l2 * l2) / (2 * l1 * l), -1, 1)
+  let k = atan2(sqrt(1 - c * c), c) * (if bend < 0 then -1 else 1)
+  let m = a + (cos(base + k), sin(base + k)) * l1
+  let e = m + normalize(a + (cos(base), sin(base)) * l - m) * l2
+  d_line(a, m, w0, (w0 + w1) / 2, col, glow)
+  d_line(m, e, (w0 + w1) / 2, w1, col, glow)
+}
+fn d_sprite(f: int, p: vec, sx, sy, ang, col: color, glow, flash) {
+  let q = f * 4
+  put(p.x, p.y, tmp_frames[q + 2] / 2 * sx, tmp_frames[q + 3] / 2 * sy, ang, 2, tmp_frames[q], tmp_frames[q + 1], col, glow, tmp_frames[q + 2] + flash * 0.001, tmp_frames[q + 3])
+}
+fn d_text(t: text, p: vec, size, align: int, font: int, col: color, glow) {
+  let a = as_int(t)
+  let n = load32(a)
+  let k = size / 8
+  let g = font * 1792
+  if font > 0 { k = size / 64 }
+  let total = 0.0
+  for i in 0..n { let c = clamp_i(load8(a + 4 + i) - 32, 0, 223)  total += tmp_glyph[g + c * 8 + 4] * k }
+  let px = p.x
+  if align == 1 { px -= total / 2 }
+  if align == 2 { px -= total }
+  if pixel_mode == 1 { px = floor(px) }
+  for i in 0..n {
+    let c = g + clamp_i(load8(a + 4 + i) - 32, 0, 223) * 8
+    let gw = tmp_glyph[c + 2]
+    let gh = tmp_glyph[c + 3]
+    if gw > 0 { put(px + (tmp_glyph[c + 5] + gw / 2) * k, p.y + (tmp_glyph[c + 6] + gh / 2) * k, gw / 2 * k, gh / 2 * k, 0, 4, tmp_glyph[c], tmp_glyph[c + 1], col, glow, gw, gh) }
+    px += tmp_glyph[c + 4] * k
+  }
+}
+fn text_width(t: text, size) -> num {
+  let a = as_int(t)
+  let n = load32(a)
+  let total = 0.0
+  for i in 0..n { total += tmp_glyph[clamp_i(load8(a + 4 + i) - 32, 0, 223) * 8 + 4] * size / 8 }
+  return total
+}
+fn clamp_i(v: int, a: int, b: int) -> int { return max(a, min(v, b)) }
+fn d_light(p: vec, radius, col: color, power, ang, cone) {
+  if light_n >= 256 { return }
+  let hw = screen_w / camera_zoom * 0.6
+  if abs(p.x - camera_x) > hw + radius or abs(p.y - camera_y) > hw + radius { return }
+  let i = light_n * 12
+  tmp_light[i] = p.x  tmp_light[i + 1] = p.y  tmp_light[i + 2] = radius  tmp_light[i + 3] = power
+  tmp_light[i + 4] = col.r  tmp_light[i + 5] = col.g  tmp_light[i + 6] = col.b  tmp_light[i + 7] = ang  tmp_light[i + 8] = cone
+  light_n += 1
+}
+fn draw_shape_ent(i: int) {
+  let e = at_slot(i)
+  let hw = e.w / 2 * e.sx * e.scale / e.real
+  let hh = e.h / 2 * e.sy * e.scale / e.real
+  let c = e.color
+  c.a = c.a * e.alpha
+  if e.flash > 0 { c = mix(c, #ffffff, clamp(e.flash)) }
+  if e.shape == 1 { d_shape(0, (e.x, e.y), hw, hh, e.angle, e.round, 0, e.fill, c, e.glow) }
+  else if e.shape == 2 { d_shape(1, (e.x, e.y), hw, hh, e.angle, 0, 0, e.fill, c, e.glow) }
+  else if e.shape == 3 { d_shape(0, (e.x, e.y), hw, hh, e.angle, min(hw, hh), 0, e.fill, c, e.glow) }
+  else if e.shape == 4 { d_shape(8, (e.x, e.y), hw, hh, e.angle, e.sides, e.round, 0, c, e.glow) }
+  else if e.shape == 5 and poly_n < 4096 {
+    let b = poly_n * 16
+    let r = 0.0
+    for k in 0..e.pn { let px = poly_x[i * 8 + k]  let py = poly_y[i * 8 + k]  tmp_poly[b + k * 2] = px  tmp_poly[b + k * 2 + 1] = py  r = max(r, max(abs(px), abs(py))) }
+    put(e.x, e.y, r, r, e.angle, 9, num(poly_n) * 16 + e.pn, e.full_w, c, e.glow, e.fill, e.full_h)
+    let q = (inst_n - 1) * 20
+    tmp_inst[q + 17] = e.tex_x
+    tmp_inst[q + 18] = e.tex_y
+    poly_n += 1
+  }
+}
+// water: its surface is the real wave, deeper water is darker and hides more
+fn draw_water_ent(i: int) {
+  let e = at_slot(i)
+  if poly_n > 4080 { return }
+  let b = poly_n * 16
+  for j in 0..128 { tmp_poly[b + j] = 0 }
+  for k in 0..wv_n { if wv_ent[k] == i { for j in 0..128 { tmp_poly[b + j] = wv_h[k * 128 + j] } } }
+  let c = e.color
+  c.a = c.a * e.alpha
+  put(e.x, e.y, e.w / 2, e.h / 2, 0, 10, num(b), 0, c, e.glow, 0, 0)
+  poly_n += 8
+}
+fn draw_sprite_ent(i: int) {
+  let e = at_slot(i)
+  let c = e.color
+  c.a = c.a * e.alpha
+  // feet stay on the ground when the picture is taller than the collision shape
+  let fh = tmp_frames[e.frame * 4 + 3]
+  let lift = if e.shape > 0 then (e.h - fh * abs(e.sy) * e.scale) / 2 else 0
+  let px = e.x
+  let py = e.y + lift
+  if pixel_mode == 1 and e.angle == 0 { px = floor(px) + (tmp_frames[e.frame * 4 + 2] % 2) / 2  py = floor(py + 0.5) + (fh % 2) / 2 }
+  d_sprite(e.frame, (px, py), e.sx * e.scale * (if e.flip == 1 then -1 else 1), e.sy * e.scale, e.angle, c, e.glow, clamp(e.flash))
+}
+fn render_world() {
+  inst_n = 0
+  poly_n = 0
+  cur_heat = 0
+  light_n = 0
+  let t = camera_trauma * camera_trauma
+  cam_ox = (noise((time * 24, 1.5)) - 0.5) * 24 * t
+  cam_oy = (noise((time * 24, 8.5)) - 0.5) * 24 * t
+  cam_oa = (noise((time * 20, 15.5)) - 0.5) * 0.08 * t
+  for i in 0..66 { tmp_bucket[i] = 0 }
+  for i in 1..top_slot { let e = at_slot(i)  if e.alive == 1 { tmp_bucket[clamp_i(e.layer + 32, 0, 63) + 1] += 1 } }
+  for i in 1..65 { tmp_bucket[i] += tmp_bucket[i - 1] }
+  let n = tmp_bucket[64]
+  for i in 1..top_slot { let e = at_slot(i)  if e.alive == 1 { let b = clamp_i(e.layer + 32, 0, 63)  tmp_order[tmp_bucket[b]] = i  tmp_bucket[b] += 1 } }
+  let hw = screen_w / 2 / camera_zoom + 160
+  let hh = screen_h / 2 / camera_zoom + 160
+  let layer = -33
+  for j in 0..n {
+    let i = tmp_order[j]
+    let e = at_slot(i)
+    while layer < e.layer { layer += 1  if layer > -33 and p_n > 0 { particles_draw(layer) } }
+    if abs(e.x - camera_x) < hw + e.w and abs(e.y - camera_y) < hh + e.h {
+      cur_flags = e.shadow + e.lit * 2
+      cur_seed = e.variety
+      cur_heat = if e.skin > 750 then e.skin else 0
+      call_draw(e.kind, i)
+      cur_heat = 0
+    }
+  }
+  cur_flags = 0
+  while layer < 32 { layer += 1  if p_n > 0 { particles_draw(layer) } }
+  air_draw()
+  cur_flags = 0
+}
+fn render_front() { hud_at = inst_n  cur_flags = 0 }
+fn render_end() { }
+
+// ------------------------------------------------ the heartbeat
+fn core_init() { }
+fn step_begin() {
+  if base_dt == 0 { base_dt = dt }
+  dt = base_dt * clamp(world_speed, 0, 4)
+  tick += 1
+  time += dt
+  snd_n = 0
+  camera_trauma = max(0, camera_trauma - dt * 1.6)
+}
+fn step_end() {
+  for i in 1..top_slot {
+    let e = at_slot(i)
+    if e.alive == 1 {
+      if e.flash > 0 { e.flash = max(0, e.flash - dt * 6) }
+      let b = slot_of(e.bond)
+      if b != 0 {
+        let o = at_slot(b)
+        let c = cos(o.angle)
+        let s = sin(o.angle)
+        e.x = o.x + e.bond_x * c - e.bond_y * s
+        e.y = o.y + e.bond_x * s + e.bond_y * c
+        e.angle = o.angle
+        e.vx = o.vx
+        e.vy = o.vy
+      }
+    }
+  }
+  science_tick()
+  clips_tick()
+  chains_tick()
+  if cp_n > 0 { capes_tick() }
+  particles_tick()
+  for i in 0..64 { keys[i] = keys[i] & 1 }
+  mouse_pressed = false
+  mouse_released = false
+}

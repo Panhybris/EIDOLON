@@ -1,0 +1,224 @@
+# EIDOLON handbook
+
+## Make your first film
+
+Use PowerShell from the repository root. Start with the [Windows setup](../README.md#build-studio-on-windows) to install the rendering tools. Node alone runs the compiler and math examples. On systems without the Windows launcher use `node tools/eid.js` in place of `.\eid` for language commands.
+
+```powershell
+.\eid new light mylight.eid
+.\eid check mylight.eid
+.\eid still mylight.eid 45
+.\eid make mylight.eid
+```
+
+Open `mylight.mp4`. Look at the reflection on the right. Move the second light a little to the left in the code and run `.\eid make mylight.eid --out second.mp4`. The two files are now easy to compare. The default names are protected from accidental overwrites. An explicit `--out` selects the exact destination and can overwrite an existing file.
+
+## Start with a shot you like
+
+Each starter gives you editable EIDOLON source. Pick a fresh filename. No cloud account is used.
+
+| Command | You get | A useful first edit |
+|---|---|---|
+| `.\eid new eclipse` | [Eclipse](../examples/eclipse.eid), a 4K brass orrery | Try `--set angle=30` |
+| `.\eid new desk` | [A glass bead, wood, paper and a dish](../examples/still_life.eid) | Change the glass index or move an area light |
+| `.\eid new light` | [A glazed ball lit from two angles](../examples/first_light.eid) | Change the hex color |
+| `.\eid new tide` | [Tide clock](../examples/tide.eid) | Change the heading of a wave |
+| `.\eid new planet` | [A meteor and a breaking planet](../examples/faultline.eid) | Adjust the ejection speed |
+| `.\eid new bike` | [Two bikes and a wet road](../examples/sundown.eid) | Replace one paint color |
+| `.\eid new wall` | [A sphere and a wall](../examples/breakthrough.eid) | Try `--set speed=7` |
+| `.\eid new cut` | [Timeline animation](../examples/first_cut.eid) | Change the title and end position |
+| `.\eid new math` | [Scientific calculations and tests](../examples/lab.eid) | Use `.\eid run math.eid` |
+
+```powershell
+.\eid new eclipse
+.\eid board eclipse.eid --size 640x360 --picks 0,75,132,239 --cols 2
+.\eid still eclipse.eid 132 --size 1920x1080 --spp 48
+```
+
+Look for the `film` block near the end of the file. The four camera keys pull back as the moon crosses its light source. Move the first key forward or adjust the focal length. For a closer look at how the mechanism works, see [Inside Eclipse](ECLIPSE.md).
+
+## Reading the code
+
+Save the following as `pearl.eid`.
+
+```eid
+film "Pearl" 2s {
+  sky(#273344)
+  camera(0, -0.5, 1, 4)
+  camera(2,  0.5, 1, 3.5)
+  lamp(-2,3,2)
+  paint(#5fa88e, roughness:0.23, clearcoat:0.6)
+  ball(0,0,0,0.65)
+}
+```
+
+- A `film` block opens a 3D scene. The quoted text is the title, and `2s` is the duration. Default output is 1920 × 1080 at 60 fps. Write `film "Pearl" 2s at 30 size 960x540` to change it. Durations must cover whole frames.
+- X goes right, Y goes up, and the camera here looks toward the origin from positive Z. Studio coordinates are numbers in metres. Use plain numbers for lengths. The game language's `m` unit converts to game points. Times are seconds. See `.\eid help camera` for the order of the values.
+- `paint` affects the shapes built after it. Use `#abc`, `#aabbcc` or six hex digits in quotes. A `surface` or `glass` setting applies to that paint until the next material is selected.
+- Name optional values with a colon. Put positional values first. Named arguments are evaluated in the order shown by help. Use a `let` first if an expression changes state.
+- Inside the block, `ball` means `studio_ball`. Outside it, helper functions still use full names. New film words have local scope. Existing `on start` programs keep their original syntax. Use a single film or edit block as your project's entry point.
+
+Look up what you need in the terminal.
+
+```powershell
+.\eid help film
+.\eid help edit
+.\eid help paint
+.\eid help key
+.\eid help math
+```
+
+The compiler checks argument names, types and duplicate options before rendering. Help displays default values with an equals sign. In source, pass a named option as `roughness:0.4`.
+
+## Lighting and materials
+
+Try `starburst(1.04,13)` inside a film block. The strength runs from 0 to 3 and the second number rotates the six rays in degrees. The defaults are 1 and 12. The effect requires bloom above zero and a bright source. To compare frames, render one with `--starburst 0` and a second with `--starburst 1 --rotation 30`. Both files retain the normal bloom. This post-processing approximation operates on displays of at least 128 pixels along the shorter dimension. Linear radiance exports are unaffected.
+
+For a bigger reflection, increase the area light's width or height. To show curvature, place a narrower source behind the subject and keep part of the object in shade. See [the two soft light sources](../examples/first_light.eid).
+
+| Call within a film | Meaning |
+|---|---|
+| `area(-2,3,1, 0,0,0, 1,2, 18,15,12)` | Aim a 1 by 2 metre rectangular emitter at the origin |
+| `paint(#a5683b,0.4)` then `surface("wood")` | A sawn surface with axial grain along the object's X direction |
+| `surface("timber")` | Another cut with fine grain fitted to a different wood scan |
+| `horizon("dusk",-28,3.65)` | Rotate the linear environment by −28 degrees and scale its light. Your sky colour acts as a tint. |
+| `surface("paper")` | Fine fibres, soft light through a single sheet and damp edges on a floating hull |
+| `surface("plaster")` | Matte lime render with mineral grain and vertical weathering |
+| `surface("ceramic")` | Small irregularities in glaze and clay |
+| `surface("basalt")` | Rough stone with a damp region close to world height zero |
+| `surface("pigment")` | A red absorbing film with variable gloss. Choose a red base paint. |
+| `surface("water")` | Dark reflective interface with filtered ripples. Use a dark blue base. |
+| `paint(#d9f7fc,0.06)` then `glass(1.52,0.25)` | Smooth glass with color specified over 25 cm of travel. Use a closed mesh and enough bounces. |
+| `iridescence(410,1.77)` | A 410 nm thin layer with an angle-dependent color response |
+| `facet(0,0,0, 1,0,0, 0,1,0)` | A triangle with three distinct, non-collinear points |
+
+Each of the specialized surface treatments replaces the previous one. The plain, wool, skin, steel and leather presets support the older wear controls. Keep the samples high when evaluating bright reflections and defocus. A higher number of pixels alone does not remove noise. Use `--raw` when you want to inspect noise before coverage reconstruction and denoising. Display mapping and bloom still apply. For linear values use the [plate workflow](ECLIPSE.md#linear-output).
+
+### Teach EIDOLON a surface
+
+Use an evenly lit, front-facing photo of one surface you own or can use. Crop out shadows, writing, borders and other objects. Supply a non-interlaced 8-bit PNG at least 1024 pixels wide and tall. For wood with vertical grain add `--turn` so it runs along local X. The physical width belongs to the entire image. A separate matching roughness map is optional.
+
+```powershell
+.\eid learn wood board.png --metres 0.4 --turn --roughness finish.png --out oak.eidmat
+```
+
+The command prints the measured paint colour and roughness, then reports validation error. Keep `oak.eidmat` beside your film. Type `paint(#9f795a,0.53)` followed by `surface("oak.eidmat")` before drawing the board. Change the paint colour to stain it. Use the same approach with paper, plain, ceramic, wool, leather, steel, skin, basalt or pigment. The fit models small-scale appearance. It cannot infer an index of refraction, surface tension, or a full reflectance function from one view. When no roughness map is supplied, choose the roughness yourself. The example emitted in that case uses 0.55.
+
+The fitter uses three 512 × 512 corners and keeps the lower-right corner separate. Its two numeric errors compare the generated texture to that held-out patch. Lower is better for that material and image. The test only measures local contrast statistics. The original photograph stays on your computer. Reusing an existing output filename is blocked to protect your earlier fit.
+
+To supply your own lighting, put a linear half-float RGB or RGBA equirectangular OpenEXR at 2048 × 1024 beside the film. Use `horizon("studio.exr",0,1)`. The upper hemisphere supplies the visible sky and the light seen by secondary rays. Filenames for custom materials and skies use letters, digits, hyphens and underscores before the extension. See [measurements and source credits](../THIRD_PARTY_NOTICES.md).
+
+## Motion, waves and sound
+
+This entire program makes a floating marker. The water grid is stationary in world space while each wave changes its height and normals.
+
+```eid
+film "Buoy" 3s {
+  sky(#304562)
+  camera(0,0,0.58,2.1)
+  lamp(-1,2,-1)
+  lamp(2,1,1, red:4, green:2, blue:1)
+  paint(#0c2836,0.12)
+  surface("water")
+  wave(0.055,2.1)
+  wave(0.022,1.3,53,75)
+  sea(0,0,0,12,12)
+  tide(8)
+  paint(#ef812c)
+  ball(0,0,0,0.16)
+  buoy(0.28,0.28)
+}
+```
+
+Use `surface("water")` and `tide()` together for moving fine ripples. Omit `tide()` to freeze the surface texture. A nearby buoyant paper facet bends the reflection where the sheet overhangs the surface. [See the wave functions](../examples/tide.eid).
+
+Each wave takes amplitude, wavelength, heading in degrees and phase in degrees. The last two default to zero. `tide` takes water depth and gravity. Place it directly after a sea with wave components. `buoy` takes the contact length, beam and optional response time. A larger response time makes motion settle more slowly. Author horizontal travel with keys. Vertical position becomes the offset above the sampled water. The calculation uses small-amplitude wave theory and a damped support model. It does not compute breaking waves, pressure around the hull or a two-way wake.
+
+`key(0.6,1,0,0)` places the most recent object at X = 1 after 0.6 seconds. Keys are absolute and times increase. Specify both start and end. Use `body(1)` instead of keys to simulate a supported box or sphere. Use `knock(0.6,1,0,0,670,0.13,0.3)` to excite a damped sound at contact. Its values are time, position, frequency, decay time and gain. An ocean with tide or a knock adds stereo effects to a render. This is a procedural approximation. Room acoustics and contact timing still need author input.
+
+## Edit, test and export
+
+Use `edit` for a 2D timeline. Here coordinates are pixels starting at the top left. The renderer draws later layers on top. The following program animates a title.
+
+```eid
+edit "Opening" 2s at 30 size 1280x720 {
+  card(#152031,0,2,0,0,1280,720)
+  title("Eclipse",0,2,90,320,64,#f2e7cb)
+  move(135,320)
+  fade(0.3,0.4)
+}
+```
+
+`.\eid make` detects the block and selects the 3D or editing tools. For footage, sound mixing, sequencing and export formats, see [Editing](EDITING.md). For exact rendering controls try `.\eid studio --help`. To regenerate the final desk comparison use `.\eid make examples/still_life.eid --spp 96 --samples 6 --out desk.mp4`.
+
+## Write ordinary programs
+
+Use `let` for a variable, `fn` for a function, `on start` for the entry point, and `test` for a repeatable check. The upper limit of `0..4` is excluded. Make a folder and save these two files inside it.
+
+**units.eid**
+
+```eid
+fn travel(metres: num, speed: num) -> num needs {} {
+  return metres / speed
+}
+```
+
+**main.eid**
+
+```eid
+use "units"
+on start {
+  for i in 1..4 {
+    log travel(i*343,343)
+  }
+}
+test "one second" {
+  assert travel(343,343) == 1
+}
+```
+
+```powershell
+.\eid check main.eid
+.\eid run main.eid
+.\eid test main.eid
+.\eid build main.eid app.cjs
+node app.cjs
+```
+
+A `use` declaration loads a local module. Keep modules inside the project's folder. A pure helper declares `needs {}`. The compiler checks effects. See [Development](DEVELOPMENT.md) for CSV files, typed inputs, command arguments, reusable builds, packages and external WebAssembly modules.
+
+## Calculations
+
+The batch functions accept JSON text so that one call can carry an entire problem. They calculate in JavaScript double precision and return JSON text, preserving that precision for the next call. EIDOLON scalar `num` uses 32-bit floating point. Rounding happens when you extract a scalar. Use tolerances for tests.
+
+```eid
+on start {
+  let a = "[[1,0],[1,1],[1,2],[1,3]]"
+  let y = "[2,5,8,11]"
+  log math_solve(a,y)
+  log math_product("[[1,2]]","[[3],[4]]")
+  log math_stats(y)
+  let bins = math_fft("[1,0,-1,0]")
+  log math_ifft(bins)
+}
+```
+
+The best-fit line has intercept 2 and slope 3. The matrix product is 11. The inverse transform returns real and imaginary pairs.
+
+| Function | What it computes |
+|---|---|
+| `math_solve(A,b)` | A square solve or full-rank least-squares fit by column-pivoted Householder QR. Singular or underdetermined systems report an error. |
+| `math_product(A,B)` | Matrix multiplication with a shape check |
+| `math_stats(x)` | Count, bounds, compensated sum, mean and population variance |
+| `math_fft(x)`, `math_ifft(x)` | Forward and inverse complex transforms. Input length must be a power of two. Use numbers or pairs of numbers. |
+| `math_wave(2.8,8,9.81)` | Angular frequency in radians per second for a gravity wave |
+| `math_fresnel(1,1,1.5)` | Unpolarized reflected fraction at normal incidence, about 0.04 |
+| `math_vibration(t,440,0.12)` | Damped sinusoid at time t |
+| `math_delay(3.43,343)` | Sound travel time, about 0.01 seconds |
+
+These routines use finite precision and bounded memory. Check the residual of an important solve. Very ill-conditioned data can lose accuracy even when a solution exists. JSON must fit the host text pool, and matrix calls cap their work estimate at 128 million terms. Use compiled loops, mapped data or a dedicated numerical library for very large arrays. The built-in functions are also available in packaged Node programs.
+
+## Get help while coding
+
+Start the editor server with `node tools/eid.js lsp` using an editor that supports a custom language server over standard input and output. It supplies errors, local symbols, completion, hover help and same-document definition lookup. Find matching functions and example files with `.\eid brief studio "brass orrery"` or `.\eid brief code "CSV table"`. See [the Eclipse shot brief](ECLIPSE.md#shot-brief).
+

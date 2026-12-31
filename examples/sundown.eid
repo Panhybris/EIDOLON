@@ -1,0 +1,23 @@
+// A tracking camera, two original motorcycle assemblies and a wet boulevard.
+game "Sundown" { size 960 x 540 }
+on start {
+  studio_begin(960, 540, 30, 60)
+  studio_sky("55416e", 1.18, 0.19, 8, 4)
+  studio_camera(0, -0.5, 1.0, -1.5, 0, 0.92, -7, 29, 5, 0)
+  studio_camera(1, 0.3, 0.71, 7.61, 0, 0.88, 3, 31, 4, 0)
+  studio_camera(2, 1.15, 1.16, 17.45, 0, 0.89, 13, 30, 4, 0)
+  studio_lamp(-4, 3, -3, 1.2, 123, 10, 52)
+  studio_lamp(4, 3, 2, 1.2, 15, 107, 196)
+  studio_lamp(-4, 3, 9, 1.2, 130, 9, 46)
+  studio_lamp(3, 4, 15, 1.5, 47, 126, 201)
+  studio_lamp(0, 8, 9, 2, 169, 144, 130)
+  studio_boulevard(15, 142)
+  studio_bike(-1, 0, -7, 0, "ffe9e8", "ff2077")
+  studio_key(0, -1, 0, -7.51, 0, 3, -4, 1)
+  studio_key(1, -0.80, 0, 3.26, 0, 0, -1, 1)
+  studio_key(2, -0.85, 0, 12.52, 0, -3, 4, 1)
+  studio_bike(1, 0, -7, 0, "211c30", "00dcff")
+  studio_key(0, 1, 0, -6.73, 0, -4, 5, 1)
+  studio_key(1, 0.79, 0, 2.64, 0, 0, 1, 1)
+  studio_key(2, 0.87, 0, 13.31, 0, 4, -4, 1)
+}

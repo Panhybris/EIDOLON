@@ -1,0 +1,406 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using V = System.Numerics.Vector3;
+
+namespace EidolonFilm;
+
+// Geometry, paint and frame data have independent lifetimes. One BLAS per
+// mesh, one material per object, one transform per object per frame.
+public static class ScenePacket {
+    // Cache sin/cos at each grid vertex. Each shutter time needs only one
+    // trigonometric evaluation per wave, regardless of the grid resolution.
+    sealed class Sea(Thing item,float[] speed,Vector2[] phase,Vector2[] k) {
+        readonly Vector2[] clock=new Vector2[speed.Length];
+        Buf staging;
+        public void Update(Renderer r,float t) {
+            var m=item.mesh;
+            for(int j=0;j<speed.Length;j++) {
+                var (s,c)=MathF.SinCos(speed[j]*t);
+                clock[j]=new(c,-s);
+            }
+            Parallel.For(0,(m.nv+2047)/2048,block=>{
+                int last=Math.Min((block+1)*2048,m.nv);
+                for(int i=2048*block;i<last;i++) {
+                    float y=0;
+                    Vector2 slope=default;
+                    for(int j=0;j<speed.Length;j++) {
+                        var a=phase[i*speed.Length+j]; var b=clock[j];
+                        y+=Vector2.Dot(a,b);
+                        slope+=k[j]*(a.Y*b.X-a.X*b.Y);
+                    }
+                    m.v[i].p.Y=y;
+                    m.v[i].n=Mesh.Pack(new(-slope.X,1,-slope.Y));
+                }
+            });
+            var g=item.g;
+            if(g==null) {
+                g=item.g=new GMesh {v=r.g.Make(16UL*(ulong)m.nv),ix=r.g.Upload<uint>(m.ix.AsSpan(0,m.nt*3)),nt=m.nt};
+                g.at=g.ix;
+            }
+            // Copy and rebuild in one submission. End waits for the fence,
+            // so the next shutter sample may safely reuse the mapped bytes.
+            staging ??= r.g.Make(16UL*(ulong)m.nv,true);
+            m.v.AsSpan(0,m.nv).CopyTo(staging.Span<Vtx>());
+            r.g.Begin();
+            r.g.Copy(staging,g.v,16UL*(ulong)m.nv);
+            r.g.Barrier();
+            g.blas=r.g.Blas(g.v,m.nv,g.ix,m.nt,true,g.blas);
+            r.g.End();
+        }
+    }
+    // Each batch needs one upload and one submission. Store the immutable
+    // vertex/index ranges together; all actors referencing a mesh reuse its BLAS.
+    static void Upload(Renderer r,List<Thing> objects) {
+        var unique=objects.Select(o=>o.mesh).Distinct().ToArray();
+        var gpu=new Dictionary<Mesh,GMesh>();
+        static int Align(int n) => (n+15)&~15;
+        for(int i=0;i<unique.Length;) {
+            int from=i, size=0;
+            while(i<unique.Length && i-from<48 && size<16*1024*1024) {
+                var m=unique[i++];
+                size=checked(size+16*m.nv+Align(12*m.nt));
+            }
+            var packed=GC.AllocateUninitializedArray<byte>(size);
+            int at=0;
+            for(int j=from;j<i;j++) {
+                var m=unique[j];
+                MemoryMarshal.AsBytes(m.v.AsSpan(0,m.nv)).CopyTo(packed.AsSpan(at));
+                at+=16*m.nv;
+                MemoryMarshal.AsBytes(m.ix.AsSpan(0,3*m.nt)).CopyTo(packed.AsSpan(at));
+                at+=Align(12*m.nt);
+            }
+            var buffer=r.g.Upload<byte>(packed);
+            ulong addr=buffer.addr;
+            r.g.Begin();
+            r.g.Barrier();
+            for(int j=from;j<i;j++) {
+                var m=unique[j];
+                // v and ix are non-owning address views. at owns the packed storage.
+                var g=new GMesh {v=new Buf {addr=addr},ix=new Buf {addr=addr+(ulong)m.nv*16},at=buffer,nt=m.nt};
+                g.blas=r.g.Blas(g.v,m.nv,g.ix,m.nt,moving:true);
+                gpu.Add(m,g);
+                addr+=(ulong)(16*m.nv+Align(12*m.nt));
+            }
+            r.g.End();
+            for(int j=from;j<i;j++) {
+                var a=gpu[unique[j]].blas;
+                r.g.Free(a.scratch);
+                a.scratch=null;
+            }
+        }
+        foreach(var o in objects)o.g=gpu[o.mesh];
+    }
+
+    // Uniform-scale rigid transforms are interpolated in pose space so an
+    // opening shutter does not collapse a rotating wheel through its axle.
+    static Matrix4x4 Interpolate(Matrix4x4 a,Matrix4x4 b,float u){
+        if(u<=0 || a==b)return a;
+        if(!Matrix4x4.Decompose(a,out V sa,out Quaternion qa,out V pa) ||
+           !Matrix4x4.Decompose(b,out V sb,out Quaternion qb,out V pb))
+            throw new InvalidDataException("Shutter needs rigid or uniformly scaled motion");
+        return Matrix4x4.CreateScale(V.Lerp(sa,sb,u))*Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(qa,qb,u))
+            *Matrix4x4.CreateTranslation(V.Lerp(pa,pb,u));
+    }
+
+    public static void Run(Func<string,string,string> opt, Func<string,bool> has) {
+        var clock = Stopwatch.StartNew();
+        using var stream = File.OpenRead(opt("in",""));
+        using var rdr = new BinaryReader(stream);
+        static void Check(bool ok, string reason) {
+            if (!ok) throw new InvalidDataException("EID1: " + reason);
+        }
+        int Count(int min, int max) {
+            var n = rdr.ReadInt32();
+            if(n<min || n>max) throw new InvalidDataException($"EID1: value {n} outside {min}..{max}");
+            return n;
+        }
+        float F() {
+            float x = rdr.ReadSingle();
+            Check(float.IsFinite(x), "nonfinite coordinate");
+            return x;
+        }
+        V Vec() => new(F(),F(),F());
+        Check(rdr.ReadUInt32()==0x31444945, "bad header");
+        int w=Count(2,8192), h=Count(2,8192), fps=Count(1,240), frames=Count(1,1000000);
+        int nm=Count(1,8192), no=Count(1,100000), nl=Count(0,24), packetSpp=Count(1,4096), depth=Count(1,32);
+        var env=Vec();
+        float exposure=F(), bloom=F();
+        var moment = new Moment();
+        for (int i=0;i<nl;i++) moment.lights.Add(new Light(Vec(),F(),Vec()));
+        Check(BitConverter.IsLittleEndian, "little-endian packet reader required");
+        // Bulk reads keep millions of vertices and indices out of BinaryReader's hot path.
+        var chunk=new V[8192];
+        var meshes = new Mesh[nm];
+        for (int i=0;i<nm;i++) {
+            int nv=Count(3,8000000), nt=Count(1,8000000);
+            Check(stream.Length-stream.Position>=nv*24L+nt*12L,"truncated mesh");
+            Mesh m=meshes[i]=new Mesh { v=new Vtx[nv], ix=new uint[nt*3], nt=nt };
+            for(int j=0;j<nv;) {
+                int count=Math.Min(chunk.Length/2,nv-j);
+                stream.ReadExactly(MemoryMarshal.AsBytes(chunk.AsSpan(0,2*count)));
+                for(int k=0;k<count;k++){
+                    var p=chunk[2*k]; var normal=chunk[2*k+1];
+                    Check(float.IsFinite(p.X)&&float.IsFinite(p.Y)&&float.IsFinite(p.Z)&&
+                        float.IsFinite(normal.X)&&float.IsFinite(normal.Y)&&float.IsFinite(normal.Z), "nonfinite coordinate");
+                    m.Add(p,normal);
+                }
+                j+=count;
+            }
+            stream.ReadExactly(MemoryMarshal.AsBytes(m.ix.AsSpan()));
+            foreach(uint index in m.ix) Check(index<nv,"index outside vertex range");
+        }
+        var objects=new List<Thing>(no);
+        for(int i=0;i<no;i++) objects.Add(new Thing {
+            mesh=meshes[Count(0,nm-1)], surface=new Vector4(Vec(),F()), finish=new Vector4(Vec(),0)
+        });
+        long start=stream.Position, stride=4L*(9+no*12);
+        long motionEnd=checked(start+frames*stride);
+        var seas=new Dictionary<Thing,Sea>();
+        var stocks=new List<(float span,uint[] samples)>();
+        Half[] horizon=null;
+        float rotation=0,gain=0;
+        var bindings=new List<(Thing item,int slot)>();
+        if(stream.Length!=motionEnd){
+            Check(stream.Length>=motionEnd+4L+nl*24L+no*12L,"unexpected motion track length");
+            stream.Position=motionEnd;
+            uint tag=rdr.ReadUInt32();
+            Check(tag is 0x31584645 or 0x32584645 or 0x33584645 or 0x34584645,"unknown surface trailer");
+            for(int i=0;i<nl;i++){
+                var a=Vec(); var b=Vec();
+                Check((a==default && b==default)||V.Cross(a,b).LengthSquared()>1e-20f,"invalid light axes");
+                moment.lights[i]=moment.lights[i] with { across=a, vertical=b };
+            }
+            foreach(var o in objects){
+                float finish=F(),glass=F(),coat=F();
+                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=15) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
+                      glass>=1 && glass<=3 && (finish==13?coat>=.001f&&coat<=100:finish==14?coat>=0&&coat<=2000:coat>=1&&coat<=3),"invalid layered surface");
+                o.finish.W=finish;
+                if(finish>=5 && finish<=6){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
+                if(finish is 13 or 14){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
+            }
+            if(tag>=0x32584645) {
+                int patches=Count(tag==0x32584645?1:0,Math.Min(64,no)),terms=0;
+                for(int n=0;n<patches;n++) {
+                    var item=objects[Count(0,no-1)];var m=item.mesh;
+                    int count=Count(1,32);
+                    terms=checked(terms+count*m.nv);
+                    Check(terms<=12000000 && objects.Count(q=>q.mesh==m)==1,"invalid or shared water grid");
+                    var phase=new Vector2[m.nv*count];var k=new Vector2[count];var speed=new float[count];
+                    for(int j=0;j<count;j++){
+                        float amp=F(); k[j]=new(F(),F()); float offset=F(); speed[j]=F();
+                        Check(amp>=0 && amp<=1000 && k[j].Length()<70000 && speed[j]>=0 && speed[j]<=3000,"invalid wave");
+                        for(int i=0;i<m.nv;i++){
+                            var p=m.v[i].p;
+                            float arg=k[j].X*p.X+k[j].Y*p.Z+offset;
+                            Check(float.IsFinite(arg),"invalid wave phase");
+                            var (s,c)=MathF.SinCos(arg);
+                            phase[i*count+j]=new(amp*s,amp*c);
+                        }
+                    }
+                    seas.Add(item,new Sea(item,speed,phase,k));
+                }
+            }
+            if(tag>=0x33584645){
+                int levels=Count(tag==0x33584645?1:0,Math.Min(32,no));
+                const int words=(4*512*512-1)/3;
+                Check(stream.Length-stream.Position==4L*(levels*(1+words)+no)+(tag==0x34584645?8+2048*512*6:0),"truncated material data");
+                for(int i=0;i<levels;i++){
+                    float span=F();
+                    Check(span>=.0005f&&span<=1000,"invalid material scale");
+                    uint[] map=new uint[words];
+                    stream.ReadExactly(MemoryMarshal.AsBytes(map.AsSpan()));
+                    stocks.Add((span,map));
+                }
+                foreach(var o in objects){
+                    int slot=Count(0,64+levels);
+                    if(slot>=64){
+                        Check(slot>64 && o.finish.W==7,"invalid waterline binding");
+                        slot-=64;o.seed=0x40000000u;
+                    }
+                    Check(slot<=levels,"invalid material slot");
+                    if(slot==0)continue;
+                    Check(o.finish.W is <=4 or 7 or 8 or 10 or 11 or 12 or 15 && !seas.ContainsKey(o),"invalid material target");
+                    bindings.Add((o,slot-1));
+                }
+            }
+            if(tag==0x34584645){
+                rotation=F();gain=F();
+                Check(Math.Abs(rotation)<=1 && gain>0 && gain<=1000,"invalid horizon");
+                horizon=new Half[2048*512*3];
+                stream.ReadExactly(MemoryMarshal.AsBytes(horizon.AsSpan()));
+                foreach(var channel in horizon)Check(Half.IsFinite(channel),"invalid horizon sample");
+            }
+            Check(stream.Position==stream.Length,"unexpected surface data");
+            stream.Position=start;
+        }
+        int first=int.Parse(opt("start","0")), last=int.Parse(opt("end",frames.ToString()));
+        int spp=int.Parse(opt("spp",packetSpp.ToString()));
+        Check(spp>=1 && spp<=4096 && first>=0 && first<last && last<=frames,"invalid frame range or samples");
+        var selected=has("picks") ? opt("picks","").Split(',').Select(int.Parse).Distinct().ToArray() : Enumerable.Range(first,last-first).ToArray();
+        Check(selected.Length>0 && selected.All(f=>f>=first && f<last),"invalid picks");
+        float shutter=float.Parse(opt("shutter","0"))/360;
+        int samples=int.Parse(opt("samples","1"));
+        Check(shutter>=0 && shutter<=1 && samples>=1 && samples<=32 && spp%samples==0,"invalid shutter settings");
+        if(shutter==0)samples=1;
+        var dir = opt("out","film/out/frames");
+        Directory.CreateDirectory(dir);
+        var r = new Renderer() { things=objects, denoise=!has("raw") };
+        r.F = new FrameData { seed=137, set=3, keyDir=V.UnitY, skyLow=env, skyHigh=env,
+            exposure=exposure, bloom=bloom, bounces=depth, fogHeight=4 };
+        r.F.vignette=float.Parse(opt("vignette","0"));
+        r.F.grain=float.Parse(opt("grain","0"));
+        // The studio kernel uses the final two frame slots for lens glare.
+        r.F.bend=float.Parse(opt("starburst","1"));
+        float rotationDegrees=float.Parse(opt("rotation","12"));
+        Check(r.F.bend>=0 && r.F.bend<=3 && MathF.Abs(rotationDegrees)<=360,"invalid aperture diffraction");
+        r.F.clay=rotationDegrees*(MathF.PI/180);
+        Check(r.F.vignette>=0 && r.F.vignette<=1 && r.F.grain>=0 && r.F.grain<=1,"invalid lens or grain strength");
+        r.F.wet=float.Parse(opt("wear","0"));
+        Check(r.F.wet>=0 && r.F.wet<=1, "wear must be in 0..1");
+        if(has("contrast")){
+            float slope=float.Parse(opt("contrast","1.24"));
+            float saturation=float.Parse(opt("saturation","0.96"));
+            float balance=float.Parse(opt("warmth","0"));
+            Check(slope>=.6f && slope<=1.8f && saturation>=0 && saturation<=2 && Math.Abs(balance)<=1,
+                "invalid display settings");
+            r.F.boxA=new V(slope,saturation,balance);
+        }
+        if(has("haze")){
+            float density=float.Parse(opt("haze","0"));
+            Check(density>=0 && density<=1, "haze must be in 0..1 per metre");
+            r.F.fog=density;
+            r.F.fogCol=new V(.048f,.088f,.148f);
+        }
+        Upload(r,objects.Where(o=>!seas.ContainsKey(o)).ToList());
+        if(horizon!=null){
+            r.SetHorizon(horizon);
+            r.F.boxB=new V(rotation,gain,1);
+        }
+        if(stocks.Count>0){
+            var maps=stocks.Select(tile=>r.g.Upload<uint>(tile.samples)).ToArray();
+            foreach(var (o,slot) in bindings){
+                o.textureAddress=maps[slot].addr;
+                o.tint=stocks[slot].span;
+                o.seed|=0x80000000u;
+            }
+        }
+        if(seas.Count>0){
+            // Store wave animation on the actual mesh so still pools stay still.
+            foreach(var o in seas.Keys)if(o.finish.W==9)o.seed|=0x20000000u;
+            // Bound wet sheets in local space once. Transform just eight
+            // corners per shutter sample, including nonuniform scales.
+            var bounds=new Dictionary<Mesh,V[]>();
+            var wet=objects.Where(o=>o.finish.W==7 && (o.seed&0x40000000u)!=0).ToArray();
+            foreach(var m in wet.Select(o=>o.mesh).Distinct()){
+                V lo=new(float.MaxValue),hi=new(float.MinValue);
+                for(int j=0;j<m.nv;j++){
+                    lo=V.Min(lo,m.v[j].p);
+                    hi=V.Max(hi,m.v[j].p);
+                }
+                var corners=bounds[m]=new V[8];
+                for(int j=0;j<8;j++)corners[j]=new((j&1)==0?lo.X:hi.X,(j&2)==0?lo.Y:hi.Y,(j&4)==0?lo.Z:hi.Z);
+            }
+            r.UpdateWater=t=>{
+                // The packet shader uses the two legacy key light vectors
+                // as an expanded contact volume. An empty volume skips all rays.
+                V lo=new(float.MaxValue),hi=new(float.MinValue);
+                foreach(var o in wet)foreach(var corner in bounds[o.mesh]){
+                    V p=V.Transform(corner,o.m);
+                    lo=V.Min(lo,p);
+                    hi=V.Max(hi,p);
+                }
+                r.F.keyDir=lo-new V(.085f);
+                r.F.keyCol=hi+new V(.085f);
+                foreach(var ocean in seas.Values)ocean.Update(r,t);
+            };
+        }
+        var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
+        (Shot shot,Matrix4x4[] poses) At(int frame) {
+            if(cache.TryGetValue(frame,out var existing)) return existing;
+            stream.Position=start+stride*frame;
+            var eye=Vec(); var target=Vec();
+            float fovY=F();
+            float fovX=360/MathF.PI*MathF.Atan(MathF.Tan(fovY*MathF.PI/360)*w/h);
+            var shot=new Shot(eye,target,fovX) { focus=F(), aperture=F() };
+            var poses=new Matrix4x4[no];
+            for(int j=0;j<no;j++)poses[j]=new Matrix4x4(F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),1);
+            if(samples>1) cache[frame]=(shot,poses);
+            return (shot,poses);
+        }
+        // A locked exposure can reuse the final image only if every shutter
+        // sample is identical. Preserve animated grain and skip sparse probes.
+        bool canHold=seas.Count==0 && r.F.grain==0 && !has("profile") && !has("picks");
+        Shot[] lastViews=null;
+        Moment[] lastMoments=null;
+        byte[] lastPixels=null;
+        int held=0;
+        bool Identical(Shot[] views,Moment[] times){
+            if(lastPixels==null)return false;
+            for(int i=0;i<views.Length;i++){
+                var a=lastViews[i]; var b=views[i];
+                if(a.cam!=b.cam||a.look!=b.look||a.fov!=b.fov||a.focus!=b.focus||a.aperture!=b.aperture)return false;
+                if(!lastMoments[i].transforms.AsSpan().SequenceEqual(times[i].transforms))return false;
+            }
+            return true;
+        }
+        double draw=0;
+        var samplesMs=has("profile") ? new List<double>() : null;
+        double prepareSeconds=clock.Elapsed.TotalSeconds;
+        double lastFrame=prepareSeconds;
+        // Bound the queue by memory as well as by core count. Only the main thread touches Vulkan.
+        int slots=Math.Clamp(48_000_000/(w*h*12),1,Math.Min(3,Environment.ProcessorCount));
+        var writers=new Queue<Task>();
+        try {
+        foreach(int f in selected) {
+            if(cache.Count>0) foreach(var past in cache.Keys.ToArray()) if(Math.Abs(past-f)>1) cache.Remove(past);
+            var (cam,now)=At(f);
+            var views=new Shot[samples];
+            var times=new Moment[samples];
+            var prev=samples>1 && f>0?At(f-1):(cam,now);
+            var next=samples>1 && f<frames-1?At(f+1):(cam,now);
+            for(int i=0;i<samples;i++){
+                float delta=((i+.5f)/samples-.5f)*shutter, u=MathF.Abs(delta);
+                var (other,poses)=delta<0?prev:next;
+                float Blend(float a,float b)=>a+(b-a)*u;
+                views[i]=new Shot(V.Lerp(cam.cam,other.cam,u),V.Lerp(cam.look,other.look,u),Blend(cam.fov,other.fov)) {
+                    focus=Blend(cam.focus,other.focus),aperture=Blend(cam.aperture,other.aperture)
+                };
+                var world=u==0?now:new Matrix4x4[no];
+                if(u!=0)for(int j=0;j<no;j++){
+                    // Teleported or newly emitted particles have no intermediate pose.
+                    float distance=V.DistanceSquared(now[j].Translation,poses[j].Translation);
+                    world[j]=distance>1f ? now[j] : Interpolate(now[j],poses[j],u);
+                }
+                times[i]=new Moment { time=(f+delta)/fps, lights=moment.lights, transforms=world };
+            }
+            double t = clock.Elapsed.TotalSeconds;
+            bool reuse=canHold && Identical(views,times);
+            var rgba = reuse ? lastPixels : r.Draw(times,views,w,h,spp,r.F.grain==0?0:f);
+            if(reuse)held++;
+            if(canHold){lastViews=views;lastMoments=times;lastPixels=rgba;}
+            draw += clock.Elapsed.TotalSeconds - t;
+            string dest=Path.Combine(dir,$"{f:D6}");
+            if (writers.Count>=slots) writers.Dequeue().GetAwaiter().GetResult();
+            writers.Enqueue(Task.Run(()=>Renderer.Png(dest+".png",rgba,w,h,fast:true)));
+            if(samplesMs!=null) {
+                double elapsed=clock.Elapsed.TotalSeconds;
+                samplesMs.Add(1000*(elapsed-lastFrame));
+                lastFrame=elapsed;
+            }
+            if (has("linear")) {
+                var pixels = r.Radiance(spp);
+                for (int j=0;j<pixels.Length;j++) pixels[j].W=1;
+                using var raw=File.Create(dest+".rgba32f");
+                raw.Write(MemoryMarshal.AsBytes(pixels.AsSpan()));
+            }
+        }
+        } finally { Task.WaitAll(writers.ToArray()); }
+        if(samplesMs!=null) {
+            var profile=new {device=r.g.Name,prepareSeconds,samplesMs,drawSeconds=draw,rendererSeconds=clock.Elapsed.TotalSeconds};
+            File.WriteAllText(opt("profile",""),System.Text.Json.JsonSerializer.Serialize(profile));
+            return;
+        }
+        Console.WriteLine($"EIDOLON {r.g.Name} | {w}x{h} {spp} spp | {no} instances | {selected.Length} frames ({held} held) | draw {draw:F3}s total {clock.Elapsed.TotalSeconds:F3}s");
+    }
+}

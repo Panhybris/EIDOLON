@@ -1,0 +1,134 @@
+'use strict';
+// Immutable geometry and animation tracks for the Vulkan renderer.
+// All offsets and lengths in the stream count little-endian 32-bit words.
+const fs = require('node:fs');
+const os = require('node:os');
+const { Matrix4, Vector3, Quaternion, Euler } = require('three');
+const rad = Math.PI / 180;
+// Monotone cubic Hermite interpolation avoids overshoot of lens and scale values.
+function sample(keys, time, curve='linear') {
+  let i=0, hi=keys.length;
+  while (i<hi) {
+    const mid=(i+hi)>>>1;
+    if(keys[mid][0]<time) i=mid+1; else hi=mid;
+  }
+  if (i === keys.length) return keys.at(-1).slice(1);
+  if (!i) return keys[0].slice(1);
+  const a = keys[i-1], b = keys[i], t = (time-a[0])/(b[0]-a[0]);
+  if (curve!=='smooth') return a.slice(1).map((x,j)=>x+(b[j+1]-x)*t);
+  const slope=(k,j)=>{
+    if(!k || k===keys.length-1) return 0;
+    const prev=keys[k-1], here=keys[k], next=keys[k+1];
+    const left=(here[j]-prev[j])/(here[0]-prev[0]);
+    const right=(next[j]-here[j])/(next[0]-here[0]);
+    return left*right>0?2*left*right/(left+right):0;
+  };
+  return a.slice(1).map((x,j)=>x+(b[j+1]-x)*t*t*(3-2*t)+
+    t*(1-t)*(b[0]-a[0])*((1-t)*slope(i-1,j+1)-t*slope(i,j+1)));
+}
+function pose(x,y,z,rx=0,ry=0,rz=0,scale=1) {
+  const q = new Quaternion().setFromEuler(new Euler(rx*rad,ry*rad,rz*rad,'YXZ'));
+  return new Matrix4().compose(new Vector3(x,y,z),q,new Vector3().setScalar(scale));
+}
+function geometry(mesh) {
+  const p = mesh.attributes.position;
+  if (!mesh.attributes.normal) mesh.computeVertexNormals();
+  const n = mesh.attributes.normal;
+  const vertices = new Float32Array(p.count*6);
+  for (let i=0; i<p.count; i++) {
+    vertices.set([p.getX(i),p.getY(i),p.getZ(i),n.getX(i),n.getY(i),n.getZ(i)],6*i);
+  }
+  const indices = mesh.index ? Uint32Array.from(mesh.index.array) : Uint32Array.from({length:p.count}, (_,i)=>i);
+  if (!vertices.length || !vertices.every(Number.isFinite) || !indices.length || indices.length%3 ||
+      indices.some(x=>x>=p.count)) throw Error('Invalid triangle geometry');
+  return {vertices, indices};
+}
+function write(file, scene, world, steps, review) {
+  if (os.endianness() !== 'LE') throw Error('EID1 needs a little-endian host');
+  const {width,height,fps,frames,sky,exposure,bloom,spp,bounces,lights,objects,cameras} = scene;
+  const meshes = new Map();
+  const water=objects.filter(o=>!o.child&&o.owner.water);
+  const stocks=[...new Set(objects.map(o=>o.paint.stock).filter(Boolean))];
+  if(stocks.length>32)throw Error('Use up to 32 distinct learned materials per film');
+  const floating=new Map();
+  for(const {owner} of objects)if(owner.buoy&&!floating.has(owner))
+    floating.set(owner,require('./surfaces').floatPose(owner.buoy,scene.fps));
+  for (const o of objects) if (!meshes.has(o.mesh)) meshes.set(o.mesh, meshes.size);
+  const descriptor = fs.openSync(file,'w');
+  const send = view => {
+    let at = 0;
+    const bytes=Buffer.from(view.buffer,view.byteOffset,view.byteLength);
+    while (at < bytes.length) at += fs.writeSync(descriptor,bytes,at,bytes.length-at);
+  };
+  const uint = (...v)=>send(new Uint32Array(v));
+  const floats = v=>send(new Float32Array(v));
+  let triangles = 0;
+  try {
+    uint(0x31444945,width,height,fps,frames,meshes.size,objects.length,lights.length,spp,bounces);
+    floats([...sky,exposure,bloom,...lights.flat()]);
+    for (const mesh of meshes.keys()) {
+      const {vertices,indices} = geometry(mesh);
+      triangles += indices.length/3;
+      uint(vertices.length/6,indices.length/3);
+      send(vertices);
+      send(indices);
+    }
+    for (const o of objects) { uint(meshes.get(o.mesh)); floats(o.paint); }
+    const row = new Float32Array(9+objects.length*12);
+    const v = new Vector3(), q = new Quaternion(), unit = new Vector3(1,1,1);
+    const rig=require('./mount')(scene);
+    for (let frame=0;frame<frames;frame++) {
+      const time = frame/fps;
+      row.set(sample(cameras,time,scene.curve));
+      if(rig)rig(row,time);
+      let offset = 9;
+      for (const o of objects) {
+        const a = o.owner;
+        if (!o.child) {
+          if (a.rb) a.matrix.compose(v.copy(a.rb.translation()),q.copy(a.rb.rotation()),unit);
+          if (a.keys.length) a.matrix = pose(...sample(a.keys,time,scene.curve));
+        }
+        const local = typeof o.local==='function' ? o.local(a.matrix,time) : o.local;
+        if(!o.child&&a.buoy)a.floatMatrix=floating.get(a)(a.matrix,time);
+        const base=a.buoy?a.floatMatrix:a.matrix;
+        const m = (local ? new Matrix4().multiplyMatrices(base,local) : base).elements;
+        for (let j=0;j<16;j++) if ((j&3)!==3) row[offset++] = m[j];
+      }
+      require('./projection').evaluate(scene,frame,row,review);
+      if (!row.every(Number.isFinite)) throw Error('Non-finite pose at frame ' + frame);
+      send(row);
+      if (world && frame+1 < frames) for (let j=0;j<steps;j++) world.step();
+    }
+    // Optional, versioned trailer for shaped lights and layered finishes.
+    // Motion offsets stay unchanged for readers of the base EID1 stream.
+    if(scene.horizon||stocks.length||water.length||lights.some(l=>l.axes)||objects.some(o=>o.paint.finish)){
+      uint(scene.horizon?0x34584645:stocks.length?0x33584645:water.length?0x32584645:0x31584645);
+      for(const light of lights)floats(light.axes||[0,0,0,0,0,0]);
+      for(const {paint} of objects)floats([paint.finish||0,paint.baseIor||1.5,paint.coatIor||1.5]);
+      if(water.length||stocks.length||scene.horizon){
+        uint(water.length);
+        for(const o of water){
+          const {waves}=o.owner.water;
+          uint(objects.indexOf(o),waves.length);
+          for(const w of waves)floats([w.a,w.kx,w.kz,w.phase,w.omega]);
+        }
+      }
+      if(stocks.length||scene.horizon){
+        uint(stocks.length);
+        for(const stock of stocks){
+          floats([stock.span]);
+          send(require('./stock').synthesize(stock));
+        }
+        send(Uint32Array.from(objects,o=>o.paint.stock?
+          1+stocks.indexOf(o.paint.stock)+(o.owner.buoy&&o.paint.finish===7?64:0):0));
+      }
+      if(scene.horizon){
+        floats([scene.horizon.rotation,scene.horizon.gain]);
+        send(scene.horizon.data);
+      }
+    }
+  } finally { fs.closeSync(descriptor); }
+  return {width,height,fps,frames,spp,bounces,meshes:meshes.size,triangles,instances:objects.length,
+    bodies:objects.filter(o=>!o.child && o.owner.rb?.isDynamic()).length,lights:lights.length};
+}
+module.exports = { sample, pose, write };

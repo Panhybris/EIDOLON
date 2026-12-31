@@ -1,0 +1,26 @@
+// Geometric breakup at cinematic scale. The positive Z axis points toward the lens.
+game "Faultline" { size 960 x 540 }
+on start {
+  let strikeTime = film_num("impact", 1.26)
+  let force = film_num("eject", 2.26)
+  studio_begin(960, 540, 30, 120)
+  studio_sky("030712", 1.06, 0.39, 8, 3)
+  studio_camera(0, -0.5, 0.41, 7.24, -0.65, 0.08, 0, 34.8, 6, 0.007)
+  studio_camera(strikeTime, -0.25, 0.23, 6.56, -0.43, 0.14, 0, 35, 5.2, 0.008)
+  studio_camera(strikeTime+0.6, 0, 0.11, 6.85, -0.15, 0, 0, 36.3, 5.8, 0.008)
+  studio_camera(4.0, 1.18, 0.27, 11, 0.12, -0.12, 0, 41, 9.5, 0.012)
+  studio_lamp(-5, 4.65, 4, 0.72, 131, 146, 165)
+  studio_lamp(4.5, 0.7, -4.8, 0.83, 21, 64, 158)
+  studio_lamp(-4.3, 3.88, 8.2, 1.21, 17, 18, 19)
+  studio_lamp(0, 0, 0, 0.6, 63, 13, 1.8)
+  studio_stars(56, 6800, 175)
+  studio_fracture(0, 0, 0, 1.65, 73, strikeTime, force, 27)
+  studio_paint("564b45", 0.74, 0.13, 0, 0)
+  studio_meteor(0, 0, 0, 0.41, 17)
+  studio_track("meteor", 0, 0, 0)
+  studio_guard("meteor", 32, 39, 0.03, 60)
+  studio_key(0, -3.68, 0.98, 7.61, 12, 0, 0, 1)
+  studio_key(strikeTime, -1.18, 0.27, 1.64, 114, 132, 64, 1)
+  studio_key(strikeTime + 0.25, -0.50, 0.13, 0.30, 134, 158, 77, 0.29)
+  studio_key(strikeTime + 0.31, -0.36, 0, 0.1, 142, 165, 79, 0.001)
+}

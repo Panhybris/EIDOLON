@@ -1,0 +1,1 @@
+{"name":"eidolon-studio","version":"0.1.0","private":true,"description":"3D scene baking for EIDOLON","dependencies":{"@dimforge/rapier3d-compat":"0.19.3","opentype.js":"1.3.4","three":"0.180.0"}}

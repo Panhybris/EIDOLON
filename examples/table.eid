@@ -1,0 +1,28 @@
+// Read column 1 of a table with a header. The source stays in the host.
+fn total(slot: text) -> num needs { files } {
+  let sum = 0.0
+  for row in 1..table_rows(slot) {
+    if table_cols(slot,row) > 1 {
+      if table_numeric(slot,row,1) { sum += table_number(slot,row,1) }
+    }
+  }
+  return sum
+}
+
+on start {
+  if has_file("samples") { log total("samples") }
+}
+
+test "CSV column total" {
+  write_text("fixture", """label,ms
+A,10
+B,1.25
+C,missing
+""")
+  assert total("fixture") == 11.25
+  assert table_text("fixture",1,0) == "A"
+  write_text("fixture", """label,ms
+different,9
+""")
+  assert total("fixture") == 9
+}

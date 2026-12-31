@@ -1,0 +1,65 @@
+// Minimal WebAssembly binary writer. Code is a nested array of bytes plus
+// structured nodes; labels are resolved to branch depths when flattened.
+(function (E) {
+'use strict';
+const I32 = 0x7f, F64 = 0x7c;
+const buf8 = new Uint8Array(8), dv = new DataView(buf8.buffer);
+function uleb(n) { const r = []; n >>>= 0; do { let b = n & 127; n >>>= 7; if (n) b |= 128; r.push(b); } while (n); return r; }
+function sleb(n) { const r = []; n |= 0; for (;;) { const b = n & 127; n >>= 7; if ((n === 0 && !(b & 64)) || (n === -1 && (b & 64))) { r.push(b); return r; } r.push(b | 128); } }
+const O = {
+  i32: n => [0x41, ...sleb(n)],
+  f64: n => { dv.setFloat64(0, n, true); return [0x44, ...buf8]; },
+  get: l => [0x20, ...uleb(l)], set: l => [0x21, ...uleb(l)], tee: l => [0x22, ...uleb(l)],
+  call: f => [0x10, ...uleb(f)],
+  ld: (op, off) => [op, op === 0x2b || op === 0x39 ? 3 : op === 0x2d || op === 0x3a ? 0 : 2, ...uleb(off)],
+  eqz: 0x45, eq: 0x46, ne: 0x47, lt: 0x48, gt: 0x4a, le: 0x4c, ge: 0x4e, geu: 0x4f, ltu: 0x49, leu: 0x4d,
+  add: 0x6a, sub: 0x6b, mul: 0x6c, div: 0x6d, rem: 0x6f, and: 0x71, or: 0x72, xor: 0x73, shl: 0x74, shr: 0x75, shru: 0x76,
+  feq: 0x61, fne: 0x62, flt: 0x63, fgt: 0x64, fle: 0x65, fge: 0x66,
+  fabs: 0x99, fneg: 0x9a, fceil: 0x9b, ffloor: 0x9c, ftrunc: 0x9d, fsqrt: 0x9f, fadd: 0xa0, fsub: 0xa1, fmul: 0xa2, fdiv: 0xa3, fmin: 0xa4, fmax: 0xa5,
+  toF: 0xb7, toI: [0xfc, 0x02], f32of: 0xb6, f64of: 0xbb, select: 0x1b, ret: 0x0f, drop: 0x1a,
+};
+function flatten(code) {
+  const out = [], st = [];
+  const go = c => {
+    if (typeof c === 'number') { out.push(c); return; }
+    if (Array.isArray(c)) { for (let i = 0; i < c.length; i++) go(c[i]); return; }
+    if (typeof c === 'function') { go(c()); return; }
+    if (!c) return;
+    if (c.blk) { out.push(c.blk === 'loop' ? 3 : 2, 0x40); st.push(c.L); go(c.body); st.pop(); out.push(0x0b); return; }
+    if (c.iff) { out.push(4, c.ty || 0x40); st.push(null); go(c.a); if (c.b && c.b.length) { out.push(5); go(c.b); } st.pop(); out.push(0x0b); return; }
+    if (c.br) { const d = st.length - 1 - st.lastIndexOf(c.br); if (st.lastIndexOf(c.br) < 0) throw Error('internal: lost label'); out.push(c.cond ? 0x0d : 0x0c, ...uleb(d)); return; }
+    if (c.table) { out.push(0x0e, ...uleb(c.table.length)); for (const L of [...c.table, c.table[0]]) out.push(...uleb(st.length - 1 - st.lastIndexOf(L))); return; }
+    throw Error('internal: bad code node ' + JSON.stringify(c));
+  };
+  go(code); return out;
+}
+class Module {
+  constructor() { this.types = []; this.tkeys = new Map(); this.imports = []; this.funcs = []; this.table = []; this.exports = []; this.data = []; this.pages = 16; }
+  type(ps, rs) { const k = ps.join() + '>' + rs.join(); if (!this.tkeys.has(k)) { this.tkeys.set(k, this.types.length); this.types.push([ps, rs]); } return this.tkeys.get(k); }
+  import(name, ps, rs) { this.imports.push({ name, t: this.type(ps, rs) }); return this.imports.length - 1; }
+  func(name) { const f = { name, i: this.imports.length + this.funcs.length, ps: [], rs: [], locals: [], code: [] }; this.funcs.push(f); return f; }
+  slot(f) { let k = this.table.indexOf(f); if (k < 0) { k = this.table.length; this.table.push(f); } return k; }
+  build(o = {}) { // o.shared: the memory comes from outside, so several cores can use it. o.data false: without the starting values
+    const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
+    const str = s => { const b = [...new TextEncoder().encode(s)]; return [...uleb(b.length), ...b]; };
+    const sec = (id, items) => { if (!items.length) return; const n = uleb(items.length); let len = n.length; for (const x of items) len += x.length; out.push(id, ...uleb(len), ...n); for (const x of items) for (let i = 0; i < x.length; i++) out.push(x[i]); };
+    const bodies = this.funcs.map(f => {
+      const loc = []; for (const t of f.locals) { const l = loc[loc.length - 1]; if (l && l[1] === t) l[0]++; else loc.push([1, t]); }
+      const code = flatten(f.code); const head = [...uleb(loc.length), ...loc.flatMap(([n, t]) => [...uleb(n), t])];
+      const L = head.length + code.length + 1; const r = [...uleb(L), ...head]; for (let i = 0; i < code.length; i++) r.push(code[i]); r.push(0x0b); return r;
+    });
+    const ti = this.funcs.map(f => uleb(this.type(f.ps, f.rs)));
+    sec(1, this.types.map(([p, r]) => [0x60, ...uleb(p.length), ...p, ...uleb(r.length), ...r]));
+    sec(2, [...this.imports.map(m => [...str('env'), ...str(m.name), 0, ...uleb(m.t)]), ...(o.shared ? [[...str('env'), ...str('memory'), 2, 3, ...uleb(this.pages), ...uleb(this.pages)]] : [])]);
+    sec(3, ti);
+    sec(4, [[0x70, 0, ...uleb(Math.max(1, this.table.length))]]);
+    if (!o.shared) sec(5, [[0, ...uleb(this.pages)]]);
+    sec(7, [[...str('memory'), 2, 0], ...this.exports.map(([n, f]) => [...str(n), 0, ...uleb(f.i)])]);
+    if (this.table.length) sec(9, [[0, ...O.i32(0), 0x0b, ...uleb(this.table.length), ...this.table.flatMap(f => uleb(f.i))]]);
+    sec(10, bodies);
+    if (o.data !== false) sec(11, this.data.map(([a, b]) => [0, ...O.i32(a), 0x0b, ...uleb(b.length), ...b]));
+    return new Uint8Array(out);
+  }
+}
+E.wasm = { I32, F64, O, Module, uleb };
+})(globalThis.EID ??= {});

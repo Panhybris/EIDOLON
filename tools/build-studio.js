@@ -1,0 +1,19 @@
+'use strict';
+// Compile the GPU kernels first so MSBuild copies them into the renderer directory.
+const {spawnSync}=require('node:child_process');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+function run(bin,args){
+  const job=spawnSync(bin,args,{cwd:root,windowsHide:true,stdio:'inherit'});
+  if(job.error)throw new Error('Cannot start '+bin+'. Install it or put it on PATH.',{cause:job.error});
+  if(job.status!==0)process.exit(job.status??1);
+}
+const sdk=process.env.VULKAN_SDK;
+const sdkCompiler=sdk&&path.join(sdk,'Bin',process.platform==='win32'?'glslc.exe':'glslc');
+const glslc=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:'glslc');
+for(const shader of ['studio','post']){
+  const base='film/shaders/'+shader;
+  run(glslc,['--target-env=vulkan1.2','-O','-I','film/shaders',base+'.comp','-o',base+'.spv']);
+}
+run('dotnet',['build','film/film.csproj','-c','Release','--nologo']);

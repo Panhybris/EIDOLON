@@ -1,0 +1,351 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const T = require('three');
+const { RoundedBoxGeometry } = require('three/addons/geometries/RoundedBoxGeometry.js');
+const E = require('../../../src/node');
+const {pose,write} = require('./packet');
+const space = require('./space');
+
+function color(hex) {
+  if (!/^#?[\da-f]{6}$/i.test(hex)) throw Error('Expected six hex digits, got ' + hex);
+  return new T.Color('#'+hex.replace(/^#/,'')).toArray();
+}
+function range(x,min,max,what) {
+  if (!Number.isFinite(x) || x<min || x>max) throw Error(what+' must be in '+min+'..'+max);
+}
+function key(track,values) {
+  if (values[0]<0 || (track.length && track.at(-1)[0]>=values[0])) throw Error('Keys need increasing times starting at or after 0');
+  track.push(values);
+}
+function compile(file,params=new Map(),options={}) {
+  const film={studio:true,edits:[],params,used:new Set(),controls:new Map()};
+  const game=E.run(fs.readFileSync(file,'utf8'),{folder:path.dirname(path.resolve(file)),film,seed:1});
+  game.game.team?.stop();
+  for (const k of params.keys()) if (!film.used.has(k)) throw Error('Unknown control '+k);
+  const scene={sky:color('171a27'),exposure:1,bloom:0,spp:8,bounces:3,cameras:[],lights:[],objects:[],tracks:new Map(),guards:[],focus:[],curve:"linear"};
+  const turning=require('./turn'),profile=new turning.Profile();
+  const surfaces=require('./surfaces'),waves=[];
+  let water;
+  const cache=new Map(),actors=new Map(),beats=[],pending=[],profiles=new Map();
+  const swords=[],exchanges=[],fencers=[],clashes=[];
+  function geometry(id,fn) {
+    if (!cache.has(id)) cache.set(id,fn());
+    return cache.get(id);
+  }
+  let current,paint=[.65,.65,.65,.4,0,0,0],labelStart=0;
+  function add(matrix,parts,shape) {
+    const owner=current={matrix,keys:[],shape};
+    for (let i=0;i<parts.length;i++) scene.objects.push({owner,child:i>0,paint,...parts[i]});
+  }
+  const last=()=>{ if (!current) throw Error('Create an object first'); return current; };
+  for (const {kind,values:v,line} of film.edits) {
+    try {
+      if (v.some(n=>typeof n==='number'&&!Number.isFinite(n))) throw Error('Non-finite argument');
+      if (kind!=='begin' && !scene.width) throw Error('Start with studio_begin');
+      const [x,y,z,a,b,c,d]=v;
+      switch(kind) {
+        case 'begin':
+          if (scene.width) throw Error('Duplicate studio_begin');
+          range(x,2,8192,'Width'); range(y,2,8192,'Height');
+          if (x%2||y%2) throw Error('Frame size must be even');
+          range(z,1,240,'FPS'); range(a,1,1000000,'Frames');
+          Object.assign(scene,{width:x,height:y,fps:z,frames:a});
+          break;
+        case 'sky':
+          range(y,.001,100,'Exposure'); range(z,0,1,'Bloom');
+          range(a,1,4096,'Samples'); range(b,1,32,'Bounces');
+          Object.assign(scene,{sky:color(x),exposure:y,bloom:z,spp:a,bounces:b});
+          break;
+        case 'horizon':
+          range(y,-360,360,'Horizon rotation');range(z,.0001,1000,'Horizon gain');
+          scene.horizon={data:require('./horizon').load(x,path.dirname(path.resolve(file))),rotation:y/360,gain:z};break;
+        case 'section':profile.point(x,y);break;
+        case 'arc':profile.arc(...v);break;
+        case 'lathe':add(pose(x,y,z),[{mesh:profile.turn(a)}]);break;
+        case 'cove':add(pose(0,0,0),[{mesh:turning.cove(...v)}]);break;
+        case 'facet':
+          add(pose(0,0,0),[{mesh:geometry((paint.finish===7?'sheet':'facet')+v.join(','),()=>surfaces.facet(v,paint.finish===7))}]);break;
+        case 'wave':
+          range(x,0,1000,'Amplitude');range(y,.0001,1e5,'Wavelength');
+          if(waves.length>=32)throw Error('Use up to 32 wave components per sea');
+          waves.push(v);break;
+        case 'sea':
+          range(a,.001,1e5,'Width');range(b,.001,1e5,'Depth');range(c,2,512,'Sea divisions');
+          add(pose(x,y,z),[{mesh:surfaces.sea(waves,a,b,c)}]);
+          current.ocean={center:[x,y,z],width:a,depth:b,components:waves.splice(0)};break;
+        case 'tide':{
+          range(x,.001,1e5,'Water depth');range(y,.001,100,'Gravity');
+          const o=last();
+          if(!o.ocean?.components.length||o.keys.length||o.turned||o.water)throw Error('Use tide once on a stationary sea with wave components');
+          water=o.water=surfaces.disperse(o.ocean,x,y);break;
+        }
+        case 'buoy':
+          range(x,.001,1e4,'Hull length');range(y,.001,1e4,'Beam');range(z,.015,5,'Response time');
+          if(!water||last().body||current.ocean||current.buoy)throw Error('Use buoy on an unbound object after a sea with tide');
+          current.buoy={water,length:x,beam:y,response:z};break;
+        case 'area':
+          if(scene.lights.length>=24)throw Error('Use up to 24 lights');
+          scene.lights.push(turning.panel(...v));break;
+        case 'linear':
+          for(const n of v.slice(0,6))range(n,0,1,'Linear surface');
+          range(v[6],0,1e4,'Emission');
+          paint=v.slice();break;
+        case 'glaze':
+          range(x,0,1,'Glaze roughness');range(y,1,3,'Base IOR');range(z,1,3,'Coat IOR');
+          paint=Object.assign([...paint],{finish:5+x,baseIor:y,coatIor:z});break;
+        case 'glass':
+          range(x,1,3,'Index of refraction');range(y,.001,100,'Tint distance');
+          paint=Object.assign([...paint],{finish:13,baseIor:x,coatIor:y});break;
+        case 'iridescence':
+          range(x,0,2000,'Coating thickness in nm');range(y,1,3,'Film index of refraction');
+          paint=Object.assign([...paint],{finish:14,baseIor:y,coatIor:x});break;
+        case 'surface':{
+          // 5..6 is the continuous glaze range in the existing EFX1 format.
+          const names=['plain','wool','skin','steel','leather',null,null,'paper','basalt','water','ceramic','wood','pigment',null,null,'plaster'];
+          if(!profiles.has(x))profiles.set(x,require('./stock').load(x,path.dirname(path.resolve(file))));
+          const stock=profiles.get(x),id=names.indexOf(stock?.kind??x);
+          if(id<0)throw Error('Unknown surface '+x+'. Try '+names.filter(Boolean).join(', ')+', timber or a .eidmat file.');
+          paint=Object.assign([...paint],{finish:id,stock});break;
+        }
+        case 'grade':
+          range(x,.6,1.8,'Contrast');range(y,0,2,'Saturation');range(z,-1,1,'Warmth');
+          range(a,0,1,'Vignette');range(b,0,1,'Grain');
+          scene.grade={contrast:x,saturation:y,warmth:z,vignette:a,grain:b};break;
+        case 'starburst':
+          range(x,0,3,'Starburst strength');range(y,-360,360,'Aperture rotation');
+          scene.diffraction={starburst:x,rotation:y};break;
+        case 'atmosphere':
+          range(x,0,1,'Haze');range(y,0,1,'Wear');
+          scene.atmosphere={haze:x,wear:y};break;
+        case 'lamp':
+          range(a,0,1e4,'Light radius');
+          if (scene.lights.length>=24 || Math.min(b,c,d)<0) throw Error('Use up to 24 nonnegative lights');
+          scene.lights.push(v); break;
+        case 'knock':
+          range(x,0,scene.frames/scene.fps,'Time');range(b,20,6000,'Contact frequency');
+          range(c,.001,2,'Decay');range(d,0,1,'Gain');
+          (scene.knocks??=[]).push(v);break;
+        case 'lens': {
+          const [focal,focus,fStop,gate]=v.slice(7);
+          range(focal,1,3000,'Focal length in mm'); range(fStop,.5,128,'F number');
+          range(gate,1,100,'Sensor height in mm');
+          range(focus,focal/1000+.0001,1e5,'Focus in metres');
+          if (Math.hypot(y-c,a-d)<.00001) throw Error('Camera cannot look straight up or down');
+          const fov=360/Math.PI*Math.atan(gate/(2*focal));
+          range(fov,1,170,'Vertical field of view');
+          key(scene.cameras,[...v.slice(0,7),fov,focus,focal/(2000*fStop)]);
+          break;
+        }
+        case 'camera':
+          range(v[7],1,170,'Vertical field of view'); range(v[8],.001,1e5,'Focus'); range(v[9],0,1e3,'Aperture');
+          if (Math.hypot(y-c,a-d)<.00001) throw Error('Camera cannot look straight up or down');
+          key(scene.cameras,v); break;
+        case 'paint':
+          for (const n of [y,z,a]) range(n,0,1,'Surface coefficient');
+          range(b,0,1e4,'Emission');
+          paint=[...color(x),y,z,a,b]; break;
+        case 'box': {
+          const dims=[a,b,c];
+          range(Math.min(...dims),.0001,1e5,'Box size'); range(d,0,Math.min(...dims)/2,'Bevel');
+          const mesh=geometry('box'+[...dims,d],()=>d?new RoundedBoxGeometry(...dims,1,d):new T.BoxGeometry(...dims));
+          add(pose(x,y,z),[{mesh}],{dims,bevel:d}); break;
+        }
+        case 'ball': case 'meteor': case 'globe': case 'ring': case 'plasma': {
+          range(a,.0001,1e5,'Radius');
+          if (kind==='ring'||kind==='plasma') range(b,.00001,a,'Thickness');
+          // A transmitted ray crosses two silhouettes. Resolve the clear
+          // body separately, including when a same-size plain sphere exists.
+          const optical=kind==='ball'&&(paint.finish===13||paint.finish===14);
+          const parts=geometry(kind+[a,b,c,optical],()=> {
+            if (kind==='globe') return space.globe(a,b);
+            if (kind==='plasma') return [{mesh:space.plasma(a,b,c)}];
+            const mesh=kind==='ball'?new T.SphereGeometry(a,optical?160:64,optical?96:32):
+              kind==='meteor'?space.meteor(a,b):new T.TorusGeometry(a,b,10,160);
+            return [{mesh}];
+          });
+          add(pose(x,y,z),parts,kind==='ball'?{radius:a}:null); break;
+        }
+        case 'fracture':
+          range(a,.01,1000,'Radius');range(c,0,scene.frames/scene.fps,'Time of impact');
+          range(d,.01,1000,'Ejection speed');range(v[7],6,64,'Fragments');
+          add(pose(x,y,z),require('./fracture').fracture(a,b,c,d,v[7]));break;
+        case 'nave':
+          add(pose(0,0,0),require('./nave')(x));break;
+        case 'fencer':
+          if(!/^[a-zA-Z][a-zA-Z_0-9]*$/.test(x)||fencers.some(a=>a.name===x)||fencers.length>=2)throw Error('Use two unique fencer names');
+          range(y,0,(scene.frames-1)/scene.fps,'Entrance');range(z,-180,180,'Bearing');color(a);color(b);
+          if(fencers.length?y<=0:y!==0)throw Error('First entrance at zero, second later');
+          fencers.push({index:fencers.length,name:x,enter:y,yaw:z*Math.PI/180,coat:a.replace(/^#/,''),lining:b.replace(/^#/,'')});break;
+        case 'clash': {
+          const fighter=fencers.find(f=>f.name===x);
+          if(!fighter||Math.abs(a)!==1||!['parry','thrust','sweep','finish','open','sever'].includes(y))throw Error('Specify fencer, move and side 1 or -1');
+          range(z,Math.ceil(fighter.enter*scene.fps),scene.frames-1,'Contact frame');
+          if(clashes.length&&clashes.at(-1).time+.7>z/scene.fps)throw Error('Allow 0.7 seconds between actions');
+          if(clashes.some(c=>c.actor===x&&['finish','sever'].includes(c.kind)))throw Error('Fencer already down');
+          if(fencers.some(other=>other.enter>fighter.enter&&other.enter<=z/scene.fps))throw Error('Contact after the next entrance');
+          if(y==='open'&&clashes.some(c=>c.actor===x&&c.kind==='open'))throw Error('One opening per fencer');
+          clashes.push({actor:x,kind:y,time:z/scene.fps,side:a});break;
+        }
+        case 'shore':
+          add(pose(0,0,0),require('./shore')(x));break;
+        case 'ronin':
+          if(!/^[a-zA-Z][a-zA-Z_0-9]*$/.test(x)||swords.some(a=>a.name===x)||Math.abs(y)!==1||swords.length>=2)throw Error('Use two unique names and facing 1 or -1');
+          color(z);color(a);swords.push({name:x,side:y,robe:z.replace(/^#/,''),trim:a.replace(/^#/,'')});break;
+        case 'splash': {
+          const person=swords.find(p=>p.name===x);
+          if(!person||person.splash)throw Error('Choose a declared swordsman without an existing splash');
+          range(y,0,scene.frames-1,'Splash frame');color(z);range(a,0,1,'Amount');
+          if(a>0)person.splash={time:y/scene.fps,colour:z.replace(/^#/,''),amount:a,seed:b};
+          break;
+        }
+        case 'exchange':
+          if(Math.abs(x)!==1||!['bind','high','low','disarm'].includes(y))throw Error('Use side 1 or -1 and bind, high, low or disarm');
+          range(z,0,scene.frames-1,'Contact frame');
+          if(exchanges.length&&(exchanges.at(-1).time+1>z/scene.fps||exchanges.at(-1).kind==='disarm'))throw Error('Allow one second between strikes and end with disarm');
+          exchanges.push({lead:x,kind:y,time:z/scene.fps});break;
+        case 'rooftop':
+          range(y,0,30000,'Raindrops');
+          add(pose(0,0,0),require('./rooftop')(x,y,scene.frames/scene.fps));break;
+        case 'fighter':
+          if(!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(x)||actors.has(x)||actors.size>=12) throw Error('Use up to twelve distinct fighter names');
+          if(Math.abs(a)!==1)throw Error('Facing must be 1 or -1');
+          color(b);color(c);
+          actors.set(x,{name:x,x:y,z,dir:a,base:b.replace(/^#/,''),trim:c.replace(/^#/,'')});
+          current=null;break;
+        case 'strike': {
+          const source=actors.get(x),target=actors.get(y);
+          if(!source || !target || source.dir===target.dir || (target.x-source.x)*source.dir<=0) throw Error('Declare two opposing fighters first');
+          range(a,0,scene.frames-1,'Contact frame');
+          if(!require('./stunt').names.includes(z))throw Error('Expected jab, cross, body or kick');
+          const involved=[source,target];
+          if(beats.some(b=>(involved.includes(b.source)||involved.includes(b.target)) && Math.abs(a-b.frame)<scene.fps*.79))throw Error('Overlapping strike or recovery');
+          beats.push({source,target,kind:z,frame:a});break;
+        }
+        case 'stars':
+          range(x,1,1e5,'Dome radius');range(y,1,100000,'Star count');
+          add(pose(0,0,0),space.stars(x,y,z)); break;
+        case 'rig':
+          if(scene.rig)throw Error('Use one camera rig');
+          if(!['locked','shoulder','impact'].includes(x))throw Error('Expected locked, shoulder or impact');
+          range(y,0,2,'Rig strength');
+          scene.rig={mode:x,amount:y,seed:z};break;
+        case 'curve':
+          if(!['linear','smooth'].includes(x)) throw Error('Expected linear or smooth');
+          scene.curve=x; break;
+        case 'track':
+          if (!x || scene.tracks.has(x)) throw Error('Expected a unique track name');
+          scene.tracks.set(x,{name:x,owner:last(),point:new T.Vector3(y,z,a)}); break;
+        case 'focus': case 'guard': {
+          const track=scene.tracks.get(x)??{name:x};
+          if(!scene.tracks.has(x))pending.push(track);
+          range(y,0,scene.frames-1,'First frame'); range(z,y+1,scene.frames,'Exclusive end');
+          if (kind==='guard') {
+            range(a,0,.49,'Frame margin'); range(b,0,1e6,'Maximum step in pixels');
+            scene.guards.push({track,first:y,end:z,margin:a,step:b,line});
+          } else {
+            if(scene.focus.some(f=>y<f.end&&z>f.first)) throw Error('Overlapping focus intervals');
+            scene.focus.push({track,first:y,end:z});
+          }
+          break;
+        }
+        case 'turn':
+          if(last().water)throw Error('A tidal sea must stay level');
+          current.turned=true;
+          last().matrix.multiply(pose(0,0,0,x,y,z));break;
+        case 'key':
+          if(last().water)throw Error('Tide controls the water motion');
+          if (last().body) throw Error('Cannot keyframe a simulated body');
+          range(v[7],.0001,1e4,'Scale'); key(current.keys,v);break;
+        case 'body':
+          if(last().buoy)throw Error('Use either a buoy or a rigid body');
+          if (!last().shape || current.keys.length || current.body) throw Error('Use body once on an unkeyed box or ball');
+          range(x,0,1e5,'Density');range(y,0,10,'Friction');range(z,0,1,'Restitution');
+          current.body=v;break;
+        case 'velocity': case 'spin':
+          if (!last().body?.[0]) throw Error('Velocity needs a dynamic body');
+          current[kind]=v;break;
+        case 'lettering': {
+          const labels=require('./lettering')(scene.objects.slice(labelStart),x,color(y),z,a,b,c,options.font);
+          scene.objects.push(...labels);labelStart=scene.objects.length;break;
+        }
+        case 'bike': case 'boulevard':
+          add(kind==='bike'?pose(x,y,z,0,0,a):pose(0,0,0),require('./street')[kind](...v));break;
+        default: throw Error('Unexpected operation '+kind);
+      }
+    } catch (e) { throw Error(file+':'+line+' studio_'+kind+' — '+e.message); }
+  }
+  if(profile.points.length)throw Error('Finish the profile with studio_lathe');
+  if(waves.length)throw Error('Finish the wave components with studio_sea');
+  const oceans=scene.objects.filter(o=>!o.child&&o.owner.water);
+  if(oceans.length>64||oceans.reduce((sum,o)=>sum+o.mesh.attributes.position.count*o.owner.water.waves.length,0)>12000000)
+    throw Error('Reduce the divisions or wave count of the water grids');
+  if (options.fps!==undefined) {
+    range(options.fps,1,240,'Delivery fps');
+    const ratio=options.fps/scene.fps;
+    if(!Number.isInteger(ratio)||scene.frames*ratio>1000000) throw Error('Use an integer multiple of source FPS within the frame limit');
+    scene.sourceFps=scene.fps;
+    scene.frames*=ratio;scene.fps=options.fps;
+    for(const beat of beats) beat.frame*=ratio;
+    for(const g of [...scene.guards,...scene.focus]) {
+      g.first*=ratio;g.end*=ratio;
+      if(g.step)g.step/=ratio;
+    }
+  }
+  if(fencers.length){
+    if(actors.size||swords.length)throw Error('Use a separate scene for the first-person duel');
+    add(pose(0,0,0),require('./melee')(scene,fencers,clashes));
+  }
+  if(swords.length||exchanges.length){
+    if(actors.size)throw Error('Use a separate scene for unarmed training');
+    add(pose(0,0,0),require('./ronin')(scene,swords,exchanges));
+  }
+  if (actors.size) {
+    if(scene.frames*actors.size>500000) throw Error('Too many rig poses');
+    const parts=require('./stunt').assemble(scene,actors,beats.sort((a,b)=>a.frame-b.frame));
+    add(pose(0,0,0),parts);
+  }
+  for(const name of pending){
+    const resolved=scene.tracks.get(name.name);
+    if(!resolved)throw Error('Declare studio_track first for '+name.name);
+    for(const entry of [...scene.focus,...scene.guards]) if(entry.track===name)entry.track=resolved;
+  }
+  if (!scene.width || !scene.objects.length || !scene.cameras.length) throw Error('A film requires dimensions, a camera and geometry');
+  if (scene.objects.length>100000 || scene.frames*scene.objects.length>100000000) throw Error('Animation exceeds packet limits');
+  if (options.spp!=null) {
+    range(options.spp,1,4096,'Samples');
+    if (!Number.isInteger(options.spp)) throw Error('Expected an integer sample count');
+    scene.spp=options.spp;
+  }
+  scene.controls=Array.from(film.controls.values(),c=>({...c,value:c.type==='num'?Number(params.get(c.name)??c.default):params.get(c.name)??c.default}));
+  return scene;
+}
+
+async function bake(scene,output,review) {
+  const bodies=scene.objects.filter(o=>!o.child && o.owner.body);
+  const steps=Math.ceil(180/scene.fps);
+  let world;
+  try {
+    if (bodies.length) {
+      const R=require('@dimforge/rapier3d-compat');
+      await R.init();
+      world=new R.World({x:0,y:-9.81,z:0});
+      world.timestep=1/(steps*scene.fps);
+      world.numSolverIterations=8;
+      for (const {owner:o} of bodies) {
+        const [density,friction,restitution]=o.body;
+        const rb=density?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.fixed();
+        const p=new T.Vector3(), q=new T.Quaternion();
+        o.matrix.decompose(p,q,new T.Vector3());
+        rb.setTranslation(p.x,p.y,p.z).setRotation(q);
+        if (o.velocity) rb.setLinvel(...o.velocity).setCcdEnabled(true);
+        if (o.spin) rb.setAngvel(new T.Vector3(...o.spin));
+        o.rb=world.createRigidBody(rb);
+        const col=o.shape.radius?R.ColliderDesc.ball(o.shape.radius):R.ColliderDesc.cuboid(...o.shape.dims.map(n=>n/2));
+        world.createCollider(col.setDensity(density).setFriction(friction).setRestitution(restitution),o.rb);
+      }
+    }
+    return write(output,scene,world,steps,review);
+  } finally { world?.free(); }
+}
+module.exports={compile,bake};

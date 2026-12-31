@@ -1,0 +1,53 @@
+// A quiet ocean planet, a near-camera flyby and an advancing fiery shock front.
+game "Terminator" { size 960 x 540 }
+on start {
+  studio_begin(960, 540, 30, 90)
+  studio_sky("030714", 1.12, 0.17, 8, 3)
+  studio_camera(0, 0, 0.2, 8, 0, 0, 0, 33, 6, 0)
+  studio_camera(3, 0.08, 0, 7.5, 0, 0, 0, 34, 5.5, 0)
+  studio_lamp(-5, 4, 3, 0.65, 144, 166, 196)
+  studio_lamp(4, -1, -3, 0.55, 24, 55, 127)
+  studio_lamp(2, 1, 8, 0.48, 14, 11, 10)
+  studio_stars(35, 5600, 52)
+  studio_globe(0, 0, 0, 1.65, 73)
+  studio_key(0, 0, 0, 0, 0, 0, -8, 1)
+  studio_key(3, 0, 0, 0, 0, 0, 1, 1)
+
+  studio_paint("56413a", 0.81, 0.04, 0, 0)
+  studio_meteor(0, 0, 0, 0.42, 17)
+  studio_key(0.55, 1.5, 0.92, 7.6, 30, 50, 0, 1)
+  studio_key(0.95, 0.82, 0.50, 5.8, 65, 90, 43, 1)
+  studio_key(1.47, 0.0, 0, 1.97, 118, 165, 102, 1)
+  studio_key(1.65, 0, 0, 0.64, 150, 195, 130, 1)
+
+  // Each circle follows the latitude of the wave front over the sphere.
+  for band in 0..5 {
+    let tint = if band == 0 then "ffb230" else if band == 1 then "ff5e06" else "ff2301"
+    studio_paint(tint, 0.7, 0, 0, 8.4 - band * 1.95)
+    studio_plasma(0, 0, 0, 1, 0.008 + band * 0.006, 87 + band)
+    studio_key(1.44, 0, 0, 1.50, 0, 0, 0, 0.001)
+    for k in 0..31 {
+      let angle = 0.025 + 0.102 * k
+      studio_key(1.46 + k * 0.042 + band * 0.023, 0, 0, 1.70 * cos(angle), 0, 0, k * 0.9, 1.70 * sin(angle))
+    }
+  }
+  // Heat at contact and incandescent fragments.
+  studio_paint("ffb24c", 0.8, 0, 0, 32)
+  studio_ball(0, 0, 0, 1)
+  studio_key(1.44, 0, 0, 1, 0, 0, 0, 0.01)
+  studio_key(1.53, 0, 0, 1.70, 0, 0, 0, 0.42)
+  studio_key(1.83, 0, 0, 1.42, 0, 0, 0, 0.12)
+  for i in 0..185 {
+    let az = i * 2.4
+    let dist = 1.2 + 1.2 * sin(i * 0.851) + 1.7
+    let tx = dist * cos(az)
+    let ty = dist * sin(az)
+    let tz = 1.62 + 1.5 * cos(i * 0.572)
+    let heat = if i % 4 == 0 then "ffd489" else "ff5016"
+    studio_paint(heat, 0.6, 0, 0, 8 + 5 * sin(i * 0.72))
+    studio_box(0, 0, 0, 0.05, 0.015, 0.02, 0)
+    studio_key(1.46 + (i % 8) * 0.024, 0, 0, 1.45, 0, 0, az * 57.29578, 0.03)
+    studio_key(2.6, tx, ty, tz, 0, 0, az * 57.29578, 0.77 + 0.46 * sin(i))
+    studio_key(3.0, tx * 1.2, ty * 1.2, tz, 0, 0, az * 57.29578, 0.05)
+  }
+}

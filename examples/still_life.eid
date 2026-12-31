@@ -1,0 +1,123 @@
+// A glass bead falls on a walnut desk. Dimensions are metres.
+film "After the rain" 2s {
+  sky(#364556, exposure:1.33, bloom:0.092, spp:96, bounces:8)
+  grade(1.29,1.015,0.002,0.20,0.035)
+  atmosphere(0.001,0)
+  lens(0, -0.154,0.309,0.89, 0,0.139,0, 49,0.853,4.8)
+  lens(0.46, -0.107,0.28,0.85, 0,0.078,0, 51,0.838,4.8)
+  lens(2, 0.09,0.25,0.746, 0,0.076,0, 53,0.741,4.8)
+  curve("smooth")
+  area(-0.49,0.57,0.06, 0,0,0, 0.27,0.56, 4.15,3.42,2.42)
+  area(0.28,0.48,-0.41, 0,0.1,0, 0.42,0.22, 3.55,4.58,5.84)
+  area(0.4,0.21,0.35, 0,0,0, 0.12,0.24, 0.29,0.21,0.136)
+  area(-0.42,0.143,-0.221, 0,0.1,0, 0.035,0.29, 0.49,0.23,0.081)
+  lamp(-0.36,0.47,-0.12,0.045,0.11,0.081,0.067)
+  paint(#814826, 0.39, clearcoat:0.18)
+  surface("wood")
+  for i in 0..11 {
+    box(0.13*sin(i*7.4),-0.03,0.157*(i-5), 2.4,0.06,0.1567, 0.00072)
+  }
+  // Sidelight from the tall window and the dark joinery behind the glass.
+  paint(#7892ac,0.86,emission:0.81)
+  box(0,0.45,-1.34, 3,1.7,0.03)
+  // Two rows of rooftops in the blue dusk, seen out of focus.
+  paint(#50657f,0.92,emission:0.91)
+  for j in 0..29 {
+    let h = 0.201+0.032*sin(2.59*j)+0.03*sin(0.6*j)
+    let x = 0.065*j-0.91
+    box(x,h-0.3,-1.27,0.066,0.6,0.024)
+    box(x-0.01,h+0.009,-1.27,0.023,0.026,0.018)
+    box(x+0.018,h+0.012,-1.27,0.005,0.044,0.016)
+  }
+  for j in 0..19 {
+    let h = 0.162+0.034*sin(3.43*j)+0.023*cos(2.87*j)
+    let x = 0.083*j-0.72
+    paint(#354b60,0.85,emission:0.71+0.14*cos(4.24*j))
+    box(x,h-0.22,-1.11,0.0831,0.44,0.039)
+    box(x,h,-1.11,0.085,0.006,0.043)
+    box(x+0.018,h+0.008,-1.11,0.008,0.024,0.039)
+    for k in 0..6 {
+      if sin(32.1*j+54.12*k) > 0.03 {
+        paint(#efc993,0.5,emission:0.9+0.62*sin(j*6.7+k*1.03))
+        if (j+k)%4 == 2 { paint(#acd7f0,0.5,emission:0.82) }
+        box(x+0.023*(k%3-1),h-0.018-0.025*(k/3),-1.085,0.006,0.011,0.004)
+      }
+    }
+  }
+  paint(#402d24,0.58)
+  surface("wood")
+  box(0,0.052,-0.67,2.6,0.105,0.1,0.007)
+  for j in 0..9 {
+    box(-0.95+j*0.244,0.422,-0.696,0.036,0.87,0.058,0.004)
+  }
+  for j in 0..17 {
+    paint(#f5aa5c,0.42,emission:3.2+1.26*sin(j*7.9))
+    ball(0.82*sin(53.8*j),0.136+0.096*sin(2.94*j),-0.945,0.008+0.005*sin(j*6.87))
+  }
+  // The brass strip and dark inserts break up the reflection in the orb.
+  paint(#d59c55,0.27,metalness:1)
+  box(0,0.103,-0.628,2.2,0.006,0.019,0.001)
+  for j in 0..7 {
+    paint(#2a2421,0.68)
+    box(-0.79+0.039*j,0.165,-0.441,0.038,0.33,0.154,0.004)
+    paint(#bd8c47,0.27,metalness:0.84)
+    box(-0.79+0.039*j,0.134,-0.364,0.0374,0.004,0.003,0.001)
+  }
+  // Ceramic dish, brass rim and a cotton paper sample.
+  paint(#578e88,0.255,clearcoat:0.64)
+  surface("ceramic")
+  section(0,0.002)
+  section(0.072,0.002)
+  arc(0.088,0.002,0.126,0.051,0.151,0.137)
+  arc(0.153,0.141,0.146,0.143,0.144,0.138)
+  arc(0.118,0.058,0.081,0.014,0,0.015)
+  lathe(0.105,0,-0.255)
+  paint(#dfac5b,0.22,metalness:1)
+  ring(0.105,0.14,-0.255,0.148,0.002)
+  turn(90,0,0)
+  paint(#e7d2ab,0.69)
+  surface("paper")
+  box(0.136,0.001,0.034, 0.218,0.002,0.171,0.00052)
+  turn(0,16,0)
+  // A thin absorbed edge stays under the raised liquid.
+  paint(#73251b,0.73)
+  surface("paper")
+  section(0,0)
+  section(0.0179,0)
+  arc(0.0179,0.00026,0.0165,0.00032,0,0.00032)
+  lathe(0.092,0.002,0.061,72)
+  paint(#8d120b,0.16)
+  surface("pigment")
+  section(0,0.00034)
+  section(0.016,0.00034)
+  arc(0.015,0.0026,0.0105,0.0039,0,0.0039)
+  lathe(0.092,0.002,0.061,72)
+  ball(0.126,0.0043,0.044,0.0024)
+  ball(0.136,0.003,0.037,0.00112)
+  // Air to glass. The tint describes transmission through 0.28 metres.
+  paint(#dbfafa,0.064)
+  glass(1.517,0.8)
+  ball(-0.092,0.2882,0,0.092)
+  for i in 0..13 {
+    let t = i / 60.0
+    key(t,-0.092,0.2882-4.905*t*t,0)
+  }
+  knock(0.2,-0.092,0,0,670,0.13,0.32)
+  // Damped rebounds use the same coefficient for exit speed and sound.
+  let t0 = 0.2
+  let speed = 1.962*0.31
+  for j in 0..2 {
+    let flight = 2*speed/9.81
+    for k in 1..13 {
+      let t = flight*k/12.0
+      key(t0+t,-0.092,0.092+speed*t-4.905*t*t,0)
+    }
+    t0 += flight
+    knock(t0,-0.092,0,0,670,0.092,speed*0.21)
+    speed = speed*0.31
+  }
+  // Interference on a small coated bead.
+  paint(#211818,0.16)
+  iridescence(410,1.77)
+  ball(-0.205,0.035,0.102,0.035)
+}

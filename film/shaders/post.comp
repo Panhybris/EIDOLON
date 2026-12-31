@@ -1,0 +1,278 @@
+#version 460
+#include "common.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant) uniform P { int mode,lv,n,step_; };
+// 0,1 bloom  2 finish  3 evens out the last grain of the light, held back by surface direction, distance and colour (plain arithmetic, nothing learned)
+ivec2 size(int l){ return max(ivec2(F.W,F.H)>>l,ivec2(1)); } int off(int l){ int o=F.W*F.H*2; for(int i=1;i<l;i++){ ivec2 s=size(i); o+=s.x*s.y; } return o; }
+vec3 rd(int l,ivec2 p){ ivec2 s=size(l); p=clamp(p,ivec2(0),s-1); if(l==0)return pyr[p.y*s.x+p.x].rgb; return pyr[off(l)+p.y*s.x+p.x].rgb; }
+vec3 bi(int l,vec2 uv){ ivec2 s=size(l); vec2 t=uv*vec2(s)-.5; ivec2 i=ivec2(floor(t)); vec2 f=t-vec2(i); return mix(mix(rd(l,i),rd(l,i+ivec2(1,0)),f.x),mix(rd(l,i+ivec2(0,1)),rd(l,i+ivec2(1,1)),f.x),f.y); }
+// Packet films carry a roughness channel and a depth/normal guide.
+// Work in radiance for metal highlights, with signal-dependent range weights.
+const vec3 luminance=vec3(.2126,.7152,.0722);
+float energy(vec3 rgb){return dot(luminance,rgb);}
+// Display-referred SDR transform. A neutral 18 percent diffuse card anchors
+// the slope. Compress chroma toward the neutral axis before sRGB encoding.
+vec3 printSDR(vec3 signal) {
+  vec3 grade=F.set_==3&&F.boxA.x>0.?F.boxA.xyz:vec3(1.24,.96,0.);
+  vec3 c=max(signal,vec3(0))*exp2(grade.z*vec3(.39,.0,-.46));
+  float y=max(.0000001,energy(c));
+  // Keep the requested contrast through middle grey. Ease the slope over
+  // the next few stops instead of driving dark folds into black or
+  // flattening bright reflections. Distant grades stay monotonic even at
+  // the maximum contrast setting. The ungraded packet path is unchanged.
+  float ev=log2(y/.18);
+  float mapped=ev*grade.x;
+  bool graded=F.set_==3&&F.boxA.x>0.;
+  if(graded){
+    float reach=ev<0.?3.45:3.85;
+    float limit=ev<0.?.94:1.04;
+    float excess=max(0.,grade.x-limit);
+    mapped-=excess*(ev-ev*inversesqrt(1.+sq(ev/reach)));
+  }
+  float odds=exp2(min(80.,mapped))*(.18/.82);
+  float grey=odds/(1.+odds);
+  grey-=.018*smoothstep(.62,1.,grey); // Allow headroom for dither and encoding.
+  float chroma=grade.y;
+  if(graded)chroma*=1.-.085*(1.-smoothstep(.0,.062,grey))-.28*smoothstep(.48,.99,grey);
+  vec3 hue=(c/y-1.)*grey*chroma;
+  float hi=max(hue.r,max(hue.g,hue.b));
+  float lo=-min(hue.r,min(hue.g,hue.b));
+  float bound=max(hi/max(1e-6,.984-grey),lo/max(1e-6,grey));
+  if(bound>.74)hue*= (.74+.26*(1.-exp(-3.8461538*(bound-.74))))/bound;
+  vec3 linear=clamp(grey+hue,0.,1.);
+  return mix(12.92*linear,1.055*pow(linear,vec3(1./2.4))-.055,greaterThan(linear,vec3(.0031308)));
+}
+// A pixel which straddles a silhouette or a defocused emitter has no
+// single surface normal. Reconstruct this mixed coverage in linear light
+// before the geometry-guided denoiser and the glare pyramid.
+vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
+  if(n<2)return center;
+  vec4 hit=aux[id]/float(n);
+  float light=aux2[id].w/float(n);
+  float spread=max(0.,1.-dot(hit.xyz,hit.xyz));
+  float coc=F.aperture*float(F.W)/max(.0001,F.lens)
+    *abs(1./max(.001,hit.w)-1./max(.001,F.focus));
+  float blur=smoothstep(.35,2.4,coc);
+  // A subpixel star seen through a defocused lens can miss every sample
+  // in one pixel. Use a normalized, bounded footprint on distant sky
+  // only. Never blend that coverage into nearer silhouettes.
+  if(blur>.5 && light<-.95 && hit.w>40.){
+    vec3 sky=vec3(0);float wsum=0.;
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+      ivec2 q=p+ivec2(x,y);
+      if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
+      int idx=q.y*s.x+q.x;
+      if(aux[idx].w<40.*float(n)||aux2[idx].w>-.95*float(n))continue;
+      float weight=exp2(-.49*float(x*x+y*y));
+      sky+=weight*acc[idx].rgb;wsum+=weight;
+    }
+    return vec4(mix(center.rgb,sky/max(1.,wsum*float(n)),blur),center.a);
+  }
+  float uncertainty=sqrt(center.a)/(.026+energy(center.rgb));
+  float mixed=smoothstep(.002,.12,spread);
+  float strength=smoothstep(.014,.11,uncertainty)*max(mixed*.75,blur);
+  if(strength<.001)return center;
+  vec3 sum=center.rgb;float weights=1.,var=center.a;
+  int radius=blur>.42?2:1;
+  for(int j=-radius;j<=radius;j++)for(int i=-radius;i<=radius;i++){
+    if(i==0&&j==0)continue;
+    ivec2 q=p+ivec2(i,j);
+    if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
+    int k=q.y*s.x+q.x;
+    vec4 v=acc[k]/float(n);
+    float l=energy(v.rgb),v2=max(0.,v.a-l*l)/float(n-1);
+    float delta=l-energy(center.rgb);
+    float threshold=(center.a+v2)*mix(4.,14.,blur)+.00001;
+    float w=exp2(-float(i*i+j*j)*mix(1.95,.76,blur)-min(20.,delta*delta/threshold));
+    // Opaque foreground edges stay local. Emission needs its own
+    // coverage because its material guide intentionally skips atrous.
+    if(blur<.5&&light>=0.&&aux2[k].w<0.)w*=.3;
+    sum+=w*v.rgb;weights+=w;var+=w*w*v2;
+  }
+  return mix(center,vec4(sum/weights,var/(weights*weights)),strength);
+}
+void filterStudio(ivec2 p,ivec2 s,int id) {
+  int A=(step_&1)*F.W*F.H,B=F.W*F.H-A,stride=1<<step_;
+  vec4 c=pyr[A+id],geo=aux[id]/float(n),guide=aux2[id]/float(n);
+  if(guide.a<0. || dot(geo.xyz,geo.xyz)<.55){
+    pyr[B+id]=c;return;
+  }
+  float center=energy(c.rgb),weight=0.,var=0.;
+  // The last wide pass blurs fine moving reflections even in dark water.
+  // Stop as soon as the local variance is small at production sample counts.
+  bool water=guide.a>1.92;
+  float noise=sqrt(max(0.,c.a))/(.012+center);
+  bool adaptive=water&&n>=32;
+  float wide=adaptive&&step_==2?smoothstep(.115,.19,noise):1.;
+  if(wide==0.){pyr[B+id]=c;return;}
+  vec3 sum=vec3(0);
+  // Widen the first pass only where a bright, rare path dominates a pixel.
+  float gain=step_==0?5.0:step_==1?4.2:3.25;
+  // Protect coherent detail in dark specular reflections. Keep the wide
+  // noise kernel for matte surfaces and for poorly sampled highlights.
+  float glossy=(1.-smoothstep(.105,.22,water?guide.a-2.:guide.a))*smoothstep(8.,40.,float(n));
+  float floorVar=.001*mix(1.,.18,glossy)*sq(.045+center);
+  gain*=mix(1.,.71,glossy);
+  float outer=adaptive?smoothstep(.23,.33,noise):1.;
+  int span=outer>0.?2:1;
+  for(int y=-span;y<=span;y++)for(int x=-span;x<=span;x++) {
+    ivec2 q=p+ivec2(x,y)*stride;
+    if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
+    int j=q.y*s.x+q.x;
+    vec4 h=aux[j]/float(n), al=aux2[j]/float(n);
+    if(al.w<0.)continue;
+    vec4 v=pyr[A+j];
+    float delta=energy(v.rgb)-center;
+    vec3 nDiff=h.xyz-geo.xyz, aDiff=guide.rgb-al.rgb;
+    float depth=abs(h.w-geo.w)/(.0005+.024*max(.1,geo.w)*float(stride));
+    float diff=dot(nDiff,nDiff)*mix(43.,water?310.:127.,glossy)+dot(aDiff,aDiff)*35.+abs(guide.a-al.a)*10.;
+    float range=sq(delta)/(floorVar+gain*gain*(c.a+v.a)+.0000001);
+    float spatial=.39*float(x*x+y*y);
+    float w=exp2(-spatial-depth*1.25-diff-min(32.,range*1.5));
+    if(max(abs(x),abs(y))==2)w*=outer;
+    // Downweight fireflies without attenuating coherent light sources.
+    if(step_==0)w/=1.+.8*sqrt(v.a)/(.03+energy(v.rgb));
+    // At a matte surface filter the changing illumination, retaining the
+    // measured colour of the centre texel. Avoid transferring a ratio
+    // across a silhouette or into a mirror highlight.
+    float matte=water?0.:smoothstep(.22,.62,min(guide.a,al.a));
+    float match=matte*exp2(-depth*4.-dot(nDiff,nDiff)*12.-dot(aDiff,aDiff)*24.);
+    vec3 ratio=clamp(guide.rgb/max(al.rgb,vec3(.06)),vec3(.74),vec3(1.34));
+    sum+=w*v.rgb*mix(vec3(1.),ratio,.88*match);var+=w*w*v.a;weight+=w;
+  }
+  pyr[B+id]=weight>1e-6?mix(c,vec4(sum/weight,var/sq(weight)),wide):c;
+}
+// Smooth threshold taken before building the pyramid. A bright sign can
+// light a large halo without washing every pale surface across its borders.
+vec3 highlight(vec3 c){
+  float m=max(c.r,max(c.g,c.b))*F.exposure;
+  float knee=clamp(m-.48,0.,.9);
+  return c*(max(m-.93,knee*knee/1.8)/max(m,.00001));
+}
+// Image-space approximation to a six-blade aperture. Isolate sustained
+// high radiance in the pre-bloom pyramid, so a noisy highlight in a single
+// pixel cannot throw a star. The source centroid follows subpixel motion.
+vec3 compactCore(vec2 uv) {
+  vec3 c=bi(2,uv);
+  float e=energy(c)*F.exposure;
+  if(e<1.1)return vec3(0);
+  vec2 stepUV=vec2(float(F.H)/float(F.W),1.)*.015;
+  vec2 first=vec2(0);
+  float total=0.;
+  for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+    vec2 k=vec2(i,j),at=uv+k*stepUV;
+    if(any(lessThan(at,vec2(0)))||any(greaterThan(at,vec2(1))))continue;
+    float power=energy(bi(3,at))*F.exposure;
+    float weight=smoothstep(.83,4.7,power)*min(9.,power);
+    first+=k*weight;total+=weight;
+  }
+  vec2 center=first/max(total,.001);
+  float mask=smoothstep(3.,16.,total)*smoothstep(1.1,4.2,e);
+  float r2=dot(center,center);
+  return c*(mask*(1.68*exp(-10.*r2)+.18*exp(-1.78*r2)));
+}
+// Scratch lives inside the full-size second denoiser plane. Sample the
+// unpadded quarter-resolution domain with black outside the photograph.
+vec3 pupilTap(int start,ivec2 s,ivec2 at){
+  if(any(lessThan(at,ivec2(0)))||any(greaterThanEqual(at,s)))return vec3(0);
+  return pyr[start+at.x+at.y*s.x].rgb;
+}
+vec3 pupil(int base,ivec2 s,vec2 p){
+  ivec2 at=ivec2(floor(p));
+  vec2 f=fract(p);
+  return mix(mix(pupilTap(base,s,at),pupilTap(base,s,at+ivec2(1,0)),f.x),
+             mix(pupilTap(base,s,at+ivec2(0,1)),pupilTap(base,s,at+ivec2(1)),f.x),f.y);
+}
+// The last two tiny maps mark nonzero cores and tiles within reach of
+// those cores. The radius includes both taps of the bilinear footprint.
+// No exposure cutoff is introduced here. Empty tiles sum to exactly zero.
+const int tile=16;
+ivec2 grid(ivec2 s){return (s+tile-1)/tile;}
+int occupiedBase(ivec2 s){return F.W*F.H+2*s.x*s.y;}
+int activeBase(ivec2 s){ivec2 g=grid(s);return occupiedBase(s)+g.x*g.y;}
+void markCores(ivec2 at,ivec2 s){
+  ivec2 end=min(s,(at+1)*tile);
+  vec3 v=vec3(0.);
+  for(int y=at.y*tile;y<end.y;y++)for(int x=at.x*tile;x<end.x;x++)
+    v=max(v,pyr[F.W*F.H+s.x*y+x].rgb);
+  pyr[occupiedBase(s)+at.y*grid(s).x+at.x]=vec4(v,0.);
+}
+void expandCores(ivec2 at,ivec2 s){
+  ivec2 g=grid(s);
+  int radius=int(ceil((.176*float(s.y)+1.)/float(tile)));
+  ivec2 lo=max(at-radius,ivec2(0)),hi=min(at+radius,g-1);
+  vec3 v=vec3(0.);
+  for(int y=lo.y;y<=hi.y;y++)for(int x=lo.x;x<=hi.x;x++)
+    v=max(v,pyr[occupiedBase(s)+y*g.x+x].rgb);
+  pyr[activeBase(s)+at.y*g.x+at.x]=vec4(v,0.);
+}
+vec3 diffraction(ivec2 p,ivec2 s){
+  ivec2 at=p/tile;
+  if(all(equal(pyr[activeBase(s)+at.y*grid(s).x+at.x].rgb,vec3(0.))))return vec3(0.);
+  vec3 rays=vec3(0);
+  vec2 axis=vec2(cos(F.clay),sin(F.clay));
+  // Opposite edges of a hexagon give three axes. Integrate along both
+  // signs with wavelength-dependent falloff and a smooth terminal taper.
+  int halfSteps=clamp(s.y/8,9,48);
+  for(int i=1;i<=halfSteps;i++){
+    float u=float(i)/float(halfSteps);
+    vec3 fall=1./(1.+6.*u+vec3(10.,14.,18.)*u*u);
+    vec2 dir=axis*(u*.176*float(s.y));
+    vec3 line=vec3(0);
+    for(int k=0;k<3;k++){
+      line+=pupil(F.W*F.H,s,vec2(p)+dir)+pupil(F.W*F.H,s,vec2(p)-dir);
+      dir=mat2(.5,.8660254,-.8660254,.5)*dir;
+    }
+    rays+=line*fall*(1.-smoothstep(.72,1.,u));
+  }
+  return rays*(1.9/float(halfSteps));
+}
+vec3 glass(vec2 uv) {
+  int last=1;
+  while((min(F.W,F.H)>>(last+1))>6 && last<8)last++;
+  vec3 near=bi(1,uv);
+  vec3 med=bi(min(last,3),uv),far=bi(min(last,5),uv);
+  vec2 stepX=vec2(12./float(F.W),0);
+  vec3 streak=vec3(0);
+  for(int k=1;k<=4;k++){
+    vec2 shift=stepX*float(k*k);
+    streak+=(bi(min(last,3),uv+shift)+bi(min(last,3),uv-shift))/float(k+1);
+  }
+  vec3 halo=.34*near+.48*med+.35*far+.18*bi(last,uv)
+    +vec3(.043,.047,.061)*streak;
+  if(F.bend>0.&&min(F.W,F.H)>=128){
+    ivec2 extent=size(2);
+    halo+=F.bend*pupil(F.W*F.H+extent.x*extent.y,extent,uv*vec2(extent)-.5);
+  }
+  return halo;
+}
+void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mode==7?lv:0); if(p.x>=s.x||p.y>=s.y)return; int id=p.y*s.x+p.x; vec2 uv=(vec2(p)+.5)/vec2(s);
+  if(F.set_==3){
+    if(mode==8||mode==9){
+      ivec2 quarter=size(2);
+      if(any(greaterThanEqual(p,grid(quarter))))return;
+      if(mode==8)markCores(p,quarter);else expandCores(p,quarter);
+      return;
+    }
+    if(mode==6){pyr[F.W*F.H+id]=vec4(compactCore(uv),0);return;}
+    if(mode==7){pyr[F.W*F.H+s.x*s.y+id]=vec4(diffraction(p,s),0);return;}
+    if(mode==4){
+      vec4 a=acc[id]/float(n);
+      vec4 c=vec4(a.rgb,max(0.,a.a-sq(energy(a.rgb)))/float(max(n-1,1)));
+      pyr[id]=step_==0?resolveCoverage(p,s,id,c):c;
+      return;
+    }
+    if(mode==3){ filterStudio(p,s,id);return; }
+    if(mode==5){ if((step_&1)!=0)pyr[id]=pyr[F.W*F.H+id];return; }
+  }
+  if(mode==4){ vec4 a=acc[id]/float(n); vec3 al=aux2[id].rgb/float(n); float l=dot(a.rgb,vec3(.33)); float v=max(a.a-l*l,0.)/float(n); pyr[id]=vec4(a.rgb/al,v/max(sq(dot(al,vec3(.33))),1e-4)); return; }
+  if(mode==3){ int A=(step_&1)*F.W*F.H,B=(1-(step_&1))*F.W*F.H,st=1<<step_; vec4 c=pyr[A+id]; vec4 g=aux[id]/float(n); vec3 al=aux2[id].rgb/float(n); vec4 sum=vec4(0); float w=0.,l0=dot(c.rgb,vec3(.33)); float vb=0.,vw=0.; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ ivec2 q=clamp(p+ivec2(x,y),ivec2(0),s-1); vb+=pyr[A+q.y*s.x+q.x].a; vw+=1.; } float sd=sqrt(vb/vw)*lv*.1+1e-5; for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ ivec2 q=p+ivec2(x,y)*st; if(q.x<0||q.y<0||q.x>=s.x||q.y>=s.y)continue; int k=q.y*s.x+q.x; vec4 h=aux[k]/float(n); vec3 a2=aux2[k].rgb/float(n); vec4 v=pyr[A+k]; float e=pow(max(dot(normalize(g.xyz+1e-5),normalize(h.xyz+1e-5)),0.),96.)*exp(-abs(g.w-h.w)/(g.w*.012*float(st)+.002))*exp(-length(al-a2)*18.)*exp(-abs(dot(v.rgb,vec3(.33))-l0)/sd); float ke=(abs(x)==2?.0625:abs(x)==1?.25:.375)*(abs(y)==2?.0625:abs(y)==1?.25:.375); if(x==0&&y==0)e=1.; e*=ke; sum.rgb+=v.rgb*e; sum.a+=v.a*e*e; w+=e; } pyr[B+id]=vec4(sum.rgb/w,sum.a/(w*w)); return; }
+  if(mode==5){ int A=(step_&1)*F.W*F.H; pyr[id]=vec4(pyr[A+id].rgb*aux2[id].rgb/float(n),1); return; }
+  if(mode==0){ vec3 c=vec3(0); float w=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ float g=(x==0||x==1?3.:1.)*(y==0||y==1?3.:1.); vec3 src=rd(lv-1,p*2+ivec2(x,y)); c+=(F.set_==3&&lv==1?highlight(src):src)*g; w+=g; } pyr[off(lv)+id]=vec4(c/w,1); return; }
+  if(mode==1){ vec2 e=1./vec2(size(lv+1)); vec3 c=bi(lv+1,uv)*4.+(bi(lv+1,uv+vec2(e.x,0))+bi(lv+1,uv-vec2(e.x,0))+bi(lv+1,uv+vec2(0,e.y))+bi(lv+1,uv-vec2(0,e.y)))*2.+bi(lv+1,uv+e)+bi(lv+1,uv-e)+bi(lv+1,uv+vec2(e.x,-e.y))+bi(lv+1,uv+vec2(-e.x,e.y)); pyr[off(lv)+id].rgb=mix(pyr[off(lv)+id].rgb,c/16.,.62); return; }
+  vec3 c=rd(0,p); if(F.bloom>0.){
+    if(F.set_==3) {
+      c+=F.bloom*glass(uv);
+      c*=1.-.24*pow(length((uv-.5)*vec2(1.35,1.)),2.0);
+    } else c=mix(c,bi(1,uv),.06*F.bloom);
+  } float r=length((uv-.5)*vec2(1.,float(F.H)/float(F.W))); c*=1.-.8*F.vignette*pow(r*1.35,3.); c=printSDR(c*F.exposure); uint k=hash(uint(id)+uint(F.frame)*9176U); float gr=(float(k&0xffffU)+float(k>>16))/65535.-1.; c+=gr*(.003+.010*F.grain); uvec3 q=uvec3(clamp(c,0.,1.)*255.+.5); outp[id]=q.x|q.y<<8|q.z<<16|255U<<24; }
