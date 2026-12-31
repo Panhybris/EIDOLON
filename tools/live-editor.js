@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { makePreset } = require('./live-shared.js');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -144,12 +145,7 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(() => toastEl.style.display = 'none', 2500);
 }
 
-function makePreset(m) {
-  if (m.kind === 'sphere') return new THREE.SphereGeometry(m.a, 20, 14);
-  if (m.kind === 'cyl') return new THREE.CylinderGeometry(m.a, m.a, m.b, 16);
-  if (m.kind === 'human') return new THREE.CapsuleGeometry(0.28, 1.2, 8, 16);
-  return new THREE.BoxGeometry(Math.max(0.2, m.a), Math.max(0.2, m.b), Math.max(0.2, m.c));
-}
+${makePreset}
 
 async function applySnapshot(snap) {
   lastSnap = snap;
@@ -190,7 +186,7 @@ async function applySnapshot(snap) {
       }
     } else {
       const mt = snap.mats[it.matId] || { hex: '8899aa', rough: 0.6, metal: 0.1 };
-      const geom = makePreset(m);
+      const geom = makePreset(THREE, m.kind, m.a, m.b, m.c);
       const mat = new THREE.MeshStandardMaterial({ color: '#' + mt.hex, roughness: mt.rough, metalness: mt.metal, wireframe: wireMode });
       obj = new THREE.Mesh(geom, mat);
     }
@@ -270,7 +266,9 @@ function start(filePath, rawArgs = [], E) {
   };
 
   const server = http.createServer((req, res) => {
-    const u = decodeURIComponent((req.url || '/').split('?')[0]);
+    let u;
+    try { u = decodeURIComponent((req.url || '/').split('?')[0]); }
+    catch { res.writeHead(400); return res.end('Bad URL'); }
     if (u === '/' || u === '/index.html') {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(EDITOR_HTML);
@@ -297,7 +295,10 @@ function start(filePath, rawArgs = [], E) {
     if (u.startsWith('/file/')) {
       const rel = u.slice(6);
       const target = path.resolve(folder, rel);
-      if (!target.startsWith(folder) || !fs.existsSync(target)) { res.writeHead(404); return res.end(); }
+      // Compare whole path segments. A plain prefix test would let ../game-private pass for ../game.
+      const inside = path.relative(folder, target);
+      if (!inside || inside.split(path.sep)[0] === '..' || path.isAbsolute(inside) ||
+        !fs.statSync(target, { throwIfNoEntry: false })?.isFile()) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream' });
       return fs.createReadStream(target).pipe(res);
     }

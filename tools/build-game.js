@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { mirrorKeys, makePreset } = require('./live-shared.js');
 
 const ASSET_EXT = new Set(['.glb', '.gltf', '.bin', '.hdr', '.png', '.jpg', '.jpeg', '.wav']);
 const ENGINE_FILES = [
@@ -48,7 +49,8 @@ function buildLauncher(E, compiled, title) {
     fs.readFileSync(path.join(__dirname, '../src', name + '.js'), 'utf8'));
   const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'where', 'show', 'headless']
     .map(name => 'E.' + name + ' = ' + E[name].toString() + ';');
-  const playSrc = fs.readFileSync(path.join(__dirname, 'play.js'), 'utf8');
+  const playSrc = fs.readFileSync(path.join(__dirname, 'play.js'), 'utf8')
+    .replace("const { mirrorKeys } = require('./live-shared.js');", () => mirrorKeys.toString());
   const { wasm, sourceFiles, stats, ...metadata } = compiled;
   const encoded = Buffer.from(JSON.stringify(metadata)).toString('base64');
   return [
@@ -75,7 +77,8 @@ function buildLauncher(E, compiled, title) {
   ].join('\n');
 }
 
-function buildWebBundle(E, compiled, folder, out, title) {
+function buildWebBundle(E, compiled, file, out, title) {
+  const folder = path.dirname(file);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
   const { wasm, sourceFiles, stats, ...metadata } = compiled;
@@ -157,12 +160,8 @@ addEventListener('mouseup', e => live.mouse.down.delete(e.button));
 
 const game = E.headless(() => meta, { live, seed: 1 });
 const d2r = Math.PI / 180;
-function makePreset(kind, a, b, c) {
-  if (kind === 'sphere') return new THREE.SphereGeometry(a, 18, 12);
-  if (kind === 'cyl') return new THREE.CylinderGeometry(a, a, b, 16);
-  if (kind === 'human') return new THREE.CapsuleGeometry(0.26, 1.24, 8, 16);
-  return new THREE.BoxGeometry(Math.max(0.2, a), Math.max(0.2, b), Math.max(0.2, c));
-}
+${makePreset}
+${mirrorKeys}
 
 function flushCmds() {
   ctx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
@@ -174,7 +173,7 @@ function flushCmds() {
       const id = c[1], url = c[2], tall = c[3];
       meshes.set(id, { loading: true });
       loader.loadAsync(url).then(gltf => meshes.set(id, { gltf, tall })).catch(err => console.warn('glb failed', url, err));
-    } else if (op === 'mesh_preset') meshes.set(c[1], { preset: makePreset(c[2], c[3], c[4], c[5]) });
+    } else if (op === 'mesh_preset') meshes.set(c[1], { preset: makePreset(THREE, c[2], c[3], c[4], c[5]) });
     else if (op === 'mat') mats.set(c[1], new THREE.MeshStandardMaterial({ color: '#' + c[2], roughness: c[3], metalness: c[4], emissive: c[6] > 0 ? '#' + c[2] : 0, emissiveIntensity: c[6] }));
     else if (op === 'inst') {
       const id = c[1], mid = c[2], matId = c[3];
@@ -236,6 +235,7 @@ const clk = new THREE.Clock();
   const dt = Math.min(0.05, clk.getDelta());
   live.dt = dt; live.fps = 1 / Math.max(0.001, dt);
   live.keys = new Set(downQ); live.pressed = new Set(pressQ); pressQ.clear();
+  mirrorKeys(game, live, E);
   game.step(1);
   flushCmds();
   live.mouse.dx = 0; live.mouse.dy = 0; live.mouse.pressed.clear();
@@ -263,7 +263,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   });
   new WebAssembly.Module(compiled.wasm);
   const title = path.basename(file, path.extname(file));
-  if (isWeb) return buildWebBundle(E, compiled, folder, out, title);
+  if (isWeb) return buildWebBundle(E, compiled, file, out, title);
 
   const rootDir = path.resolve(__dirname, '..');
   const engineSrc = path.join(rootDir, 'film/build/bin');

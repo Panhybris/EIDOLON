@@ -8,14 +8,14 @@ const E = require('../src/node.js');
 const root = path.join(__dirname, '..');
 const [cmd, ...args] = process.argv.slice(2);
 const help = `EIDOLON
-  new [light|eclipse|boat|cup|desk|planet|bike|wall|cut|math] [FILE.eid]
+  new [light|eclipse|tide|desk|planet|bike|wall|cut|math] [FILE.eid]
   learn KIND INPUT.png --metres WIDTH [--roughness MAP.png] [--turn] --out NAME.eidmat
   make FILE.eid [--out FILE.mp4]  Render a 3D film or an edit
   still FILE.eid [FRAME]           Render one frame
   board FILE.eid                  Render a contact sheet
   help film|edit|NAME              List short calls or look up a function
   lsp                             Run the language server over standard input and output
-  prompt studio|code BRIEF         Print a local brief grounded in this compiler's API
+  brief studio|code TOPIC          Find matching functions and sample projects
   check FILE.eid                  Check code and list inferred effects and bounds checks
   build FILE.eid OUTPUT.cjs        Package an app and its runtime for Node
   build FILE.eid OUTPUT.wasm       Write a WebAssembly module for the EIDOLON host
@@ -23,16 +23,16 @@ const help = `EIDOLON
   build-game FILE.eid OUT_DIR      Package a standalone desktop 3D Vulkan game folder (--web|--exe)
   edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor
   bake-human --style tactical|casual --out F.glb  Bake a rigged, animated human .glb via Blender
-  run FILE.eid [--steps N] [--seed N] [--blood MODULE.wasm]
+  run FILE.eid [--steps N] [--seed N]
   --wasm name=FILE.wasm           Bind an extern module for run or test (repeatable)
     [--read name=file] [--write name=new-file] [--stdin] [-- ARG...]
   schema [studio|film|all]        Print typed library signatures as JSON
   film [--help]                   Edit, check, inspect and render a timeline
   studio [--help]                 Bake, inspect and render 3D films
   gauntlet [--help]               Score the 3D renderer against known physics
-  bench [MODULE.wasm]             Compare against the JavaScript answers and optional Blood port
+  bench                           Time the three EIDOLON calculation workloads
   test                            Run compiler and verification regressions
-  test FILE.eid [--filter TEXT] [--seed N] [--trials N] [--blood MODULE.wasm]
+  test FILE.eid [--filter TEXT] [--seed N] [--trials N]
   fuzz [SEED] [VALID] [BROKEN]    Generate and reduce failing programs
   replay FILE.json [INDEX]        Run a recorded failure
   check|build|run|test DIR         Use the installed Blood tools for a package.blood directory
@@ -52,7 +52,8 @@ function main() {
   });
   if (!cmd || cmd === '--help' || cmd === 'help') return console.log(help);
   if (cmd === 'lsp') return require('./editor').start(E);
-  if (cmd === 'prompt') return console.log(require('./prompt')(E,...args));
+  // `prompt` is the older spelling of `brief`.
+  if (cmd === 'brief' || cmd === 'prompt') return console.log(require('./brief')(E,...args));
   if (cmd === 'schema') return console.log(JSON.stringify(require('./schema')(E.standard,args[0])));
   if (cmd === 'film') return require('../film/tools/timeline').main(args);
   if (cmd === 'studio') return require('../film/tools/studio').main(args).catch(e => {
@@ -65,8 +66,8 @@ function main() {
   });
   if (cmd === 'blood') return launch(process.env.BLOOD_BIN || 'blood', args);
   if ((cmd === 'test' && !args.length) || cmd === 'fuzz' || cmd === 'replay' || cmd === 'bench') {
-    const script = { test: 'test/improvements.js', bench: 'docs/blood-bench/run.js',
-      fuzz: 'gauntlet/fuzz.js', replay: 'gauntlet/fuzz.js' }[cmd];
+    const script = { test: 'test/improvements.js', bench: 'benchmarks/run.js',
+      fuzz: 'test/fuzz.js', replay: 'test/fuzz.js' }[cmd];
     if (cmd === 'replay') args.unshift('--replay');
     return launch(process.execPath, [path.join(root, script), ...args]);
   }

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
+const { mirrorKeys } = require('./live-shared.js');
 
 function parseArgs(args) {
   const opt = {
@@ -62,7 +63,7 @@ function createLiveState() {
   };
 }
 
-function applyReply(live, game, reply, E) {
+function applyReply(live, reply) {
   live.keys = new Set(reply.keys || []);
   live.pressed = new Set(reply.pressed || []);
   live.mouse.dx = reply.mdx || 0;
@@ -81,25 +82,6 @@ function applyReply(live, game, reply, E) {
       buttons: p.b || 0,
       pressed: p.pr || 0
     });
-  }
-  // Mirror common keys into Wasm `keys` array if the game uses built-in key checks.
-  const ka = game.c?.arrays?.keys;
-  if (ka && E?.KEYS && game.mem) {
-    const arr = new Int32Array(game.mem.buffer, ka.a, 64);
-    const vkMap = {
-      left: 37, up: 38, right: 39, down: 40, space: 32, enter: 13, escape: 27,
-      shift: 16, control: 17, tab: 9,
-      a: 65, b: 66, c: 67, d: 68, e: 69, f: 70, g: 71, h: 72, i: 73, j: 74,
-      k: 75, l: 76, m: 77, n: 78, o: 79, p: 80, q: 81, r: 82, s: 83, t: 84,
-      u: 85, v: 86, w: 87, x: 88, y: 89, z: 90,
-      '0': 48, '1': 49, '2': 50, '3': 51, '4': 52, '5': 53, '6': 54, '7': 55, '8': 56, '9': 57
-    };
-    for (let i = 0; i < E.KEYS.length && i < 64; i++) {
-      const vk = vkMap[E.KEYS[i]];
-      if (vk === undefined) continue;
-      const down = live.keys.has(vk), hit = live.pressed.has(vk);
-      arr[i] = hit ? 3 : down ? 1 : 0;
-    }
   }
 }
 
@@ -183,6 +165,7 @@ async function runLoop(game, live, opt, engineBin, folder, E) {
         }
       }
       for (const vk of heldScriptKeys) live.keys.add(vk);
+      mirrorKeys(game, live, E);
       game.step(1);
       if (hasRender) game.render();
       let hasFrame = false;
@@ -200,7 +183,7 @@ async function runLoop(game, live, opt, engineBin, folder, E) {
       let reply;
       try { reply = JSON.parse(line); } catch { continue; }
       if (reply.closed) break;
-      applyReply(live, game, reply, E);
+      applyReply(live, reply);
       loopFrame++;
     }
   } finally {
