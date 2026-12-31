@@ -200,6 +200,36 @@
     "noise": 0.01729,
     "budget": 0.04867
    }
+  },
+  {
+   "date": "2026-12-31",
+   "note": "Sea ripples get their strength on purpose",
+   "score": 96.8,
+   "passed": 20,
+   "device": "NVIDIA GeForce RTX 3080",
+   "errors": {
+    "matte": 0.00002,
+    "metal": 0.00192,
+    "gloss": 0.00042,
+    "varnish": 0.00108,
+    "glass": 0,
+    "fresnel": 0.00141,
+    "gold": 0.0196,
+    "iron": 0.01744,
+    "bubble": 0.0011,
+    "tint": 0.00098,
+    "prism": 0.01351,
+    "lamp": 0.00002,
+    "shine": 0.00313,
+    "caustic": 0.01007,
+    "softbox": 0.00012,
+    "glow": 0.00138,
+    "bounce": 0.00141,
+    "focus": 0.02949,
+    "exposure": 0.00002,
+    "noise": 0.01729,
+    "budget": 0.04866
+   }
   }
  ]
 }

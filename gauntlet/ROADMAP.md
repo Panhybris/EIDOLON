@@ -81,6 +81,7 @@ Nothing moves to "tested" without its check.
 | --- | --- | --- |
 | Navier-Stokes with smoothed particles: pressure, viscosity, walls, momentum | Tested | `fluid.js`, `test/fluid.js`. Not yet a scene function |
 | Single drops: fall, drag, trembling, break-up, mass, momentum | Tested | `drops.js`, `test/drops.js`. Fall speed is good to 8% |
+| Ripples and sparkles of a windy sea | Partly | Same picture on every computer. How far the tilts spread is chosen by eye, wider than measured at sea |
 | Spray from breaking crests and hulls | Partly | `studio_spray`. Flight is tested. How many drops leave a crest is a guess |
 | Surface tension in the particle fluid | Left out for now | Three formulas failed the trembling-drop check |
 | Sticking, joining, contact angle, soaking | Planned | |
@@ -118,7 +119,7 @@ Nothing moves to "tested" without its check.
 
 1. Units in the compiler. Done.
 2. Irregular pieces. Done. Hard blows that punch through. Done. Dust and mortar. Done.
-3. Light through glass with a caustic round. Done. Next: set the ripple strength of windy seas on purpose. Clouds.
+3. Light through glass with a caustic round. Done. Ripple strength of windy seas set on purpose. Done. Next: clouds with volume.
 4. Soft bodies and cloth. Water that is pushed back.
 5. A head from licensed scans, skin round, eyes.
 6. Muscles and walking.

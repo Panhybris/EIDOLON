@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · The sea no longer depends on luck
+
+- **What.** The strength of the ripples on windy seas is now set on purpose. The look stays the one approved before.
+- **Why.** In `detailMaterial` the slope of the water had no starting value. It kept what the ray before had left there, so ripples piled up from one to eight or more times their size within a batch of rays. The size of a batch follows the speed of the graphics card, so another card, or a busy one, drew another sea. A change elsewhere could also bring out dark stripes, as the last round did.
+- **How it was found.** With one ray in a batch the old and the repaired picture have the same water to the last bit. With eight they differ on 69% of pixels.
+- **How.** The slope starts at zero. Rays take turns to meet water one to eight times as steep as the drawn ripple. That is the same spread as before, but fixed.
+- **Tried and dropped.** One fixed strength, from 1 to 6 times, and the strength measured at sea (Cox and Munk, 1954). Low ones lose the sparkles. High ones tear the near water into flat patches.
+- **Proof.** Bright spots cover 1.92% of the open sea against 1.85% before, and 38.6% of the storm against 37.4%. Contrast 0.125 and 0.125, 0.189 and 0.190. Correlation with the approved pictures 0.97 and 0.99.
+- **Checks.** 24 processor and 6 graphics runs pass. Score 96.8, 20 of 21 rounds. Live p99 4.93 and 4.90 ms.
+- **How it could still be wrong.** The spread is chosen by eye. It is wider than the slopes measured at sea. A comparison with licensed footage of a real sea should replace it.
+- **Undo.** Revert the commit.
+- **For the owner.** The sea looks as you approved it, and now it does so on every computer. Status: verified by numbers.
+
 ## 2026-12-31 · Light shines through glass and water
 
 - **What.** Light now passes through glass and clear water and lands behind them. A glass ball gathers a lamp into a bright spot, tinted glass colours its shadow, and ripples draw bright moving lines on the floor of a pool.

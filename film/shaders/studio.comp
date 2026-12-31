@@ -271,7 +271,7 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
   float scale=max(length(m[0]),.0001);
   float footprint=(s.t+previousDistance)*F.lens/(float(F.W)*scale);
   float width=footprint*inversesqrt(max(.075,-dot(s.n,d)));
-  vec3 gradient;
+  vec3 gradient=vec3(0);
   float variance=0.;
   if(material==7){
     // Slivers of pulp embedded in a coarser sheet. Rotate the cross fibres
@@ -373,6 +373,10 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
         s.alpha=mix(s.alpha,.42,smoothstep(.1,.6,white));
         gradient.xz+=foam.yz*white;
         if(white>.5)s.water=false;
+        // A pixel holds facets of many tilts. Rays take turns to meet water
+        // one to eight times as steep as the drawn ripple, which strings
+        // sparkles along the crests. Chosen by eye, not measured.
+        gradient*=float(1u+(sampleID&7u));
       }
     }
   }else if(material==15){
