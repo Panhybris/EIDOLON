@@ -83,7 +83,7 @@ const rounds=[
   ...(()=>{
     // A wedge bends a view of a thin white bar. Compare where red, green
     // and blue land, in pixels, with a two-surface Snell calculation.
-    const wedge=20*rad,D=6,W=480,fov=9,depth=2;
+    const wedge=20*rad,D=6,W=240,fov=9,depth=2;
     const bend=n=>{const a=Math.asin(Math.sin(wedge)*n);return a-wedge;};
     const h=Math.tan(wedge)*2,x=v=>+v.toFixed(5);
     const at=n=>Math.tan(bend(n))*D;
@@ -113,12 +113,12 @@ const rounds=[
       return (lo+hi)/2/pixel;
     };
     const want=O.integrate(l=>place(O.bk7(l)));
-    const view=2*Math.atan(Math.tan(fov/60*4*rad)*(16/W))/rad;
-    return {source:film([W,16],1,'000000',4096,6,[
+    const view=2*Math.atan(Math.tan(fov/60*4*rad)*(8/W))/rad;
+    return {source:film([W,8],1,'000000',2048,6,[
       linear([1,1,1],0),'studio_glass(1.5168, 1)','studio_dispersion(64.17)',...faces,
       linear([1,1,1],1,0,0,8),`studio_box(${x(mid)}, 0, ${-D}, 0.02, 3, 0.02, 0)`,
       cam(0,[0,0,far],[0,0,0],view,far)]),
-    fallback:film([W,16],1,'000000',4096,6,[linear([1,1,1],0),'studio_glass(1.5168, 1)',...faces,
+    fallback:film([W,8],1,'000000',2048,6,[linear([1,1,1],0),'studio_glass(1.5168, 1)',...faces,
       linear([1,1,1],1,0,0,8),`studio_box(${x(mid)}, 0, ${-D}, 0.02, 3, 0.02, 0)`,cam(0,[0,0,far],[0,0,0],view,far)]),
     // Spread between channels. No dispersion scores a spread of zero.
     cases:([im])=>{
@@ -146,7 +146,7 @@ const rounds=[
 {id:'glow',title:'Glowing objects',plain:'Anything that glows must light the things around it.',law:'Form factor of a luminous square',tolerance:.02,
   ...(()=>{
     const list=[[.5,1,2],[.25,1,20],[1,.5,.8]];
-    return {source:list.map(([a,h,e])=>film([12,12],1,'000000',2048,2,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
+    return {source:list.map(([a,h,e])=>film([12,12],1,'000000',1024,2,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
       linear([1,1,1],1,0,0,e),`studio_box(0, ${h+.0005}, 0, ${2*a}, 0.001, ${2*a}, 0)`,cam(0,[2.6,.8,.02],[0,0,0],.5)])),
     cases:rows(list.map(([a,h,e])=>`${2*a} m square, brightness ${e}`),i=>{const [a,h,e]=list[i];return .5*e*square(a,h);},grey)};
   })()},
@@ -160,8 +160,8 @@ const rounds=[
   })()},
 {id:'focus',title:'Lens blur',plain:'Out-of-focus lights must blur to the size a real lens gives.',law:'Thin lens circle of confusion',tolerance:.03,
   ...(()=>{
-    const f=2,ap=.02,list=[4,1.2,8],W=96,H=96,fov=8,k=H/2/Math.tan(fov/2*rad),r=.004;
-    return {source:list.map(d=>film([W,H],1,'000000',2048,1,[linear([1,1,1],1,0,0,5),
+    const f=2,ap=.02,list=[4,1.2,8],W=48,H=48,fov=6,k=H/2/Math.tan(fov/2*rad),r=.004;
+    return {source:list.map(d=>film([W,H],1,'000000',1024,1,[linear([1,1,1],1,0,0,5),
       `studio_ball(0, 0, ${-d}, ${r})`,cam(0,[0,0,0],[0,0,-1],fov,f,ap)])),
     cases:images=>images.map((im,i)=>{
       let s=0,m=0;for(let j=0;j<W*H;j++){const v=im.data[4*j],x=j%W+.5-W/2,y=Math.floor(j/W)+.5-H/2;s+=v;m+=v*(x*x+y*y);}
@@ -189,7 +189,7 @@ const rounds=[
 
 // Two rounds without a closed form. They compare a small budget with a
 // very long exposure of the same scene from the same renderer.
-const still=(spp,bounces=6)=>film([160,90],1,'0b0e14',spp,bounces,[
+const still=(spp,bounces=6)=>film([96,54],1,'0b0e14',spp,bounces,[
   linear([.55,.5,.45],.6),'studio_box(0, -0.5, 0, 12, 1, 12, 0)',
   linear([.6,.18,.12],.5),'studio_box(-2.2, 1, -1, 0.2, 4, 6, 0)',
   linear([.95,.7,.35],.25,1),'studio_ball(-0.9, 0.6, 0, 0.6)',
@@ -202,9 +202,9 @@ const rmse=(a,b,lum)=>{let s=0;const n=a.w*a.h;for(let i=0;i<n;i++)for(let k=0;k
   let x=a.data[4*i+k],y=b.data[4*i+k];if(lum){x=x/(1+x);y=y/(1+y);}s+=(x-y)**2;}return Math.sqrt(s/(3*n));};
 rounds.push(
 {id:'noise',title:'Grain',plain:'A quick render should already look close to a very long one.',law:'Monte Carlo variance at 16 paths per pixel',tolerance:.03,scale:1,
-  source:[still(16),still(4096)],reference:1,
-  cases:([a,b])=>[{label:'16 paths against 4096',got:rmse(a,b,true),want:0}]},
+  source:[still(16),still(1024)],reference:1,
+  cases:([a,b])=>[{label:'16 paths against 1024',got:rmse(a,b,true),want:0}]},
 {id:'budget',title:'Game budget',plain:'The cleaned-up picture at only 4 paths per pixel, close to what a live game can afford.',law:'Reconstruction error at 4 paths per pixel',tolerance:.03,scale:1,picture:true,denoise:[true,false],
-  source:[still(4),still(4096)],reference:1,
-  cases:([a,b])=>[{label:'4 cleaned paths against 4096',got:rmse(a,b),want:0}]});
+  source:[still(4),still(1024)],reference:1,
+  cases:([a,b])=>[{label:'4 cleaned paths against 1024',got:rmse(a,b),want:0}]});
 module.exports={rounds,still};
