@@ -16,6 +16,18 @@ const c=STUFF.concrete,I=.1**4/12;
   // at 20, 40 and 80 cells alike, so this checks its known accuracy.
   const s=grid([2,.4,.1],[40,8,1],c),f=new Float64Array(s.x.length);for(let j=0;j<8;j++){s.hold(s.id(0,j,0));f[6*s.id(39,j,0)+1]=-100/8;}
   s.solve(f);near(-s.x[6*s.id(39,4,0)+1],100*1.95**3/(3*c.young*.1*.4**3/12)+100*1.95/(5/6*c.young/2.4*.04),.045,'Tip of a deep beam');}
+{// A sudden pull on the end of a long bar. The stress wave that runs off has the
+  // stress density x sound speed x pulling speed (Saint-Venant), so the bar must
+  // tear at exactly one speed.
+  const sound=Math.sqrt(c.young/c.density),tears=v=>grid([8,.1,.1],[400,1,1],c).blow([...Array(400).keys()],[{i:0,push:[-1,0,0],share:1,speed:v,mass:1e9,give:0}])>0;
+  let a=0,b=5;for(let i=0;i<20;i++){const m=(a+b)/2;if(tears(m))b=m;else a=m;}
+  near(b,c.tension/(c.density*sound),.02,'Speed that tears a bar');}
+{// Real walls: the faster the blow, the smaller the damaged spot.
+  const s=masonry([0,0,0],[2.4,1.65,.115],.24,.075,STUFF.brick,STUFF.mortar),i=130,all=[...s.cells.keys()];
+  const spot=v=>{for(const b of s.bonds)b.whole=true;const k=4/3*15.5e9*.4,n=s.blow(all,[{i,push:[0,0,-1],share:1,speed:v,mass:135,give:(1.25*135*v*v/k)**.8/(135*v*v)}]);
+    return [n,Math.max(0,...s.bonds.filter(b=>!b.whole).map(b=>Math.hypot(...b.at.map((x,k)=>x-s.cells[i].at[k]))))];};
+  const [none]=spot(.02),[slow,wide]=spot(1),[fast,narrow]=spot(25);if(process.argv.includes('-v'))console.log({slow,wide,fast,narrow});
+  assert.equal(none,0,'A nudge must not crack the wall');assert.ok(fast>0&&fast<slow&&narrow<wide,'A faster blow must break a smaller spot');checks+=2;}
 {// A loose brick bends under a blow. Exact answers for a beam that floats.
   const size=[.24,.075,.115],L=size[0],A=size[1]*size[2],cell={size,volume:L*A,group:{ids:[0],held:false}},w=Object.create(Standing.prototype);w.s={stuff:STUFF.brick,cells:[cell]};
   const run=hits=>w.judge({i:0,c:null,long:L,A,hits:hits.map(([x,f])=>({press:0,spots:[{at:[x,.0375,0],force:[0,f,0]}]}))}),full=1.29*2e6*A*size[1]/6;
@@ -53,16 +65,19 @@ const c=STUFF.concrete,I=.1**4/12;
   assert.equal(flat.crushed,0,'A brick that lands flat from 1 m must stay whole');checks++;
   assert.equal(tap.crushed,0,'A brick dropped 5 cm must stay whole');assert.ok(fall.parts>1,'A brick dropped 4 m must break');assert.equal(beam.crushed,0,'Steel must not shatter');
   assert.ok(fall.kept<1e-4,'Mass, momentum and spin must survive the crack: '+fall.kept);assert.ok(fall.low>0,'Pieces must stay above the floor');near(fall.mass,.24*.075*.115*1900,1e-5,'Mass of the pieces');checks+=5;
-  function hit(speed,mass,stuff,bond){
+  function hit(speed,mass,stuff,bond,seconds=1.2,r=.12){
     const w=forces.world(R,60);w.createCollider(R.ColliderDesc.cuboid(20,.5,20).setTranslation(0,-.5,0).setFriction(.6));
-    const s=masonry([0,0,0],[2.4,1.5,.115],.24,.075,stuff,bond),wall=new Standing(R,w,s),r=.12;
+    const s=masonry([0,0,0],[2.4,1.5,.115],.24,.075,stuff,bond),wall=new Standing(R,w,s);
     const ball=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,.9,.4).setLinvel(0,0,-speed).setCcdEnabled(true));w.createCollider(R.ColliderDesc.ball(r).setMass(mass).setRestitution(.1),ball);
     const kick=()=>{let z=0;w.forEachRigidBody(b=>{if(b.isDynamic())z+=b.mass()*b.linvel().z;});return z;};
-    let first=null;for(let i=0;i<1920*1.2;i++){const n=wall.broken,m=kick();wall.step();if(first===null&&wall.broken>n)first=kick()/m;}
+    let first=null;for(let i=0;i<1920*seconds;i++){const n=wall.broken,m=kick();wall.step();if(first===null&&wall.broken>n)first=kick()/m;}
     const heavy=wall.groups.reduce((q,g)=>q+(g.held?g.ids.reduce((a,i)=>a+s.cells[i].volume*stuff.density,0):g.body.mass()),0)+wall.chunks.reduce((q,c)=>q+(c.gone?0:c.body.mass()),0);
     const low=Math.min(...s.cells.map((_,i)=>wall.parted.has(i)?1:wall.pose(i).at[1]),...wall.chunks.map(c=>c.gone?1:c.body.translation().y));
     const out={broken:wall.broken,parts:wall.groups.length,mass:heavy,first,ball:ball.linvel().z,low,solves:wall.solves,crushed:wall.crushed,pieces:wall.chunks.filter(c=>!c.gone).length};w.free();return out;
   }
+  // A 135 kg ball at 90 km/h must go through, and a harder one not come back.
+  const shot=hit(25,135,STUFF.brick,STUFF.mortar,.03,.16),shell=hit(40,135,STUFF.brick,STUFF.mortar,.02,.16);if(process.argv.includes('-v'))console.log(shot,shell);
+  assert.ok(shot.ball<-15&&shell.ball<-28&&shot.crushed>3,'A fast heavy ball must punch through: '+shot.ball+', '+shell.ball);assert.ok(shot.first<=1.0001&&shot.ball>-25,'The wall must take some of its motion');near(shot.mass,2.4*1.5*.115*1900,1e-5,'Mass after the shot');checks+=2;
   const soft=hit(.02,1,STUFF.brick,STUFF.mortar),hard=hit(9,40,STUFF.brick,STUFF.mortar),steel=hit(9,40,STUFF.steel,STUFF.steel);
   if(process.argv.includes('-v'))console.log(soft,hard,steel);
   assert.equal(soft.broken,0,'A gentle touch must not crack a wall');assert.ok(hard.broken>10&&hard.parts>3,'A heavy ball must break the wall');assert.equal(steel.broken,0,'The same blow must not break steel');checks+=3;

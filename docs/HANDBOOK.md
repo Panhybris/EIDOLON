@@ -179,7 +179,7 @@ A body moves with the waves but does not make new ones, so it bobs longer in cal
 
 ### Walls that break
 
-`studio_masonry(x, y, z, width, height, depth, brickLength, brickHeight, material)` builds a wall whose joints carry stress. When a blow or a fall loads a joint beyond its strength, it opens, and loose parts become bodies with their true mass. Materials: `brick`, `mortar`, `concrete`, `glass`, `oak`, `steel`. The bottom row is fixed to the ground. Use up to 1200 bricks. Brick, mortar, concrete and glass blocks also snap, split and crumble into irregular pieces when a blow is hard enough. Loads count as steady, so a very fast bullet will not punch a clean hole. [See the wall](../examples/breach.eid).
+`studio_masonry(x, y, z, width, height, depth, brickLength, brickHeight, material)` builds a wall whose joints carry stress. When a blow or a fall loads a joint beyond its strength, it opens, and loose parts become bodies with their true mass. Materials: `brick`, `mortar`, `concrete`, `glass`, `oak`, `steel`. The bottom row is fixed to the ground. Use up to 1200 bricks. Brick, mortar, concrete and glass blocks also snap, split and crumble into irregular pieces when a blow is hard enough. A slow push cracks the wall into panels and a fast one punches through, because every brick has weight. [See the wall](../examples/breach.eid) and [a hard blow](../examples/rubble.eid).
 
 ### Falling, sliding and stacking
 

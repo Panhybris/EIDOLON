@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Hard blows punch through a wall
+
+- **What.** A fast heavy ball now goes through a brick wall. Bricks in its way shatter, the bricks above drop in, cracks run down in steps and side panels topple. A slow ball still cracks the wall into big panels.
+- **Why.** The wall answered as if every load had all the time in the world to spread. A 134 kg ball at 25 m/s bounced off, and at 40 m/s it came back even faster.
+- **How.** `Structure.blow` in `breaking.js` gives every brick its weight and looks at the first 4 millionths of a second, then twice that, and so on up to 2 thousandths. Early on only the joints near the blow feel it. One implicit step in time each, `(K + M / t^2) x = P`. The ball's own weight and the give of the contact (Hertz, 1882) set the push. Lasting loads use a running mean over the time the wall needs to sway (Rayleigh). A step now runs again until nothing more breaks.
+- **Proof against theory.** Pull the end of a long bar at speed v and the stress is density x sound speed x v. The bar must tear at 0.3536 m/s. It tears at 0.3556 m/s.
+- **Proof against tests.** Published wall tests found that the damaged area shrinks as the blow gets faster. Here one blow at 1 m/s opens 10 joints within 18 cm, and at 25 m/s 6 joints within 12 cm.
+- **Proof on the ball.** In at 25 m/s, out at about 19 to 20 m/s. Weight stays the same to 1 part in 100,000, and motion to 1 in a million.
+- **Arguing against it.** Energy never rises, checked at every step at 3, 9 and 25 m/s. Halving the time step changes the ball's exit speed by 4 to 9%.
+- **Speed.** The motion of `breach.eid` takes 33 s, against 20 s after the last round and 31 s before it. `rubble.eid`, with over a thousand pieces, takes 73 s. Live p99 is unchanged.
+- **Checks.** 33 breaking answers, 23 processor and 5 graphics runs pass. Score 96.8.
+- **How it could still be wrong.** No filmed wall test was matched frame by frame. How a sharp corner gives way is a guess of 2 cm roundness. A piece caught between ball and wall is given the speed of the fastest body around. Pieces under 2 cm are left out until the dust round.
+- **New example.** `examples/rubble.eid`.
+- **Undo.** Revert the commit.
+- **For the owner.** The ball goes through the wall and the wall falls apart like a real one. Picture: `gauntlet/pictures/2026-12-31-wall-punch.jpg`. Status: verified by numbers, waiting for your eyes.
+
 ## 2026-12-31 · Bricks that break into rough pieces
 
 - **What.** A brick, and every piece of one, now has its own strength. It snaps when a blow bends it too far, and splits when it is pressed between two points. The pieces are irregular, have rough broken faces and can break again.

@@ -8,7 +8,7 @@
 // tension limit with Coulomb shear, as used for concrete and stone.
 // Stiffness k = E A / L along the bond and E A / (2 (1 + nu) L) across it.
 // Known limits: solids many cells deep bend 3 to 4% too much, however fine the
-// cells. Loads count as steady, so stress waves are left out.
+// cells.
 // Strengths are typical handbook values. Real batches differ widely.
 // "crack" is the energy one square metre of new crack takes. Brick: 20 to 80 J
 // in published wall models. Oak and steel split or bend, so they stay whole.
@@ -80,8 +80,8 @@ class Structure{
     return {rounds:k,residual};
   }
   // Largest tension and shear on the face of a bond, as a share of strength.
-  strain(b){
-    const [N,S,Q,,Mu,Mw]=this.bondForce(b,this.x),{tension,cohesion,slope}=b.stuff,[,,Iu,Iw,hu,hw]=b.wide;
+  strain(b,x=this.x,scale=1){
+    const [N,S,Q,,Mu,Mw]=this.bondForce(b,x).map(v=>v*scale),{tension,cohesion,slope}=b.stuff,[,,Iu,Iw,hu,hw]=b.wide;
     const pull=N/b.area+Math.abs(Mu)*hw/Iu+Math.abs(Mw)*hu/Iw,shear=1.5*Math.hypot(S,Q)/b.area;
     return {pull,shear,use:Math.max(pull/tension,shear/Math.max(1,cohesion-slope*N/b.area))};
   }
@@ -104,6 +104,81 @@ class Structure{
       if(struck.length){const t=this.tied();if(struck.some(i=>!t[i]))break;}
     }
     return broken;
+  }
+  // Mass and turning inertia of every cell, along its six movements.
+  inertia(){
+    return this.mass??=Float64Array.from({length:6*this.cells.length},(_,i)=>{const c=this.cells[i/6|0],m=c.volume*this.stuff.density,k=i%6,z=c.size;return k<3?m:m*(z[0]**2+z[1]**2+z[2]**2-z[k-3]**2)/12;});
+  }
+  // What a sudden blow breaks. A push spreads through a wall at a limited speed,
+  // because every brick has to be set in motion. Early on only the joints near
+  // the blow feel it. So look at a short time t first and let it grow. For each
+  // t one implicit step in time gives the movement x: (K + M / t^2) x = P.
+  // The striker follows its own law. It loses speed as it pushes, and the
+  // contact gives way a little: x + P give + P t^2 / m = v t. That sets P.
+  // hits: {i, push (direction times share), share, speed, mass, give}
+  // With `probe` nothing breaks. It returns the most any joint is used by a
+  // push of one newton, whatever its length in time.
+  blow(ids,hits,probe=false){
+    if(!this.bonds[0]?.rows)this.prepare();
+    const n=this.x.length,M=this.inertia(),mine=new Set(ids),x=new Float64Array(n),load=new Float64Array(n),q=new Float64Array(n);
+    const own=ids.filter(i=>!this.held.has(i)).flatMap(i=>[0,1,2,3,4,5].map(k=>6*i+k)),pinned=ids.filter(i=>this.held.has(i));
+    let drive=0,soft=0,heavy=0;for(const h of hits){for(let k=0;k<3;k++)load[6*h.i+k]+=h.push[k];drive+=h.share*h.speed;soft+=h.share**2*h.give;heavy+=h.share**2/h.mass;}
+    if(!(drive>0))return 0;
+    let broken=0,most=0,live=this.bonds.filter(b=>b.whole&&mine.has(b.a));
+    // Joint numbers packed side by side, times the root of their stiffness.
+    const tight=new Float64Array(72*live.length),ends=new Int32Array(2*live.length);
+    const pack=()=>live.forEach((b,e)=>{ends[2*e]=6*b.a;ends[2*e+1]=6*b.b;for(let r=0;r<6;r++)for(let k=0;k<12;k++)tight[72*e+12*r+k]=b.rows[r][k]*Math.sqrt(b.stiff[r]);});
+    pack();
+    const D=new Float64Array(n),R=new Float64Array(n),z=new Float64Array(n),p=new Float64Array(n);
+    for(let t=4e-6;t<=2.1e-3;t*=2)for(let turn=0;turn<200;turn++){
+      for(const i of own)D[i]=M[i]/t**2;
+      for(const b of live)for(let r=0;r<6;r++)for(let k=0;k<6;k++){D[6*b.a+k]+=b.stiff[r]*b.rows[r][k]**2;D[6*b.b+k]+=b.stiff[r]*b.rows[r][6+k]**2;}
+      const times=v=>{
+        for(const i of own)q[i]=M[i]/t**2*v[i];
+        for(let e=0;e<live.length;e++){
+          const A=ends[2*e],B=ends[2*e+1];
+          for(let r=72*e,to=r+72;r<to;r+=12){
+            const s=tight[r]*v[A]+tight[r+1]*v[A+1]+tight[r+2]*v[A+2]+tight[r+3]*v[A+3]+tight[r+4]*v[A+4]+tight[r+5]*v[A+5]+tight[r+6]*v[B]+tight[r+7]*v[B+1]+tight[r+8]*v[B+2]+tight[r+9]*v[B+3]+tight[r+10]*v[B+4]+tight[r+11]*v[B+5];
+            if(s!==0)for(let k=0;k<6;k++){q[A+k]+=tight[r+k]*s;q[B+k]+=tight[r+6+k]*s;}
+          }
+        }
+        for(const h of pinned)q.fill(0,6*h,6*h+6);return q;
+      };
+      times(x);let rz=0,ff=0;for(const i of own){R[i]=load[i]-q[i];z[i]=R[i]/D[i];p[i]=z[i];rz+=R[i]*z[i];ff+=load[i]**2;}
+      if(ff===0)return probe?0:broken;
+      for(let k=0;k<4000;k++){
+        times(p);let pq=0,rr=0,next=0;for(const i of own)pq+=p[i]*q[i];if(!(pq>0))break;
+        const a=rz/pq;for(const i of own){x[i]+=a*p[i];R[i]-=a*q[i];z[i]=R[i]/D[i];rr+=R[i]**2;next+=R[i]*z[i];}
+        if(rr<=1e-10*ff)break;const g=next/rz;rz=next;for(const i of own)p[i]=z[i]+g*p[i];
+      }
+      let give=0;for(const i of own)give+=load[i]*x[i];
+      if(probe){for(const b of live)most=Math.max(most,this.strain(b,x).use);break;}
+      const P=drive*t/(give+soft+heavy*t*t);let worst=1;
+      for(const b of live){b.use=this.strain(b,x,P).use;worst=Math.max(worst,b.use);}
+      if(worst<=1)break;
+      for(const b of live)if(b.use>=.9*worst){b.whole=false;broken++;}
+      live=live.filter(b=>b.whole);pack();
+      // The struck bricks have come loose from the rest: the push ends here.
+      const {id}=this.parts(),stay=pinned.length?new Set(pinned.map(i=>id[i])):null;
+      if(hits.some(h=>stay?!stay.has(id[h.i]):ids.some(i=>id[i]!==id[h.i])))return broken;
+    }
+    return probe?most:broken;
+  }
+  // How fast a structure sways under a load, from its bent shape (Rayleigh).
+  // A free part has its motion as a whole taken out first.
+  sway(ids,load,x,loose){
+    const M=this.inertia(),dof=ids.flatMap(i=>[0,1,2,3,4,5].map(k=>6*i+k)),v=new Map(dof.map(i=>[i,x[i]])),dot=(a,b)=>dof.reduce((s,i)=>s+M[i]*(a.get(i)??0)*(b.get(i)??0),0);
+    if(loose){
+      const base=[];
+      for(let k=0;k<6;k++){
+        const e=new Map();
+        for(const i of ids){const r=this.cells[i].at,a=(k+1)%3,b=(k+2)%3;if(k<3)e.set(6*i+k,1);else{e.set(6*i+b,r[a]);e.set(6*i+a,-r[b]);e.set(6*i+k,1);}}
+        for(const u of base){const c=dot(e,u);for(const i of dof)e.set(i,(e.get(i)??0)-c*u.get(i));}
+        const l=Math.sqrt(dot(e,e));if(!(l>1e-9))continue;for(const i of dof)e.set(i,(e.get(i)??0)/l);base.push(e);
+      }
+      for(const u of base){const c=dot(v,u);for(const i of dof)v.set(i,v.get(i)-c*u.get(i));}
+    }
+    const work=dof.reduce((s,i)=>s+load[i]*v.get(i),0),move=dot(v,v);return move>0&&work>0?Math.sqrt(work/move):Infinity;
   }
   weight(g=[0,-9.81,0]){const f=new Float64Array(this.x.length);this.cells.forEach((c,i)=>g.forEach((v,k)=>f[6*i+k]=v*c.volume*this.stuff.density));return f;}
 }
@@ -185,14 +260,14 @@ class Standing{
     const out=new Map();this.felt=new Map();
     for(const [handle,[g,i]] of this.home){
       const col=this.world.getCollider(handle);
-      const share=Math.min(1,dt/BLOW);this.world.contactPairsWith(col,other=>{
+      this.world.contactPairsWith(col,other=>{
         const o=this.home.get(other.handle);if(o&&o[0]===g)return;
         this.world.contactPair(col,other,(m,flip)=>{
           const n=m.normal(),sign=flip?1:-1;let j=0;for(let k=0;k<m.numContacts();k++)j+=m.contactImpulse(k);
           if(!(j>0))return;
           this.feel(i,null,g.body,other,m,flip,j,dt);
-          if(!out.has(g))out.set(g,[]);const q=g.body.rotation();
-          out.get(g).push([i,turn({x:-q.x,y:-q.y,z:-q.z,w:q.w},[n.x,n.y,n.z].map(v=>sign*v*j/dt*share)),j/dt*share]);
+          if(!out.has(g))out.set(g,[]);const q=g.body.rotation(),at=m.numSolverContacts()?m.solverContactPoint(0):col.translation();
+          out.get(g).push({i,way:turn({x:-q.x,y:-q.y,z:-q.z,w:q.w},[n.x,n.y,n.z].map(v=>sign*v)),share:j,at,normal:n,other});
         });
       });
     }
@@ -268,7 +343,8 @@ class Standing{
   // Pick the blocks and pieces that crack in this step.
   crush(dt,was){
     this.doomed=[];
-    for(const c of this.chunks)if(!c.gone&&c.body.isDynamic()&&!c.body.isSleeping())this.world.contactPairsWith(c.collider,o=>{
+    // A piece made in this step has just had its share of the blow.
+    for(const c of this.chunks)if(!c.gone&&c.solid.volume>2*Shards.LEAST&&c.born!==this.time&&c.body.isDynamic()&&!c.body.isSleeping())this.world.contactPairsWith(c.collider,o=>{
       this.world.contactPair(c.collider,o,(m,flip)=>{let j=0;for(let k=0;k<m.numContacts();k++)j+=m.contactImpulse(k);if(j>0)this.feel(c.i,c,c.body,o,m,flip,j,dt);});});
     for(const t of this.felt.values()){
       const how=this.judge(t);if(how.use<=1)continue;
@@ -291,7 +367,7 @@ class Standing{
       if(broken.length<2)continue;
       const v=body.isDynamic()?body.linvel():{x:0,y:0,z:0},w=body.isDynamic()?body.angvel():v;
       for(const solid of broken){
-        const arm=turn(q,solid.at.map((n,k)=>n-origin[k])),c={i,solid,from,paid:b.all*solid.volume/(from?from.solid.volume:cell.volume)};
+        const arm=turn(q,solid.at.map((n,k)=>n-origin[k])),c={i,solid,from,born:this.time,paid:b.all*solid.volume/(from?from.solid.volume:cell.volume)};
         c.body=this.world.createRigidBody(this.R.RigidBodyDesc.dynamic().setTranslation(p.x+arm[0],p.y+arm[1],p.z+arm[2]).setRotation(q));
         c.body.setLinvel({x:v.x+w.y*arm[2]-w.z*arm[1],y:v.y+w.z*arm[0]-w.x*arm[2],z:v.z+w.x*arm[1]-w.y*arm[0]},true);c.body.setAngvel(w,true);
         const pts=Shards.corners(solid);c.long=0;
@@ -315,12 +391,68 @@ class Standing{
       }
     }
   }
-  check(dt){
-    let any=false;
+  // Speed of a spot on a body before this step.
+  speed(body,at,was){const s=body&&was.get(body.handle);if(!s)return [0,0,0];const [,p,,v,w]=s,r=[at.x-p.x,at.y-p.y,at.z-p.z];return [v.x+w.y*r[2]-w.z*r[1],v.y+w.z*r[0]-w.x*r[2],v.z+w.x*r[1]-w.y*r[0]];}
+  // How much a contact gives way, in metres per newton, after Hertz (1882).
+  // P = 4/3 E sqrt(R) d^1.5, taken at the deepest point. Only a ball tells its
+  // radius. Corners and edges count as 2 cm round.
+  give(other,mass,speed){
+    const {young,poisson}=this.s.stuff,R=other.shape.type===this.R.ShapeType.Ball?other.radius():.02,k=4/3*young/(1-poisson**2)*Math.sqrt(R);
+    return (1.25*mass*speed**2/k)**.8/(mass*speed**2);
+  }
+  // Could these blows break anything? No push gets past speed / 2 sqrt(give / m).
+  // What a push of one newton does is worked out once for each brick and way.
+  hard(g,hits){
+    g.weak??=new Map();let use=0;
+    for(const h of hits){
+      const most=h.speed/2/Math.sqrt(h.give/h.mass);
+      for(let k=0;k<3;k++){
+        const part=Math.abs(h.push[k])/h.share*most;if(!(part>1))continue;
+        const key=3*h.i+k;if(!g.weak.has(key)){const push=[0,0,0];push[k]=1;g.weak.set(key,this.s.blow(g.ids,[{i:h.i,push,share:1,speed:1,mass:1,give:0}],true));}
+        use+=part*g.weak.get(key);
+      }
+    }
+    return use>.8;
+  }
+  check(dt,was){
+    let any=false,fastest=0;for(const [,,,v] of was.values())fastest=Math.max(fastest,Math.hypot(v.x,v.y,v.z));
     for(const [g,list] of this.loads(dt)){
-      const total=list.reduce((q,l)=>q+l[2],0);if(g.ids.length<2||total<=1.02*g.safe)continue;
-      const f=new Float64Array(this.s.x.length);
-      if(g.held)for(const i of g.ids)for(let k=0;k<6;k++)f[6*i+k]=this.rest[6*i+k];
+      if(g.ids.length<2)continue;
+      // First the sudden part: what hits, how fast, and how heavy it is.
+      const own=g.held?Infinity:g.body.mass(),hits=[];
+      for(const l of list){
+        const o=l.other.parent(),u=this.speed(g.body,l.at,was),v=this.speed(o,l.at,was);let speed=Math.abs((u[0]-v[0])*l.normal.x+(u[1]-v[1])*l.normal.y+(u[2]-v[2])*l.normal.z);
+        let mass=o?.isDynamic()?o.mass():Infinity,both=1/(1/mass+1/own);
+        // A piece caught between the wall and something heavy passes on more than
+        // its own push. Then the fastest body around is what really hits.
+        if(l.share>1.5*speed*both&&fastest>speed){speed=Math.min(fastest,l.share/both);mass=l.share/speed;both=1/(1/mass+1/own);}
+        if(speed>.05&&Number.isFinite(both))hits.push({i:l.i,push:l.way.map(v=>v*l.share),share:l.share,speed,mass,give:this.give(l.other,both,speed)});
+      }
+      if(hits.length&&this.hard(g,hits)){this.solves++;const n=this.s.blow(g.ids,hits);if(n){this.broken+=n;any=true;continue;}}
+      // Then the slow part. A structure that sways w times a second feels a
+      // short push J as a steady force J w, and a lasting one in full. A
+      // running mean over the time 1 / w gives both.
+      // The new mean counts only once the step is final.
+      g.sway??=1/BLOW;const push=new Map(),fade=Math.exp(-g.sway*(this.time-(g.seen??this.time))),gain=Math.min(1,g.sway*dt);
+      for(const [i,f] of g.push??[])push.set(i,f.map(v=>v*fade));
+      for(const l of list){if(!push.has(l.i))push.set(l.i,[0,0,0]);const f=push.get(l.i);for(let k=0;k<3;k++)f[k]+=l.way[k]*l.share/dt*gain;}
+      g.next=push;
+      const total=[...push.values()].reduce((q,f)=>q+Math.hypot(...f),0);if(total<=1.02*g.safe)continue;
+      const f=new Float64Array(this.s.x.length),now=[...push];
+      const {pin}=this.steady(g,now,f);const keep=this.s.held;this.s.held=pin===null?new Set([...keep].filter(i=>g.ids.includes(i))):new Set([pin]);
+      if(!g.known){// The first load tells how the structure sways.
+        this.s.solve(f,{small:1e-6});g.sway=Math.min(1/BLOW,this.s.sway(g.ids,f,this.s.x,!g.held));g.known=true;
+        const less=Math.min(1,g.sway*dt)/gain;for(const v of push.values())for(let k=0;k<3;k++)v[k]*=less;for(let k=0;k<f.length;k++)f[k]*=less;
+      }
+      if(g.held)for(const i of g.ids)for(let k=0;k<6;k++)f[6*i+k]+=this.rest[6*i+k];
+      this.solves++;const n=this.s.fail(f,now.map(l=>l[0]));this.s.held=keep;
+      if(n){this.broken+=n;any=true;}else g.safe=[...push.values()].reduce((q,f)=>q+Math.hypot(...f),0);
+    }
+    return any;
+  }
+  // The steady loads of a group. A free part has the motion it gets as a whole
+  // taken away by the inertia of its cells.
+  steady(g,list,f){
       for(const [i,p] of list)for(let k=0;k<3;k++)f[6*i+k]+=p[k];
       let pin=null;
       if(!g.held){// A free part: take away the motion it gets as a whole.
@@ -333,11 +465,7 @@ class Standing{
           for(let q=0;q<3;q++){f[6*i+q]-=m[k]*(F[q]/M+a[q]);f[6*i+3+q]-=m[k]*(z[0]**2+z[1]**2+z[2]**2-z[q]**2)/12*w[q];}});
         pin=g.ids[0];
       }
-      const keep=this.s.held;this.s.held=pin===null?new Set([...keep].filter(i=>g.ids.includes(i))):new Set([pin]);
-      this.solves++;const n=this.s.fail(f,list.map(l=>l[0]));this.s.held=keep;
-      if(n){this.broken+=n;any=true;}else g.safe=total;
-    }
-    return any;
+      return {pin};
   }
   step(){stepAll(this.world,[this]);}
   // Where the block a piece came from would be now, if it were still whole.
@@ -352,12 +480,20 @@ function stepAll(w,list){
   const before=[];
   w.forEachRigidBody(b=>{if(b.isDynamic())before.push([b.handle,b.translation(),b.rotation(),b.linvel(),b.angvel()]);});
   w.step();
-  // Joints go first. A block whose joints let go gives way, and often stays whole.
-  const was=new Map(before.map(b=>[b[0],b])),open=list.filter(s=>s.check(w.timestep)),crack=list.filter(s=>!open.includes(s)&&s.crush(w.timestep,was));
-  if(!open.length&&!crack.length)return;
-  for(const [h,p,q,v,a] of before){const b=w.getRigidBody(h);b.setTranslation(p,true);b.setRotation(q,true);b.setLinvel(v,true);b.setAngvel(a,true);}
-  for(const s of open)s.split();
-  for(const s of crack){s.shatter();s.split();}
-  w.step();
+  const was=new Map(before.map(b=>[b[0],b]));for(const s of list)s.time=(s.time??0)+w.timestep;
+  // Joints go first. A block whose joints let go gives way, and often stays
+  // whole. What came loose may push the next brick within the same step, so the
+  // step is taken back and run again until nothing more breaks.
+  for(let turn=0;turn<24;turn++){
+    const open=list.filter(s=>s.check(w.timestep,was)),crack=list.filter(s=>!open.includes(s)&&s.crush(w.timestep,was));
+    if(!open.length&&!crack.length)break;
+    for(const [h,p,q,v,a] of before){const b=w.getRigidBody(h);if(!b)continue;b.setTranslation(p,true);b.setRotation(q,true);b.setLinvel(v,true);b.setAngvel(a,true);}
+    for(const s of open)s.split();
+    for(const s of crack){s.shatter();s.split();}
+    before.length=0;was.clear();
+    w.forEachRigidBody(b=>{if(b.isDynamic()){before.push([b.handle,b.translation(),b.rotation(),b.linvel(),b.angvel()]);was.set(b.handle,before.at(-1));}});
+    w.step();
+  }
+  for(const s of list)for(const g of s.groups)if(g.next){g.push=g.next;g.next=null;g.seen=s.time;}
 }
 module.exports={STUFF,Structure,Standing,stepAll,grid,masonry};

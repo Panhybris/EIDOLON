@@ -90,11 +90,11 @@ Nothing moves to "tested" without its check.
 | Part | State | Note |
 | --- | --- | --- |
 | Stress in beams and columns, breaking force, mass and momentum of the pieces | Tested | `studio_masonry`, `test/breaking.js` |
-| Walls that crack, topple and shatter on landing | Partly | Loads count as steady. No picture-by-picture check against a real test |
+| Walls that crack, topple and shatter on landing | Partly | No picture-by-picture check against a real test |
 | Irregular pieces of brick, concrete and glass | Tested | Shapes match measured rock fragments. `test/breaking.js`. Not compared with a filmed brick |
-| Hard, fast blows that punch a hole | Planned, next | Today a very fast ball bounces off |
-| Dust and visible mortar | Planned | |
-| Bending metal, splinters, stress waves | Planned | `studio_fracture` is an older animation, not physics |
+| Hard, fast blows that punch a hole | Tested | Matches the stress wave in a bar within 1%. No picture-by-picture check against a real test |
+| Dust and visible mortar | Planned, next | |
+| Bending metal, splinters | Planned | `studio_fracture` is an older animation, not physics |
 
 ## 7. People
 
@@ -116,7 +116,7 @@ Nothing moves to "tested" without its check.
 ## Order from here
 
 1. Units in the compiler. Done.
-2. Irregular pieces. Done. Next: hard blows that punch through, then dust and mortar.
+2. Irregular pieces. Done. Hard blows that punch through. Done. Next: dust and mortar.
 3. Two-way light paths with a caustic round. Clouds.
 4. Soft bodies and cloth. Water that is pushed back.
 5. A head from licensed scans, skin round, eyes.

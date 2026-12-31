@@ -1,0 +1,22 @@
+// A heavy steel ball flies into a brick wall at 90 km/h. Joints let go first. Bricks
+// that are hit hard or land badly shatter into rough pieces. Nothing here is animated by hand.
+on start {
+  studio_begin(1280, 720, 24, 72)
+  studio_sky("ffffff", 0.9, 0.02, 64, 5)
+  studio_horizon("clearing", 60, 14)
+  studio_grade(1.2, 1.05, 0.03, 0.15, 0.02)
+  studio_paint("6d6a64", 0.75, 0, 0, 0)
+  studio_box(0, -0.25, 0, 30, 0.5, 30, 0)
+  studio_body(0, 0.7, 0.05)
+  studio_paint("8c3f2a", 0.8, 0, 0, 0)
+  studio_surface("plaster")
+  studio_masonry(0, 0, 0, 2.4, 1.65, 0.115, 0.24, 0.075, "brick")
+  studio_paint("50565c", 0.25, 1, 0, 0)
+  studio_ball(-0.1, 1.0, 1.9, 0.16)
+  studio_body(7850, 0.4, 0.1)
+  studio_velocity(0.3, 0.6, -25)
+  studio_lamp(-4, 5, 5, 0.6, 130, 118, 98)
+  studio_lamp(4, 3.5, -4, 0.5, 60, 72, 95)
+  studio_lens(0, 2.3, 1.05, 3.6, 0.15, 0.7, 0, 38, 4.2, 8, 24)
+  studio_lens(2.95, 2.1, 0.95, 3.4, 0.2, 0.55, 0.1, 38, 4, 8, 24)
+}

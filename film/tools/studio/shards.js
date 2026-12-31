@@ -49,7 +49,9 @@ function cut(solid,p,n){
 // Crack a block until the energy is spent. `hit` is where the blow landed:
 // pieces near it are cut more often, so they end up smaller. `snap` is the
 // section where bending is strongest. The first crack runs there.
-function shatter(solid,{area,snap,hit=[0,0,0],rand,most=24,least=2e-6}){
+// The smallest piece followed on its own, 2 cm across. Finer dirt is left out.
+const LEAST=8e-6;
+function shatter(solid,{area,snap,hit=[0,0,0],rand,most=24,least=LEAST}){
   let spent=0;const parts=[solid],reach=Math.cbrt(solid.volume);
   const ball=()=>{for(;;){const v=[0,1,2].map(()=>2*rand()-1),l=Math.hypot(...v);if(l<1&&l>.05)return v.map(x=>x/l);}};
   for(let k=0;k<400&&parts.length<most&&(spent<area||parts.length<2);k++){
@@ -105,4 +107,4 @@ function skin(part,warp,fine=.007){
   }
   return {points,normals};
 }
-module.exports={box,cut,shatter,skin,fit,roughness,corners,measure};
+module.exports={LEAST,box,cut,shatter,skin,fit,roughness,corners,measure};
