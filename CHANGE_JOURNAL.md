@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · A storm sky that follows the overcast law
+
+- **What.** The built-in storm sky now has the brightness of thick cloud at every height: overhead it is three times the horizon. The hidden back lamp of the storm shot is gone. The water has the paler grey-green of a stirred-up coast.
+- **Why.** Storm water looked like dark metal. Our sky was brightest near the horizon and nearly black overhead, 0.16 of its value at 8 degrees where the law asks 2.35. Waves mirror the high sky, so they mirrored black. The back lamp added white hot spots that no overcast sky makes.
+- **Law.** CIE overcast sky, from Moon and Spencer (1942): brightness goes as 1 + 2 sin(height). The formula only. No data or code was taken.
+- **Proof.** Two frames of the storm. Water brightness, middle value: 41 and 52 before, 69 and 73 now, 84 to 104 in a [real rough sea](https://commons.wikimedia.org/wiki/File:Fishing_Boat-1013831,_Dingle_Peninsula,_Co._Kerry,_Ireland.webm). Blown-out water: 0.23% and 1.31% before, 0.21% and 0.16% now, none in the real sea. Brightest twentieth against the middle: 2.8 and 3.0 before, 1.9 and 2.1 now, 1.2 to 1.5 in the real sea. Picture: `gauntlet/pictures/2026-12-31-storm-sky-law.jpg`, before on top.
+- **Checks.** `test/weather.js` holds the sky to the law within 2% and fails on the old sky. All 17 test runs pass. Score 96.7 before and after. Live p99 5.61 ms.
+- **What failed first.** Water colours 0a2a30 and 123c40 were too turquoise. A lone change of water colour without the sky did almost nothing.
+- **How it could still be wrong.** One real film, on one day and with one camera, is a small sample. The water colour was chosen by eye and by that film. Smooth patches between ripples remain.
+- **Undo.** `git revert` this commit.
+- **For the owner.** The storm no longer looks like chrome. Status: waiting for your eyes.
+
 ## 2026-12-31 · The paper boat film, final version
 
 - **What.** All three shots of `examples/paper_boat.eid` rendered again with the new water, spray and light.

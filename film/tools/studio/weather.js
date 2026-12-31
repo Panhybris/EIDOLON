@@ -8,8 +8,11 @@ const half=x=>T.DataUtils.toHalfFloat(clamp(x,0,60000));
 
 // Upper hemisphere, linear light, planes in green, blue, red order.
 // cover: share of the sky under cloud. moon: [azimuth, height] in degrees.
-function night({cover,seed,moon,stars,glow}){
-  const field=terrain(seed),fine=terrain(seed+77),out=new Uint16Array(W*H*3),rand=random(seed+5);
+// overcast: thick cloud follows the CIE overcast sky, three times as bright
+// overhead as at the horizon (Moon and Spencer, 1942). Waves mirror the high
+// sky, so a dark one turns the sea to black metal.
+function night({cover,seed,moon,stars,glow,overcast}){
+  const field=terrain(seed),fine=terrain(seed+77),out=new Uint16Array(W*H*3),sky=new Float32Array(W*H*3),rand=random(seed+5);
   const az=moon[0]*Math.PI/180,el=moon[1]*Math.PI/180;
   const m=[Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el)];
   const density=(x,z)=>{
@@ -43,13 +46,22 @@ function night({cover,seed,moon,stars,glow}){
         return c*(1-haze)+[.022,.030,.043][k]*(1+2.2*halo)*haze;
       });
       const i=y*W+x;
-      out[i]=half(rgb[1]);out[i+W*H]=half(rgb[2]);out[i+2*W*H]=half(rgb[0]);
+      sky[i]=rgb[1];sky[i+W*H]=rgb[2];sky[i+2*W*H]=rgb[0];
     }
+  }
+  // Keep every cloud, but give each height the mean brightness of the law.
+  // The part a camera sees, eight degrees up, stays as it was.
+  const law=y=>1+2*Math.cos((y+.5)*Math.PI/(2*H)),low=Math.round(H*82/90);
+  const ring=y=>{let s=0;for(let i=y*W;i<(y+1)*W;i++)s+=.7152*sky[i]+.0722*sky[i+W*H]+.2126*sky[i+2*W*H];return s/W;};
+  const anchor=ring(low)/law(low);
+  for(let y=0;y<H;y++){
+    const gain=overcast?anchor*law(y)/ring(y):1;
+    for(let i=y*W;i<(y+1)*W;i++)for(let k=0;k<3;k++)out[i+k*W*H]=half(gain*sky[i+k*W*H]);
   }
   return Buffer.from(out.buffer);
 }
 const skies={
-  storm:{cover:.86,seed:611,moon:[26,13],stars:0,glow:.52},
+  storm:{cover:.86,seed:611,moon:[26,13],stars:0,glow:.52,overcast:true},
   clearing:{cover:.55,seed:92,moon:[-31,24],stars:4200,glow:.34},
 };
 

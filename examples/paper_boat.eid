@@ -183,7 +183,7 @@ on start {
     studio_atmosphere(0.004, 0)
     studio_mist("06090e")
     studio_rain(1)
-    studio_paint("04161c", 0.05, 0, 0, 0)
+    studio_paint("1e2a2c", 0.05, 0, 0, 0)
     studio_surface("water")
     waves(1.45, 118, 13, 30)
     studio_sea(0, 0, 0, 700, 700, 511)
@@ -193,8 +193,6 @@ on start {
     studio_afloat(0)
     boat(1)
     studio_lamp(-190, 170, 210, 26, 30000, 33500, 37000)
-    // A gap in the clouds behind the boat: rim light on paper and crests.
-    studio_lamp(150, 78, -300, 30, 7000, 8600, 9800)
     lighthouse(9, -78, 3.8, 0.004, -1)
     rocks(9, -78)
     // One stroke behind the tower. The sky answers, twice.
@@ -227,7 +225,7 @@ on start {
     studio_fade(0, 1, "rain")
     studio_fade(1.6, 0.8, "rain")
     studio_fade(4.4, 0, "rain")
-    studio_paint("04161c", 0.05, 0, 0, 0)
+    studio_paint("1e2a2c", 0.05, 0, 0, 0)
     studio_surface("water")
     waves(1.5, 105, 13, 30)
     studio_sea(0, 0, 0, 700, 700, 511)

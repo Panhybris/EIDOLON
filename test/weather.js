@@ -22,6 +22,17 @@ for(let i=0;i<s.frames;i++){
   const t=i/s.fps,m=float(pose(...sample(owner.keys,t,s.curve)),t).elements,gap=m[13]-w.height(m[12],m[14],t);
   assert(Math.abs(gap)<.14,'boat is '+gap+' m from the water at frame '+i);
 }
+// Thick cloud follows the CIE overcast sky: (1 + 2 sin height)/3 of the zenith.
+{
+  const {DataUtils}=require('module').createRequire(require.resolve('../film/tools/studio/weather'))('three');
+  const raw=weather.night('storm'),sky=new Uint16Array(raw.buffer,raw.byteOffset,raw.length/2),W=2048,H=512;
+  const ring=y=>{let s=0;for(let x=0;x<W;x+=3){const i=y*W+x;s+=.7152*DataUtils.fromHalfFloat(sky[i])+.0722*DataUtils.fromHalfFloat(sky[i+W*H])+.2126*DataUtils.fromHalfFloat(sky[i+2*W*H]);}return s;};
+  const top=ring(0);
+  for(const y of [60,171,256,341,466,505]){
+    const law=(1+2*Math.cos((y+.5)*Math.PI/(2*H)))/3;
+    assert(Math.abs(ring(y)/top/law-1)<.02,'storm sky is off the overcast law at row '+y);
+  }
+}
 // Rocks are closed solids: every edge belongs to two triangles.
 const rock=weather.crag(1,5,40),edges=new Map(),P=rock.attributes.position.array,I=rock.index.array;
 const spot=i=>[0,1,2].map(k=>Math.round(P[3*i+k]*1e4)).join();
@@ -43,4 +54,4 @@ const film=body=>{fs.writeFileSync(file,`game "W" { size 16 x 16 }\non start {\n
 assert.throws(()=>film('studio_sound("trumpet", 0, 1, 440, 1, 0)'),/Expected rain/);
 assert.throws(()=>film('studio_beam(0, 10, 0, 7)'),/lamp/i);
 fs.rmSync(path.dirname(file),{recursive:true});
-console.log('Storm sea height, floating boat, rocks, sound joins and messages passed.');
+console.log('Storm sky, sea height, floating boat, rocks, sound joins and messages passed.');
