@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Glowing objects light the room
+
+- **What.** Rays are now aimed at glowing objects instead of waiting to hit them by luck, and the brightness cut-off of .28 is gone. A made-up term that weakened large round lamps is gone too.
+- **Prediction.** Glow error falls from 97% to under 2%, round lamps from 11% to under 1%. Both did.
+- **Proof.** Glowing objects 97% to 0.1%, round lamps 11% to 0.0%, no round worse. Score 71.2 to 78.9, 13 of 19 pass. Seven test files pass. Picture: `gauntlet/pictures/2026-12-31-one-lamp-before-after.jpg`, old renderer on top, new below.
+- **Argued against.** Could shiny surfaces count the light twice? One scene with five materials was rendered with aimed rays and with blind bounces only. Every material agrees within 0.25%.
+- **Cost.** Eclipse at 1920x1080 went from 0.60 to 0.94 seconds a frame. Live is unaffected: p99 5.5 ms over 600 frames.
+- **Still open.** The limits `4.` on bounced lamp light and `20.` on single samples remain. The petal-shaped glare around bright objects looks artificial. Out-of-focus dust in Eclipse looks speckled.
+- **Sources.** Veach, *Robust Monte Carlo Methods for Light Transport Simulation*, 1997. Formulas only.
+- **Undo.** `git revert` this commit.
+- **For the owner.** A lamp you can see now lights the room around it. Status: waiting for your eyes.
+
 ## 2026-12-31 · Rough surfaces return all their light
 
 - **What.** Light that hits a second microscopic bump used to be thrown away. It is now returned, and the body colour under gloss and varnish gets exactly the light the shine leaves over. The rules live in `film/shaders/matter.glsl`, a shared file the live renderer can use next.

@@ -55,6 +55,34 @@
     "noise": 0.02032,
     "budget": 0.05047
    }
+  },
+  {
+   "date": "2026-12-31",
+   "note": "Glowing objects light the room, lamps follow the inverse square",
+   "score": 78.9,
+   "passed": 13,
+   "device": "NVIDIA GeForce RTX 3080",
+   "errors": {
+    "matte": 0.00002,
+    "metal": 0.00192,
+    "gloss": 0.00049,
+    "varnish": 0.00097,
+    "glass": 0,
+    "fresnel": 0.21488,
+    "gold": 0.02639,
+    "iron": 0.28294,
+    "bubble": 0.1575,
+    "tint": 0.00098,
+    "prism": 1,
+    "lamp": 0.00002,
+    "softbox": 0.00012,
+    "glow": 0.00138,
+    "bounce": 0.00141,
+    "focus": 0.02949,
+    "exposure": 0.00002,
+    "noise": 0.01712,
+    "budget": 0.04749
+   }
   }
  ]
 }

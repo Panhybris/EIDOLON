@@ -1,11 +1,12 @@
 // Turns one moment into a picture: solids to triangles, triangles to a ray tracing structure, light, lens, film.
 using System.Numerics; using System.Runtime.InteropServices; using V = System.Numerics.Vector3;
 namespace EidolonFilm;
-[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; public ulong glowList, glowDensity; public int nGlow; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] struct InstData { public ulong vtx, idx, att; public float tint; public uint seed; public int kind, who; public Vector4 surface, finish; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] unsafe struct TInst { public fixed float m[12]; public uint idMask, sbt; public ulong blas; }
 record struct Push(int a, int b, int c, int d);
-public class GMesh { public Buf v, ix, at; public Accel blas; public int nt, cap; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)] struct GlowData { public float upTo; public uint thing, triangles; public ulong areas; public V x, y, z, at; }
+public class GMesh { public Buf areas; public float area; public Buf v, ix, at; public Accel blas; public int nt, cap; }
 // Each material instance references one uploaded mesh.
 public class Thing {
     public ulong textureAddress;
@@ -67,6 +68,7 @@ public unsafe class Renderer {
                 tint=t.tint,seed=t.seed,kind=3,who=k,surface=t.surface,finish=t.finish
             },wet?0x50u:0x40u);
         }
+        Glows();
         if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End(); g.Bind(tlas);
         F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.across==default ? 0f : 1f;
             // Each light has a second slot for the full edge vectors of the emitter.
@@ -76,6 +78,49 @@ public unsafe class Renderer {
                 *(V*)(lp+extra+4)=q.vertical;
             }
         }
+    }
+    Buf glowB, densityB;
+    // List every glowing object so the kernel can aim at it. Objects are picked
+    // by emitted power and triangles by area. The kernel divides by the exact
+    // chance of each pick, so a stretched object only adds noise, never error.
+    void Glows() {
+        F.nGlow=0;
+        var lit=new List<(int index,float power)>();
+        double total=0;
+        for(int i=0;i<things.Count;i++){
+            var t=things[i];
+            if(t.finish.Z<=0||t.mesh==null)continue;
+            if(t.g.areas==null){
+                var m=t.mesh;var sums=new float[m.nt];double sum=0;
+                for(int j=0;j<m.nt;j++){
+                    V a=m.v[m.ix[3*j]].p;
+                    sum+=.5*V.Cross(m.v[m.ix[3*j+1]].p-a,m.v[m.ix[3*j+2]].p-a).Length();
+                    sums[j]=(float)sum;
+                }
+                t.g.area=(float)sum;
+                for(int j=0;j<m.nt;j++)sums[j]/=t.g.area;
+                t.g.areas=g.Upload<float>(sums);
+            }
+            float power=MathF.Max(t.surface.X,MathF.Max(t.surface.Y,t.surface.Z))*t.finish.Z
+                *t.g.area*MathF.Pow(MathF.Abs(t.m.GetDeterminant()),2f/3);
+            if(!(power>0)||!float.IsFinite(power))continue;
+            lit.Add((i,power));total+=power;
+        }
+        if(lit.Count==0)return;
+        ulong list=(ulong)(lit.Count*sizeof(GlowData)),chance=(ulong)things.Count*4;
+        if(glowB==null||glowB.size<list){g.Free(glowB);glowB=g.Make(list*2,true);}
+        if(densityB==null||densityB.size<chance){g.Free(densityB);densityB=g.Make(chance*2,true);}
+        var row=(GlowData*)glowB.map;var density=(float*)densityB.map;
+        new Span<float>(density,things.Count).Clear();
+        double upTo=0;
+        for(int i=0;i<lit.Count;i++){
+            var (index,power)=lit[i];var mesh=things[index].g;var m=things[index].m;
+            upTo+=power/total;
+            row[i]=new GlowData{upTo=(float)upTo,thing=(uint)index,triangles=(uint)things[index].mesh.nt,areas=mesh.areas.addr,
+                x=new(m.M11,m.M12,m.M13),y=new(m.M21,m.M22,m.M23),z=new(m.M31,m.M32,m.M33),at=m.Translation};
+            density[index]=(float)(power/total)/mesh.area;
+        }
+        F.nGlow=lit.Count;F.glowList=glowB.addr;F.glowDensity=densityB.addr;
     }
     // Binding 3 carries the linear upper hemisphere when present.
     public void SetHorizon(Half[] channels) {

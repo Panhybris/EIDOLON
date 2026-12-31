@@ -45,7 +45,7 @@ vec3 unpackN(uint e) {
   if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
   return normalize(v);
 }
-struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet; bool water; };
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; };
 // Unpolarized air-to-water Fresnel reflectance. Use the same factor for
 // sampling, direct light and bounced paths, including at the horizon.
 vec3 reflectance(Surface s,float cosine){
@@ -476,6 +476,12 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   }
   s.sheet=0.;s.fabric=0.;s.skin=0.;s.fibreAxis=vec3(0);
   s.emission=obj.surface.rgb*obj.finish.z;
+  // Chance per square metre that direct sampling picks this spot.
+  s.aimed=0.;
+  if(F.nGlow>0&&obj.finish.z>0.){
+    vec3 flat_=cross(b.p-a.p,c.p-a.p);
+    s.aimed=FBuf(F.glowDensity).f[i]*length(flat_)/max(1e-20,length(normalMatrix*flat_));
+  }
   s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
   if(obj.kind==4){
     applyGltfPbr(obj, a, b, c, ix.i[j], ix.i[j+1], ix.i[j+2], uv, m, d, bounce, s);
@@ -595,7 +601,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     vec3 back=s.p-s.g*.00032;
     vec3 ray=(panel?s.p+delta:dest)-back;
     if(!clearRay(back,normalize(ray),length(ray)))return glint;
-    float power=projection*(panel?softEdge(xi-.5):1.)/(d2+(panel?0.:.5*sq(light.r)));
+    float power=projection*(panel?softEdge(xi-.5):1.)/(panel?d2:max(d2,sq(light.r)));
     return glint+s.diffuse*(1.-s.f0)*light.c*(-nl*s.sheet*power/PI);
   }
   // Integrate the specular lobe over the apparent source size instead of
@@ -640,7 +646,58 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec3 ray=panel?s.p+delta-origin:dest-origin;
   if(!clearRay(origin,normalize(ray),length(ray)))return glint;
   float emission=panel?softEdge(xi-.5):1.;
-  return glint+nl*value*light.c*projection*emission/(d2+(panel?0.:.5*sq(light.r)));
+  return glint+nl*value*light.c*projection*emission/(panel?d2:max(d2,sq(light.r)));
+}
+// Aim one ray at a glowing object. A bounced ray can also find the same
+// light, so weigh both by how likely each was (Veach, 1995). Each lobe keeps
+// its own weight because each bounce carries one lobe.
+struct Chances { float gloss,body,coat; };
+vec3 glowing(Surface s,vec3 v,vec3 origin,float nv,vec2 back,vec3 kept,float coat,Chances pick,bool last,vec2 xi,vec2 spot){
+  GBuf list=GBuf(F.glowList);
+  int lo=0,hi=F.nGlow-1;
+  while(lo<hi){int mid=(lo+hi)>>1;if(list.g[mid].upTo>xi.x)hi=mid;else lo=mid+1;}
+  Glow glow=list.g[lo];
+  FBuf areas=FBuf(glow.areas);
+  int from=0,to=int(glow.triangles)-1;
+  while(from<to){int mid=(from+to)>>1;if(areas.f[mid]>xi.y)to=mid;else from=mid+1;}
+  Inst obj=inst[glow.object];
+  VBuf verts=VBuf(obj.vtx);IBuf ix=IBuf(obj.idx);
+  vec3 a=verts.v[ix.i[3*from]].p,e1=verts.v[ix.i[3*from+1]].p-a,e2=verts.v[ix.i[3*from+2]].p-a;
+  mat3 m=mat3(glow.x,glow.y,glow.z);
+  float root=sqrt(spot.x);
+  vec3 target=m*(a+e1*(root*(1.-spot.y))+e2*(root*spot.y))+glow.at;
+  vec3 face=cross(m*e1,m*e2);
+  float size=length(face);
+  if(size<=0.)return vec3(0);
+  float density=FBuf(F.glowDensity).f[glow.object]*length(cross(e1,e2))/size;
+  vec3 delta=target-origin;
+  float d2=dot(delta,delta),distance=sqrt(d2);
+  if(distance<.0006)return vec3(0);
+  vec3 l=delta/distance;
+  float turned=abs(dot(l,face))/size;
+  if(turned<.00001)return vec3(0);
+  float chance=density*d2/turned;
+  float nl=dot(s.n,l);
+  vec3 value=vec3(0);
+  if(nl<=0.||dot(l,s.g)<=0.){
+    if(s.sheet<=0.||nl>=0.||dot(l,s.g)>=0.)return vec3(0);
+    float other=pick.body*s.sheet*-nl/PI;
+    value=s.diffuse*(1.-kept)*entering(s.f0,-nl,s.alpha)*((1.-coat)*s.sheet/PI*(last?1.:weight(chance,other)));
+    origin=s.p-s.g*.00032;
+    nl=-nl;
+  }else{
+    vec3 h=normalize(l+v);
+    float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
+    float other=pick.body*(1.-s.sheet)*nl/PI;
+    value=s.diffuse*(1.-kept)*entering(s.f0,nl,s.alpha)*((1.-coat)*(1.-s.sheet)/PI*(last?1.:weight(chance,other)));
+    value+=reflectance(s,vh)*manyBounces(s.f0,back)*((1.-coat)*distribution(sq(s.alpha),nh,nv,nl)
+      *weight(chance,pick.gloss*reflectionDensity(s.alpha,nh,nv)));
+    if(s.coat>0.)
+      value+=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh))*distribution(sq(s.coatR),nh,nv,nl)
+        *weight(chance,pick.coat*reflectionDensity(s.coatR,nh,nv));
+  }
+  if(peak(value)<=0.||!clearRay(origin,normalize(target-origin),length(target-origin)))return vec3(0);
+  return value*obj.surface.rgb*(obj.finish.z*nl/chance);
 }
 // Visible GGX normals, sampled in the local tangent frame.
 vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
@@ -922,6 +979,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   vec3 Lr=vec3(0),T=vec3(1);
   bool specular=true;
   float medium=1.,travel=0.;
+  // Chance of the last bounce direction, or -1 when only a bounce can find it.
+  float found=-1.;
   vec3 extinction=vec3(0);
   vec3 primaryRd=d, primaryO=o;
   float primaryDist=900.;
@@ -1008,8 +1067,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     if(peak(s.emission)>0.){
       if(k==0) guide=vec4(1,1,1,-1);
       vec3 e=T*s.emission;
-      // Suppress isolated high-energy paths through small luminous signs.
-      if(!specular)e*=min(1.,.28/max(peak(e),.0001));
+      // Share the light with the ray that was aimed at it.
+      if(found>=0.&&s.aimed>0.)e*=weight(found,s.aimed*s.t*s.t/max(.00001,abs(dot(s.g,d))));
       return Lr+e;
     }
     uint dim=4u+uint(k)*40u;
@@ -1038,6 +1097,13 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
       Lr+=add*min(1.,4./max(.0001,peak(add)));
     }
+    float ws=max(.001,peak(kept))*(1.-coat);
+    float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
+    float sum=ws+wd+coat;
+    if(F.nGlow>0&&s.eta<=0.){
+      vec3 add=T*glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1==F.bounces,sequence(dim+32u),sequence(dim+33u));
+      Lr+=add;
+    }
     if(k+1==F.bounces)break;
     if(s.eta>0.){
       // Isolated closed dielectric in air. Choose a ray with the exact
@@ -1058,11 +1124,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         extinction=medium>1.?s.absorption:vec3(0);
       }
       specular=true;
+      found=-1.;
       continue;
     }
-    float ws=max(.001,peak(kept))*(1.-coat);
-    float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
-    float sum=ws+wd+coat;
     float u=sequence(dim+28u).x*sum;
     vec2 r=sequence(dim+29u);
     if(u<ws+coat){
@@ -1081,6 +1145,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       if(top) T*=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-hv))*mask*sum/coat;
       else T*=reflectance(s,hv)*manyBounces(s.f0,back)*mask*(1.-coat)*sum/ws;
       specular=alpha<.22;
+      found=(top?coat:ws)/sum*reflectionDensity(alpha,sat(dot(s.n,h)),nv);
     } else {
       float a=TAU*r.x;
       d=basis(s.n,vec3(vec2(cos(a),sin(a))*sqrt(r.y),sqrt(1.-r.y)));
@@ -1093,6 +1158,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       }
       T*=s.diffuse*(1.-kept)*(1.-coat)*sum/wd;
       specular=false;
+      found=wd/sum*sqrt(1.-r.y)/PI*(s.sheet>0.?(dot(d,s.g)<0.?s.sheet:1.-s.sheet):1.);
     }
     if(peak(T)<.002)break;
   }
