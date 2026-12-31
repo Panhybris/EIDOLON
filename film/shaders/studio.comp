@@ -208,7 +208,9 @@ vec3 plain(vec2 p,uint seed){
 // Slopes too fine for the pixel become roughness.
 vec2 breeze(vec2 p,float width,float lost,float wind,inout float variance){
   const int LONG=20,N=48;
-  const float steep=.0112;
+  // A light breeze. At twice this slope sparkles change too fast from frame to
+  // frame when set beside real footage of sun glitter.
+  const float steep=.0056;
   float big=sqrt(2.*lost/float(LONG)),small=steep*wind;
   vec2 slope=vec2(0);
   for(int i=0;i<N;i++){

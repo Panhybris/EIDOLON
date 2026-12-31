@@ -6,10 +6,12 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 
 - **What.** Small waves are rebuilt. Every size from 6 m to 5 mm is present, in short groups that fade and return, out to the horizon. Sparkles are round and soft, as through a lens.
 - **Why.** The owner saw a pixelated texture. There were two causes. The ripples were 16 endless straight trains, and where they crossed they made a grid. The noise filter also spread each sparkle into a dotted square.
-- **Compared with.** A real film of a [fishing boat in rough sea](https://commons.wikimedia.org/wiki/File:Fishing_Boat-1013831,_Dingle_Peninsula,_Co._Kerry,_Ireland.webm). It was only looked at. Nothing of it is used.
-- **Proof.** Share of water patches that clearly repeat: 52% before, 30% now, 28% in the real sea. That is one view of each, so take it as a guide. Picture: `gauntlet/pictures/2026-12-31-water-weave.jpg`, before on top. Score 96.7 before and after, 18 of 19 pass. All 17 test runs pass.
-- **What failed first.** Bending the straight trains only hid the grid. Two guesses at the cause were wrong: the larger waves and the sharpening. Switching each one off showed it.
-- **How it could still be wrong.** Judged by eye and one number. Water is slightly softer than before.
+- **Compared with.** Two real films: a [fishing boat in rough sea](https://commons.wikimedia.org/wiki/File:Fishing_Boat-1013831,_Dingle_Peninsula,_Co._Kerry,_Ireland.webm) and [sun glitter on a fjord](https://commons.wikimedia.org/wiki/File:Sun_glitter_on_Brofjorden_2.webm). They were only looked at and measured. Nothing of them is used.
+- **Proof, still.** Share of water patches that clearly repeat: 52% before, 25% now, 28% in one frame of the real sea. Picture: `gauntlet/pictures/2026-12-31-water-weave.jpg`, before on top.
+- **Proof, moving.** Likeness of sparkles from one film frame to the next, following each patch: 0.69 and 0.95 at two moments of the real glitter, 0.49 in the first try, 0.56 now after halving the ripples. Livelier than the real film. The camera here is much closer to the water, where ripples cross the picture faster.
+- **Checks.** Score 96.7 before and after, 18 of 19 pass. All 17 test runs pass.
+- **What failed first.** Bending the straight trains only hid the grid. Two guesses at the cause of the grid were wrong. Three attempts to calm the sparkles through the lamp formula did nothing, because the sparkles are true reflections. All are undone.
+- **How it could still be wrong.** One view of each real sea is a small sample. Water is slightly softer than before.
 - **Undo.** `git revert` this commit.
 - **For the owner.** The grid and the squares are gone. Status: waiting for your eyes.
 
