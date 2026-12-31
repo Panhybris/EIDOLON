@@ -161,7 +161,24 @@ With 192 samples or more, sparkles on the water stay sharp instead of being smoo
 
 ### Lamps in a live game
 
-`eid play game.eid --lamps 1` gives each pixel one shadowed lamp choice per picture. Use up to 4 for less grain, or 0 for the old lamps without shadows.
+Lamps in the live view cast real shadows by default. The method is called SiHTIR: each lamp remembers how far its light reaches, and every pixel checks that memory with one real shadow ray. `eid play game.eid --lamps 4` uses four plain shadow rays instead, and `--lamps 0` brings back lamps without shadows.
+
+### Detail around the subject
+
+`studio_detail(1)` strengthens local contrast and edges where the picture is in focus. Use 0 to 2. It changes brightness only, never colour, and leaves strong edges free of halos. The default is 0.
+
+### Water that pushes
+
+| Function | What it does |
+| --- | --- |
+| `studio_float(drag)` | Put it after `studio_body`. The body floats, tilts or sinks by water pressure on its real shape. Needs a sea with `studio_tide` |
+| `studio_spray(amount, windX, windZ)` | Put it after `studio_chop`. Breaking crests and hulls throw drops that fly, slow down and break up |
+
+A body moves with the waves but does not make new ones, so it bobs longer in calm water than a real one. [See the crates](../examples/flotsam.eid).
+
+### Walls that break
+
+`studio_masonry(x, y, z, width, height, depth, brickLength, brickHeight, material)` builds a wall whose joints carry stress. When a blow or a fall loads a joint beyond its strength, it opens, and loose parts become bodies with their true mass. Materials: `brick`, `mortar`, `concrete`, `glass`, `oak`, `steel`. The bottom row is fixed to the ground. Use up to 1200 bricks. Loads count as steady, so a very fast bullet will not punch a clean hole. [See the wall](../examples/breach.eid).
 
 ### Falling, sliding and stacking
 

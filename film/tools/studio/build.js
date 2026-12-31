@@ -150,6 +150,23 @@ function compile(file,params=new Map(),options={}) {
           range(x,0,2,'Sharpness');range(y,0,1,'Foam');
           if(!water)throw Error('Use chop after a sea with tide');
           water.chop=x;water.foam=y;break;
+        case 'masonry':{
+          range(a,.01,1000,'Width');range(b,.01,1000,'Height');range(c,.01,100,'Depth');range(d,.01,100,'Brick length');range(v[7],.01,100,'Brick height');
+          const {STUFF,masonry}=require('./breaking'),stuff=STUFF[v[8]];
+          if(!stuff)throw Error('Expected '+Object.keys(STUFF).join(', '));
+          const wall=masonry([x,y,z],[a,b,c],d,v[7],stuff,v[8]==='brick'?STUFF.mortar:stuff);
+          if(wall.cells.length>1200)throw Error('Use up to 1200 bricks per wall');
+          (scene.walls??=[]).push(wall);
+          wall.cells.forEach((cell,i)=>{
+            const gap=v[8]==='brick'?.004:.0006,dims=cell.size.map(n=>n-gap);
+            add(new T.Matrix4().setPosition(...cell.at),[{mesh:geometry('brick'+dims.map(n=>n.toFixed(4)),()=>new (require('three/addons/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry)(...dims,2,.003))}]);
+            current.cell={wall,i};
+          });break;
+        }
+        case 'spray':
+          range(x,0,4,'Amount');range(y,-60,60,'Wind');range(z,-60,60,'Wind');
+          if(water?.chop===undefined||scene.spray)throw Error('Use spray once, after chop');
+          scene.spray={water,amount:x,wind:[y,0,z]};break;
         case 'afloat':
           range(x,-10,1000,'Clearance');
           if(!water)throw Error('Use afloat after a sea with tide');
@@ -317,6 +334,10 @@ function compile(file,params=new Map(),options={}) {
           if (!last().shape || current.keys.length || current.body) throw Error('Use body once on an unkeyed box or ball');
           range(x,0,1e5,'Density');range(y,0,10,'Friction');range(z,0,1,'Restitution');
           current.body=v;break;
+        case 'float':
+          if(!last().body?.[0]||current.float)throw Error('Use float once on a dynamic body');
+          if(!water)throw Error('Use float after a sea with tide');
+          range(x,0,10,'Drag');current.float={water,drag:x};break;
         case 'velocity': case 'spin':
           if (!last().body?.[0]) throw Error('Velocity needs a dynamic body');
           current[kind]=v;break;
@@ -377,11 +398,13 @@ function compile(file,params=new Map(),options={}) {
 }
 
 async function bake(scene,output,review) {
+  if(scene.spray)require('./spray').join(scene);
   const bodies=scene.objects.filter(o=>!o.child && o.owner.body);
-  const forces=require('./forces'),steps=bodies.length?forces.steps(scene.fps):Math.ceil(180/scene.fps);
+  const walls=scene.walls??[],forces=require('./forces'),steps=bodies.length||walls.length?forces.steps(scene.fps):Math.ceil(180/scene.fps);
+  const afloat=[];
   let world;
   try {
-    if (bodies.length) {
+    if (bodies.length||walls.length) {
       const R=require('@dimforge/rapier3d-compat');
       await R.init();
       world=forces.world(R,scene.fps);
@@ -396,9 +419,12 @@ async function bake(scene,output,review) {
         o.rb=world.createRigidBody(rb);
         const col=o.shape.radius?R.ColliderDesc.ball(o.shape.radius):R.ColliderDesc.cuboid(...o.shape.dims.map(n=>n/2));
         world.createCollider(col.setDensity(density).setFriction(friction).setRestitution(restitution),o.rb);
+        if(o.float)afloat.push(require('./floating').floater(o.rb,bodies.find(b=>b.owner===o).mesh,o.float.water,o.float));
       }
     }
-    return write(output,scene,world,steps,review);
+    const R=world&&require('@dimforge/rapier3d-compat');
+    for(const w of walls)w.standing=new (require('./breaking').Standing)(R,world,w);
+    return write(output,scene,world,steps,review,afloat);
   } finally { world?.free(); }
 }
 module.exports={compile,bake};

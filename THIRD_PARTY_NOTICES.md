@@ -161,6 +161,14 @@ These are formulas implemented from papers. No code was copied.
 - Rain: Atlas, Srivastava and Sekhon, *Doppler Radar Characteristics of Precipitation at Vertical Incidence*, 1973, for fall speeds. Garg and Nayar, *Vision and Rain*, 2007, for the brightness of a drop.
 - Light beams in haze: Kulla and Fajardo, *Importance Sampling Techniques for Path Tracing in Participating Media*, 2012.
 - Lamps in the live view: Shirley, Wang and Zimmerman, *Monte Carlo Techniques for Direct Lighting Calculations*, 1996.
+- SiHTIR: Williams, *Casting Curved Shadows on Curved Surfaces*, 1978, for looking from the lamp; Chebyshev's inequality, 1867; Kahn and Marshall, *Methods of Reducing Sample Size in Monte Carlo Computations*, 1953, for adding the difference.
+- Foam: Worley, *A Cellular Texture Basis Function*, 1996.
+- Detail around the subject: Kuffler, 1953, for centre against surround in the eye; Tomasi and Manduchi, *Bilateral Filtering*, 1998.
+- Particle liquid: Monaghan, *Simulating Free Surface Flows with SPH*, 1994; Wendland, 1995; Morris, Fox and Zhu, 1997; Molteni and Colagrossi, 2009; Adami, Hu and Adams, 2012; Fourtakas and others, 2019.
+- Drops: Schiller and Naumann, 1933; O'Rourke and Amsden, 1987; Liu, Mather and Reitz, 1993; Mundo, Sommerfeld and Tropea, 1995. Checked against Gunn and Kinzer, 1949.
+- Floating: Archimedes; Lamb, *Hydrodynamics*, 1932.
+- Breaking: Kawai, 1978; Hertz, 1882; Hestenes and Stiefel, 1952. Strengths are typical handbook values.
+- Statistics and fitting: Hestenes, 1958; Levenberg, 1944; Marquardt, 1963; Huber, 1964; Nelder and Mead, 1965; Neumaier, 1974; Nielsen, 1999. Checked with the public Misra1a data of the US standards institute NIST.
 - Gaussian splats: Kerbl, Kopanas, Leimkuehler and Drettakis, *3D Gaussian Splatting for Real-Time Radiance Field Rendering*, 2023, for the model and the file layout. Enderton, Sintorn, Shirley and Luebke, *Stochastic Transparency*, 2010, for blending without sorting.
 - Sound: Bristow-Johnson, *Audio EQ Cookbook*, for the band-pass. Schroeder, *Natural Sounding Artificial Reverberation*, 1962.
 

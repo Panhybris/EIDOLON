@@ -272,7 +272,7 @@ const studio = {
   area:'num num num num num num num num num num num', section:'num num',
   arc:'num num num num num num', lathe:'num num num int', cove:'num num num num num',
   facet:'num num num num num num num num num', wave:'num num num num', sea:'num num num num num int',
-  tide:'num num', buoy:'num num num',
+  tide:'num num', buoy:'num num num', float:'num', spray:'num num num', masonry:'num num num num num num num num text',
   fade:'num num text', beam:'num num num num', mist:'text', rain:'num', chop:'num num', afloat:'num',
   splat:'text num num num num num num num', crag:'num num num num int', bolt:'num num num num num num num int', sound:'text num num num num num',
   glass:'num num', dispersion:'num', iridescence:'num num',
@@ -340,7 +340,7 @@ const shot={
   section:'radius height',arc:'handle1Radius handle1Height handle2Radius handle2Height radius height',
   lathe:'x y z sides',cove:'width frontZ backZ radius height',
   facet:'ax ay az bx by bz cx cy cz',wave:'amplitude wavelength headingDeg phaseDeg',sea:'x y z width depth divisions',
-  tide:'depth gravity',buoy:'length beam responseSeconds',
+  tide:'depth gravity',buoy:'length beam responseSeconds',float:'drag',spray:'amount windX windZ',masonry:'x y z width height depth brickLength brickHeight material',
   fade:'second level target',beam:'headingDeg degreesPerSecond pitchDeg widthDeg',mist:'color',rain:'amount',
   chop:'sharpness foam',afloat:'clearance',splat:'file x y z rotateX rotateY rotateZ scale',crag:'x y z radius seed',bolt:'x y z x2 y2 z2 width seed',
   sound:'kind second length hertz gain pan',
@@ -371,7 +371,7 @@ const timeline={
   text:'name defaultText',num:'name defaultNumber'
 };
 const trailing = {
-  studio_tide:[20,9.81],studio_buoy:[.075],
+  studio_tide:[20,9.81],studio_buoy:[.075],studio_float:[1],studio_spray:[1,0,0],studio_masonry:['brick'],
   studio_fade:[''],studio_beam:[0,0,5],studio_chop:[1,.5],studio_afloat:[0],studio_sound:[0,1,0],
   studio_glass:[1.52,1],studio_dispersion:[64.17],studio_iridescence:[1.36],
   studio_knock:[370,.12,.32],

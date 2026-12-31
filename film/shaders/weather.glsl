@@ -49,6 +49,12 @@ vec3 bubble(vec2 p,uint salt){
 // Cover of foam, and the slope of its surface. amount is the freshness from
 // the folding of the waves, width the footprint of the ray in metres.
 vec3 froth(vec2 p,float amount,float width){
+  // A storm leaves old foam on the water, combed into lines by the wind.
+  if(F.rain>0.){
+    vec2 q=vec2(-.47*p.x+.88*p.y,.88*p.x+.47*p.y);
+    float line=relief(vec3(q,2.),vec3(.35,2.3,1.),width).w+.6*relief(vec3(q,5.),vec3(1.1,6.1,1.),width).w;
+    amount=max(amount,.34*F.rain*smoothstep(.10,.62,line));
+  }
   if(amount<=.004)return vec3(0);
   // Eddies pull the raft into arms and streaks before the bubbles are drawn.
   vec4 swirl=relief(vec3(p,1.),vec3(2.1,2.6,1.),width),eddy=relief(vec3(p,6.),vec3(7.3,8.1,1.),width);
@@ -59,7 +65,7 @@ vec3 froth(vec2 p,float amount,float width){
   if(fresh<=0.)return vec3(0);
   float bare=1.;vec2 slope=vec2(0);
   for(int l=0;l<4;l++){
-    float size=.115*pow(.40,float(l)),wall=mix(.035,.34,fresh*fresh)*(1.+.25*float(l));
+    float size=.115*pow(.40,float(l)),wall=mix(.022,.24,fresh*fresh)*(1.+.25*float(l));
     float keep=1.-smoothstep(.22,.8,width/size);
     vec3 b=keep>0.?bubble(p/size+7.7*float(l),uint(l)*6151u):vec3(1.,0,0);
     float soft=.05+.6*width/size;
@@ -72,7 +78,7 @@ vec3 froth(vec2 p,float amount,float width){
   }
   float cover=1.-bare;
   // The freshest crest is packed solid.
-  cover=mix(cover,1.,.7*smoothstep(.70,1.,fresh));
+  cover=mix(cover,1.,.45*smoothstep(.78,1.,fresh));
   return vec3(cover*smoothstep(0.,.42,fresh),slope);
 }
 // Falling rain between the lens and what it sees. Drops stay in place in

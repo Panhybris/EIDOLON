@@ -43,7 +43,7 @@ function geometry(mesh) {
       indices.some(x=>x>=p.count)) throw Error('Invalid triangle geometry');
   return {vertices, indices};
 }
-function write(file, scene, world, steps, review) {
+function write(file, scene, world, steps, review, afloat=[]) {
   if (os.endianness() !== 'LE') throw Error('EID1 needs a little-endian host');
   const {width,height,fps,frames,sky,exposure,bloom,spp,bounces,lights,objects,cameras} = scene;
   const meshes = new Map();
@@ -92,6 +92,7 @@ function write(file, scene, world, steps, review) {
       for (const o of objects) {
         const a = o.owner;
         if (!o.child) {
+          if (a.cell) {const p=a.cell.wall.standing.pose(a.cell.i);a.matrix.compose(v.set(...p.at),q.copy(p.turn),unit);}
           if (a.rb) a.matrix.compose(v.copy(a.rb.translation()),q.copy(a.rb.rotation()),unit);
           if (a.keys.length) a.matrix = pose(...sample(a.keys,time,scene.curve));
         }
@@ -104,7 +105,11 @@ function write(file, scene, world, steps, review) {
       require('./projection').evaluate(scene,frame,row,review);
       if (!row.every(Number.isFinite)) throw Error('Non-finite pose at frame ' + frame);
       send(row);
-      if (world && frame+1 < frames) for (let j=0;j<steps;j++) world.step();
+      if (world && frame+1 < frames) for (let j=0;j<steps;j++) {
+        // Water forces change slowly. Refresh them 240 times a second.
+        if(afloat.length&&j%8===0){const dt=8/(steps*fps);for(const wet of afloat)wet(time+j/(steps*fps),dt);}
+        if(scene.walls)require('./breaking').stepAll(world,scene.walls.map(w=>w.standing));else world.step();
+      }
     }
     const clouds=objects.filter(o=>o.mesh.splats);
     if(clouds.length){

@@ -20,7 +20,7 @@ function night({cover,seed,moon,stars,glow}){
   const spark=new Float32Array(W*H);
   for(let i=0;i<stars;i++){
     const y=Math.floor(Math.acos(rand())*2/Math.PI*H),x=Math.floor(rand()*W);
-    if(y<H)spark[y*W+x]=.12*Math.pow(rand(),5)+.012;
+    if(y<H)spark[y*W+x]=.075*Math.pow(rand(),6)+.005;
   }
   for(let y=0;y<H;y++){
     const down=(y+.5)*Math.PI/(2*H),dy=Math.cos(down),s=Math.sin(down);
@@ -90,11 +90,11 @@ function bolt(from,to,width,seed){
   const rand=random(seed),pos=[],nor=[],idx=[];
   const around=()=>new T.Vector3(rand()-.5,rand()-.5,rand()-.5);
   function channel(a,b,r,depth){
-    let line=[a,b],push=a.distanceTo(b)*.13;
-    for(let k=0;k<7;k++){
+    let line=[a,b],push=a.distanceTo(b)*.10;
+    for(let k=0;k<8;k++){
       const next=[line[0]];
       for(let i=1;i<line.length;i++)next.push(line[i-1].clone().lerp(line[i],.5).addScaledVector(around(),push),line[i]);
-      line=next;push*=.53;
+      line=next;push*=.60;
     }
     const base=pos.length/3,sides=5,u=new T.Vector3(),v=new T.Vector3(),t=new T.Vector3();
     line.forEach((p,i)=>{
@@ -109,8 +109,8 @@ function bolt(from,to,width,seed){
     });
     if(depth<2)for(let i=0;i<(depth?2:7);i++){
       const at=Math.floor((.12+.7*rand())*line.length),p=line[at],length=a.distanceTo(b)*(.14+.22*rand());
-      const way=new T.Vector3().subVectors(b,a).normalize().addScaledVector(around(),1.5).normalize();
-      channel(p,p.clone().addScaledVector(way,length),r*.42,depth+1);
+      const way=new T.Vector3().subVectors(b,a).normalize().addScaledVector(around(),1.0).normalize();
+      channel(p,p.clone().addScaledVector(way,length),r*.24,depth+1);
     }
   }
   channel(new T.Vector3(...from),new T.Vector3(...to),width,0);

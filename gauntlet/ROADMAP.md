@@ -1,42 +1,117 @@
 # Roadmap
 
-Two briefs from the owner, 2026-12-31: photoreal light and materials, and one physics for solids, fluids and destruction. This page says what is true today. "Tested" means a check in `test/` or `gauntlet/` compares it with an exact answer. Nothing moves to "tested" without that check.
+Everything the owner asked for on 2026-12-31, in seven briefs. The last brief sets the order: foundations first, one tested step at a time.
 
-## Light and materials
+- **Tested**: a check in `test/` or `gauntlet/` compares it with an exact answer or a measurement.
+- **Partly**: it works, but a piece or an exact check is missing. The note says which.
+- **Planned**: no code yet.
+- **Left out**: a reason is given.
 
-| Part | State |
-| --- | --- |
-| Path tracing, aimed light rays, several sampling methods weighed together, random path ending | Tested |
-| Energy kept by rough metal, gloss, varnish, matte | Tested |
-| GGX surfaces, Fresnel for glass and measured metals, thin films, colour splitting in glass, absorption in glass | Tested |
-| Lens blur, film response | Tested |
-| Lamps with shadows in live games (SiHTIR) | Working. Measured, no gauntlet round yet |
-| Gaussian splats | Tested |
-| Detail around the subject: local contrast, sharpening, edge smoothing | Working. Judged by eye only |
-| Skin, scattering under a surface | Partly. No exact check |
-| Fog and beams, Henyey-Greenstein | Working. No exact check |
-| Rayleigh and Mie sky, humidity | Not started |
-| Photon mapping, two-way path tracing, caustics by light rays | Not started |
-| Brushed metal (direction-dependent shine) | Not started |
-| Rolling shutter, colour fringes, sensor response | Not started |
-| PSNR, SSIM and LPIPS against photographs | Not started. LPIPS needs a download |
+Nothing moves to "tested" without its check.
 
-## Solids
+## 1. Foundations
 
-| Part | State |
-| --- | --- |
-| Fall, bounce, slide, hold on a slope, roll, collide, fast objects against thin walls, stacks | Tested |
-| Broad phase, narrow phase, contact memory, impulse solver, sleeping | From Rapier (Apache-2.0) |
-| Floating objects | Simple. Follows the water, no forces |
-| Moving and turning platforms | Not started |
-| Breaking by stress, material strength, new fragments with true mass | Not started. `studio_fracture` is an animation of a breaking planet |
-| Extended position-based dynamics | Left out for now. Check patents first |
+| Part | State | Note |
+| --- | --- | --- |
+| Language, compiler to WebAssembly, runtime | Tested | `tools/eid.js test`, `test/game_lang.js` |
+| Repeatable random numbers and results | Tested | Same seed, same picture |
+| Principal components, singular values, Mahalanobis distance, median deviation, normal distributions | Tested | `estimate.js`, `test/estimate.js` |
+| Bayes, uncertainty of a fit, priors | Tested | Stated uncertainty holds the truth 95 times in 100 |
+| Levenberg-Marquardt, automatic derivatives, search without derivatives, outlier rejection | Tested | Certified NIST data to 7 digits |
+| Compensated sums, condition numbers | Tested | Precision is not chosen automatically |
+| L-BFGS, Adam, CMA-ES, Bayesian optimisation, Sobol sensitivity, Pareto search | Planned | |
+| Units checked by the compiler | Planned | Next foundation. All physics uses SI units already |
+| One shared world state for light, motion and matter | Partly | Solids, water and pictures share poses. No heat, stress or wetness yet |
+| Typed middle layer, SSA, loop and kernel fusion, vector code | Planned | |
+| Conjugate gradients | Tested | Used by breaking |
+| Multigrid, GMRES, implicit steps | Planned | |
 
-## Fluids and surfaces
+## 2. Light and camera
 
-| Part | State |
-| --- | --- |
-| Waves, foam where waves fold, rain rings | Working. Wave height tested |
-| Smoothed particle fluid, surface tension, viscosity | Not started |
-| Droplets that break up, join and stick | Not started |
-| Wet marks, dirt and dust that stay on an object | Not started |
+| Part | State | Note |
+| --- | --- | --- |
+| Path tracing, aimed light rays, weighing of several methods, random path ending | Tested | |
+| Glass, measured metals, thin films, colour splitting, absorption | Tested | |
+| GGX with Smith shadowing, energy kept after many bounces | Tested | |
+| Lens blur, film response | Tested | |
+| Gaussian splats | Tested | |
+| Low-discrepancy sampling | Partly | In use, no check of its own |
+| SiHTIR lamps in live games | Partly | Measured in one still room |
+| Local contrast, edge-aware sharpening, adaptive edge smoothing | Partly | Judged by eye |
+| Clean-up of grain, reuse over time | Partly | Game budget round is at 4.8% error |
+| Fog, beams, Henyey-Greenstein | Partly | No exact check |
+| Motion blur | Partly | 16 looks per frame |
+| Skin, light under a surface | Partly | No exact check |
+| Brushed metal, Beckmann, wet and dirty surfaces | Planned | |
+| Two-way paths, photon maps, VCM, Metropolis, path guiding, manifold methods, caustics | Planned | |
+| Full spectrum everywhere, polarisation, fluorescence, diffraction | Planned | |
+| Rayleigh and Mie sky, humidity | Planned | |
+| Sensor noise, colour fringes, rolling shutter, vignetting check, ACES | Planned | |
+| PSNR, SSIM, Delta E | Planned | LPIPS needs a download |
+| ReSTIR | Left out | Patented. The owner wants to sell safely. SiHTIR does this job |
+
+## 3. Shapes
+
+| Part | State | Note |
+| --- | --- | --- |
+| Triangle meshes, turned shapes, cracked rock, waves | Partly | Wave heights tested |
+| NURBS, distance fields, solid geometry, remeshing, subdivision, surface reconstruction | Planned | |
+| Erosion, L-systems, reaction-diffusion, growth | Planned | |
+
+## 4. Solids
+
+| Part | State | Note |
+| --- | --- | --- |
+| Falling, bouncing, sliding, rolling, collisions, stacks, fast bodies against thin walls | Tested | `test/forces.js`, 126 answers. Engine: Rapier, Apache-2.0 |
+| Floating, tilting, righting, sinking, extra water mass | Tested | `studio_float`, `test/floating.js` |
+| The body pushes the water back, wetness after leaving it | Planned | |
+| Moving and turning platforms | Planned | |
+| Breaking by stress and strength | See section 6 | |
+| Soft bodies, cloth, ropes, hair | Planned | |
+| Heat, melting, freezing, evaporation | Planned | |
+
+## 5. Water and air
+
+| Part | State | Note |
+| --- | --- | --- |
+| Navier-Stokes with smoothed particles: pressure, viscosity, walls, momentum | Tested | `fluid.js`, `test/fluid.js`. Not yet a scene function |
+| Single drops: fall, drag, trembling, break-up, mass, momentum | Tested | `drops.js`, `test/drops.js`. Fall speed is good to 8% |
+| Spray from breaking crests and hulls | Partly | `studio_spray`. Flight is tested. How many drops leave a crest is a guess |
+| Surface tension in the particle fluid | Left out for now | Three formulas failed the trembling-drop check |
+| Sticking, joining, contact angle, soaking | Planned | |
+| FLIP, APIC, MPM, lattice Boltzmann, turbulence models, oil and blood | Planned | |
+
+## 6. Breaking
+
+| Part | State | Note |
+| --- | --- | --- |
+| Stress in beams and columns, breaking force, mass and momentum of the pieces | Tested | `studio_masonry`, `test/breaking.js` |
+| Walls that crack, topple and shatter on landing | Partly | Loads count as steady. No picture-by-picture check against a real test |
+| Irregular pieces, bending metal, splinters, dust, stress waves | Planned | `studio_fracture` is an older animation, not physics |
+
+## 7. People
+
+| Part | State | Note |
+| --- | --- | --- |
+| Statistics for shapes | Tested | The maths only |
+| Heads and faces from anatomy, ageing, asymmetry | Planned | Needs licensed scans. No numbers will be invented |
+| Muscles, walking, balance, expressions, eyes, hair, clothes | Planned | |
+| Faces rebuilt from photos | Planned | Only with permission of the person shown |
+
+## 8. Fitting scenes to photos
+
+| Part | State | Note |
+| --- | --- | --- |
+| Fitting engine | Tested | |
+| Camera, light and material from photos, differentiable renderer | Planned | |
+| Learned helpers | Planned | Always optional |
+
+## Order from here
+
+1. Units in the compiler.
+2. Irregular pieces and dust.
+3. Two-way light paths with a caustic round. Sky from Rayleigh and Mie.
+4. Soft bodies and cloth. Water that is pushed back.
+5. A head from licensed scans, skin round, eyes.
+6. Muscles and walking.
+7. Fitting from photos.

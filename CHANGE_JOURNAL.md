@@ -2,6 +2,32 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Walls that break by stress
+
+- **What.** `studio_masonry` builds walls whose joints carry real loads. Overloaded joints open. Loose parts become bodies.
+- **Proof.** `test/breaking.js`. A loaded beam bends as the textbook says within 0.02%. It snaps at 1081.1 N, exactly the calculated force, and at the wall, where it should. A 40 kg ball at 9 m/s breaks brick and not steel. All pieces together keep the mass, and the blow keeps its momentum.
+- **What failed first.** The first version crumbled the whole wall into 136 parts. A loose piece went on passing load, and the blow lasted one calculation step. Both are corrected.
+- **How it could still be wrong.** Deep solids bend 3 to 4% too much. Stress waves are missing, so a bullet will not punch a clean hole. Strengths are typical values.
+- **Undo.** Remove the function from the scene.
+- **For the owner.** Hit a wall and it breaks where the stress is highest. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Water that lifts, flies and flows
+
+- **Floating.** `studio_float` adds up water pressure on the real shape. Rafts float within 0.2 mm of Archimedes. A square beam turns to 45 degrees, as theory says. `test/floating.js`.
+- **Drops.** `drops.js` follows single drops: fall speed within 8% of measured rain, trembling within 0.2%, break-up near Weber number 12. `test/drops.js`.
+- **Spray.** `studio_spray` uses those drops for breaking crests and for the boat. How many drops leave a crest is a guess.
+- **Liquid.** `fluid.js` solves the Navier-Stokes equations with particles. Pressure is within 1%, viscosity within 3%, momentum exact. `test/fluid.js`. No scene uses it yet.
+- **What failed first.** Three formulas for surface tension in the particle liquid. A trembling drop drifted out of shape each time, so that part was removed.
+- **Undo.** Remove the functions from the scene, or `git revert` this commit.
+- **For the owner.** The boat now throws real splashes. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Statistics for shapes and fitting
+
+- **What.** `estimate.js`: principal components, singular values, Mahalanobis distance, robust spread, Bayes, automatic derivatives, Levenberg-Marquardt and a search without derivatives.
+- **Proof.** `test/estimate.js`, 36 checks. It matches certified NIST data to 7 digits. Its stated uncertainty holds the truth 95 times in 100.
+- **Limits.** It holds no anatomical numbers. Those must come from licensed scans.
+- **For the owner.** This is the ground that faces and photo matching will stand on. Status: verified by numbers.
+
 ## 2026-12-31 · A storm that looks filmed
 
 - **What.** `examples/paper_boat.eid` is a 15-second film with storm, lighthouse, calm sea and sound. New for it: rough seas, foam, rain, lightning, turning beams, night skies, boulders, a synthesised soundtrack and `studio_detail`.

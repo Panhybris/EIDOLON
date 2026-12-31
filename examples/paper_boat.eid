@@ -20,7 +20,7 @@ fn side(s: num, shot: num) needs { film } {
   hull(-0.126, 0.0655, 0, 0, 0.0342, 0.0418*s, -0.040, 0.004, 0.006*s, shot)
   hull(0.126, 0.0655, 0, 0, 0.0342, 0.0418*s, 0.040, 0.004, 0.006*s, shot)
   hull(-0.040, 0.004, 0.006*s, 0, 0.0342, 0.0418*s, 0.040, 0.004, 0.006*s, shot)
-  hull(-0.064, 0.016, 0.013*s, 0.064, 0.016, 0.013*s, 0, 0.094, 0.0012*s, shot)
+  hull(-0.056, 0.022, 0.008*s, 0.056, 0.022, 0.008*s, 0, 0.094, 0.0012*s, shot)
 }
 fn boat(shot: num) needs { film } {
   studio_paint("efece2", 0.62, 0, 0, 0)
@@ -189,6 +189,7 @@ on start {
     studio_sea(0, 0, 0, 700, 700, 511)
     studio_tide(40, 9.81)
     studio_chop(0.95, 1)
+    studio_spray(1, -4, 7)
     studio_afloat(0)
     boat(1)
     studio_lamp(-190, 170, 210, 26, 30000, 33500, 37000)
@@ -197,8 +198,8 @@ on start {
     lighthouse(9, -78, 3.8, 0.004, -1)
     rocks(9, -78)
     // One stroke behind the tower. The sky answers, twice.
-    studio_paint("cfdcff", 0.4, 0, 0, 260)
-    studio_bolt(-31, 120, -190, -26, 0, -170, 0.075, 7)
+    studio_paint("cfdcff", 0.4, 0, 0, 16)
+    studio_bolt(-31, 120, -190, -26, 0, -170, 0.045, 7)
     studio_fade(0, 0, "")
     studio_fade(2.30, 0, "")
     studio_fade(2.34, 1, "")

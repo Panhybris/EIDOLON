@@ -121,7 +121,7 @@ function disperse(ocean,depth,gravity){
     }
     return [dx,dz];
   }
-  const sea={waves,height,swell,drift};
+  const sea={waves,height,swell,drift,centre:ocean.center};
   return sea;
 }
 
