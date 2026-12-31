@@ -26,8 +26,8 @@ E.near = near;
 
 E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
 // every file of the game, each one once, those that others need first. A place in the text is counted on through all files, so no two places are the same
-// how many points one metre has. This must be known before a single line is read, because "2m" becomes points while reading
-const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : 16; };
+// how many points one metre has. A film is measured in metres, a game in points. This must be known before a single line is read, because "2m" becomes points while reading
+const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : /(^|[\n;}])\s*film\b[^\n{]*\{|\bstudio_begin\s*\(/.test(src.replace(/\/\/[^\n]*/g, '')) ? 1 : 16; };
 E.contractError = (c, index) => {
   const { message, line, file } = c.contracts[index];
   throw Object.assign(new Error(message), { line, file, text: c.sourceFiles[file || ''] });
@@ -144,6 +144,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const user = files.flatMap(f => f.ast), ast = [];
   for (const [n, s] of libs) for (const d of parsed(s, n, undefined, 0, opt)) ast.push(d);
   const libCount = ast.length; ast.push(...user);
+  { const own = new Map(user.filter(d => ['kind', 'struct', 'enum'].includes(d.k) && E.units.parse(d.n)).map(d => [d.n, 1]));
+    const undo = o => { if (!o || typeof o !== 'object') return; if (o.u && own.has(o.u)) { if (o.k === 'fn') o.ret = o.was; else o.ty = o.was; delete o.u; } Object.values(o).forEach(undo); };
+    if (own.size) undo(user); }
   const die = (m, n, h) => { throw new Err(m, n, h); };
 
   // ================================================================ declarations
@@ -164,13 +167,62 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   consts.set('PPM', E.PPM); consts.set('CHEM', species.size ? 1 : 0); consts.set('SPECIES', Math.max(1, species.size)); consts.set('REACTIONS', reactions.length);
   consts.set('HEAT', /\b(temperature|skin|burning|molten|heat|heat_body|heat_air|ignite|add_heat|heat_speed|air_temperature)\b/.test(src.replace(/\/\/[^\n]*/g, '')) ? 1 : 0);
 
+  // units: complains when both sides have a known unit and they disagree,
+  // and converts when they agree but are kept in memory at different sizes
+  let F = null; const Q = E.units, DIM = {}; for (const [u, l] of Object.entries({ m: 'x y w h world_none camera_x camera_y mouse_x mouse_y hit_x hit_y screen_w screen_h full_w full_h', 'm/s': 'vx vy hit_speed', s: 'age dt time', K: 'temperature skin world_air_temperature', kg: 'mass', 'kg/m³': 'density', 'm/s²': 'world_gravity' })) for (const n of l.split(' ')) DIM[n] = u;
+  const softs = new Map(), soft = u => { if (!u) return null; if (!softs.has(u)) softs.set(u, { ...Q.named(u), hard: false, unit: undefined }); return softs.get(u); };
+  const constDim = new Map(), fnHere = n => F?.kind?.fns.get(n) || (fns.get(n)?.d.lib ? null : fns.get(n));
+  const declared = d => d?.u ? Q.named(d.u) : null;
+  const LIKE = { abs: 1, floor: 1, ceil: 1, round: 1, fract: 1, int: 1, num: 1, min: 9, max: 9, clamp: 3, mix: 2 }, TURN = new Set(['sin', 'cos', 'tan', 'exp', 'ln']);
+  const noSwizzle = o => (o.n === 'x' || o.n === 'y') && !isEnt(o.o);
+  function dim(x) {
+    switch (x?.k) {
+      case 'num': return x.unit ? Q.literal(x.unit, x.text) : Q.BARE; case 'neg': return dim(x.a);
+      case 'id': { const v = F && lookup(x.n); if (v) return v.dim || null; if (F?.kind && PSEUDO[x.n]) return soft(x.n === 'vel' ? 'm/s' : 'm'); if (F?.kind && hasProp(x.n)) return soft(DIM[x.n]) || Q.known(dim(F.kind.own.get(x.n)?.v)); if (constDim.has(x.n)) return constDim.get(x.n); const g = globals.get(x.n); return g ? g.lib ? soft(DIM[x.n]) : declared(g.d) || Q.known(dim(g.d?.v)) : null; }
+      case 'get': { if (!F) return null; if (x.o.k === 'id' && NS.has(x.o.n) && !lookup(x.o.n)) return soft(x.n === 'pos' ? 'm' : DIM[x.o.n + '_' + x.n]); if (noSwizzle(x)) return dim(x.o); return soft(x.n === 'vel' ? 'm/s' : x.n === 'pos' || x.n === 'size' ? 'm' : DIM[x.n]); }
+      case 'index': return x.o.k === 'id' ? declared(arrays.get(x.o.n)) : null;
+      case 'tuple': { const d = x.a.map(dim); return d.every(q => q && !q.bare && Q.same(q, d[0]) && q.f === d[0].f) ? d[0] : null; }
+      case 'cond': { const a = dim(x.a), b = dim(x.b); return Q.known(a)?.hard || Q.known(b)?.hard ? Q.plus(a, b) : null; }
+      case 'bin': { const a = dim(x.a), b = dim(x.b); if (x.op === '+' || x.op === '-') return Q.plus(a, b); if (x.op === '%') return a?.hard ? a : null; if (x.op !== '*' && x.op !== '/') return null; const q = Q.times(a, b, x.op); return q && !q.bare && Q.plain(q) ? q.hard ? { ...q, f: 1 } : null : q; }
+      case 'call': {
+        const f = fnHere(x.f), a = x.args; if (f) return declared(f.d); if (!a.length) return null;
+        if (LIKE[x.f]) { const d = a.slice(0, LIKE[x.f]).map(dim); return d.every(q => q?.bare) ? d[0] : d.some(q => q?.hard) ? d.reduce(Q.plus) : null; }
+        if (x.f === 'random') { const q = dim(a[a.length - 1]); return q?.hard ? q : null; }
+        if (x.f === 'length' || x.f === 'rotate') return dim(a[0]); if (x.f === 'distance') { const q = dim(a[0]); return q?.hard ? q : null; }
+        if (x.f === 'sq') return Q.power(dim(a[0]), 2); if (x.f === 'cube') return Q.power(dim(a[0]), 3); if (x.f === 'sqrt') return Q.power(dim(a[0]), .5);
+        if (x.f === 'pow') { const q = dim(a[0]), p = a[1]; return p?.k === 'num' && !p.unit ? Q.power(q, p.v) : q?.bare ? null : null; }
+        if ((x.f === 'dot' || x.f === 'cross') && a.length === 2) return Q.times(dim(a[0]), dim(a[1]), '*');
+        return TURN.has(x.f) && a.every(q => { const d = dim(q); return d && (d.bare || Q.plain(d)); }) ? Q.BARE : null;
+      }
+    }
+    return null;
+  }
+  function same(a, b, x, verb) {
+    if (F?.lib || !(a = Q.known(a)) || !(b = Q.known(b)) || !Q.clash(a, b)) return;
+    const p = Q.name(a), q = Q.name(b), s = new Set([p, q]);
+    die(`${verb} ${p} and ${q}`, x, s.has('a distance') && s.has('a speed') ? 'To move something, multiply its speed by the time step: x += vx * dt' : s.has('a speed') && s.has('an acceleration') ? 'Multiply the acceleration by dt first' : a.loose || b.loose ? 'A number here has no unit. Give it one, like 9.81m/s²' : 'These are different kinds of quantity');
+  }
+  // what to multiply a value by so that it is kept in memory the way `want` is
+  const ratio = (have, want) => { const a = Q.known(have), b = Q.known(want); return !F?.lib && a && b && Q.same(a, b) && Math.abs(b.f / a.f - 1) > 1e-12 ? b.f / a.f : 1; };
+  const resize = (e, k) => k === 1 ? e : e.lit !== undefined ? num(e.lit * k) : binE('*', e, num(k), {});
+  // a value that goes into a place with a stated unit. A bare number means that unit
+  function fit(e, node, want, what) {
+    if (!want || F?.lib) return e; const have = dim(node);
+    if (have?.bare) return want.scale === undefined ? e : resize(e, want.scale);
+    if (have && Q.clash(have, want)) die(`${what} needs ${Q.name(want)}, but this is ${Q.name(have)}`, node, have.loose ? 'A number here has no unit. Give it one, like 9.81m/s²' : `The unit there is ${want.unit || 'different'}`);
+    return resize(e, ratio(have, want));
+  }
+  function needTime(node) { const d = Q.known(dim(node)); if (!F?.lib && d?.hard && Q.name(d) !== 'a time') die(`This needs a time like 0.5s, not ${Q.name(d)}`, node); }
+  // 3 beside a value declared in cm could mean 3 cm or 3 points, so ask
+  function clear(a, b, x) { if (F?.lib) return; for (const [p, q, n] of [[a, b, x.b], [b, a, x.a]]) if (p?.unit && q?.bare && p.scale !== 1 && !(n.k === 'num' && n.v === 0)) die(`This number has no unit, and the other value is in ${p.unit}`, n, `Write ${n.k === 'num' ? n.v : '1'}${p.unit}`); }
+
   function cev(x) { // constant evaluation
     switch (x?.k) {
       case 'num': return x.v; case 'color': return x.v; case 'bool': return x.v ? 1 : 0; case 'str': return x.v;
       case 'neg': return -cev(x.a);
       case 'tuple': return x.a.map(cev);
       case 'id': if (consts.has(x.n)) return consts.get(x.n); return die(`"${x.n}" isn't a fixed value, and this setting needs one`, x);
-      case 'bin': { const a = cev(x.a), b = cev(x.b); switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
+      case 'bin': { const a = cev(x.a), p = dim(x.a), q = dim(x.b); let b = cev(x.b); if ('+-'.includes(x.op)) { same(p, q, x, x.op === '+' ? "You can't add" : "You can't subtract"); b *= ratio(q, p); } switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
     }
     die('This setting needs a fixed value', x);
   }
@@ -212,7 +264,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   for (const d of ast) switch (d.k) {
     case 'enum': case 'struct': break;
-    case 'const': consts.set(d.n, cev(d.v)); break;
+    case 'const': consts.set(d.n, cev(d.v)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
     case 'array': claim(d.n, d, 'an array'); if (structs.has(d.ty)) {
       const n = cev(d.z) | 0, sdef = structs.get(d.ty);
       if (n < 1) die(`Array "${d.n}" needs a positive size`, d);
@@ -227,7 +279,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       }
       structArrays.set(d.n, { n: d.n, s: sdef, len: n, cols });
       break;
-    } if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
+    } if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, u: d.u, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
     case 'baseprop': addProp(d.n, d.ty, true, { init: d.v }); break;
     case 'test': {
       if (opt.tests) {
@@ -334,7 +386,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const text = s => { if (!texts.has(s)) texts.set(s, { ref: null, s }); const o = texts.get(s); return () => O.i32(o.ref); };
 
   // ================================================================ function context
-  let F = null; const stack = []; let shares = 0;
+  const stack = []; let shares = 0;
   // what a function reads and writes outside itself. Needed to know whether several cores may run it at the same time
   const touch = (how, n, whose) => { const f = F.fx ||= newFx(); (f[how].get(n) || f[how].set(n, new Set()).get(n)).add(whose); }, newFx = () => ({ r: new Map(), w: new Map(), calls: [], services: new Set(), bad: null });
   const service = name => (F.fx ||= newFx()).services.add(name);
@@ -675,7 +727,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         return R('bool', [[{ iff: 1, ty: I32, a: x.op === 'and' ? flat(b) : O.i32(1), b: x.op === 'and' ? O.i32(0) : flat(b) }]].map(c => [a.parts, c]), a.pre);
       }
       case 'cond': {
-        const c = conv(ex(x.c), 'bool', x.c, '"if"'); let a = ex(x.a), b = ex(x.b); if (a.t === 'raw') a = handle(a); if (b.t === 'raw') b = handle(b);
+        const c = conv(ex(x.c), 'bool', x.c, '"if"'); let a = ex(x.a), b = ex(x.b); if (!F.lib) { const p = dim(x.a), q = dim(x.b); if (Q.known(p)?.hard || Q.known(q)?.hard) { same(p, q, x, 'These two results mix'); b = resize(b, ratio(q, p)); } } if (a.t === 'raw') a = handle(a); if (b.t === 'raw') b = handle(b);
         if (a.t !== b.t) { if (a.t === 'int' && b.t === 'num') a = conv(a, 'num'); else if (b.t === 'int' && a.t === 'num') b = conv(b, 'num'); else if (isColorish(a.t) && isColorish(b.t)) { a = conv(a, 'color'); b = conv(b, 'color'); } else die(`Both results must be the same type: one is ${TYPE_NAMES[a.t]} and the other is ${TYPE_NAMES[b.t]}`, x); }
         const ls = a.parts.map(() => tmp(wtOf(a.t))), st = e => [e.pre, e.parts, ls.slice().reverse().map(l => O.set(l))];
         return R(a.t, ls.map(l => O.get(l)), [flat(c), { iff: 1, a: st(a), b: st(b) }], { stable: true, kind: a.kind });
@@ -690,21 +742,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   function toPos(e, n) { if (e.t === 'vec') return e; if (e.t === 'entity' || e.t === 'raw') { const r = reg(deref(e)); const l = pairRef(r, PSEUDO.pos).load(); l.pre = [r.pre]; return l; } die(`This needs a position or an object, but this is ${TYPE_NAMES[e.t]}`, n); }
   const AR = { '+': [O.add, O.fadd], '-': [O.sub, O.fsub], '*': [O.mul, O.fmul], '/': [null, O.fdiv] }, CM = { '==': [O.eq, O.feq], '!=': [O.ne, O.fne], '<': [O.lt, O.flt], '>': [O.gt, O.fgt], '<=': [O.le, O.fle], '>=': [O.ge, O.fge] };
-  // units: only complains when both sides have a known unit and they disagree
-  const DIM = {}; for (const [d, l] of Object.entries({ 'a distance': 'x y w h world_none camera_x camera_y mouse_x mouse_y hit_x hit_y screen_w screen_h full_w full_h', 'a speed': 'vx vy hit_speed', 'a time': 'age dt time', 'a temperature': 'temperature skin world_air_temperature', 'a mass': 'mass', 'a density': 'density', 'an acceleration': 'world_gravity' })) for (const n of l.split(' ')) DIM[n] = d;
-  const UDIM = { len: 'a distance', 'len/s': 'a speed', 'len/s2': 'an acceleration', time: 'a time', temp: 'a temperature', mass: 'a mass', dens: 'a density', energy: 'an energy', power: 'a power', force: 'a force', press: 'a pressure', mol: 'an amount of substance', molar: 'an energy per mole', ang: 'an angle', 'ang/s': 'a turning speed' };
-  function dim(x) {
-    switch (x?.k) {
-      case 'num': return UDIM[x.unit] || null; case 'neg': return dim(x.a);
-      case 'id': { const v = lookup(x.n); if (v) return v.dim || null; if (F.kind && PSEUDO[x.n]) return x.n === 'vel' ? 'a speed' : 'a distance'; if (F.kind && hasProp(x.n)) return DIM[x.n] || dim(F.kind.own.get(x.n)?.v); const g = globals.get(x.n); return g ? (g.lib ? DIM[x.n] : dim(g.d?.v)) || null : null; }
-      case 'get': { if (x.o.k === 'id' && NS.has(x.o.n) && !lookup(x.o.n)) return x.n === 'pos' ? 'a distance' : DIM[x.o.n + '_' + x.n] || null; if ((x.n === 'x' || x.n === 'y') && !isEnt(x.o)) return dim(x.o); return x.n === 'vel' ? 'a speed' : x.n === 'pos' || x.n === 'size' ? 'a distance' : DIM[x.n] || null; }
-      case 'tuple': { const d = x.a.map(dim); return d.every(q => q && q === d[0]) ? d[0] : null; }
-      case 'bin': { const a = dim(x.a), b = dim(x.b); if (x.op === '+' || x.op === '-') return a && b ? a : null; if (x.op === '*' && a && b) { const s = [a, b].sort().join(); return { 'a speed,a time': 'a distance', 'a time,an acceleration': 'a speed' }[s] || null; } if (x.op === '/' && a && b) return a === b ? null : { 'a distance,a time': 'a speed', 'a speed,a time': 'an acceleration', 'a distance,a speed': 'a time' }[a + ',' + b] || null; return null; }
-    }
-    return null;
+  function bin(x) {
+    if (F.lib) return binE(x.op, ex(x.a), ex(x.b), x);
+    const p = dim(x.a), q = dim(x.b), sum = '+-%'.includes(x.op) || CM[x.op];
+    if (!sum) { const e = binE(x.op, ex(x.a), ex(x.b), x), t = '*/'.includes(x.op) ? Q.times(p, q, x.op) : null; return t && !t.bare && t.hard && Q.plain(t) && Math.abs(t.f - 1) > 1e-12 ? resize(e, 1 / t.f) : e; }
+    if (x.op !== '%' || p?.hard || q?.hard) { same(p, q, x, x.op === '+' ? "You can't add" : x.op === '-' ? "You can't subtract" : x.op === '%' ? "You can't divide" : "You can't compare"); clear(p, q, x); }
+    return binE(x.op, ex(x.a), resize(ex(x.b), ratio(q, p)), x);
   }
-  function same(a, b, x, verb) { if (F.lib || !a || !b || a === b) return; const s = new Set([a, b]); die(`${verb} ${a} and ${b}`, x, s.has('a distance') && s.has('a speed') ? 'To move something, multiply its speed by the time step: x += vx * dt' : s.has('a speed') && s.has('an acceleration') ? 'Multiply the acceleration by dt first' : 'These are different kinds of quantity'); }
-  function bin(x) { if (!F.lib && ('+-'.includes(x.op) || CM[x.op])) same(dim(x.a), dim(x.b), x, x.op === '+' ? "You can't add" : x.op === '-' ? "You can't subtract" : "You can't compare"); return binE(x.op, ex(x.a), ex(x.b), x); }
   function binE(op, a, b, x) {
     // left operand must be evaluated before the right one's setup code runs
     if (b.pre.length && !a.stable) a = reg(a);
@@ -792,6 +836,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const ARITY = { min: 2, max: 2, mix: 3, step: 2, smoothstep: 3, dot: 2, cross: 2, distance: 2, direction: 2, angle_to: 2, atan2: 2, rotate: 2, pow: 2, vec: 2, chance: 1, idiv: 2 };
   E.BUILTINS = Object.keys(B).filter(b => !LIBONLY.has(b)).concat(Object.keys(api));
   const kindArg = (x, i) => { const a = x.args[i]; if (!a || a.k !== 'id' || !kinds.has(a.n)) die(`"${x.f}" needs the name of an object type, like ${x.f}(${[...kinds.keys()][0] || 'Enemy'})`, a || x); return kinds.get(a.n); };
+  function hostUnit(e, a, fn, label) {
+    const want = label && Q.wants(fn, label), have = want && Q.known(dim(a)); if (!have || !have.hard) return e;
+    if (want.deg) { if (!Q.same(have, want)) die(`"${fn}" needs ${label} as an angle, but this is ${Q.name(have)}`, a); return have.d[5] ? resize(e, want.deg) : e; }
+    if (!Q.same(have, want)) die(`"${fn}" needs ${label} as ${Q.name(want)}, but this is ${Q.name(have)}`, a);
+    return resize(e, ratio(have, want));
+  }
+  function turning(n, x) { if (TURN.has(n)) for (const a of x.args) { const d = Q.known(dim(a)); if (d?.hard && !d.loose && !Q.plain(d)) die(`"${n}" needs ${n.length === 3 && n !== 'exp' ? 'an angle' : 'a plain number'}, but this is ${Q.name(d)}`, a); } }
   function call(x) {
     const n = x.f;
     if (F.kind?.fns.has(n)) return invoke(F.kind.fns.get(n), x, selfRaw());
@@ -800,7 +851,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (params.length !== x.args.length) die('"' + n + '" needs ' + params.length + ' arguments', x);
       if (effect) service(effect);
       notShared('uses ' + n + ' on the host');
-      const args = x.args.map((a,i) => conv(ex(a), params[i], a, n));
+      const args = x.args.map((a,i) => conv(hostUnit(ex(a), a, n, api[n].labels?.[i]), params[i], a, n));
       order(args);
       const code = [O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
       if (result === 'void') return { t: 'void', pre: code, parts: [] };
@@ -828,8 +879,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (n === 'nearest') { const k = kindArg(x, 0); const p = x.args[1] ? toPos(ex(x.args[1]), x.args[1]) : toPos(selfRaw(), x); const e = callLib('nearest_of', [int(k.id), p, F.self !== null ? R('int', selfRaw().parts) : int(0)]); return R('raw', e.parts, e.pre, { kind: k }); }
     if (n === 'held' || n === 'pressed' || n === 'released') { service('input'); const a = x.args[0]; if (!a || a.k !== 'id') die(`Write ${n}(space), using the name of a key or an input`, x); const ks = inputs.get(a.n) || [keyId(a.n, a)]; const bit = { held: 1, pressed: 2, released: 4 }[n], ka = arrays.get('keys').addr; return R('bool', [[ks.map((k, i) => [O.i32(0), O.ld(0x28, ka + k * 4), i ? O.or : []]), O.i32(bit), O.and, O.i32(0), O.ne]]); }
     if ((n === 'min' || n === 'max') && x.args.length > 2 && !(fns.has(n) && !fns.get(n).d.lib)) return call({ ...x, args: [{ ...x, args: x.args.slice(0, -1) }, x.args[x.args.length - 1]] });      // the largest of three or more
-    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(ex); if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
-    const f = (F.lib && libraryFns.get(n)) || fns.get(n);
+    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(ex); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
+    const f = (F.lib && libraryFns.get(n)) || fns.get(n); if (!F.lib && f?.d.lib) turning(n, x);
     if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); die(`There is no function called "${n}"`, x, nn ? `Did you mean ${nn}(...)?` : undefined); }
     return invoke(f, x, null);
   }
@@ -843,13 +894,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (f.state === 2) return f;
     if (f.state === 1) { if (f.ret === undefined) { if (hasRet(f.d.b)) die(`"${f.n}" calls itself, so say what it returns, like: fn ${f.n}(...) -> num`, f.d.nt || f.d); f.ret = 'void'; } return f; }
     f.state = 1; const d = f.d;
-    f.ps = d.ps.map((p, i) => { let t = p.ty ? typ(p.ty, d) : as && as[i] ? { int: 'num', raw: 'entity' }[as[i].t] || as[i].t : 'num', kind = p.ty ? kinds.get(p.ty) : as?.[i]?.kind; return { n: p.n, t, kind: p.ty ? kind : null }; });
+    f.ps = d.ps.map((p, i) => { let t = p.ty ? typ(p.ty, d) : as && as[i] ? { int: 'num', raw: 'entity' }[as[i].t] || as[i].t : 'num', kind = p.ty ? kinds.get(p.ty) : as?.[i]?.kind; return { n: p.n, t, u: p.u, kind: p.ty ? kind : null }; });
     f.ret = d.ret ? typ(d.ret, d) : hasRet(d.b) ? undefined : 'void';
     if (f.timed && constrained(f)) die('A function with range checks or a loop budget cannot wait', d);
     if (f.timed) { if (hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
     const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < npOf(p.t); i++) wp.push(wtOf(p.t));
     begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(npOf(f.ret)).fill(wtOf(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
-    F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); F.scopes[0].set(p.n, localVar(p.t, s, p.kind)); }
+    F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
     for (const p of d.ps) {
       if (!p.bounds) continue;
       const v = lookup(p.n), [lo, hi] = p.bounds, value = v.ref().load().parts;
@@ -873,7 +924,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
-    const as = x.args.map(ex); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
+    const as = x.args.map((a, i) => fit(ex(a), a, declared(f.d.ps[i]), `"${f.d.ps[i]?.n}"`)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
     order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, x.args[i], `"${f.ps[i].n}"`));
     f.d.ps.forEach((p, i) => {
       if (p.bounds && cs[i].lit !== undefined && (cs[i].lit < p.bounds[0] || cs[i].lit >= p.bounds[1]))
@@ -911,7 +962,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function fiberFn(name, b, kind, ps, node) {
     begin('fiber ' + name, [I32], [], { kind, timed: true, node }); const f = F.f; f.fx = F.fx = newFx(); F.slot = 0; F.textTop = SLOTS; F.texts = []; waits.set(f, { key: name.replace(/\d+/g, '') + ' ' + shape(b), texts: F.texts });
     F.fp = tmp(I32); F.pc = tmp(I32); F.L = label(); if (kind) F.self = tmp(I32);
-    for (const p of ps || []) declare(p.n, p.t, p.kind, node);
+    for (const p of ps || []) declare(p.n, p.t, p.kind, node).dim = declared(p);
     F.blocks = [[]]; F.cur = F.blocks[0]; body(b); emit(call0f('fiber_end', O.get(0)), O.ret);
     const N = F.blocks.length, Ls = F.blocks.map(label); let c = [O.get(F.pc), { table: Ls }];
     for (let i = 0; i < N; i++) c = [{ blk: 'block', L: Ls[i], body: c }, F.blocks[i]];
@@ -987,6 +1038,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function st(x) {
     if (F.timed && isTimed(x)) {
       if (['wait', 'until', 'tween'].includes(x.k)) service('clock');
+      if (x.d) needTime(x.d);
       return timedStmt(x);
     }
     switch (x.k) {
@@ -1006,7 +1058,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           F.scopes[F.scopes.length - 1].set(x.n, { t: 'struct:' + sdef.n, struct: sdef, fields, ref: () => die(`Use a field like ${x.n}.${sdef.fields[0]?.n || 'x'}`, x) });
           return;
         }
-        let e = ex(x.v), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = dim(x.v); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
+        const u = declared(x); let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = u || Q.known(dim(x.v)); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
       }
       case 'match': matchExprCode(x, false); return;
       case 'set': {
@@ -1117,7 +1169,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'break': case 'continue': { const l = F.loops[F.loops.length - 1]; if (!l) die(`"${x.k}" only works inside a loop`, x); emit(x.k === 'break' ? l.brk() : l.cont()); return; }
       case 'return': {
         if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
-        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = ex(x.v); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
+        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
       case 'spring': {
@@ -1301,8 +1353,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function assign(x) {
     const r = ref(x.l); if (!r) die("This can't be changed", x.l); if (x.l.k === 'id' && consts.has(x.l.n) && !lookup(x.l.n)) die(`"${x.l.n}" is a constant`, x.l);
     if (r.g?.lib && !F.lib && ['dt', 'time'].includes(r.g.n)) die(`"${r.g.n}" is controlled by the engine`, x.l);
-    if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add");
-    emit(r.pre); let e = ex(x.v); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
+    if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add"); else if (!F.lib) { const p = dim(x.l), q = Q.known(dim(x.v)); if (p?.hard && q?.hard && !q.loose && !Q.plain(q)) die(`This would turn ${Q.name(p)} into something else`, x, 'Put the result in a new variable'); }
+    const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
     e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); } emit(r.store(e));
   }
   // which place of a list a line in a shared loop uses: place i, or places i * 8 to i * 8 + 7, belong to one turn of the loop and to no other
@@ -1554,7 +1606,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         continue;
       }
       if (g.addr === undefined) continue;
-      let e = conv(ex(g.d.v), g.t, g.d.v);
+      let e = conv(fit(ex(g.d.v), g.d.v, declared(g.d), `"${g.n}"`), g.t, g.d.v);
       if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]);
       emit(globalRef(g).store(e));
     }

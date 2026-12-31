@@ -20,7 +20,7 @@ Nothing moves to "tested" without its check.
 | Levenberg-Marquardt, automatic derivatives, search without derivatives, outlier rejection | Tested | Certified NIST data to 7 digits |
 | Compensated sums, condition numbers | Tested | Precision is not chosen automatically |
 | L-BFGS, Adam, CMA-ES, Bayesian optimisation, Sobol sensitivity, Pareto search | Planned | |
-| Units checked by the compiler | Planned | Next foundation. All physics uses SI units already |
+| Units checked by the compiler | Tested | `units.js`, `test/units.js`, 400 random formulas and 400 wrong mixes. Not yet for struct fields and object properties |
 | One shared world state for light, motion and matter | Partly | Solids, water and pictures share poses. No heat, stress or wetness yet |
 | Typed middle layer, SSA, loop and kernel fusion, vector code | Planned | |
 | Conjugate gradients | Tested | Used by breaking |
@@ -112,7 +112,7 @@ Nothing moves to "tested" without its check.
 
 ## Order from here
 
-1. Units in the compiler.
+1. Units in the compiler. Done.
 2. Irregular pieces and dust.
 3. Two-way light paths with a caustic round. Clouds.
 4. Soft bodies and cloth. Water that is pushed back.

@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · The language checks units
+
+- **What.** Metres, kilograms, seconds and the rest now follow every step of a formula: times, divide, squares, roots, functions, constants, lists and film commands. A wrong mix is refused with a plain sentence. A right one is converted by itself. A unit can also stand as a type: `fn fall(h: m) -> s`.
+- **Why.** All physics here rests on SI units, but only simple sums were checked. Two answers were silently wrong. Kinetic energy came out 256 times too big beside a value in joules, because games keep lengths in points. `5m²` was read as 25 square metres.
+- **How.** `src/units.js` keeps the powers of metre, kilogram, second, kelvin and mole for each value while compiling. Nothing is added to the running program except a conversion where one is needed. Films now count in metres, so `45cm` works in them.
+- **Proof.** `test/units.js`. 400 random formulas give the SI answer, worked out separately, to 9 digits. 400 random wrong mixes are all refused. Of 14 typical mistakes the old compiler refused 2 and the new one 14. Picture: `gauntlet/pictures/2026-12-31-units.jpg`, the same film with sizes in cm, old above, new below.
+- **Nothing else moved.** The 8 examples that are not films compile to the same bytes as before. The 14 film examples build exactly the same scene, compared number by number.
+- **Checks.** 22 processor and 5 graphics test runs pass and all examples compile. Score 96.8 before and after. Live p99 5.50 ms. The largest example compiles in 85 ms, 73 before.
+- **How it could still be wrong.** A value that starts without a unit is not checked: `let total = 0` accepts anything later, so write `let total: m = 0`. Fields of structs and properties of objects cannot state a unit yet. Old point-based lines such as `x += 50 * t` are still allowed on purpose. `N/m` must be written `20N / 1m`, because `m` may be a variable.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Mixing up a length and a weight now stops with a clear message instead of giving a wrong picture. Status: verified.
+
 ## 2026-12-31 · The sun's round disc, and lamp shine that was 60% too weak
 
 - **What.** Two changes. With `studio_day` the camera now sees the sun itself, at its true size. Lamp reflections on metal, plastic and gloss are back at full strength.

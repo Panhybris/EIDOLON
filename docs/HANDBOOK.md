@@ -53,7 +53,7 @@ film "Pearl" 2s {
 ```
 
 - A `film` block opens a 3D scene. The quoted text is the title, and `2s` is the duration. Default output is 1920 × 1080 at 60 fps. Write `film "Pearl" 2s at 30 size 960x540` to change it. Durations must cover whole frames.
-- X goes right, Y goes up, and the camera here looks toward the origin from positive Z. Studio coordinates are numbers in metres. Use plain numbers for lengths. The game language's `m` unit converts to game points. Times are seconds. See `.\eid help camera` for the order of the values.
+- X goes right, Y goes up, and the camera here looks toward the origin from positive Z. A plain number is a length in metres. You can also write `45cm`, `2m` or `30deg`. See [Units](#units). Times are seconds. See `.\eid help camera` for the order of the values.
 - `paint` affects the shapes built after it. Use `#abc`, `#aabbcc` or six hex digits in quotes. A `surface` or `glass` setting applies to that paint until the next material is selected.
 - Name optional values with a colon. Put positional values first. Named arguments are evaluated in the order shown by help. Use a `let` first if an expression changes state.
 - Inside the block, `ball` means `studio_ball`. Outside it, helper functions still use full names. New film words have local scope. Existing `on start` programs keep their original syntax. Use a single film or edit block as your project's entry point.
@@ -199,6 +199,29 @@ edit "Opening" 2s at 30 size 1280x720 {
 ```
 
 `.\eid make` detects the block and selects the 3D or editing tools. For footage, sound mixing, sequencing and export formats, see [Editing](EDITING.md). For exact rendering controls try `.\eid studio --help`. To regenerate the final desk comparison use `.\eid make examples/still_life.eid --spp 96 --samples 6 --out desk.mp4`.
+
+## Units
+
+Write a unit right after a number: `2m`, `45cm`, `70kg`, `3m/s`, `9.81m/s²`, `5N`, `9J`, `101kPa`, `1000kg/m³`, `37°C`, `2m²`. EIDOLON follows the units through the whole formula, refuses a wrong mix and converts a right one.
+
+```eid
+fn fall(height: m) -> s {
+  return sqrt(2 * height / 9.81m/s²)
+}
+
+on start {
+  let energy: J = 0.5 * 2kg * sq(3m/s)
+  log energy            // 9
+  log fall(20m) / 1s    // 2.02
+  // let wrong = energy + 1N   You can't add an energy and a force
+}
+```
+
+- After `:` a unit works like a type for `let`, function values and lists. A plain number given there takes that unit, so `fall(20)` means 20 m.
+- To read a value in a unit, divide by it: `speed / 1m/s`.
+- `5m²` is five square metres. `m` may be a variable, so write `20N / 1m` for newtons per metre.
+- A game keeps lengths in points, 16 to a metre unless `metre` says otherwise. A film keeps them in metres.
+- A variable that starts without a unit is not checked. Write `let total: m = 0` to have it checked.
 
 ## Write ordinary programs
 

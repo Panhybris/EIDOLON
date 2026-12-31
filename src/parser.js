@@ -52,14 +52,19 @@ function lex(src, lib, file, base = 0) {
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] || '') && src[i - 1] !== '.')) {
       const m = /^(\d+(\.\d+)?|\.\d+)(e[+-]?\d+)?/.exec(src.slice(i, i + 40));
       i += m[0].length; let v = +m[0], unit = null; const isInt = !/[.e]/.test(m[0]);
-      const rest = src.slice(i, i + 10);
+      const rest = src.slice(i, i + 10); let text;
       if (/^x\d/.test(rest)) { push('num', v, s, { isInt }); const q = i; i++; push('id', 'x', q); continue; }
       const u = UNIT_RE.exec(rest) || /^%(?!\s*[A-Za-z0-9_(])/.exec(rest);
       if (u) {
         i += u[0].length; const d = u[0] === '°C' ? ['temp', 1] : UNITS[u[0]]; v = u[0] === '°C' ? v + 273.15 : v * (d[0] === 'len' && u[0] !== 'px' ? d[1] / 16 * E.PPM : d[1]); unit = d[0];
-        if (unit === 'len' || unit === 'ang') { const r = /^\/s(²|2|\^2)?(?![A-Za-z0-9_])/.exec(src.slice(i, i + 5)); if (r) { i += r[0].length; unit += r[1] ? '/s2' : '/s'; } }
+        // 5m² is five square metres, not five metres squared. A lone "/m" is
+        // still a division by a variable called m, so write 20N / 1m.
+        const more = /^(?:[²³](?:\/s[²³]?(?![A-Za-z0-9_]))?|(?:\/(?:cm|mm|km|m|s)[²³])+)/.exec(src.slice(i, i + 16));
+        if (more && E.units.parse(u[0] + more[0]) && (unit === 'len' || more[0][0] === '/') && !(unit === 'len' && /^\/s²/.test(more[0]))) {
+          i += more[0].length; text = u[0] + more[0]; v = +m[0] * E.units.named(text).scale; unit = 'other';
+        } else if (unit === 'len' || unit === 'ang') { const r = /^\/s(²|2|\^2)?(?![A-Za-z0-9_])/.exec(src.slice(i, i + 5)); if (r) { i += r[0].length; unit += r[1] ? '/s2' : '/s'; } }
       }
-      push('num', v, s, { unit, isInt: isInt && !unit }); continue;
+      push('num', v, s, { unit, text, isInt: isInt && !unit }); continue;
     }
     if (idS.test(c)) {
       while (i < n && idC.test(src[i])) i++;
@@ -187,7 +192,7 @@ function parse(src, lib, file, base = 0) {
   }
   function atom() {
     const t = next();
-    if (t.t === 'num') return N('num', t, { v: t.v, unit: t.unit, isInt: t.isInt });
+    if (t.t === 'num') return N('num', t, { v: t.v, unit: t.unit, text: t.text, isInt: t.isInt });
     if (t.t === 'color') return N('color', t, { v: t.v });
     if (t.t === 'str') return interp(t);
     if (t.t === 'op' && t.v === '(') {
@@ -252,6 +257,19 @@ function parse(src, lib, file, base = 0) {
   }
   function range() { const a = add(); if (eat('..')) return { a, b: add() }; return { a }; }
   const typeName = () => { const n = ident('a type'); return n; };
+  // A unit can stand where a type stands: let h: m = 2, fn fall(h: m) -> s.
+  // The compiler takes it back if the program has an object with that name.
+  function quantityType(o) {
+    const t = peek(); let n = ident('a type');
+    if (E.units.parse(n)) {
+      const powers = () => { if (is('²') || is('³')) n += next().v; else if (is('^')) { next(); n += '^' + next().v; } };
+      powers();
+      while (is('/') || is('*')) { n += next().v; n += ident('a unit'); powers(); }
+      if (!E.units.parse(n)) fail(`I don't know the unit "${n}"`, t, 'Units look like m, kg, m/s, N, J or kg/m³');
+      if (o) { o.u = n; o.was = t.v; } return 'num';
+    }
+    return n;
+  }
 
   // ------------------------------------------------------------ statements
   function block() { need('{'); const sd = depth; depth = 0; nls(); const r = []; while (!is('}')) { if (peek().t === 'eof') fail('This block is missing its closing }'); r.push(stmt()); endStmt(); nls(); } next(); depth = sd; return r; }
@@ -291,7 +309,7 @@ function parse(src, lib, file, base = 0) {
     if (t.t === 'id') {
       const n1 = peek(1), assignish = n1.t === 'op' && ['=', '.', '+=', '-=', '*=', '/=', '->', '['].includes(n1.v) && !(n1.v === '[' && n1.sp);
       if (!assignish) switch (t.v) {
-        case 'let': { next(); const n = ident(); const ty = eat(':') ? typeName() : null; need('='); return N('let', t, { n, ty, v: expr() }); }
+        case 'let': { next(); const n = ident(), o = {}; const ty = eat(':') ? quantityType(o) : null; need('='); return N('let', t, { n, ty, ...o, v: expr() }); }
         case 'if': { next(); const prev = noBrace; noBrace = true; const c = or(); noBrace = prev; if (is('then')) fail('Use { } for an if statement', peek()); const a = block(); let b = null; const q = p; nls(); if (eat('else')) b = is('if') ? [stmt()] : block(); else p = q; return N('if', t, { c, a, b }); }
         case 'match': { next(); return matchExpr(t); }
         case 'while': { next(); const prev = noBrace; noBrace = true; const c = expr(); noBrace = prev; return N('while', t, { c, b: block() }); }
@@ -344,7 +362,7 @@ function parse(src, lib, file, base = 0) {
   function fnDecl(t, foreign = false) {
     const nt = peek(), n = ident('a function name'); need('('); depth++; const ps = [];
     while (!is(')')) {
-      const pn = ident('a parameter name'), ty = eat(':') ? typeName() : null;
+      const pn = ident('a parameter name'), q = {}, ty = eat(':') ? (foreign ? typeName() : quantityType(q)) : null;
       let bounds = null;
       if (eat('[')) {
         if (foreign || ty !== 'int') fail('Only EIDOLON int parameters accept a range');
@@ -358,10 +376,10 @@ function parse(src, lib, file, base = 0) {
         bounds = [lo, hi];
       }
       if (ps.some(p => p.n === pn)) fail('Repeated parameter "' + pn + '"', nt);
-      ps.push({ n: pn, ty, bounds });
+      ps.push({ n: pn, ty, bounds, ...q });
       if (!eat(',')) break;
     }
-    need(')'); depth--; const ret = eat('->') ? typeName() : null;
+    need(')'); depth--; const rq = {}, ret = eat('->') ? (foreign ? typeName() : quantityType(rq)) : null;
     if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;
@@ -387,7 +405,7 @@ function parse(src, lib, file, base = 0) {
         fail('A loop budget needs a nonnegative 32-bit integer', size);
       budget = size.v;
     }
-    return N('fn', t, { n, ps, ret, needs, budget, b: block(), src: null, nt });
+    return N('fn', t, { n, ps, ret, ...rq, needs, budget, b: block(), src: null, nt });
   }
   function handler(t) { // shared by object bodies and top level; returns node or null
     switch (t.v) {
@@ -522,9 +540,9 @@ function parse(src, lib, file, base = 0) {
       next(); out.push(N('enum', t, { n, nt, variants }));
     }
     else if (t.v === 'law') { next(); const n = ident('a name for this law'); need('for', 'and what it applies to'); const f = ident(); out.push({ ...kindBody(t, n), k: 'law', target: f }); }
-    else if (t.v === 'let') { next(); const n = ident(); const ty = eat(':') ? typeName() : null; let v = null; if (eat('=')) v = expr(); out.push(N('global', t, { n, ty, v })); }
+    else if (t.v === 'let') { next(); const n = ident(), q = {}; const ty = eat(':') ? quantityType(q) : null; let v = null; if (eat('=')) v = expr(); out.push(N('global', t, { n, ty, ...q, v })); }
     else if (t.v === 'const') { next(); const n = ident(); need('='); out.push(N('const', t, { n, v: expr() })); }
-    else if (t.v === 'array') { next(); const n = ident(); need(':'); const ty = typeName(); need('['); const z = expr(); need(']'); out.push(N('array', t, { n, ty, z })); }
+    else if (t.v === 'array') { next(); const n = ident(), q = {}; need(':'); const ty = quantityType(q); need('['); const z = expr(); need(']'); out.push(N('array', t, { n, ty, ...q, z })); }
     else if (t.v === 'prop') { next(); const n = ident(); need(':'); const ty = typeName(); out.push(N('baseprop', t, { n, ty, v: eat('=') ? expr() : null })); }
     else if (t.v === 'game') { next(); const title = peek().t === 'str' ? next().v : ''; out.push(N('game', t, { title, o: is('{') ? settings() : [] })); }
     else if (t.v === 'world') { next(); if (peek().t === 'id') next(); out.push(N('world', t, { o: settings() })); }
