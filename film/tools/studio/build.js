@@ -66,7 +66,7 @@ function compile(file,params=new Map(),options={}) {
           range(x,1,90,'Sun height');range(y,-360,360,'Heading');range(z,0,.6,'Haze');range(a,.0001,1000,'Strength');
           if(scene.lights.length>=24)throw Error('Use up to 24 lights');
           const sky=require('./air').day(x,y,z),far=4000;
-          scene.horizon={data:sky.data,rotation:0,gain:a};
+          scene.horizon={data:sky.data,rotation:0,gain:a};scene.haze=z;
           scene.lights.push([...sky.toward.map(n=>n*far),far*Math.tan(.2666*Math.PI/180),...sky.sun.map(n=>n*a*far*far)]);
           // Marks the lamp as the sun, so that the camera sees its disc.
           scene.lights.at(-1).axes=[0,0,0,0,0,-1];
@@ -157,6 +157,10 @@ function compile(file,params=new Map(),options={}) {
           (scene.beams??=[]).push({light:lit.light,heading:x,rate:y,pitch:z,width:a});break;
         case 'mist':scene.mist=color(x);break;
         case 'rain':range(x,0,1,'Rain');scene.rain=x;break;
+        case 'clouds':
+          range(x,.02,.95,'Cover');range(y,200,5000,'Base');range(z,0,50,'Wind');range(a,-360,360,'Heading');
+          if(scene.haze===undefined)throw Error('Use clouds after studio_day');
+          scene.clouds={cover:x,base:y,wind:z,heading:a,seed:v[4]};break;
         case 'dust':range(x,0,20,'Dust');scene.dust=x;break;
         case 'chop':
           range(x,0,2,'Sharpness');range(y,0,1,'Foam');

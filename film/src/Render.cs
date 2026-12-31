@@ -1,7 +1,7 @@
 // Turns one moment into a picture: solids to triangles, triangles to a ray tracing structure, light, lens, film.
 using System.Numerics; using System.Runtime.InteropServices; using V = System.Numerics.Vector3;
 namespace EidolonFilm;
-[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; public ulong glowList, glowDensity; public int nGlow, nSplat; public ulong dust, shots; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; public ulong glowList, glowDensity; public int nGlow, nSplat; public ulong dust, shots, clouds; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] struct InstData { public ulong vtx, idx, att; public float tint; public uint seed; public int kind, who; public Vector4 surface, finish; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] unsafe struct TInst { public fixed float m[12]; public uint idMask, sbt; public ulong blas; }
 record struct Push(int a, int b, int c, int d);
@@ -30,7 +30,7 @@ public unsafe class Renderer {
     public Action<float> UpdateWater;
     public readonly Gpu g=new();
     readonly Pipe trace, post;
-    Pipe shoot, glassy;
+    Pipe shoot, glassy, cloudy;
     Buf frameB, instB, tinst, horizonB, lampB, acc, aux, aux2, outp, pyr;
     Accel tlas;
     int W,H,tcap,instanceCapacity=256;
@@ -197,7 +197,8 @@ public unsafe class Renderer {
                 for(int j=0;j<things.Count;j++) things[j].m=matrices[j];
             UpdateWater?.Invoke(ms[i].time);
             Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;
-            int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
+            if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
+            int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
         g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
         if ((it & 1) == 1) { } int lv = 1; while ((Math.Min(w, h) >> (lv + 1)) > 6 && lv < 8) lv++; g.Begin(); for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); }
         // Diffraction reads the untouched highlight pyramid before upsampling.

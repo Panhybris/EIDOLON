@@ -29,6 +29,17 @@ public static class ScenePacket {
                 a=grid.addr+(ulong)(Stride*a+4),b=grid.addr+(ulong)(Stride*b+4)};
         }
     }
+    [StructLayout(LayoutKind.Sequential,Pack=4)] struct HeapData {
+        public ulong grid;public int x,y,z;public V low;public float cell,thick,edge,deep,haze,shift;
+    }
+    // One square of cloudy sky. The wind moves it as a whole.
+    sealed class Heaps {
+        public (int x,int y,int z) size;public V low;public float cell,windX,windZ,thick,edge,deep,haze;public byte[] data;
+        Buf grid,head;
+        public void Upload(Renderer r){grid=r.g.Upload<byte>(data);head=r.g.Make((ulong)Marshal.SizeOf<HeapData>(),true);r.F.clouds=head.addr;}
+        public unsafe void At(float t)=>*(HeapData*)head.map=new HeapData{grid=grid.addr,x=size.x,y=size.y,z=size.z,
+            low=low+new V(windX*t,0,windZ*t),cell=cell,thick=thick,edge=edge,deep=deep,haze=haze};
+    }
     sealed class Sea(Thing item,float[] speed,Vector2[] phase,Vector2[] k,float[] height) {
         readonly Vector2[] clock=new Vector2[speed.Length];
         Buf staging,foamB;
@@ -237,7 +248,7 @@ public static class ScenePacket {
         var fadeTracks=new List<(int kind,int index,float[] level)>();
         var beams=new List<(int light,float heading,float rate,float pitch,float width)>();
         V mist=new(-1);float rain=0,chop=0,foam=0;
-        Dust dust=null;
+        Dust dust=null;Heaps heaps=null;
         float rotation=0,gain=0;
         var bindings=new List<(Thing item,int slot)>();
         if(stream.Length!=motionEnd){
@@ -267,6 +278,18 @@ public static class ScenePacket {
                 Check(bytes<=1_500_000_000&&stream.Length-stream.Position>=bytes,"truncated dust");
                 dust.data=new byte[bytes];stream.ReadExactly(dust.data);
                 for(int i=0;i<frames;i++){float top=dust.Peak(i);Check(float.IsFinite(top)&&top>=0,"invalid dust");}
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag==0x53444C43){
+                // Clouds: size, corner, cell, wind, thickness, reach of the
+                // lobes, depth, haze, then the block tops and all cells.
+                int sx=Count(8,1024),sy=Count(8,1024),sz=Count(8,1024);
+                Check(int.IsPow2(sx)&&int.IsPow2(sz)&&sy%8==0&&(long)sx*sy*sz<=16_000_000,"invalid cloud size");
+                heaps=new Heaps{size=(sx,sy,sz),low=Vec(),cell=F(),windX=F(),windZ=F(),thick=F(),edge=F(),deep=F(),haze=F()};
+                Check(heaps.cell>0&&heaps.thick>0&&heaps.edge>0&&heaps.deep>0&&heaps.haze>=0,"invalid clouds");
+                long cells=(long)sx*sy*sz,bytes=(cells/512+3)/4*4+cells;
+                Check(stream.Length-stream.Position>=bytes,"truncated clouds");
+                heaps.data=new byte[bytes];stream.ReadExactly(heaps.data);
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
             if(tag==0x31455645){
@@ -477,6 +500,11 @@ public static class ScenePacket {
             dust.Upload(r);
             r.UpdateWater=t=>{before?.Invoke(t);dust.At(r,t*fps);};
         }
+        if(heaps!=null){
+            var before=r.UpdateWater;
+            heaps.Upload(r);
+            r.UpdateWater=t=>{before?.Invoke(t);heaps.At(t);};
+        }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
         (Shot shot,Matrix4x4[] poses) At(int frame) {
             if(cache.TryGetValue(frame,out var existing)) return existing;
@@ -492,7 +520,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && dust==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;

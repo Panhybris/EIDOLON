@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Clouds with volume, first version
+
+- **What.** `studio_clouds(cover, base, wind, heading, seed)` fills the sky with fair-weather clouds that have depth. They drift with the wind and throw shadows. `examples/fair_weather.eid` shows them.
+- **How.** The shape is built puff on puff over a flat base. Light travels from droplet to droplet inside it. The water, 0.5 g per cubic metre in droplets of 7 micrometres, is a typical value I chose, not a measurement of one cloud.
+- **Fault found and fixed.** Light under a cloud of depth 10 was 16% too dark. The short cut for light after its third turn changed to a thinner cloud one step too late. The check was not changed.
+- **Proof.** `test/clouds.js --gpu` compares a flat layer with light counted droplet by droplet. Shadow within 0.3%. Light below depth 2, 10 and 40: -1.0%, 2.0%, -1.9%.
+- **Checks.** 25 processor tests pass. Graphics tests for clouds, dust and air pass. Live p99 4.98 ms. Score 96.8, 20 of 21 rounds. The studio, materials, live character and splat graphics tests were not run again after this change. The compiled program for films without glass or clouds is identical byte for byte.
+- **Not good enough yet.** Clouds are grainy at 64 rays a pixel. They still look soft and a little like cotton wool. Clouds are not in the live view. Light that comes back from the ground is an estimate. No real photo has been compared.
+- **Undo.** Revert the commit.
+- **For the owner.** Picture: `gauntlet/pictures/2026-12-31-clouds.jpg`. Status: light verified by numbers, look waiting for your eyes.
+
 ## 2026-12-31 · The sea no longer depends on luck
 
 - **What.** The strength of the ripples on windy seas is now set on purpose. The look stays the one approved before.

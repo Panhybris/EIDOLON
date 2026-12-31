@@ -734,8 +734,14 @@ float glitter(vec3 at,float density){
   }
   return result;
 }
+#ifdef CLOUDS
+bool heapClear(vec3 o,vec3 l,uint seed);
+#endif
 vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   Lamp light=lamps[index];
+#ifdef CLOUDS
+  if(light.spare==3.&&!heapClear(s.p,normalize(light.p),hash(pixel^hash(sampleID*8191u+floatBitsToUint(s.p.x+3.*s.p.z)))))return vec3(0);
+#endif
   vec3 delta=light.p-s.p;
   bool panel=light.spare==1.;
   // A turning lamp sits inside its glass. Stop the test ray just outside.
@@ -1182,6 +1188,9 @@ vec3 sunFace(vec3 o,vec3 d){
   return vec3(0);
 }
 #include "dust.glsl"
+#ifdef CLOUDS
+#include "clouds.glsl"
+#endif
 #ifdef GLASS
 #include "photons.glsl"
 #endif
@@ -1233,6 +1242,17 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         continue;
       }
     }
+#ifdef CLOUDS
+    {
+      Heap h=HeapBuf(F.clouds).h;uint seed=hash(pixel^hash(sampleID*8191u+uint(k)*6151u+11u));
+      float at=medium<=1.?heapHit(h,o,d,solid?s.t:1e6,1.,max(1.,travel*F.lens/float(F.W)),seed):-1.;
+      if(at>=0.){
+        // Mark cloud as water, so the clean-up only blurs it by about a pixel.
+        if(k==0&&total>=64){geo=vec4(-d,at);guide=vec4(1,1,1,2);}
+        return Lr+T*heapSeen(heapLight(h,o,d,at,hash(seed+3u)),d,at,h.haze);
+      }
+    }
+#endif
     if(!solid){
       vec3 sky = Lr + T * environment(d);
       if(clear)sky+=T*sunFace(o,d);
@@ -1343,8 +1363,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       }
     }
 #ifdef GLASS
-    if(s.eta<=0.)Lr+=T*landed(s,v,nv,travel);
-    if(caught&&s.eta>0.){
+    if(F.shots!=uvec2(0)&&s.eta<=0.)Lr+=T*landed(s,v,nv,travel);
+    if(F.shots!=uvec2(0)&&caught&&s.eta>0.){
       // This light has been counted where it landed.
     }else
 #endif

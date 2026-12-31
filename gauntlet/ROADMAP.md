@@ -50,7 +50,8 @@ Nothing moves to "tested" without its check.
 | Clear sky: Rayleigh, haze, ozone, many bounces | Tested | `studio_day`, `test/air.js`, 1% from random paths. Haze uses Henyey-Greenstein, not full Mie |
 | The sun's round disc, at true size and brightness | Tested | `studio_day`, `test/air.js --gpu`, light within 1.3%. Not flattened near the horizon |
 | Lamp reflections on metal and gloss | Tested | Gauntlet round Lamp reflections, 0.3% |
-| Humidity, clouds with volume | Planned | |
+| Clouds with volume | Partly | `studio_clouds`, `test/clouds.js`. Light through a flat layer within 2.5% of an exact count. The shapes are built puff on puff, not grown by moving air. Not in the live view |
+| Humidity | Planned | |
 | Sensor noise, colour fringes, rolling shutter, vignetting check, ACES | Planned | |
 | PSNR, SSIM, Delta E | Planned | LPIPS needs a download |
 | ReSTIR | Left out | Patented. The owner wants to sell safely. SiHTIR does this job |
@@ -119,7 +120,7 @@ Nothing moves to "tested" without its check.
 
 1. Units in the compiler. Done.
 2. Irregular pieces. Done. Hard blows that punch through. Done. Dust and mortar. Done.
-3. Light through glass with a caustic round. Done. Ripple strength of windy seas set on purpose. Done. Next: clouds with volume.
+3. Light through glass with a caustic round. Done. Ripple strength of windy seas set on purpose. Done. Clouds with volume, first version. Next: finer cloud edges, less grain.
 4. Soft bodies and cloth. Water that is pushed back.
 5. A head from licensed scans, skin round, eyes.
 6. Muscles and walking.

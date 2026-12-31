@@ -152,6 +152,7 @@ function write(file, scene, world, steps, review, afloat=[]) {
       for(const o of clouds){uint(objects.indexOf(o),o.mesh.count);send(o.mesh.splats);}
     }
     if(cloud)for(const part of cloud.parts)send(part);
+    if(scene.clouds)for(const part of require('./clouds').pack({...scene.clouds,haze:scene.haze??.1}))send(part);
     const {fades=[],beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
     if(fades.length||beams.length||scene.mist||scene.rain||rough){
       uint(0x31455645,fades.length);
