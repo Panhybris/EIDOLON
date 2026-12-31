@@ -1,0 +1,60 @@
+{
+ "runs": [
+  {
+   "date": "2026-12-31",
+   "note": "Starting point: rounds repaired, borrowed snippets replaced",
+   "score": 61.9,
+   "passed": 6,
+   "device": "NVIDIA GeForce RTX 3080",
+   "errors": {
+    "matte": 0.01013,
+    "metal": 0.64769,
+    "gloss": 0.03546,
+    "varnish": 0.03242,
+    "glass": 0,
+    "fresnel": 0.21488,
+    "gold": 0.02629,
+    "iron": 0.28287,
+    "bubble": 0.1575,
+    "tint": 0.00098,
+    "prism": 1,
+    "lamp": 0.11107,
+    "softbox": 0.00012,
+    "glow": 0.98019,
+    "bounce": 0.12192,
+    "focus": 0.02949,
+    "exposure": 0.00002,
+    "noise": 0.01999,
+    "budget": 0.04955
+   }
+  },
+  {
+   "date": "2026-12-31",
+   "note": "Rough surfaces return all their light",
+   "score": 71.2,
+   "passed": 11,
+   "device": "NVIDIA GeForce RTX 3080",
+   "errors": {
+    "matte": 0.00002,
+    "metal": 0.00192,
+    "gloss": 0.00049,
+    "varnish": 0.00097,
+    "glass": 0,
+    "fresnel": 0.21488,
+    "gold": 0.02639,
+    "iron": 0.28294,
+    "bubble": 0.1575,
+    "tint": 0.00098,
+    "prism": 1,
+    "lamp": 0.11107,
+    "softbox": 0.00012,
+    "glow": 0.97198,
+    "bounce": 0.00141,
+    "focus": 0.02949,
+    "exposure": 0.00002,
+    "noise": 0.02032,
+    "budget": 0.05047
+   }
+  }
+ ]
+}

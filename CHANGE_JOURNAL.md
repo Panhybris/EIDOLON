@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Rough surfaces return all their light
+
+- **What.** Light that hits a second microscopic bump used to be thrown away. It is now returned, and the body colour under gloss and varnish gets exactly the light the shine leaves over. The rules live in `film/shaders/matter.glsl`, a shared file the live renderer can use next.
+- **Why.** A single bounce off white metal at roughness 1 returns 31% of the light. The rest must not vanish.
+- **Prediction.** Roughness 1 rises to about 100%. It did.
+- **Proof.** Rough metal 65% to 0.2% error, gloss 3.5% to 0.0%, varnish 3.2% to 0.1%, matte 1.0% to 0.0%, bounced light 12% to 0.1%. Score 61.9 to 71.2, 11 of 19 rounds pass. The loss tables agree with a separate direct integral to about 1e-5. Six required test files pass. Picture: `gauntlet/pictures/2026-12-31-energy-before-after.jpg`, old renderer on top, new below. Eclipse and First Light look the same as before.
+- **How it could still be wrong.** The tint of very rough coloured metal uses Turquin's approximation and has no round of its own. The live renderer does not use these rules yet.
+- **Sources.** Heitz 2014 and 2018, Turquin 2019, Kulla and Conty 2017. Formulas only, no code copied.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Rough metal no longer turns black. Status: waiting for your eyes.
+
 ## 2026-12-31 · Borrowed snippets replaced
 
 - **What.** Three short formulas matched code published elsewhere without a clear licence for commercial use: a noise function, the shape-distance helpers and a colour-temperature fit. They were rewritten. The noise uses two irrational lattices. The colour fit comes from Planck's law and the CIE curves. The metal data and the published methods are now credited in `THIRD_PARTY_NOTICES.md`.

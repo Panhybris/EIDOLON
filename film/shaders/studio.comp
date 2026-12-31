@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : enable
 #include "common.glsl"
+#include "matter.glsl"
 // EID1 carries rigid transforms, time-sampled water and layered materials.
 // Isolate this kernel from the much larger character and volume pipeline.
 layout(local_size_x=8,local_size_y=8) in;
@@ -10,7 +11,7 @@ uint pixel, sampleID;
 const vec3 Y=vec3(.2126,.7152,.0722);
 float peak(vec3 v){return max(v.x,max(v.y,v.z));}
 float fifth(float x){return x*x*x*x*x;}
-vec3 fresnel(vec3 f,float wh){return mix(f,vec3(1),fifth(1.-sat(wh)));}
+vec3 fresnel(vec3 f,float wh){return mix(f,edgeOf(f),fifth(1.-sat(wh)));}
 // Scramble each dimension separately. A stationary surface sees a stable
 // sample set even when frames are rendered in a different order.
 // Permute within the smallest power-of-two domain, skipping values
@@ -528,6 +529,11 @@ float softEdge(vec2 p){
   vec2 edge=smoothstep(vec2(0.),vec2(.073),.5-abs(p));
   return edge.x*edge.y/(.927*.927);
 }
+// Share of the light a clear coat keeps from the layers under it.
+float coatShare(Surface s,float nv){
+  if(s.coat<=0.)return 0.;
+  return s.coat*returned(vec3(s.coatF0),bounceAt(nv,s.coatR)).x;
+}
 vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,vec2 u){
   float a=coat?s.coatR:s.alpha;
   vec3 h=glossy(s.n,v,a,u);
@@ -548,7 +554,7 @@ vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,ve
   float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
   float pdf=reflectionDensity(a,nh,nv),other=sq(distance)/(area*abs(facing));
   float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
-  vec3 Fh=coat?vec3(fc):(1.-fc)*reflectance(s,vh);
+  vec3 Fh=coat?vec3(fc):(1.-coatShare(s,nv))*reflectance(s,vh)*manyBounces(s.f0,bounceAt(nv,a));
   float spec=distribution(a*a,nh,nv,nl);
   vec2 st=vec2(dot(xy,axis.p)/dot(axis.p,axis.p),dot(xy,axis.c)/dot(axis.c,axis.c));
   return panel.c*Fh*(softEdge(st)*weight(pdf,other)*spec*nl/(area*max(1e-9,pdf)));
@@ -598,7 +604,9 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec3 h=normalize(l+v);
   float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
   vec3 Fh=reflectance(s,vh);
-  vec3 value=(1.-Fh)*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  vec2 back=bounceAt(nv,s.alpha);
+  vec3 through=(1.-returned(s.f0,back))*entering(s.f0,nl,s.alpha);
+  vec3 value=through*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*manyBounces(s.f0,back)*distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
   if(s.water){
     // Scattered light beneath the facets. Compare the incident angle
     // on the ripple and the underlying triangle, leaving specular energy alone.
@@ -625,7 +633,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   }
   if(s.coat>0.){
     float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
-    value=mix(value,coatScale*vec3(distribution(min(1.,sq(s.coatR)+solidAngle),nh,nv,nl)),fc);
+    value=value*(1.-coatShare(s,nv))+coatScale*fc*distribution(min(1.,sq(s.coatR)+solidAngle),nh,nv,nl);
   }
   float a=xi.y*TAU;
   vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
@@ -989,7 +997,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     vec3 v=-d;
     float nv=max(.0001,sat(dot(s.n,v)));
     vec3 fr=reflectance(s,nv);
-    float coat=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-nv));
+    float coat=coatShare(s,nv);
+    vec2 back=bounceAt(nv,s.alpha);
+    vec3 kept=returned(s.f0,back);
     if(k==0){
       geo=vec4(s.n,s.t);
       // Roughness is in [0,1]. Tag water separately to preserve its slope guide.
@@ -1050,8 +1060,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       specular=true;
       continue;
     }
-    float ws=max(.001,peak(fr))*(1.-coat);
-    float wd=peak(s.diffuse*(1.-fr))*(1.-coat);
+    float ws=max(.001,peak(kept))*(1.-coat);
+    float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
     float sum=ws+wd+coat;
     float u=sequence(dim+28u).x*sum;
     vec2 r=sequence(dim+29u);
@@ -1061,21 +1071,27 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       vec3 h=glossy(s.n,v,alpha,r);
       d=reflect(-v,h);
       float nl=dot(d,s.n);
-      if(dot(d,s.g)<=0.||nl<=0.)break;
-      float mask=2.*nl/(nl+sqrt(mix(nl*nl,1.,sq(alpha))));
+      if(nl<=0.)break;
+      // A smoothed normal can aim a ray into the flat face. Turn it back out.
+      float under=dot(d,s.g);
+      if(under<=0.)d-=(2.*under-.0001)*s.g;
+      float a2=sq(alpha),lit=sqrt(mix(nl*nl,1.,a2)),seen=sqrt(mix(nv*nv,1.,a2));
+      float mask=nl*(nv+seen)/(nl*seen+nv*lit);
       float hv=sat(dot(h,v));
       if(top) T*=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-hv))*mask*sum/coat;
-      else T*=reflectance(s,hv)*mask*(1.-coat)*sum/ws;
+      else T*=reflectance(s,hv)*manyBounces(s.f0,back)*mask*(1.-coat)*sum/ws;
       specular=alpha<.22;
     } else {
       float a=TAU*r.x;
       d=basis(s.n,vec3(vec2(cos(a),sin(a))*sqrt(r.y),sqrt(1.-r.y)));
-      if(dot(d,s.g)<=0.)break;
+      float under=dot(d,s.g);
+      if(under<=0.)d-=(2.*under-.0001)*s.g;
+      T*=entering(s.f0,max(0.,dot(d,s.n)),s.alpha);
       if(s.sheet>0.&&sequence(dim+30u).x<s.sheet){
         d=-d;
         o=s.p-s.g*.00032;
       }
-      T*=s.diffuse*(1.-fr)*(1.-coat)*sum/wd;
+      T*=s.diffuse*(1.-kept)*(1.-coat)*sum/wd;
       specular=false;
     }
     if(peak(T)<.002)break;

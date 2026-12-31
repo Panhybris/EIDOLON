@@ -143,4 +143,5 @@ These are formulas implemented from papers. No code was copied.
 
 - Colour matching curves: Wyman, Sloan and Shirley, *Simple Analytic Approximations to the CIE XYZ Color Matching Functions*, JCGT 2(2), 2013.
 - Reflectance at grazing angles: Kutz, Hasan and Edmondson, *Novel aspects of the Adobe Standard Material*, 2021.
+- Light lost and returned by rough surfaces: Heitz, *Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs*, JCGT 3(2), 2014. Heitz, *Sampling the GGX Distribution of Visible Normals*, JCGT 7(4), 2018. Turquin, *Practical multiple scattering compensation for microfacet models*, 2019. Kulla and Conty, *Revisiting Physically Based Shading at Imageworks*, 2017.
 - The multipliers in the integer hash of `film/shaders/common.glsl` and `film/src/Geo.cs` come from [hash-prospector](https://github.com/skeeto/hash-prospector), released into the public domain under the Unlicense.
