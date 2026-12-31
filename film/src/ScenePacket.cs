@@ -10,11 +10,66 @@ namespace EidolonFilm;
 public static class ScenePacket {
     // Cache sin/cos at each grid vertex. Each shutter time needs only one
     // trigonometric evaluation per wave, regardless of the grid resolution.
-    sealed class Sea(Thing item,float[] speed,Vector2[] phase,Vector2[] k) {
+    sealed class Sea(Thing item,float[] speed,Vector2[] phase,Vector2[] k,float[] height) {
         readonly Vector2[] clock=new Vector2[speed.Length];
-        Buf staging;
-        public void Update(Renderer r,float t) {
+        Buf staging,foamB;
+        Vector2[] rest;
+        float[] lost;
+        // Sharp crests: water moves sideways as well as up and down (Gerstner,
+        // 1804). Where neighbours fold together the surface breaks into foam.
+        void Break(Renderer r,float t,float chop,float foam){
+            var m=item.mesh;int n=speed.Length,side=(int)MathF.Round(MathF.Sqrt(m.nv));
+            if(rest==null){
+                rest=new Vector2[m.nv];lost=new float[m.nv];
+                Parallel.For(0,m.nv,i=>{
+                    rest[i]=new(m.v[i].p.X,m.v[i].p.Z);
+                    int a=i%side,b=i/side;
+                    float gap=MathF.Max(MathF.Abs(m.v[a+1<side?i+1:i-1].p.X-m.v[i].p.X),MathF.Abs(m.v[b+1<side?i+side:i-side].p.Z-m.v[i].p.Z));
+                    // Drop waves this part of the grid cannot draw. Keep their
+                    // slope as roughness.
+                    for(int j=0;j<n;j++){
+                        float q=k[j].Length(),keep=Math.Clamp((MathF.Tau/(q*gap)-5f)/6f,0,1);
+                        phase[i*n+j]*=keep;
+                        float slope=q*height[j];lost[i]+=.5f*slope*slope*(1-keep*keep);
+                    }
+                });
+                foamB=r.g.Make(16UL*(ulong)m.nv,true);
+                item.seed|=0x10000000u;
+            }
+            float[] ago=[0,.3f,.7f,1.3f,2.1f];
+            var clocks=new Vector2[ago.Length*n];
+            for(int l=0;l<ago.Length;l++)for(int j=0;j<n;j++){
+                var (s,c)=MathF.SinCos(speed[j]*(t-ago[l]));clocks[l*n+j]=new(c,-s);
+            }
+            var unit=k.Select(Vector2.Normalize).ToArray();
+            var white=new Vector4[m.nv];
+            Parallel.For(0,(m.nv+1023)/1024,block=>{
+                for(int i=1024*block;i<Math.Min((block+1)*1024,m.nv);i++){
+                    float most=0;
+                    for(int l=0;l<ago.Length;l++){
+                        float y=0,xx=0,zz=0,xz=0;Vector2 slope=default,move=default;
+                        for(int j=0;j<n;j++){
+                            var a=phase[i*n+j];var b=clocks[l*n+j];
+                            float s=Vector2.Dot(a,b),c=a.Y*b.X-a.X*b.Y;
+                            var u=unit[j];
+                            xx-=s*k[j].X*u.X;zz-=s*k[j].Y*u.Y;xz-=s*k[j].X*u.Y;
+                            if(l==0){y+=s;slope+=k[j]*c;move+=u*c;}
+                        }
+                        xx=1+chop*xx;zz=1+chop*zz;xz*=chop;
+                        most=MathF.Max(most,Math.Clamp((.30f+.45f*foam-(xx*zz-xz*xz))/.4f,0,1)*MathF.Exp(-ago[l]/1.5f));
+                        if(l>0)continue;
+                        m.v[i].p=new(rest[i].X+chop*move.X,y,rest[i].Y+chop*move.Y);
+                        var normal=new V(slope.Y*xz-zz*slope.X,MathF.Max(.05f,zz*xx-xz*xz),xz*slope.X-slope.Y*xx);
+                        m.v[i].n=Mesh.Pack(V.Normalize(normal));
+                    }
+                    white[i]=new(foam>0?most:0,rest[i].X,rest[i].Y,lost[i]);
+                }
+            });
+            white.CopyTo(foamB.Span<Vector4>());
+        }
+        public void Update(Renderer r,float t,float chop,float foam) {
             var m=item.mesh;
+            if(chop>0)Break(r,t,chop,foam);else{
             for(int j=0;j<speed.Length;j++) {
                 var (s,c)=MathF.SinCos(speed[j]*t);
                 clock[j]=new(c,-s);
@@ -33,10 +88,11 @@ public static class ScenePacket {
                     m.v[i].n=Mesh.Pack(new(-slope.X,1,-slope.Y));
                 }
             });
+            }
             var g=item.g;
             if(g==null) {
                 g=item.g=new GMesh {v=r.g.Make(16UL*(ulong)m.nv),ix=r.g.Upload<uint>(m.ix.AsSpan(0,m.nt*3)),nt=m.nt};
-                g.at=g.ix;
+                g.at=foamB??g.ix;
             }
             // Copy and rebuild in one submission. End waits for the fence,
             // so the next shutter sample may safely reuse the mapped bytes.
@@ -159,12 +215,43 @@ public static class ScenePacket {
         var seas=new Dictionary<Thing,Sea>();
         var stocks=new List<(float span,uint[] samples)>();
         Half[] horizon=null;
+        var fadeTracks=new List<(int kind,int index,float[] level)>();
+        var beams=new List<(int light,float heading,float rate,float pitch,float width)>();
+        V mist=new(-1);float rain=0,chop=0,foam=0;
         float rotation=0,gain=0;
         var bindings=new List<(Thing item,int slot)>();
         if(stream.Length!=motionEnd){
-            Check(stream.Length>=motionEnd+4L+nl*24L+no*12L,"unexpected motion track length");
+            Check(stream.Length>=motionEnd+4L,"unexpected motion track length");
             stream.Position=motionEnd;
             uint tag=rdr.ReadUInt32();
+            if(tag==0x54504C53){
+                // Gaussian splats, 28 numbers each, one box of 12 triangles each.
+                int clouds=Count(1,no);
+                for(int i=0;i<clouds;i++){
+                    var o=objects[Count(0,no-1)];int n=Count(1,1000000);
+                    Check(o.mesh.nt==n*12&&o.splats==null&&stream.Length-stream.Position>=n*112L,"invalid splats");
+                    o.splats=new float[n*28];
+                    stream.ReadExactly(MemoryMarshal.AsBytes(o.splats.AsSpan()));
+                    foreach(float v in o.splats)Check(float.IsFinite(v),"invalid splat");
+                }
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag==0x31455645){
+                // Weather: levels over time, turning beams, mist, rain, rough sea.
+                int tracks=Count(0,4096);
+                for(int i=0;i<tracks;i++){
+                    int kind=Count(0,5),index=Count(0,kind==0?Math.Max(0,nl-1):kind is 1 or 5?no-1:0);
+                    var level=new float[frames];
+                    for(int j=0;j<frames;j++){level[j]=F();Check(level[j]>=0&&level[j]<=1e4f,"invalid level");}
+                    fadeTracks.Add((kind,index,level));
+                }
+                int turning=Count(0,nl);
+                for(int i=0;i<turning;i++)beams.Add((Count(0,nl-1),F(),F(),F(),F()));
+                mist=Vec();rain=F();chop=F();foam=F();
+                Check(rain>=0&&rain<=1&&chop>=0&&chop<=2&&foam>=0&&foam<=1,"invalid weather");
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag!=0){
             Check(tag is 0x31584645 or 0x32584645 or 0x33584645 or 0x34584645,"unknown surface trailer");
             for(int i=0;i<nl;i++){
                 var a=Vec(); var b=Vec();
@@ -186,9 +273,9 @@ public static class ScenePacket {
                     int count=Count(1,32);
                     terms=checked(terms+count*m.nv);
                     Check(terms<=12000000 && objects.Count(q=>q.mesh==m)==1,"invalid or shared water grid");
-                    var phase=new Vector2[m.nv*count];var k=new Vector2[count];var speed=new float[count];
+                    var phase=new Vector2[m.nv*count];var k=new Vector2[count];var speed=new float[count];var height=new float[count];
                     for(int j=0;j<count;j++){
-                        float amp=F(); k[j]=new(F(),F()); float offset=F(); speed[j]=F();
+                        float amp=height[j]=F(); k[j]=new(F(),F()); float offset=F(); speed[j]=F();
                         Check(amp>=0 && amp<=1000 && k[j].Length()<70000 && speed[j]>=0 && speed[j]<=3000,"invalid wave");
                         for(int i=0;i<m.nv;i++){
                             var p=m.v[i].p;
@@ -198,7 +285,7 @@ public static class ScenePacket {
                             phase[i*count+j]=new(amp*s,amp*c);
                         }
                     }
-                    seas.Add(item,new Sea(item,speed,phase,k));
+                    seas.Add(item,new Sea(item,speed,phase,k,height));
                 }
             }
             if(tag>=0x33584645){
@@ -231,6 +318,7 @@ public static class ScenePacket {
                 stream.ReadExactly(MemoryMarshal.AsBytes(horizon.AsSpan()));
                 foreach(var channel in horizon)Check(Half.IsFinite(channel),"invalid horizon sample");
             }
+            }
             Check(stream.Position==stream.Length,"unexpected surface data");
             stream.Position=start;
         }
@@ -258,6 +346,8 @@ public static class ScenePacket {
         Check(r.F.vignette>=0 && r.F.vignette<=1 && r.F.grain>=0 && r.F.grain<=1,"invalid lens or grain strength");
         r.F.wet=float.Parse(opt("wear","0"));
         Check(r.F.wet>=0 && r.F.wet<=1, "wear must be in 0..1");
+        r.F.stainOn=float.Parse(opt("detail","0"));
+        Check(r.F.stainOn>=0 && r.F.stainOn<=2, "detail must be in 0..2");
         if(has("contrast")){
             float slope=float.Parse(opt("contrast","1.24"));
             float saturation=float.Parse(opt("saturation","0.96"));
@@ -275,7 +365,10 @@ public static class ScenePacket {
         Upload(r,objects.Where(o=>!seas.ContainsKey(o)).ToList());
         if(horizon!=null){
             r.SetHorizon(horizon);
-            r.F.boxB=new V(rotation,gain,1);
+            r.F.boxB=new V(rotation,gain,chop>0?2:1);
+        }
+        foreach(var o in objects)if(o.splats!=null){
+            o.textureAddress=r.g.Upload<float>(o.splats).addr;r.F.nSplat++;
         }
         if(stocks.Count>0){
             var maps=stocks.Select(tile=>r.g.Upload<uint>(tile.samples)).ToArray();
@@ -284,6 +377,35 @@ public static class ScenePacket {
                 o.tint=stocks[slot].span;
                 o.seed|=0x80000000u;
             }
+        }
+        if(mist.X>=0)r.F.fogCol=mist;
+        Action<float> weather=null;
+        if(fadeTracks.Count+beams.Count>0||rain>0){
+            var lamps=moment.lights.ToArray();
+            var glow=objects.Select(o=>o.finish.Z).ToArray();
+            weather=t=>{
+                float at=Math.Clamp(t*fps,0,frames-1);int a=(int)at,b=Math.Min(a+1,frames-1);
+                float sky=1,wet=1,open=1;
+                for(int i=0;i<lamps.Length;i++)moment.lights[i]=lamps[i];
+                foreach(var (kind,index,level) in fadeTracks){
+                    float x=level[a]+(level[b]-level[a])*(at-a);
+                    if(kind==0)moment.lights[index]=lamps[index] with {c=lamps[index].c*x};
+                    else if(kind is 1 or 5){objects[index].finish.Z=glow[index]*x;objects[index].hidden=kind==5&&x<=0;}
+                    else if(kind==2)sky=x;else if(kind==3)wet=x;else open=x;
+                }
+                foreach(var (light,heading,rate,pitch,width) in beams){
+                    float yaw=(heading+rate*t)*MathF.PI/180,up=pitch*MathF.PI/180;
+                    moment.lights[light]=moment.lights[light] with {
+                        across=new(MathF.Sin(yaw)*MathF.Cos(up),MathF.Sin(up),-MathF.Cos(yaw)*MathF.Cos(up)),
+                        vertical=default,beam=MathF.Cos(width*MathF.PI/180)};
+                }
+                r.F.skyLow=r.F.skyHigh=env*sky;
+                if(mist.X>=0)r.F.fogCol=mist*sky;
+                r.F.exposure=exposure*open;
+                r.F.rain=rain*wet;
+                r.F.keySoft=samples==1?.01f:shutter/(fps*samples);
+            };
+            r.UpdateWater=weather;
         }
         if(seas.Count>0){
             // Store wave animation on the actual mesh so still pools stay still.
@@ -302,6 +424,7 @@ public static class ScenePacket {
                 for(int j=0;j<8;j++)corners[j]=new((j&1)==0?lo.X:hi.X,(j&2)==0?lo.Y:hi.Y,(j&4)==0?lo.Z:hi.Z);
             }
             r.UpdateWater=t=>{
+                weather?.Invoke(t);
                 // The packet shader uses the two legacy key light vectors
                 // as an expanded contact volume. An empty volume skips all rays.
                 V lo=new(float.MaxValue),hi=new(float.MinValue);
@@ -312,7 +435,7 @@ public static class ScenePacket {
                 }
                 r.F.keyDir=lo-new V(.085f);
                 r.F.keyCol=hi+new V(.085f);
-                foreach(var ocean in seas.Values)ocean.Update(r,t);
+                foreach(var ocean in seas.Values)ocean.Update(r,t,chop,foam);
             };
         }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
@@ -330,7 +453,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;

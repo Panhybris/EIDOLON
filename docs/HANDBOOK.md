@@ -136,6 +136,37 @@ Each wave takes amplitude, wavelength, heading in degrees and phase in degrees. 
 
 `key(0.6,1,0,0)` places the most recent object at X = 1 after 0.6 seconds. Keys are absolute and times increase. Specify both start and end. Use `body(1)` instead of keys to simulate a supported box or sphere. Use `knock(0.6,1,0,0,670,0.13,0.3)` to excite a damped sound at contact. Its values are time, position, frequency, decay time and gain. An ocean with tide or a knock adds stereo effects to a render. This is a procedural approximation. Room acoustics and contact timing still need author input.
 
+### Storms, lighthouses and a soundtrack
+
+[paper_boat.eid](../examples/paper_boat.eid) is a 15-second film in three shots. Render one with `--set shot=1`, `2` or `3`. It uses these functions:
+
+| Function | What it does |
+| --- | --- |
+| `studio_horizon("storm", turn, strength)` or `"clearing"` | A night sky with clouds |
+| `studio_rain(amount)` | Rain from 0 to 1, with rings on the water |
+| `studio_chop(sharpness, foam)` | Pointed waves and white crests, after `studio_tide` |
+| `studio_afloat(clearance)` | The camera rides the swell |
+| `studio_crag(x, y, z, radius, seed)` | A rough boulder |
+| `studio_bolt(x, y, z, x2, y2, z2, width, seed)` | A branching stroke of lightning |
+| `studio_beam(heading, degreesPerSecond, pitch, width)` | Turns the lamp just before it into a beam |
+| `studio_mist(color)` | Colour of the haze |
+| `studio_fade(second, level, target)` | Brightens or dims the last light or glowing object. `target` can also be `"sky"`, `"rain"` or `"exposure"` |
+| `studio_sound(kind, second, length, hertz, gain, pan)` | `rain`, `wind`, `sea`, `thunder`, `strings`, `choir`, `bell` or `creak` |
+
+With 192 samples or more, sparkles on the water stay sharp instead of being smoothed as noise.
+
+### Photographed places as Gaussian splats
+
+`studio_splat("garden.ply", x, y, z, rotateX, rotateY, rotateZ, scale)` places a captured scene beside your film file. It reads the common binary `.ply` layout with up to one million blobs. The light is already in the photographs, so a splat glows with its own colours, hides what is behind it and casts a soft shadow. Lamps do not relight it. Check the licence of a capture before you use it.
+
+### Lamps in a live game
+
+`eid play game.eid --lamps 1` gives each pixel one shadowed lamp choice per picture. Use up to 4 for less grain, or 0 for the old lamps without shadows.
+
+### Falling, sliding and stacking
+
+Bodies made with `studio_body` are advanced 1920 times a second. `node test/forces.js` compares falls, bounces, slides, rolls, collisions and stacks with textbook answers.
+
 ## Edit, test and export
 
 Use `edit` for a 2D timeline. Here coordinates are pixels starting at the top left. The renderer draws later layers on top. The following program animates a title.

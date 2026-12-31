@@ -45,7 +45,7 @@ vec3 unpackN(uint e) {
   if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
   return normalize(v);
 }
-struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; };
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; vec4 broken; vec3 facet; };
 // How a surface reflects: exact clear material, metal, or a colour already
 // worked out for this view.
 const int CLEAR=0,METAL=1,FIXED=2;
@@ -214,6 +214,8 @@ vec3 contactSlope(vec3 p,vec3 up,float width){
   float span=sqrt(.002725*.002725+.25*sq(width));
   return toward*(fade*.32*(.002725/span)*exp(-distance/span)/planar);
 }
+vec2 dropRings(vec2 p,float t,float width);
+vec3 froth(vec2 p,float amount,float width);
 void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float previousDistance,inout Surface s){
   if(material==7)s.sheet=.113;
   if(material==9){
@@ -257,6 +259,15 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
   }else if(material==9){
     bool moving=(inst[instanceId].seed&0x20000000u)!=0u;
     float t=moving?F.time:0.;
+    // Ripples and foam belong to the water, not to the place it passes.
+    bool rough=(inst[instanceId].seed&0x10000000u)!=0u;
+    if(rough){
+      pos.xz=s.broken.yz;
+      s.facet=vec3(pos.xz,width);
+      // Many rays share a pixel. Let them meet the real ripples, so each
+      // facet flashes by itself, instead of blurring all of them together.
+      width/=clamp(.6*sqrt(float(total)),1.,12.);
+    }
     vec4 ripples=relief(pos-vec3(.17,0.,.04)*t,vec3(15.,10.,59.),width);
     vec4 capillary=relief(pos-vec3(.09,0.,.052)*t,vec3(106.,19.,143.),width);
     gradient=.00076*ripples.xyz+.00013*capillary.xyz;
@@ -269,6 +280,12 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       vec4 gust=relief(vec3(flow,1.),vec3(3.2,5.7,1.),width);
       vec2 p=pos.xz+.008*vec2(ripples.w,capillary.w)+vec2(.019,.011)*gust.w;
       float wind=1.65+1.34*gust.w;
+      if(rough){
+        // Slope of a breezy sea (Cox and Munk, 1954), in patches.
+        vec4 patch_=relief(vec3(flow*.31,4.),vec3(3.1,4.3,1.),width);
+        wind=(2.3+2.2*gust.w)*(1.+1.1*patch_.w);
+        p+=.021*vec2(patch_.w,gust.w)+.004*relief(pos+3.,vec3(31.,1.,37.),width).wx*vec2(1.,.02);
+      }
       vec2 wave=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
       wave+=smallWave(p,vec2(95.,24.),.018,3.83,width,variance);
       wave+=smallWave(p,vec2(43.,127.),.016,.87,width,variance);
@@ -293,7 +310,9 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       // sheets' world bounds by 85 mm before each shutter sample.
       if(previousDistance==0.&&width<.014&&all(greaterThanEqual(s.p,F.keyDir))&&all(lessThanEqual(s.p,F.keyCol)))
         gradient+=(contactSlope(s.p,s.n,width)*m/scale)*(1.-smoothstep(.009,.014,width));
-      s.alpha*=.34+.31*wind;
+      s.alpha*=rough?mix(.16,.8,smoothstep(.0015,.02,s.facet.z)):.34+.31*wind;
+      if(F.rain>0.&&width<.02)gradient.xz+=dropRings(pos.xz,t,width);
+      if(rough)variance+=s.broken.w;
       // Scattered return from submerged water, attenuated at glancing angles.
       float mu=sqrt(max(0.,1.-(1.-sq(dot(s.n,d)))/sq(1.333)));
       // Preserve the local density variation under sky illumination.
@@ -301,6 +320,16 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       float side=clamp(1.+.35*ripples.w+.19*capillary.w,.42,1.65);
       vec3 scatter=mix(vec3(.26,.55,.72),vec3(1.03,1.47,1.4),mu);
       s.diffuse*=scatter*mix(vec3(1.),vec3(side),vec3(.37,.95,.77));
+      if(rough){
+        vec3 foam=froth(pos.xz,s.broken.x,width);
+        float white=foam.x;
+        // Air stirred under a breaker glows pale green around the foam.
+        s.diffuse+=vec3(.012,.052,.050)*smoothstep(.05,.75,s.broken.x);
+        s.diffuse=mix(s.diffuse,vec3(.74,.77,.78),white*.96);
+        s.alpha=mix(s.alpha,.42,smoothstep(.1,.6,white));
+        gradient.xz+=foam.yz*white;
+        if(white>.5)s.water=false;
+      }
     }
   }else if(material==15){
     // Porous lime render. Dark runnels follow the wall under the pigment.
@@ -446,6 +475,36 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
     s.emission += srgbToLin(sampleRgbaBilinear(tab, tab.d[11], tab.d[12], tab.d[13], uv).rgb) * max(1.0, obj.finish.z);
   }
 }
+// Gaussian splats. A ray stops at a blob with a chance equal to the blob's
+// opacity along that ray, so many rays average to the exact blend without
+// sorting (stochastic transparency: Enderton, Sintorn, Shirley and Luebke,
+// 2010). The blobs are the model of Kerbl et al., 2023, written from the paper.
+bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3 colour){
+  at=far;colour=vec3(0);bool any_=false;
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsNoOpaqueEXT,0x80,o,near,d,300.);
+  while(rayQueryProceedEXT(q)){
+    if(rayQueryGetIntersectionTypeEXT(q,false)!=gl_RayQueryCandidateIntersectionTriangleEXT)continue;
+    // The far side of the box always lies ahead, even from inside.
+    vec3 eye=rayQueryGetIntersectionObjectRayOriginEXT(q,false),ray=rayQueryGetIntersectionObjectRayDirectionEXT(q,false);
+    int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,false),id=rayQueryGetIntersectionPrimitiveIndexEXT(q,false)/12;
+    Blob b=PBuf(inst[i].att).b[id];
+    vec3 e=eye-b.at.xyz;
+    e=vec3(dot(b.a.xyz,e),dot(b.b.xyz,e),dot(b.c.xyz,e));
+    vec3 g=vec3(dot(b.a.xyz,ray),dot(b.b.xyz,ray),dot(b.c.xyz,ray));
+    float t=-dot(e,g)/max(1e-20,dot(g,g));
+    if(t<=near||t>=at)continue;
+    vec3 c=e+g*t;
+    float cover=b.at.w*exp(-.5*dot(c,c));
+    if(r01(hash(pixel^hash(sampleID*8191u+salt))+uint(id)*747796405u+uint(i)*277803737u)>=cover)continue;
+    at=t;any_=true;
+    vec3 look=normalize(ray);
+    colour=vec3(b.red.x+dot(b.red.yzw,look),b.green.x+dot(b.green.yzw,look),b.blue.x+dot(b.blue.yzw,look));
+  }
+  colour=clamp(colour,0.,1.);
+  colour=mix(colour/12.92,pow((colour+.055)/1.055,vec3(2.4)),greaterThan(colour,vec3(.04045)));
+  return any_;
+}
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
   float maxDist = F.set_==4 ? 900. : 300.;
@@ -488,6 +547,11 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     vec3 flat_=cross(b.p-a.p,c.p-a.p);
     s.aimed=FBuf(F.glowDensity).f[i]*length(flat_)/max(1e-20,length(normalMatrix*flat_));
   }
+  s.broken=vec4(0);s.facet=vec3(0);
+  if((obj.seed&0x10000000u)!=0u&&obj.finish.w==9.){
+    WBuf w=WBuf(obj.att);
+    s.broken=w.v[ix.i[j]]*(1.-uv.x-uv.y)+w.v[ix.i[j+1]]*uv.x+w.v[ix.i[j+2]]*uv.y;
+  }
   s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
   if(obj.kind==4){
     applyGltfPbr(obj, a, b, c, ix.i[j], ix.i[j+1], ix.i[j+2], uv, m, d, bounce, s);
@@ -523,13 +587,15 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   return true;
 }
 bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
-  return intersectMasked(o,d,bounce,footprintDistance,255u,s);
+  return intersectMasked(o,d,bounce,footprintDistance,127u,s);
 }
 bool clearRay(vec3 p,vec3 l,float distance){
   rayQueryEXT q;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255,p,.00019,l,max(.0002,distance-.0005));
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,.00019,l,max(.0002,distance-.0005));
   while(rayQueryProceedEXT(q)){}
-  return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT;
+  if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)return false;
+  float at;vec3 colour;
+  return F.nSplat==0||!splatHit(p,l,.0005,distance,floatBitsToUint(l.x+p.z),at,colour);
 }
 float distribution(float a2,float nh,float nv,float nl){
   float ggx=a2/(PI*sq(max(.000001,1.+(a2-1.)*nh*nh)));
@@ -585,10 +651,40 @@ vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,ve
   vec2 st=vec2(dot(xy,axis.p)/dot(axis.p,axis.p),dot(xy,axis.c)/dot(axis.c,axis.c));
   return panel.c*Fh*(softEdge(st)*weight(pdf,other)*spec*nl/(area*max(1e-9,pdf)));
 }
+float beamShare(Lamp axis,vec3 l);
+// Far water still sparkles: a pixel holds a countable number of facets, and
+// only a few face the lamp at once. Draw that number at random with the right
+// average, so the total light is unchanged (after Yan et al., 2014, and
+// Deliot and Belcour, 2023). Facets turn over several times a second.
+float drawn(float mean,uint h){
+  float u=r01(h),p=exp(-mean),sum=p;
+  int k=0;
+  while(u>sum&&k<24){k++;p*=mean/float(k);sum+=p;}
+  return float(k);
+}
+float glitter(vec3 at,float density){
+  float level=log2(max(at.z*.6,.0004)/.0004),low=floor(level),result=0.;
+  for(int i=0;i<2;i++){
+    float size=.0004*exp2(low+float(i)),share=i==0?1.-fract(level):fract(level);
+    vec2 cell=floor(at.xy/size);
+    uint h=hash(uint(int(cell.x))*92821u+uint(int(cell.y))*68917u+uint(int(low)+i)*131u);
+    float mean=max(.0008,density*.00060*sq(size/.006));
+    if(mean>14.){result+=share;continue;}
+    float clock=F.time*5.5+r01(h+5u)*8.,turn=floor(clock),mixes=smoothstep(.25,.75,clock-turn);
+    result+=share*mix(drawn(mean,h+uint(int(turn))*7u),drawn(mean,h+uint(int(turn)+1)*7u),mixes)/mean;
+  }
+  return result;
+}
 vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   Lamp light=lamps[index];
   vec3 delta=light.p-s.p;
-  bool panel=light.spare>0.;
+  bool panel=light.spare==1.;
+  // A turning lamp sits inside its glass. Stop the test ray just outside.
+  float inside=light.spare==2.?light.r:0.;
+  if(inside>0.){
+    light.c*=beamShare(lamps[index+24],normalize(s.p-light.p));
+    if(peak(light.c)<=0.)return vec3(0);
+  }
   float projection=1.;
   if(panel){
     Lamp edges=lamps[index+24];
@@ -620,7 +716,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
     vec3 back=s.p-s.g*.00032;
     vec3 ray=(panel?s.p+delta:dest)-back;
-    if(!clearRay(back,normalize(ray),length(ray)))return glint;
+    if(!clearRay(back,normalize(ray),length(ray)-inside))return glint;
     float power=projection*(panel?softEdge(xi-.5):1.)/(panel?d2:max(d2,sq(light.r)));
     return glint+s.diffuse*(1.-s.f0)*light.c*(-nl*s.sheet*power/PI);
   }
@@ -632,7 +728,12 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec3 Fh=reflectance(s,vh);
   vec2 back=bounceAt(nv,s.alpha);
   vec3 through=(1.-keptBy(s,nv,back))*entering(s.f0,nl,s.alpha);
-  vec3 value=through*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*manyBounces(s.f0,back)*distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  float sheen=distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  // Close water draws its own ripples, so part of its glint already sits on
+  // the crests. Count facets fully where a pixel is too wide to show them.
+  float far=mix(.6,1.,smoothstep(.0012,.006,s.facet.z))*(1.-.72*F.rain);
+  if(far>0.)sheen*=mix(1.,glitter(s.facet,sheen*nl*nv*4.),far);
+  vec3 value=through*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*manyBounces(s.f0,back)*sheen;
   if(s.water){
     // Scattered light beneath the facets. Compare the incident angle
     // on the ripple and the underlying triangle, leaving specular energy alone.
@@ -664,7 +765,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   float a=xi.y*TAU;
   vec3 dest=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
   vec3 ray=panel?s.p+delta-origin:dest-origin;
-  if(!clearRay(origin,normalize(ray),length(ray)))return glint;
+  if(!clearRay(origin,normalize(ray),length(ray)-inside))return glint;
   float emission=panel?softEdge(xi-.5):1.;
   return glint+nl*value*light.c*projection*emission/(panel?d2:max(d2,sq(light.r)));
 }
@@ -890,6 +991,8 @@ vec3 liveShadeOcean(vec3 o, vec3 d, vec3 wp, vec3 baseN, float dist, uint dim, o
   guide = vec4(max(vec3(0.06), water), 0.15 + 2.0 * (1.0 - foam));
   return water;
 }
+#include "lamps.glsl"
+#include "sihtir.glsl"
 vec3 livePath(vec3 o, vec3 d, out vec4 geo, out vec4 guide) {
   Surface s;
   if (!intersect(o, d, 0, 0.0, s)) {
@@ -933,7 +1036,8 @@ vec3 livePath(vec3 o, vec3 d, out vec4 geo, out vec4 guide) {
   float triPat = (liveNoise2(s.p.xy * 1.65) + liveNoise2(s.p.yz * 1.65) + liveNoise2(s.p.xz * 1.65)) * 0.3333 - 0.5;
   rough = clamp(rough + triPat * 0.08, 0.04, 1.0);
   // Dynamic point lights (spot lamps, practical lights, emissive flashes)
-  for (int j = 0; j < F.nLamps; j++) {
+  if (L.partMeta.z > 0) { if (F.nLamps > 0) lit += L.partMeta.z==9 ? sihtir(s, n, v, f0, rough, orig) : liveLamps(s, n, v, f0, rough, orig); }
+  else for (int j = 0; j < F.nLamps; j++) {
     Lamp lp = lamps[j];
     vec3 toL = lp.p - s.p;
     float d2 = dot(toL, toL);
@@ -992,8 +1096,11 @@ vec3 environment(vec3 d){
   vec3 row0=mix(Uall[j+a].rgb,Uall[j+b].rgb,fract(x));
   vec3 row1=mix(Uall[k+a].rgb,Uall[k+b].rgb,fract(x));
   vec3 light=max(vec3(0.),mix(row0,row1,fract(y)))*F.boxB.y;
-  return F.skyLow*mix(vec3(1.),light,smoothstep(-.075,.0,d.y));
+  // Under an open sea there is no floor, only dark water.
+  vec3 floor_=F.boxB.z>1.5?light*.04:vec3(1.);
+  return F.skyLow*mix(floor_,light,smoothstep(-.075,.0,d.y));
 }
+#include "weather.glsl"
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1008,7 +1115,16 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   float primaryDist=900.;
   for(int k=0;k<F.bounces;k++){
     Surface s;
-    if(!intersect(o,d,k,specular?travel:-1.,s)){
+    bool solid=intersect(o,d,k,specular?travel:-1.,s);
+    if(F.nSplat>0){
+      float at;vec3 colour;
+      if(splatHit(o,d,.0005,solid?s.t:300.,uint(k)*31u+7u,at,colour)){
+        // The light is already in the photographs. Nothing is added to it.
+        if(k==0){geo=vec4(-d,at);guide=vec4(max(colour,vec3(.02)),1.);}
+        return Lr+T*colour/F.exposure;
+      }
+    }
+    if(!solid){
       vec3 sky = Lr + T * environment(d);
       if(F.set_==4 && k==0){
         geo=vec4(0,0,0,900.);
@@ -1117,7 +1233,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     } else if(F.nLamps>0){
       int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
       vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
-      Lr+=add*min(1.,4./max(.0001,peak(add)));
+      // Keep one lucky bounce from burning a dot into a night exposure.
+      Lr+=add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));
     }
     float ws=max(.001,peak(kept))*(1.-coat);
     float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
@@ -1205,6 +1322,7 @@ vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
   vec3 scatter=F.fogCol*(1.-trans);
   for(int j=0;j<F.nLamps;j++){
     Lamp lamp=lamps[j];
+    if(lamp.spare==2.)continue;
     vec3 v=lamp.p-eye;
     float along=dot(ray,v);
     float h=sqrt(sq(lamp.r)+dot(v-ray*along,v-ray*along)+.0001);
@@ -1213,13 +1331,14 @@ vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
     float phase=.75/(4.*PI*pow(max(.25,1.25-c),1.5));
     scatter+=.27*lamp.c*F.fog*phase*sum*exp(-F.fog*clamp(along,0.,depth));
   }
-  return color*trans+scatter;
+  return color*trans+scatter+beamGlow(eye,ray,depth,330u);
 }
 void main(){
   ivec2 px=ivec2(gl_GlobalInvocationID.xy); px.y+=y0;
   if(px.x>=F.W||px.y>=F.H)return;
   int id=px.y*F.W+px.x;
   pixel=hash(uint(id)+uint(F.seed)*7919u);
+  if(F.set_==4&&L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
   vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
@@ -1285,7 +1404,10 @@ void main(){
           }
         }
       }
-    } else if(F.fog>0.)c=air(c,o,rd,g.w);
+    } else {
+      if(F.fog>0.)c=air(c,o,rd,g.w);
+      if(F.rain>0.)c=rainfall(c,o,rd,g.w);
+    }
     if(any(isnan(c))||any(isinf(c)))c=vec3(0);
     // Last guard against a single runaway sample. High enough to leave any
     // light source in view, and any one colour split from it, untouched.

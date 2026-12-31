@@ -1,0 +1,281 @@
+// Paper boat. A folded sheet of paper meets a storm, then a light.
+// Three shots of five seconds. Pick one with --set shot=1, 2 or 3.
+fn hull(a: num, b: num, c: num, d: num, e: num, f: num, g: num, h: num, i: num, shot: num) needs { film } {
+  studio_facet(a, b, c, d, e, f, g, h, i)
+  if shot == 1 {
+    studio_key(0, -0.10, -0.012, 0.03, 0, 24, 0, 1)
+    studio_key(5, 0.12, -0.012, -0.06, 0, 47, 0, 1)
+  } else {
+    studio_key(0, -1.45, -0.012, 0, 0, 6, 0, 1)
+    studio_key(3.7, -0.10, -0.012, 0, 0, 10, 0, 1)
+    studio_key(5, 0.0, -0.012, 0, 0, 14, 0, 1)
+  }
+  studio_buoy(0.21, 0.07, 0.03)
+}
+fn side(s: num, shot: num) needs { film } {
+  // Outer skin, the fold back over the rim, and one leaf of the peak.
+  hull(-0.128, 0.066, 0, -0.056, -0.010, 0, 0, 0.034, 0.043*s, shot)
+  hull(-0.056, -0.010, 0, 0.056, -0.010, 0, 0, 0.034, 0.043*s, shot)
+  hull(0.056, -0.010, 0, 0.128, 0.066, 0, 0, 0.034, 0.043*s, shot)
+  hull(-0.126, 0.0655, 0, 0, 0.0342, 0.0418*s, -0.040, 0.004, 0.006*s, shot)
+  hull(0.126, 0.0655, 0, 0, 0.0342, 0.0418*s, 0.040, 0.004, 0.006*s, shot)
+  hull(-0.040, 0.004, 0.006*s, 0, 0.0342, 0.0418*s, 0.040, 0.004, 0.006*s, shot)
+  hull(-0.064, 0.016, 0.013*s, 0.064, 0.016, 0.013*s, 0, 0.094, 0.0012*s, shot)
+}
+fn boat(shot: num) needs { film } {
+  studio_paint("efece2", 0.62, 0, 0, 0)
+  studio_surface("paper")
+  side(1, shot)
+  side(-1, shot)
+}
+fn ring(r: num, y: num, w: num, x: num, z: num) needs { film } {
+  studio_section(r-w, y-w)
+  studio_section(r+w, y-w)
+  studio_section(r+w, y+w)
+  studio_section(r-w, y+w)
+  studio_section(r-w, y-w)
+  studio_lathe(x, 0, z, 64)
+}
+// A white tower with a stone gallery, an iron lantern room and a red roof.
+fn lighthouse(x: num, z: num, base: num, power: num, on_at: num) needs { film } {
+  studio_paint("d9d6cc", 0.82, 0, 0, 0)
+  studio_surface("plaster")
+  studio_section(2.55, base-1.5)
+  studio_section(2.50, base)
+  studio_section(2.42, base+0.45)
+  studio_section(2.28, base+0.52)
+  studio_section(1.98, base+4)
+  studio_section(1.76, base+8)
+  studio_section(1.64, base+11)
+  studio_section(1.66, base+11.35)
+  studio_section(1.92, base+11.75)
+  studio_section(2.02, base+11.8)
+  studio_section(2.02, base+12.05)
+  studio_section(0.2, base+12.05)
+  studio_lathe(x, 0, z, 96)
+  // Lantern base wall.
+  studio_section(1.22, base+12.05)
+  studio_section(1.22, base+12.75)
+  studio_section(1.30, base+12.78)
+  studio_section(1.30, base+12.86)
+  studio_section(0.2, base+12.86)
+  studio_lathe(x, 0, z, 64)
+  // Windows up the stair, and the door.
+  studio_paint("14171b", 0.25, 0, 0, 0)
+  studio_box(x-0.35, base+4.2, z+1.93, 0.42, 0.85, 0.16, 0.02)
+  studio_box(x+0.3, base+8.1, z+1.72, 0.40, 0.78, 0.16, 0.02)
+  studio_paint("8f8b82", 0.8, 0, 0, 0)
+  studio_surface("plaster")
+  studio_box(x-0.35, base+3.72, z+1.99, 0.66, 0.10, 0.26, 0.02)
+  studio_box(x+0.3, base+7.66, z+1.77, 0.62, 0.10, 0.26, 0.02)
+  // Railing.
+  studio_paint("23262a", 0.42, 0, 0, 0)
+  for i in 0..20 {
+    let a = 0.31416*i
+    studio_box(x+1.93*cos(a), base+12.55, z+1.93*sin(a), 0.045, 1.0, 0.045, 0)
+  }
+  ring(1.93, base+13.05, 0.028, x, z)
+  ring(1.93, base+12.72, 0.016, x, z)
+  ring(1.93, base+12.40, 0.016, x, z)
+  // Bars of the lantern room.
+  for i in 0..10 {
+    let a = 0.62832*i+0.15
+    studio_box(x+1.17*cos(a), base+13.85, z+1.17*sin(a), 0.07, 2.0, 0.07, 0)
+  }
+  ring(1.17, base+13.52, 0.030, x, z)
+  ring(1.17, base+14.18, 0.030, x, z)
+  // Roof, gutter, vent and rod.
+  studio_paint("8e1b14", 0.38, 0, 0.35, 0)
+  studio_section(0.1, base+14.80)
+  studio_section(1.42, base+14.80)
+  studio_section(1.46, base+14.88)
+  studio_section(1.40, base+14.96)
+  studio_section(1.02, base+15.42)
+  studio_section(0.52, base+15.86)
+  studio_section(0.20, base+16.06)
+  studio_section(0.20, base+16.30)
+  studio_section(0.02, base+16.42)
+  studio_lathe(x, 0, z, 72)
+  studio_paint("23262a", 0.42, 0, 0, 0)
+  studio_box(x, base+17.0, z, 0.035, 1.3, 0.035, 0)
+  // The lens: a stack of glowing glass rings around the lamp.
+  studio_paint("ffb765", 0.3, 0, 0, power)
+  studio_section(0.01, base+13.25)
+  for i in 0..9 {
+    let u = (i-4)/4.5
+    let r = 0.20+0.24*sqrt(1-u*u)
+    studio_section(r, base+13.27+0.13*i)
+    studio_section(r+0.035, base+13.33+0.13*i)
+    studio_section(r, base+13.39+0.13*i)
+  }
+  studio_section(0.01, base+14.46)
+  studio_lathe(x, 0, z, 48)
+  if on_at >= 0 {
+    studio_fade(0, 0.0, "")
+    studio_fade(on_at, 0.0, "")
+    studio_fade(on_at+0.35, 0.10, "")
+    studio_fade(on_at+0.55, 0.05, "")
+    studio_fade(on_at+2.0, 1, "")
+  }
+}
+fn beams(x: num, y: num, z: num, heading: num, rate: num, power: num, on_at: num) needs { film } {
+  for i in 0..2 {
+    studio_lamp(x, y, z, 0.62, power, 0.66*power, 0.32*power)
+    studio_beam(heading+180*i, rate, -0.6, 7)
+    if on_at >= 0 {
+      studio_fade(0, 0, "")
+      studio_fade(on_at+0.4, 0, "")
+      studio_fade(on_at+2.2, 1, "")
+    }
+  }
+}
+fn rocks(x: num, z: num) needs { film } {
+  studio_paint("565250", 0.8, 0, 0, 0)
+  studio_surface("basalt")
+  studio_crag(x, 0.6, z, 5.6, 21)
+  studio_crag(x-4.6, -0.6, z+2.2, 3.6, 5)
+  studio_crag(x+4.9, -0.4, z+1.2, 3.9, 8)
+  studio_crag(x+1.4, -0.9, z+4.6, 3.1, 14)
+  studio_crag(x-8.4, -0.9, z+0.6, 2.1, 33)
+  studio_crag(x+9.3, -0.8, z+2.6, 1.9, 41)
+  studio_crag(x-2.6, -1.2, z+6.4, 2.0, 52)
+}
+// Wind waves from long swell down to chop, spread around one heading.
+fn waves(size: num, heading: num, longest: num, count: int) needs { film } {
+  for i in 0..count {
+    let l = longest*pow(0.80, i)
+    let a = size*0.0125*l*(0.75+0.35*sin(i*2.3+1))
+    studio_wave(a, l, heading+62*sin(i*2.399+0.6)*(0.35+0.65*i/count), 137.5*i+31*sin(i*1.7))
+  }
+}
+// One soundtrack for the whole film. Each shot hears its own five seconds.
+fn sound(cut: num) needs { film } {
+  studio_sound("rain", -2-cut, 11.4, 0, 0.30, 0)
+  studio_sound("wind", -2-cut, 11.0, 310, 0.20, -0.3)
+  studio_sound("sea", -2-cut, 10.5, 4.1, 0.55, 0.2)
+  studio_sound("sea", 6-cut, 11, 6.3, 0.20, -0.2)
+  studio_sound("thunder", 2.75-cut, 5.5, 60, 0.95, -0.35)
+  // The lamp comes on at 6.1 seconds. D, then G, then home to D.
+  studio_sound("bell", 6.15-cut, 6, 293.66, 0.207, 0.1)
+  studio_sound("strings", 6.0-cut, 5.2, 146.83, 0.299, -0.4)
+  studio_sound("strings", 6.2-cut, 5.0, 220, 0.23, 0.3)
+  studio_sound("strings", 6.6-cut, 4.6, 369.99, 0.172, 0.5)
+  studio_sound("choir", 7.2-cut, 4.2, 293.66, 0.23, 0)
+  studio_sound("strings", 9.8-cut, 3.6, 98, 0.299, -0.4)
+  studio_sound("strings", 9.8-cut, 3.6, 246.94, 0.23, 0.3)
+  studio_sound("choir", 9.9-cut, 3.6, 392, 0.207, 0.1)
+  studio_sound("strings", 12.2-cut, 3.6, 146.83, 0.299, -0.4)
+  studio_sound("strings", 12.2-cut, 3.6, 220, 0.23, 0.3)
+  studio_sound("choir", 12.2-cut, 3.6, 369.99, 0.23, 0)
+  studio_sound("bell", 13.0-cut, 5, 587.33, 0.138, 0.2)
+}
+on start {
+  let shot = film_num("shot", 1)
+  studio_begin(1920, 1080, 24, 120)
+  studio_curve("smooth")
+  studio_starburst(0, 0)
+  sound((shot-1)*5)
+  if shot == 1 {
+    studio_sky("ffffff", film_num("light", 11), 0.03, 64, 4)
+    studio_horizon("storm", 0, 0.62)
+    studio_grade(1.34, 1.10, -0.03, 0.30, 0.03)
+    studio_detail(1)
+    studio_atmosphere(0.004, 0)
+    studio_mist("06090e")
+    studio_rain(1)
+    studio_paint("04161c", 0.05, 0, 0, 0)
+    studio_surface("water")
+    waves(1.45, 118, 13, 30)
+    studio_sea(0, 0, 0, 700, 700, 511)
+    studio_tide(40, 9.81)
+    studio_chop(0.95, 1)
+    studio_afloat(0)
+    boat(1)
+    studio_lamp(-190, 170, 210, 26, 30000, 33500, 37000)
+    // A gap in the clouds behind the boat: rim light on paper and crests.
+    studio_lamp(150, 78, -300, 30, 7000, 8600, 9800)
+    lighthouse(9, -78, 3.8, 0.004, -1)
+    rocks(9, -78)
+    // One stroke behind the tower. The sky answers, twice.
+    studio_paint("cfdcff", 0.4, 0, 0, 260)
+    studio_bolt(-31, 120, -190, -26, 0, -170, 0.075, 7)
+    studio_fade(0, 0, "")
+    studio_fade(2.30, 0, "")
+    studio_fade(2.34, 1, "")
+    studio_fade(2.46, 0.15, "")
+    studio_fade(2.54, 0.9, "")
+    studio_fade(2.95, 0, "")
+    studio_fade(0, 1, "sky")
+    studio_fade(2.29, 1, "sky")
+    studio_fade(2.34, 6, "sky")
+    studio_fade(2.46, 2, "sky")
+    studio_fade(2.54, 5, "sky")
+    studio_fade(3.1, 1.6, "sky")
+    studio_fade(3.6, 1, "sky")
+    studio_lens(0, -0.24, 0.30, 0.95, 0.06, 0.09, -0.12, 30, 0.98, 9, 24)
+    studio_lens(5, 0.0, 0.27, 0.80, 0.18, 0.10, -0.14, 30, 0.86, 9, 24)
+  }
+  if shot == 2 {
+    studio_sky("ffffff", film_num("light", 10), 0.03, 64, 4)
+    studio_horizon("storm", 0.06, 0.62)
+    studio_grade(1.32, 1.12, -0.02, 0.30, 0.03)
+    studio_detail(1)
+    studio_atmosphere(0.006, 0)
+    studio_mist("06090e")
+    studio_rain(1)
+    studio_fade(0, 1, "rain")
+    studio_fade(1.6, 0.8, "rain")
+    studio_fade(4.4, 0, "rain")
+    studio_paint("04161c", 0.05, 0, 0, 0)
+    studio_surface("water")
+    waves(1.5, 105, 13, 30)
+    studio_sea(0, 0, 0, 700, 700, 511)
+    studio_tide(40, 9.81)
+    studio_chop(0.95, 1)
+    studio_afloat(0)
+    lighthouse(0, -34, 3.8, 26, 1.1)
+    beams(0, 17.65, -34, 64, 34, 1900, 1.1)
+    // The steady part of the lamp, which finds the waves in front.
+    studio_lamp(0, 17.65, -34, 0.62, 200, 122, 54)
+    studio_beam(180, 0, -24, 75)
+    studio_fade(0, 0, "")
+    studio_fade(1.5, 0, "")
+    studio_fade(3.3, 1, "")
+    studio_lamp(-190, 170, 210, 26, 5200, 6600, 8600)
+    rocks(0, -34)
+    studio_lens(0, -3.2, 1.5, 0, 0.3, 10.4, -34, 27, 34, 5.6, 24)
+    studio_lens(5, -2.2, 1.7, -3.2, 0.2, 11.2, -34, 27, 31, 5.6, 24)
+  }
+  if shot == 3 {
+    studio_sky("ffffff", film_num("light", 8), 0.03, 64, 4)
+    studio_horizon("clearing", 0, 0.55)
+    studio_grade(1.30, 1.12, 0.02, 0.26, 0.025)
+    studio_detail(1)
+    studio_atmosphere(0.0009, 0)
+    studio_mist("070a10")
+    studio_paint("05181e", 0.05, 0, 0, 0)
+    studio_surface("water")
+    waves(0.16, 96, 6, 26)
+    studio_sea(0, 0, 0, 700, 700, 511)
+    studio_tide(30, 9.81)
+    studio_chop(0.7, 0)
+    boat(3)
+    lighthouse(4.4, -52, 3.2, 26, -1)
+    beams(4.4, 17.05, -52, 120, 30, 2600, -1)
+    // The steady part of the lamp, which draws the path on the water.
+    studio_lamp(4.4, 17.05, -52, 0.62, 2300, 1380, 610)
+    studio_beam(185, 0, -16, 60)
+    rocks(4.4, -52)
+    // Moonlight from behind the camera.
+    studio_lamp(-190, 170, 210, 7, 9000, 11200, 14500)
+    // The rock where the boat comes to rest.
+    studio_paint("565250", 0.8, 0, 0, 0)
+    studio_surface("basalt")
+    studio_crag(0.36, 0.0, -0.10, 0.19, 63)
+    studio_crag(0.58, 0.0, 0.05, 0.13, 71)
+    studio_crag(0.62, 0.02, -0.34, 0.26, 77)
+    studio_lens(0, -1.50, 0.13, 0.62, -1.28, 0.145, -0.2, 32, 0.66, 8, 24)
+    studio_lens(3.7, -0.20, 0.10, 0.66, 0.05, 0.165, -0.2, 28, 0.68, 8, 24)
+    studio_lens(5, -0.14, 0.09, 0.72, 0.09, 0.185, -0.2, 26, 0.73, 8, 24)
+  }
+}

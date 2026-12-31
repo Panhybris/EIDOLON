@@ -80,6 +80,9 @@ public static unsafe class LiveHost {
         int height = int.Parse(opt("height", "720"));
         int spp = Math.Clamp(int.Parse(opt("spp", "1")), 1, 4);
         bool fullscreen = has("fullscreen");
+        // 9 SiHTIR, 0 lamps without shadows, 1 to 4 shadowed choices per pixel.
+        int lampChoices = int.Parse(opt("lamps", "9"));
+        if (lampChoices != 9) lampChoices = Math.Clamp(lampChoices, 0, 4);
         string title = opt("title", "EIDOLON 3D");
 
         var captures = new Dictionary<int, string>();
@@ -103,6 +106,8 @@ public static unsafe class LiveHost {
         var skyB = g.Make(2048 * 512 * 16, true);
         var lampB = g.Make(64 * 32, true);
         var dummyB = g.Make(64);
+        var lampEyes = g.Make(24 * 64 * 64 * 16);
+        g.Begin(); g.Fill(lampEyes, 0); g.End();
         var liveB = g.Make((ulong)sizeof(LiveExtraGpu), true);
 
         Buf acc = null, aux = null, aux2 = null, outp = null, pyr = null, prevAcc = null;
@@ -123,7 +128,7 @@ public static unsafe class LiveHost {
             g.Begin(); g.Fill(prevAcc, 0); g.End();
             g.Bind(1, frameB); g.Bind(2, instB); g.Bind(3, skyB); g.Bind(4, lampB);
             g.Bind(5, acc); g.Bind(6, aux); g.Bind(7, aux2); g.Bind(8, outp); g.Bind(9, pyr);
-            g.Bind(10, dummyB); g.Bind(11, dummyB); g.Bind(12, dummyB); g.Bind(13, dummyB);
+            g.Bind(10, dummyB); g.Bind(11, lampEyes); g.Bind(12, dummyB); g.Bind(13, dummyB);
             g.Bind(14, prevAcc); g.Bind(15, liveB);
         }
         EnsureSize(width, height);
@@ -367,6 +372,7 @@ public static unsafe class LiveHost {
             F.W = curW; F.H = curH; F.spp = spp; F.frame = frameIdx; F.time = simTime;
             *(FrameData*)frameB.map = F;
             extra->prevRight.W = resetTemporal ? 1f : 0f;
+            extra->pPad0 = lampChoices;
 
             int G8(int v) => (v + 7) / 8;
             g.Begin();

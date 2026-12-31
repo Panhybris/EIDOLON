@@ -43,6 +43,58 @@ vec3 printSDR(vec3 signal) {
   vec3 linear=clamp(grey+hue,0.,1.);
   return mix(12.92*linear,1.055*pow(linear,vec3(1./2.4))-.055,greaterThan(linear,vec3(.0031308)));
 }
+// Detail around the subject, on brightness only so colours never shift.
+// Each pixel is weighed against its surroundings, centre against surround,
+// the way ganglion cells of the retina do (Kuffler, 1953). Three rings of
+// neighbours give the surround. A neighbour far brighter or darker belongs to
+// something else and is left out (Tomasi and Manduchi, 1998), so there is no
+// halo. Gains fade where grain is as large as the detail, and away from what
+// the lens is focused on.
+float stops(vec3 c){return log2(max(1e-6,energy(c)*F.exposure)+.004);}
+vec3 subject(ivec2 p,vec3 c,vec3 plain){
+  float amount=F.stainOn;
+  if(amount<=0.)return c;
+  int id=p.y*F.W+p.x;
+  float scale=float(F.H)/1080.,here=stops(plain),sum=here,mass=1.;
+  float turn=TAU*r01(uint(id));
+  for(int ring=0;ring<3;ring++){
+    float r=scale*(ring==0?5.:ring==1?17.:48.);
+    for(int k=0;k<8;k++){
+      float a=turn+TAU*(float(k)+.33*float(ring))/8.;
+      float v=stops(rd(0,p+ivec2(round(r*vec2(cos(a),sin(a)))))),d=v-here;
+      float w=exp2(-d*d*.55);
+      sum+=w*v;mass+=w;
+    }
+  }
+  float broad=here-sum/mass;
+  // Fine detail: the pixel against its four neighbours, never past them.
+  float a=stops(rd(0,p+ivec2(1,0))),b=stops(rd(0,p-ivec2(1,0))),e=stops(rd(0,p+ivec2(0,1))),f=stops(rd(0,p-ivec2(0,1)));
+  float low=min(here,min(min(a,b),min(e,f))),high=max(here,max(max(a,b),max(e,f)));
+  float fine=clamp(here+.9*(here-.25*(a+b+e+f)),low-.04,high+.04)-here;
+  float grain=1.443*sqrt(max(0.,pyr[id].a))/(energy(plain)+.004/max(1e-4,F.exposure));
+  float depth=aux[id].w/float(max(n,1));
+  float coc=F.aperture*float(F.W)/max(.0001,F.lens)*abs(1./max(.001,depth)-1./max(.001,F.focus))/scale;
+  float sharp=1.-smoothstep(1.5,9.,coc);
+  float sure=broad*broad/(broad*broad+4.*grain*grain+1e-4),clean=fine*fine/(fine*fine+4.*grain*grain+1e-5);
+  float gain=amount*(broad*sure*mix(.30,.62,sharp)*mix(1.,.25,smoothstep(60.,400.,depth))+fine*clean*sharp*.8*mix(1.,.4,smoothstep(60.,400.,depth)));
+  return c*exp2(clamp(gain,-.9,.9));
+}
+// Smooth only the staircase of a hard edge, along the edge. Judged on
+// printed brightness, because that is where a staircase is seen.
+vec3 stairs(ivec2 p,vec3 c){
+  if(n>=16||F.stainOn<=0.)return c;
+  float v[9];int k=0;float low=1.,high=0.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){float e=energy(rd(0,p+ivec2(x,y)))*F.exposure;e/=1.+e;e=sqrt(e);v[k++]=e;low=min(low,e);high=max(high,e);}
+  float edge=smoothstep(.05,.16,high-low);
+  if(edge<=0.)return c;
+  vec2 g=vec2(v[2]+2.*v[5]+v[8]-v[0]-2.*v[3]-v[6],v[6]+2.*v[7]+v[8]-v[0]-2.*v[1]-v[2]);
+  float l=length(g);
+  if(l<.02)return c;
+  vec2 along=vec2(-g.y,g.x)/l,inv=1./vec2(F.W,F.H),uv=(vec2(p)+.5)*inv;
+  vec3 s=c;float w=1.;
+  for(int i=1;i<=3;i++){float q=exp(-.22*float(i*i));s+=q*(bi(0,uv+along*float(i)*inv)+bi(0,uv-along*float(i)*inv));w+=2.*q;}
+  return mix(c,s/w,edge*smoothstep(.3,.9,l/(4.*(high-low))));
+}
 // A pixel which straddles a silhouette or a defocused emitter has no
 // single surface normal. Reconstruct this mixed coverage in linear light
 // before the geometry-guided denoiser and the glare pyramid.
@@ -104,6 +156,8 @@ void filterStudio(ivec2 p,ivec2 s,int id) {
   bool water=guide.a>1.92;
   float noise=sqrt(max(0.,c.a))/(.012+center);
   bool adaptive=water&&n>=32;
+  // Sparkles are signal, not noise. With enough rays leave water alone.
+  if(water&&n>=192){pyr[B+id]=c;return;}
   float wide=adaptive&&step_==2?smoothstep(.115,.19,noise):1.;
   if(wide==0.){pyr[B+id]=c;return;}
   vec3 sum=vec3(0);
@@ -292,7 +346,7 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
     if(mode==0){ vec3 c=vec3(0); float w=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ float g=(x==0||x==1?3.:1.)*(y==0||y==1?3.:1.); vec3 src=rd(lv-1,p*2+ivec2(x,y)); c+=(lv==1?highlight(src):src)*g; w+=g; } pyr[off(lv)+id]=vec4(c/w,1); return; }
     if(mode==1){ vec2 e=1./vec2(size(lv+1)); vec3 c=bi(lv+1,uv)*4.+(bi(lv+1,uv+vec2(e.x,0))+bi(lv+1,uv-vec2(e.x,0))+bi(lv+1,uv+vec2(0,e.y))+bi(lv+1,uv-vec2(0,e.y)))*2.+bi(lv+1,uv+e)+bi(lv+1,uv-e)+bi(lv+1,uv+vec2(e.x,-e.y))+bi(lv+1,uv+vec2(-e.x,e.y)); pyr[off(lv)+id].rgb=mix(pyr[off(lv)+id].rgb,c/16.,.62); return; }
     // Final resolve directly into BGRA8 for zero-swizzle Win32 SetDIBitsToDevice!
-    vec3 c = rd(0, p);
+    vec3 plain = rd(0, p), c = subject(p, stairs(p, plain), plain);
     if(F.bloom > 0.) c += F.bloom * 0.22 * (bi(1, uv) * 0.55 + bi(3, uv) * 0.45);
     c *= 1.0 - 0.35 * F.vignette * pow(length((uv - 0.5) * vec2(1.25, 1.0)), 2.2);
     c = printSDR(c * F.exposure);
@@ -326,7 +380,7 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
   if(mode==5){ int A=(step_&1)*F.W*F.H; pyr[id]=vec4(pyr[A+id].rgb*aux2[id].rgb/float(n),1); return; }
   if(mode==0){ vec3 c=vec3(0); float w=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ float g=(x==0||x==1?3.:1.)*(y==0||y==1?3.:1.); vec3 src=rd(lv-1,p*2+ivec2(x,y)); c+=(F.set_==3&&lv==1?highlight(src):src)*g; w+=g; } pyr[off(lv)+id]=vec4(c/w,1); return; }
   if(mode==1){ vec2 e=1./vec2(size(lv+1)); vec3 c=bi(lv+1,uv)*4.+(bi(lv+1,uv+vec2(e.x,0))+bi(lv+1,uv-vec2(e.x,0))+bi(lv+1,uv+vec2(0,e.y))+bi(lv+1,uv-vec2(0,e.y)))*2.+bi(lv+1,uv+e)+bi(lv+1,uv-e)+bi(lv+1,uv+vec2(e.x,-e.y))+bi(lv+1,uv+vec2(-e.x,e.y)); pyr[off(lv)+id].rgb=mix(pyr[off(lv)+id].rgb,c/16.,.62); return; }
-  vec3 c=rd(0,p); if(F.bloom>0.){
+  vec3 c=rd(0,p); if(F.set_==3)c=subject(p,c,c); if(F.bloom>0.){
     if(F.set_==3) {
       c+=F.bloom*glass(uv);
       c*=1.-.24*pow(length((uv-.5)*vec2(1.35,1.)),2.0);

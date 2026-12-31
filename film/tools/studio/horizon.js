@@ -20,7 +20,9 @@ function load(name,dir){
     if(raw.length!==size)throw Error('Invalid dusk sky');
     return raw;
   }
-  if(!/^[a-zA-Z0-9_-]+\.exr$/.test(name))throw Error('Use dusk or a named EXR beside the film');
+  const weather=require('./weather');
+  if(weather.names.includes(name))return weather.night(name);
+  if(!/^[a-zA-Z0-9_-]+\.exr$/.test(name))throw Error('Use dusk, storm, clearing or a named EXR beside the film');
   return readEXR(path.join(dir,name));
 }
 module.exports={load,readEXR};

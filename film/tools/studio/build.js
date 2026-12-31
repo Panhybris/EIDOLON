@@ -26,7 +26,7 @@ function compile(file,params=new Map(),options={}) {
   const scene={sky:color('171a27'),exposure:1,bloom:0,spp:8,bounces:3,cameras:[],lights:[],objects:[],tracks:new Map(),guards:[],focus:[],curve:"linear"};
   const turning=require('./turn'),profile=new turning.Profile();
   const surfaces=require('./surfaces'),waves=[];
-  let water;
+  let water,lit;
   const cache=new Map(),actors=new Map(),beats=[],pending=[],profiles=new Map();
   const swords=[],exchanges=[],fencers=[],clashes=[];
   function geometry(id,fn) {
@@ -37,6 +37,7 @@ function compile(file,params=new Map(),options={}) {
   function add(matrix,parts,shape) {
     const owner=current={matrix,keys:[],shape};
     for (let i=0;i<parts.length;i++) scene.objects.push({owner,child:i>0,paint,...parts[i]});
+    lit={kind:1,object:scene.objects.at(-parts.length)};
   }
   const last=()=>{ if (!current) throw Error('Create an object first'); return current; };
   for (const {kind,values:v,line} of film.edits) {
@@ -86,7 +87,7 @@ function compile(file,params=new Map(),options={}) {
           current.buoy={water,length:x,beam:y,response:z};break;
         case 'area':
           if(scene.lights.length>=24)throw Error('Use up to 24 lights');
-          scene.lights.push(turning.panel(...v));break;
+          scene.lights.push(turning.panel(...v));lit={kind:0,light:scene.lights.at(-1)};break;
         case 'linear':
           for(const n of v.slice(0,6))range(n,0,1,'Linear surface');
           range(v[6],0,1e4,'Emission');
@@ -121,16 +122,61 @@ function compile(file,params=new Map(),options={}) {
           range(x,.6,1.8,'Contrast');range(y,0,2,'Saturation');range(z,-1,1,'Warmth');
           range(a,0,1,'Vignette');range(b,0,1,'Grain');
           scene.grade={contrast:x,saturation:y,warmth:z,vignette:a,grain:b};break;
+        case 'detail':
+          range(x,0,2,'Detail');
+          scene.detail={detail:x};break;
         case 'starburst':
           range(x,0,3,'Starburst strength');range(y,-360,360,'Aperture rotation');
           scene.diffraction={starburst:x,rotation:y};break;
+        case 'fade':{
+          range(x,0,scene.frames/scene.fps,'Time');range(y,0,1e4,'Level');
+          const wide={sky:2,rain:3,exposure:4}[z];
+          if(z&&!wide)throw Error('Fade the latest light or object, or "sky", "rain" or "exposure"');
+          if(!z&&(!lit||lit.kind===1&&!(lit.object.paint[6]>0)))throw Error('Fade needs a light or a glowing object');
+          const target=z?{kind:wide}:lit;
+          scene.fades??=[];
+          let track=scene.fades.find(f=>(f.kind===5?1:f.kind)===target.kind&&f.object===target.object&&f.light===target.light);
+          if(!track)scene.fades.push(track={...target,keys:[]});
+          if(target.object?.vanish)track.kind=5;
+          key(track.keys,[x,y]);break;
+        }
+        case 'beam':
+          if(lit?.kind!==0||lit.light.axes)throw Error('Use beam right after a lamp');
+          range(x,-3600,3600,'Heading');range(y,-3600,3600,'Turning speed');range(z,-89,89,'Pitch');range(a,.2,80,'Beam width');
+          (scene.beams??=[]).push({light:lit.light,heading:x,rate:y,pitch:z,width:a});break;
+        case 'mist':scene.mist=color(x);break;
+        case 'rain':range(x,0,1,'Rain');scene.rain=x;break;
+        case 'chop':
+          range(x,0,2,'Sharpness');range(y,0,1,'Foam');
+          if(!water)throw Error('Use chop after a sea with tide');
+          water.chop=x;water.foam=y;break;
+        case 'afloat':
+          range(x,-10,1000,'Clearance');
+          if(!water)throw Error('Use afloat after a sea with tide');
+          scene.afloat={water,clearance:x};break;
+        case 'splat':{
+          if(!/^[a-zA-Z0-9_-]+\.ply$/.test(x))throw Error('Keep a named .ply file of splats beside the film');
+          range(v[7],.0001,1e4,'Scale');
+          const file_=path.join(path.dirname(path.resolve(file)),x);
+          add(pose(y,z,a,b,c,d,v[7]),[{mesh:geometry('splat'+x,()=>{const s=require('./splat');return s.build(s.read(file_));})}]);break;
+        }
+        case 'crag':
+          range(a,.001,1000,'Radius');
+          add(pose(x,y,z),[{mesh:geometry('crag'+[a,b],()=>require('./weather').crag(a,b))}]);break;
+        case 'bolt':
+          range(d,.0001,100,'Width');
+          add(pose(0,0,0),[{mesh:require('./weather').bolt([x,y,z],[a,b,c],d,v[7]),vanish:true}]);break;
+        case 'sound':
+          if(!require('./score').kinds.includes(x))throw Error('Expected '+require('./score').kinds.join(', '));
+          range(y,-600,600,'Time');range(z,.01,600,'Length');range(a,0,12000,'Pitch');range(b,0,4,'Gain');range(c,-1,1,'Pan');
+          (scene.sounds??=[]).push(v);break;
         case 'atmosphere':
           range(x,0,1,'Haze');range(y,0,1,'Wear');
           scene.atmosphere={haze:x,wear:y};break;
         case 'lamp':
           range(a,0,1e4,'Light radius');
           if (scene.lights.length>=24 || Math.min(b,c,d)<0) throw Error('Use up to 24 nonnegative lights');
-          scene.lights.push(v); break;
+          scene.lights.push(v);lit={kind:0,light:v}; break;
         case 'knock':
           range(x,0,scene.frames/scene.fps,'Time');range(b,20,6000,'Contact frequency');
           range(c,.001,2,'Decay');range(d,0,1,'Gain');
@@ -332,15 +378,13 @@ function compile(file,params=new Map(),options={}) {
 
 async function bake(scene,output,review) {
   const bodies=scene.objects.filter(o=>!o.child && o.owner.body);
-  const steps=Math.ceil(180/scene.fps);
+  const forces=require('./forces'),steps=bodies.length?forces.steps(scene.fps):Math.ceil(180/scene.fps);
   let world;
   try {
     if (bodies.length) {
       const R=require('@dimforge/rapier3d-compat');
       await R.init();
-      world=new R.World({x:0,y:-9.81,z:0});
-      world.timestep=1/(steps*scene.fps);
-      world.numSolverIterations=8;
+      world=forces.world(R,scene.fps);
       for (const {owner:o} of bodies) {
         const [density,friction,restitution]=o.body;
         const rb=density?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.fixed();

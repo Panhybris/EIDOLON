@@ -2,6 +2,45 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · A storm that looks filmed
+
+- **What.** `examples/paper_boat.eid` is a 15-second film with storm, lighthouse, calm sea and sound. New for it: rough seas, foam, rain, lightning, turning beams, night skies, boulders, a synthesised soundtrack and `studio_detail`.
+- **Water.** Foam is now drawn as bubble walls at four sizes with thin edges, instead of solid patches. Stirred water glows pale green. Distant rain is an even veil.
+- **Light.** A gap in the clouds lights paper and crests from behind. Contrast is higher and haze is lower.
+- **Detail.** Each pixel is compared with its surroundings, centre against surround. Neighbours across a strong edge are left out, so there are no halos. Off by default, so older films do not change.
+- **Proof.** Score 96.7 before and after, 18 of 19 pass. Eleven test files pass. Picture: `gauntlet/pictures/2026-12-31-storm-before-after.jpg`, old on top, new below.
+- **How it could still be wrong.** Realism here is judged by eye. The clouds have no volume. The boat follows the water and is not pushed by forces.
+- **Undo.** `git revert` this commit. It holds this entry and the next three.
+- **For the owner.** The storm now looks close to real footage. Status: waiting for your eyes.
+
+## 2026-12-31 · SiHTIR, lamps with real shadows in live games
+
+- **What.** Source-inverted Hybrid Transport with Independent Residuals. Every lamp looks outward and remembers how far its light gets. A pixel uses that memory for all lamps at once, then spends one real shadow ray where the memory is least sure and adds the difference. On average this removes the error of the memory.
+- **Why.** Live lamps had no shadows, 12% too much light in the test room. ReSTIR is patented and stays out.
+- **Proof.** A room with 24 lamps, 1280x720, one still camera, error against a long average: no shadows 0.113, one plain shadow ray 0.107, four plain rays 0.049, SiHTIR with one ray 0.033. A private, simple version of the ReSTIR idea scored 0.090. It is not NVIDIA's own tuned program, so this is a sign and not a verdict. Average brightness is off by 0.35%. Average frame 10.6 ms, against 9.4 with one plain ray and 13.5 with four. Harbour scene p99 is 5.1 ms. Picture: `gauntlet/pictures/2026-12-31-sihtir-lamps.jpg`. Top: long average, one plain ray. Bottom: four plain rays, SiHTIR.
+- **How it could still be wrong.** Only a still room was measured. Moving objects make the memory older and the picture grainier. The parts are old ideas, but nobody has searched the patents for this exact combination.
+- **Undo.** `--lamps 0` brings back the old lamps.
+- **For the owner.** Lamps in games now cast real shadows with little grain. Status: waiting for your eyes.
+
+## 2026-12-31 · Gaussian splats
+
+- **What.** `studio_splat("place.ply", ...)` shows a photographed place stored as soft blobs, next to normal objects, with shadows and reflections.
+- **Proof.** `test/splat.js --gpu` compares one blob and three overlapping blobs with exact blending. They agree within 0.3%. Picture: `gauntlet/pictures/2026-12-31-gaussian-splats.jpg`, 60,000 blobs made from our own shape.
+- **Limits.** One million blobs. Lamps do not relight them.
+- **Undo.** Remove the function from the scene.
+- **For the owner.** Phone captures of real places can now stand in a film. Status: verified by numbers, waiting for your eyes.
+
+## 2026-12-31 · Solid bodies obey the textbook
+
+- **What.** Falling, bouncing, sliding, rolling, colliding and stacking bodies now use tuned settings in `film/tools/studio/forces.js`: 1920 steps a second, stiff contacts, 0.1 mm allowed overlap and a 0.02 mm look-ahead.
+- **Why.** The old settings let a tower of ten blocks sink 30 mm and drift 12 mm in ten seconds. A block 1600 times heavier crushed straight through a light one (201 mm).
+- **Prediction.** Tower sinks under 2 mm, heavy block under 6 mm, bounces within 1%. All three did.
+- **Proof.** Tower 30 mm to 1.1 mm, heavy block 201 mm to 3.7 mm, bounce height 0.7% to 0.02%. `test/forces.js` compares 126 results with exact answers at six film speeds.
+- **A wrong turn that helped.** Smaller steps alone made balls stop bouncing at some speeds. The solver felt the floor before contact. The tiny look-ahead distance cured it at every speed tested.
+- **How it could still be wrong.** The tests cover balls and boxes only. Broken pieces are not glued by mortar yet, so walls fall like loose bricks. Films that already use bodies will play out slightly differently.
+- **Undo.** Restore the old values in `forces.js`.
+- **For the owner.** Things now fall, bounce and stack the way they do on a table. Status: verified by numbers, waiting for your eyes.
+
 ## 2026-12-31 · Real metals, real glass, real soap film
 
 - **What.** Reflections follow the exact Fresnel equations instead of a shortcut. `studio_surface("gold")`, `copper`, `silver`, `aluminium`, `iron` and `titanium` use laboratory data. Soap films add up 34 wavelengths instead of 3. `studio_dispersion(abbe)` after `studio_glass` splits white light into colours.

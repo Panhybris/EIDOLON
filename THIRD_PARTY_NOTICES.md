@@ -121,6 +121,17 @@ The C# declarations in film/src/Vk.cs adapt the C interface in vulkan_core.h. Co
 ## External tools
 
 Node.js, .NET, glslc, GPU drivers, system fonts and FFmpeg are installed separately. No executable, video codec, font file or third-party project checkout is included. Check the actual binary, font and codec terms for your deployment.
+
+If you sell a product made with EIDOLON:
+
+- Do not put FFmpeg inside it. Many FFmpeg builds use GPL parts such as x264. Making a video with it and selling the video is allowed by its licence. H.264 also has a patent pool with its own terms for some paid uses.
+- Lettering uses Arial Bold on Windows unless you pass another font. Choose a font under the SIL Open Font License if the letter shapes ship inside a product.
+- Keep this file and `licenses/` with it. MIT and Apache-2.0 ask for their notices to travel along. Exported web games load three.js 0.172.0, also under the MIT licence above.
+
+## Left out on purpose
+
+- ReSTIR (reservoir resampling reused between pixels and pictures) is not included. NVIDIA is the listed owner of [US 12,423,906](https://patents.google.com/patent/US12423906), and related patents such as [US 11,816,781](https://patents.justia.com/patent/11816781) are granted. The live view uses plain importance sampling instead.
+- The [original Gaussian splatting program](https://github.com/graphdeco-inria/gaussian-splatting) is for non-commercial use only. None of it is used. Our reader and renderer were written from the paper. Captures made by other people have their own licences.
 ## Material and lighting references
 
 The [ambientCG CC0 terms](https://docs.ambientcg.com/license/) apply to the following source assets. Wood058, Wood092, Cardboard005, Rock054, Fabric085 and Leather037 supplied the colour and roughness statistics used to fit the six built-in material models. The dusk environment includes the upper hemisphere from EveningSkyHDRI043B at 2K, converted to planar 16-bit floating point. Each JSON file records its input and hash. These inputs are third-party contributions.
@@ -145,3 +156,12 @@ These are formulas implemented from papers. No code was copied.
 - Reflectance at grazing angles: Kutz, Hasan and Edmondson, *Novel aspects of the Adobe Standard Material*, 2021.
 - Light lost and returned by rough surfaces: Heitz, *Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs*, JCGT 3(2), 2014. Heitz, *Sampling the GGX Distribution of Visible Normals*, JCGT 7(4), 2018. Turquin, *Practical multiple scattering compensation for microfacet models*, 2019. Kulla and Conty, *Revisiting Physically Based Shading at Imageworks*, 2017.
 - The multipliers in the integer hash of `film/shaders/common.glsl` and `film/src/Geo.cs` come from [hash-prospector](https://github.com/skeeto/hash-prospector), released into the public domain under the Unlicense.
+- Sea: Gerstner, *Theorie der Wellen*, 1809. Tessendorf, *Simulating Ocean Water*, 2001, for the folding measure that places foam. Cox and Munk, *Measurement of the Roughness of the Sea Surface from Photographs of the Sun's Glitter*, 1954.
+- Sparkle: Yan et al., *Rendering Glints on High-Resolution Normal-Mapped Specular Surfaces*, 2014. Deliot and Belcour, *Real-Time Rendering of Glinty Appearances using Distributed Binomial Laws on Anisotropic Grids*, 2023. Only the idea of counting facets is used; the counting itself is our own.
+- Rain: Atlas, Srivastava and Sekhon, *Doppler Radar Characteristics of Precipitation at Vertical Incidence*, 1973, for fall speeds. Garg and Nayar, *Vision and Rain*, 2007, for the brightness of a drop.
+- Light beams in haze: Kulla and Fajardo, *Importance Sampling Techniques for Path Tracing in Participating Media*, 2012.
+- Lamps in the live view: Shirley, Wang and Zimmerman, *Monte Carlo Techniques for Direct Lighting Calculations*, 1996.
+- Gaussian splats: Kerbl, Kopanas, Leimkuehler and Drettakis, *3D Gaussian Splatting for Real-Time Radiance Field Rendering*, 2023, for the model and the file layout. Enderton, Sintorn, Shirley and Luebke, *Stochastic Transparency*, 2010, for blending without sorting.
+- Sound: Bristow-Johnson, *Audio EQ Cookbook*, for the band-pass. Schroeder, *Natural Sounding Artificial Reverberation*, 1962.
+
+`examples/paper_boat.eid` follows the three-shot brief of the [paper boat film](https://github.com/VikramjitSarkar/bloodshot-ai-movie-guide) made with Bloodshot. That page has no licence, so no code, text, picture, sound or footage from it is used here.

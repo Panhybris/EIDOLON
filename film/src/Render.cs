@@ -1,15 +1,16 @@
 // Turns one moment into a picture: solids to triangles, triangles to a ray tracing structure, light, lens, film.
 using System.Numerics; using System.Runtime.InteropServices; using V = System.Numerics.Vector3;
 namespace EidolonFilm;
-[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; public ulong glowList, glowDensity; public int nGlow; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)] public struct FrameData { public V cam; public float time; public V right; public float lens; public V up; public float focus; public V fwd; public float aperture; public int W, H, spp, seed; public V keyDir; public float keySoft; public V keyCol; public float fog; public V skyLow; public float fogHeight; public V skyHigh; public int nLamps; public float exposure, bloom, grain, vignette; public int frame, people, set, bounces; public V fogCol; public float wet; public V boxA; public float stainOn; public V boxB; public float rain; public float bend, clay; public ulong glowList, glowDensity; public int nGlow, nSplat; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] struct InstData { public ulong vtx, idx, att; public float tint; public uint seed; public int kind, who; public Vector4 surface, finish; }
 [StructLayout(LayoutKind.Sequential, Pack = 4)] unsafe struct TInst { public fixed float m[12]; public uint idMask, sbt; public ulong blas; }
 record struct Push(int a, int b, int c, int d);
 [StructLayout(LayoutKind.Sequential, Pack = 4)] struct GlowData { public float upTo; public uint thing, triangles; public ulong areas; public V x, y, z, at; }
 public class GMesh { public Buf areas; public float area; public Buf v, ix, at; public Accel blas; public int nt, cap; }
 // Each material instance references one uploaded mesh.
-public class Thing {
+public class Thing { public bool hidden;
     public ulong textureAddress;
+    public float[] splats;
     public Vector4 surface, finish;
     public Mesh mesh;
     public GMesh g;
@@ -17,7 +18,7 @@ public class Thing {
     public float tint=1;
     public uint seed;
 }
-public record struct Light(V p, float r, V c, V across=default, V vertical=default);
+public record struct Light(V p, float r, V c, V across=default, V vertical=default, float beam=0);
 public class Shot { public V cam, look; public float fov = 40, focus = 0, aperture = 0, roll = 0, lens = 0; public V rt, up; public Vector2 shift; /* a picture cut out of a wider one: how far its middle lies from where the lens points */ public Shot() { } public Shot(V c, V l, float f) { cam = c; look = l; fov = f; } }
 /// everything the picture needs for one moment
 public class Moment {
@@ -66,16 +67,17 @@ public unsafe class Renderer {
                 vtx=t.g.v.addr,idx=t.g.ix.addr,
                 att=t.textureAddress!=0?t.textureAddress:t.g.at.addr,
                 tint=t.tint,seed=t.seed,kind=3,who=k,surface=t.surface,finish=t.finish
-            },wet?0x50u:0x40u);
+            },t.hidden?0u:t.splats!=null?0x80u:wet?0x50u:0x40u);
         }
         Glows();
         if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End(); g.Bind(tlas);
-        F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.across==default ? 0f : 1f;
+        F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.across==default ? 0f : q.beam>0 ? 2f : 1f;
             // Each light has a second slot for the full edge vectors of the emitter.
             if(q.across!=default) {
                 int extra=(i+24)*8;
                 *(V*)(lp+extra)=q.across;
                 *(V*)(lp+extra+4)=q.vertical;
+                lp[extra+3]=q.beam;
             }
         }
     }

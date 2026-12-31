@@ -10,7 +10,7 @@ const { mirrorKeys } = require('./live-shared.js');
 
 function parseArgs(args) {
   const opt = {
-    size: '1280x720', spp: 1, fullscreen: false, headless: false,
+    size: '1280x720', spp: 1, lamps: 9, fullscreen: false, headless: false,
     bench: 0, capture: '', dumpAudio: '', seed: 1, engine: '', title: '', script: ''
   };
   for (let i = 0; i < args.length; i++) {
@@ -19,6 +19,7 @@ function parseArgs(args) {
     else if (a === '--headless') opt.headless = true;
     else if (a === '--size' && args[i + 1]) opt.size = args[++i];
     else if (a === '--spp' && args[i + 1]) opt.spp = Math.max(1, Math.min(4, Number(args[++i]) | 0));
+    else if (a === '--lamps' && args[i + 1]) { const v = args[++i]; opt.lamps = v === 'sihtir' ? 9 : Math.max(0, Math.min(4, Number(v) | 0)); }
     else if (a === '--bench' && args[i + 1]) opt.bench = Math.max(0, Number(args[++i]) | 0);
     else if (a === '--capture' && args[i + 1]) opt.capture = args[++i];
     else if (a === '--dump-audio' && args[i + 1]) opt.dumpAudio = path.resolve(args[++i]);
@@ -105,6 +106,7 @@ async function runLoop(game, live, opt, engineBin, folder, E) {
     '--width', String(opt.width),
     '--height', String(opt.height),
     '--spp', String(opt.spp),
+    '--lamps', String(opt.lamps),
     '--title', opt.title || 'EIDOLON 3D'
   ];
   if (opt.fullscreen) argv.push('--fullscreen');
@@ -213,7 +215,7 @@ module.exports = { play, parseArgs, findEngine, createLiveState, applyReply, run
 if (require.main === module) {
   const [file, ...rest] = process.argv.slice(2);
   if (!file) {
-    console.error('Usage: node tools/play.js FILE.eid [--size WxH] [--spp N] [--fullscreen] [--headless] [--bench N] [--capture spec] [--dump-audio path]');
+    console.error('Usage: node tools/play.js FILE.eid [--size WxH] [--spp N] [--lamps sihtir|0-4] [--fullscreen] [--headless] [--bench N] [--capture spec] [--dump-audio path]');
     process.exit(1);
   }
   play(file, rest).then(code => { process.exitCode = code; }).catch(e => {

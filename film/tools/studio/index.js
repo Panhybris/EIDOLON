@@ -17,6 +17,7 @@ const help = `eid studio check|inspect|probe|proof|bake|frame|board|plates|rende
   Film finishing runs by default. Explicit values take precedence.
   --vignette 0.3 --grain 0.25          Lens shading and fine grain, both 0..1
   --starburst 1 --rotation 12          Six-blade glare strength 0..3 and angle in degrees
+  --detail 1                           Local contrast and sharpness around the subject, 0..2
   --haze 0.0015 --wear 0.8             Single scattering and material weathering
   --contrast 1.2 --saturation 0.9      Adjust the print curve and colour
   --warmth 0.15                        Shift the red/blue balance (-1 to 1)
@@ -68,7 +69,7 @@ async function main(args) {
       if (i<1) throw Error('Use --set name=value');
       params.set(val.slice(0,i),val.slice(i+1));
     } else if (['--out','--font','--size','--picks','--review'].includes(k)) options[k.slice(2)]=val;
-    else if (['--shutter','--haze','--wear','--contrast','--saturation','--warmth','--vignette','--grain','--starburst','--rotation'].includes(k) && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(val)) options[k.slice(2)]=Number(val);
+    else if (['--shutter','--haze','--wear','--contrast','--saturation','--warmth','--vignette','--grain','--starburst','--rotation','--detail'].includes(k) && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(val)) options[k.slice(2)]=Number(val);
     else if (['--frame','--fps','--spp','--start','--end','--samples','--cols'].includes(k) && /^\d+$/.test(val)) options[k.slice(2)]=Number(val);
     else throw Error('Invalid option or value '+k);
   }
@@ -89,7 +90,7 @@ async function main(args) {
   const grade=['contrast','saturation','warmth'].some(name=>options[name]!==undefined);
   if(grade)options.contrast??=1.24;
   const settings=[];
-  for(const [k,min,max] of [['wear',0,1],['grain',0,1],['vignette',0,1],['haze',0,1],['contrast',.6,1.8],['saturation',0,2],['warmth',-1,1],['starburst',0,3],['rotation',-360,360]]){
+  for(const [k,min,max] of [['wear',0,1],['grain',0,1],['vignette',0,1],['haze',0,1],['contrast',.6,1.8],['saturation',0,2],['warmth',-1,1],['starburst',0,3],['detail',0,2],['rotation',-360,360]]){
     const v=options[k];
     if(v===undefined)continue;
     if(v<min || v>max || cmd==='bake')throw Error('Use --'+k+' between '+min+' and '+max+' at render time');
@@ -165,7 +166,7 @@ async function main(args) {
     if (cmd==='frame') fs.copyFileSync(path.join(temp,String(first).padStart(6,'0')+'.png'),out);
     else {
       const sound=path.join(temp,'effects.wav');
-      if(scene.knocks?.length||scene.objects.some(o=>o.owner.water)) options.foley=true;
+      if(scene.knocks?.length||scene.sounds?.length||scene.objects.some(o=>o.owner.water)) options.foley=true;
       if(options.foley) require('./foley')(sound,scene,first,end);
       run('ffmpeg',['-hide_banner','-v','error','-y','-framerate',String(scene.fps),'-start_number',String(first),'-i',path.join(temp,'%06d.png'),
         ...(options.foley?['-i',sound,'-c:a','aac','-b:a','192k']:[]),

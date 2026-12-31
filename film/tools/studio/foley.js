@@ -32,7 +32,8 @@ function foley(file,scene,first=0,end=scene.frames){
         +.2*Math.exp(-dt*5/tau)*Math.sin(3.13*phase)+.22*noise()*Math.exp(-dt*740));
     });
   }
-  const ocean=scene.objects?.find(o=>o.owner.water)?.owner.water;
+  if(scene.sounds?.length)require('./score').play(scene.sounds,buffer,start);
+  const ocean=!scene.sounds?.length&&scene.objects?.find(o=>o.owner.water)?.owner.water;
   if(ocean){
     // Sample the rendered wave field and drive a band-limited wash with
     // the local surface velocity. Overlap neighbouring deterministic blocks.
@@ -57,7 +58,7 @@ function foley(file,scene,first=0,end=scene.frames){
     }
   }
   // Fixed sections let a trimmed shot start with exactly the same noise field.
-  if(!ocean&&!scene.knocks?.length)for(let block=Math.max(0,Math.floor(first/scene.fps)-1);block<Math.ceil(end/scene.fps);block++){
+  if(!ocean&&!scene.knocks?.length&&!scene.sounds?.length)for(let block=Math.max(0,Math.floor(first/scene.fps)-1);block<Math.ceil(end/scene.fps);block++){
     const rnd=random(34197+block);
     for(const pan of [-.9,.9]){
       let low=0,high=0,prev=0;

@@ -81,6 +81,13 @@ function write(file, scene, world, steps, review) {
       const time = frame/fps;
       row.set(sample(cameras,time,scene.curve));
       if(rig)rig(row,time);
+      if(scene.afloat){
+        // The camera rides the long waves at its own spot, as a swimmer would.
+        const {water,clearance}=scene.afloat,lift=water.swell(row[0],row[2],time)+clearance;
+        const [dx,dz]=water.drift(row[0],row[2],time);
+        row[0]+=dx;row[2]+=dz;row[3]+=dx;row[5]+=dz;
+        row[1]+=lift;row[4]+=.75*lift+.25*water.swell(row[3],row[5],time);
+      }
       let offset = 9;
       for (const o of objects) {
         const a = o.owner;
@@ -98,6 +105,22 @@ function write(file, scene, world, steps, review) {
       if (!row.every(Number.isFinite)) throw Error('Non-finite pose at frame ' + frame);
       send(row);
       if (world && frame+1 < frames) for (let j=0;j<steps;j++) world.step();
+    }
+    const clouds=objects.filter(o=>o.mesh.splats);
+    if(clouds.length){
+      uint(0x54504C53,clouds.length);
+      for(const o of clouds){uint(objects.indexOf(o),o.mesh.count);send(o.mesh.splats);}
+    }
+    const {fades=[],beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
+    if(fades.length||beams.length||scene.mist||scene.rain||rough){
+      uint(0x31455645,fades.length);
+      for(const f of fades){
+        uint(f.kind,f.kind===0?lights.indexOf(f.light):f.kind===1||f.kind===5?objects.indexOf(f.object):0);
+        floats(Array.from({length:frames},(_,i)=>sample(f.keys,i/fps,scene.curve)[0]));
+      }
+      uint(beams.length);
+      for(const b of beams){uint(lights.indexOf(b.light));floats([b.heading,b.rate,b.pitch,b.width]);}
+      floats([...(scene.mist??[-1,-1,-1]),scene.rain??0,rough?.chop??0,rough?.foam??0]);
     }
     // Optional, versioned trailer for shaped lights and layered finishes.
     // Motion offsets stay unchanged for readers of the base EID1 stream.
