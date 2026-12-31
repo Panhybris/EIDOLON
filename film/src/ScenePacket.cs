@@ -10,6 +10,25 @@ namespace EidolonFilm;
 public static class ScenePacket {
     // Cache sin/cos at each grid vertex. Each shutter time needs only one
     // trigonometric evaluation per wave, regardless of the grid resolution.
+    [StructLayout(LayoutKind.Sequential,Pack=4)] struct CloudData {
+        public V low;public float cell;public V tint;public float lean;public int x,y,z;public float mixed,peakA,peakB;public ulong a,b;
+    }
+    // A grid of dust for every frame. The two around a moment are blended.
+    sealed class Dust {
+        public (int x,int y,int z) size;public V low,tint;public float cell,lean;public int frames;public byte[] data;
+        Buf grid,head;
+        long Cells=>(long)size.x*size.y*size.z;
+        public long Stride=>4+(Cells/512+3)/4*4+Cells;
+        public float Peak(int f)=>BitConverter.ToSingle(data,(int)(Stride*f));
+        public void Upload(Renderer r){grid=r.g.Upload<byte>(data);head=r.g.Make((ulong)Marshal.SizeOf<CloudData>(),true);}
+        public unsafe void At(Renderer r,float at){
+            at=Math.Clamp(at,0,frames-1);int a=(int)at,b=Math.Min(a+1,frames-1);
+            float pa=Peak(a),pb=Peak(b);
+            r.F.dust=pa>0||pb>0?head.addr:0;
+            *(CloudData*)head.map=new CloudData{low=low,cell=cell,tint=tint,lean=lean,x=size.x,y=size.y,z=size.z,mixed=at-a,peakA=pa,peakB=pb,
+                a=grid.addr+(ulong)(Stride*a+4),b=grid.addr+(ulong)(Stride*b+4)};
+        }
+    }
     sealed class Sea(Thing item,float[] speed,Vector2[] phase,Vector2[] k,float[] height) {
         readonly Vector2[] clock=new Vector2[speed.Length];
         Buf staging,foamB;
@@ -218,6 +237,7 @@ public static class ScenePacket {
         var fadeTracks=new List<(int kind,int index,float[] level)>();
         var beams=new List<(int light,float heading,float rate,float pitch,float width)>();
         V mist=new(-1);float rain=0,chop=0,foam=0;
+        Dust dust=null;
         float rotation=0,gain=0;
         var bindings=new List<(Thing item,int slot)>();
         if(stream.Length!=motionEnd){
@@ -234,6 +254,19 @@ public static class ScenePacket {
                     stream.ReadExactly(MemoryMarshal.AsBytes(o.splats.AsSpan()));
                     foreach(float v in o.splats)Check(float.IsFinite(v),"invalid splat");
                 }
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag==0x54535544){
+                // Dust: size, corner, cell, tint, lean, then for each frame its
+                // peak, the largest byte of each block of 8 cells and all cells.
+                int sx=Count(8,1024),sy=Count(8,1024),sz=Count(8,1024);
+                Check(sx%8==0&&sy%8==0&&sz%8==0&&(long)sx*sy*sz<=16_000_000,"invalid dust size");
+                dust=new Dust{size=(sx,sy,sz),low=Vec(),cell=F(),tint=Vec(),lean=F(),frames=frames};
+                Check(dust.cell>0&&MathF.Abs(dust.lean)<1&&V.Min(dust.tint,V.Zero)==V.Zero&&V.Max(dust.tint,V.One)==V.One,"invalid dust");
+                long bytes=dust.Stride*frames;
+                Check(bytes<=1_500_000_000&&stream.Length-stream.Position>=bytes,"truncated dust");
+                dust.data=new byte[bytes];stream.ReadExactly(dust.data);
+                for(int i=0;i<frames;i++){float top=dust.Peak(i);Check(float.IsFinite(top)&&top>=0,"invalid dust");}
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
             if(tag==0x31455645){
@@ -439,6 +472,11 @@ public static class ScenePacket {
                 foreach(var ocean in seas.Values)ocean.Update(r,t,chop,foam);
             };
         }
+        if(dust!=null){
+            var before=r.UpdateWater;
+            dust.Upload(r);
+            r.UpdateWater=t=>{before?.Invoke(t);dust.At(r,t*fps);};
+        }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
         (Shot shot,Matrix4x4[] poses) At(int frame) {
             if(cache.TryGetValue(frame,out var existing)) return existing;
@@ -454,7 +492,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && dust==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;

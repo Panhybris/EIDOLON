@@ -181,6 +181,8 @@ A body moves with the waves but does not make new ones, so it bobs longer in cal
 
 `studio_masonry(x, y, z, width, height, depth, brickLength, brickHeight, material)` builds a wall whose joints carry stress. When a blow or a fall loads a joint beyond its strength, it opens, and loose parts become bodies with their true mass. Materials: `brick`, `mortar`, `concrete`, `glass`, `oak`, `steel`. The bottom row is fixed to the ground. Use up to 1200 bricks. Brick, mortar, concrete and glass blocks also snap, split and crumble into irregular pieces when a blow is hard enough. A slow push cracks the wall into panels and a fast one punches through, because every brick has weight. [See the wall](../examples/breach.eid) and [a hard blow](../examples/rubble.eid).
 
+Brick walls have mortar in the joints. Cracks in brick and concrete throw dust that drifts with the air, settles and casts shadows. `studio_dust(amount)` changes how much: 1 is normal, 0 is none, 20 is the most.
+
 ### Falling, sliding and stacking
 
 Bodies made with `studio_body` are advanced 1920 times a second. `node test/forces.js` compares falls, bounces, slides, rolls, collisions and stacks with textbook answers.

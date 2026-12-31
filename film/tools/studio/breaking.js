@@ -14,8 +14,8 @@
 // in published wall models. Oak and steel split or bend, so they stay whole.
 const STUFF={
   //         kg/m3      E, Pa          tension      shear        friction inside
-  concrete:{density:2400,young:30e9, poisson:.20,tension:3e6,  cohesion:6e6,  slope:.75,crack:90},
-  brick:   {density:1900,young:15e9, poisson:.18,tension:2e6,  cohesion:4e6,  slope:.70,crack:50},
+  concrete:{density:2400,young:30e9, poisson:.20,tension:3e6,  cohesion:6e6,  slope:.75,crack:90,dusty:true},
+  brick:   {density:1900,young:15e9, poisson:.18,tension:2e6,  cohesion:4e6,  slope:.70,crack:50,dusty:true},
   mortar:  {density:1900,young:5e9,  poisson:.20,tension:.3e6, cohesion:.5e6, slope:.70,crack:12},
   glass:   {density:2500,young:70e9, poisson:.22,tension:45e6, cohesion:90e6, slope:.30,crack:8},
   oak:     {density:700, young:11e9, poisson:.35,tension:90e6, cohesion:11e6, slope:.40},
@@ -246,7 +246,7 @@ class Standing{
     this.groups.push(g);return g;
   }
   split(){
-    const {id}=this.s.parts();
+    this.powder();const {id}=this.s.parts();
     for(const g of this.groups.slice()){
       const by=new Map();for(const i of g.ids){if(!by.has(id[i]))by.set(id[i],[]);by.get(id[i]).push(i);}
       if(by.size<2)continue;
@@ -254,6 +254,32 @@ class Standing{
       this.groups.splice(this.groups.indexOf(g),1);
       const parts=[...by.values()].map(ids=>this.make(ids,g));this.world.removeRigidBody(g.body);parts.forEach(q=>q.safe=0);
     }
+  }
+  // Note every joint that opened since the last look.
+  powder(){
+    this.dusted??=new Set();this.loose??=[];this.dust??=[];
+    this.s.bonds.forEach((b,e)=>{if(b.whole||this.dusted.has(e))return;this.dusted.add(e);if(this.time>0)this.loose.push({bond:b,area:b.area});});
+  }
+  // Once a step is final, tell where the cracks of that step are and how fast
+  // their faces move. Half of the dust comes from each side of a joint.
+  settle(){
+    const spot=(c,v,w,at,area,stuff)=>{const r=[at[0]-c.x,at[1]-c.y,at[2]-c.z];this.dust.push({time:this.time,at,speed:[v.x+w.y*r[2]-w.z*r[1],v.y+w.z*r[0]-w.x*r[2],v.z+w.x*r[1]-w.y*r[0]],area,stuff});};
+    for(const l of this.loose??[]){
+      if(l.bond)for(const i of [l.bond.a,l.bond.b]){
+        const cell=this.s.cells[i],local=l.bond.at.map((v,k)=>v-cell.at[k]);let b,pose;
+        if(cell.group){b=cell.group.body;pose=this.pose(i);}
+        else{
+          let best=Infinity,c0=null;for(const c of this.chunks)if(c.i===i&&!c.gone){const d=Math.hypot(...local.map((v,k)=>v-c.solid.at[k]));if(d<best){best=d;c0=c;}}
+          if(!c0)continue;b=c0.body;pose=this.frame(c0);
+        }
+        const a=turn(pose.turn,local);spot(b.translation(),b.linvel(),b.angvel(),pose.at.map((v,k)=>v+a[k]),l.area/2,l.bond.stuff);
+      }else{
+        // The parts of a shattered block share its dust by the size of their skin.
+        const kin=this.chunks.filter(c=>{if(c.gone)return false;for(let q=c;q;q=q.from)if(l.made.includes(q))return true;return false;}),skin=c=>c.solid.volume**(2/3),all=kin.reduce((s,c)=>s+skin(c),0);
+        for(const c of kin){const p=c.body.translation();spot(p,c.body.linvel(),c.body.angvel(),[p.x,p.y,p.z],l.area*skin(c)/all,this.s.stuff);}
+      }
+    }
+    this.loose=[];
   }
   // Contact forces of the last step, in the frame the structure was built in.
   loads(dt){
@@ -365,7 +391,7 @@ class Standing{
       if(from){body=from.body;origin=from.solid.at;}else{if(this.parted.has(i))continue;g=cell.group;body=g.body;origin=g.mid.map((v,k)=>v-cell.at[k]);}
       const p=body.translation(),q=body.rotation(),broken=Shards.shatter(from?from.solid:Shards.box(cell.size),{area:b.area,hit:b.hit,snap:b.snap,rand:random(7919*(i+1)+this.chunks.length)}).parts;
       if(broken.length<2)continue;
-      const v=body.isDynamic()?body.linvel():{x:0,y:0,z:0},w=body.isDynamic()?body.angvel():v;
+      const v=body.isDynamic()?body.linvel():{x:0,y:0,z:0},w=body.isDynamic()?body.angvel():v,made=[];(this.loose??=[]).push({area:b.area,made});
       for(const solid of broken){
         const arm=turn(q,solid.at.map((n,k)=>n-origin[k])),c={i,solid,from,born:this.time,paid:b.all*solid.volume/(from?from.solid.volume:cell.volume)};
         c.body=this.world.createRigidBody(this.R.RigidBodyDesc.dynamic().setTranslation(p.x+arm[0],p.y+arm[1],p.z+arm[2]).setRotation(q));
@@ -375,7 +401,7 @@ class Standing{
         const along=pts.map(a=>a.reduce((s,n,k)=>s+(n-solid.at[k])*c.axis[k],0));c.reach=[Math.min(...along),Math.max(...along)];
         const hull=this.R.ColliderDesc.convexHull(Float32Array.from(pts.flatMap(a=>{const d=a.map((n,k)=>n-solid.at[k]),l=Math.hypot(...d);return d.map(n=>n*(1-2e-5/l));})));
         c.collider=this.world.createCollider(hull.setMass(solid.volume*this.s.stuff.density).setFriction(this.friction).setRestitution(this.bounce),c.body);
-        this.chunks.push(c);
+        this.chunks.push(c);made.push(c);
       }
       this.crushed++;
       if(from){from.gone=true;this.world.removeRigidBody(body);from.body=null;}
@@ -494,6 +520,7 @@ function stepAll(w,list){
     w.forEachRigidBody(b=>{if(b.isDynamic()){before.push([b.handle,b.translation(),b.rotation(),b.linvel(),b.angvel()]);was.set(b.handle,before.at(-1));}});
     w.step();
   }
+  for(const s of list){s.powder();s.settle();}
   for(const s of list)for(const g of s.groups)if(g.next){g.push=g.next;g.next=null;g.seen=s.time;}
 }
 module.exports={STUFF,Structure,Standing,stepAll,grid,masonry};

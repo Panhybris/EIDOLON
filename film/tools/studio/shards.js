@@ -107,4 +107,23 @@ function skin(part,warp,fine=.007){
   }
   return {points,normals};
 }
-module.exports={LEAST,box,cut,shatter,skin,fit,roughness,corners,measure};
+// The part of a layer on the outside of a block that goes with one piece: the
+// layer is cut by the same cracks. `at` is the middle of the layer.
+function within(size,at,part,block){
+  let s=box(size);s=measure(s.faces.map(f=>f.map(p=>p.map((v,k)=>v+at[k]))));
+  for(const f of part.faces){
+    const n=unit(cross(sub(f[1],f[0]),sub(f[2],f[0]))),k=n.findIndex(v=>Math.abs(v)>1-1e-6);
+    if(k>=0&&Math.abs(Math.abs(f[0][k])-block[k]/2)<1e-6)continue;
+    const d=corners(s).map(c=>dot(sub(c,f[0]),n));
+    if(Math.max(...d)<=1e-9)continue;if(Math.min(...d)>=-1e-9)return null;
+    const c=cut(s,f[0],n);if(!c)return null;s=c.parts[1];
+  }
+  return s.volume>1e-8?s:null;
+}
+// Flat triangles of a solid.
+function plain(s){
+  const points=[],normals=[];
+  for(const f of s.faces){const n=unit(cross(sub(f[1],f[0]),sub(f[2],f[0])));for(let i=2;i<f.length;i++){points.push(...f[0],...f[i-1],...f[i]);normals.push(...n,...n,...n);}}
+  return [points,normals];
+}
+module.exports={LEAST,within,plain,box,cut,shatter,skin,fit,roughness,corners,measure};

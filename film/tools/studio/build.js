@@ -157,6 +157,7 @@ function compile(file,params=new Map(),options={}) {
           (scene.beams??=[]).push({light:lit.light,heading:x,rate:y,pitch:z,width:a});break;
         case 'mist':scene.mist=color(x);break;
         case 'rain':range(x,0,1,'Rain');scene.rain=x;break;
+        case 'dust':range(x,0,20,'Dust');scene.dust=x;break;
         case 'chop':
           range(x,0,2,'Sharpness');range(y,0,1,'Foam');
           if(!water)throw Error('Use chop after a sea with tide');
@@ -167,12 +168,15 @@ function compile(file,params=new Map(),options={}) {
           if(!stuff)throw Error('Expected '+Object.keys(STUFF).join(', '));
           const wall=masonry([x,y,z],[a,b,c],d,v[7],stuff,v[8]==='brick'?STUFF.mortar:stuff);
           if(wall.cells.length>1200)throw Error('Use up to 1200 bricks per wall');
-          (scene.walls??=[]).push(wall);
+          (scene.walls??=[]).push(wall);wall.paint=paint;wall.floor=y;
           wall.cells.forEach((cell,i)=>{
-            const gap=v[8]==='brick'?.004:.0006,dims=cell.size.map(n=>n-gap);
+            const gap=v[8]==='brick'?.008:.0006,dims=cell.size.map(n=>n-gap);
             add(new T.Matrix4().setPosition(...cell.at),[{mesh:geometry('brick'+dims.map(n=>n.toFixed(4)),()=>new (require('three/addons/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry)(...dims,2,.003))}]);
             current.cell={wall,i,gap};
-          });break;
+            if(v[8]==='brick')scene.objects.at(-1).paint=require('./mortar').fired(paint,i);
+          });
+          if(v[8]==='brick')require('./mortar').lay(scene,wall,.008);
+          break;
         }
         case 'spray':
           range(x,0,4,'Amount');range(y,-60,60,'Wind');range(z,-60,60,'Wind');

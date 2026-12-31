@@ -633,11 +633,13 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
 bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
   return intersectMasked(o,d,bounce,footprintDistance,127u,s);
 }
+float dustHit(vec3 o,vec3 d,float far,uint seed);
 bool clearRay(vec3 p,vec3 l,float distance){
   rayQueryEXT q;
   rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,.00019,l,max(.0002,distance-.0005));
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)return false;
+  if(F.dust!=uvec2(0)&&dustHit(p,l,distance,hash(pixel^hash(sampleID*8191u+floatBitsToUint(l.x+p.z)+floatBitsToUint(p.x))))>=0.)return false;
   float at;vec3 colour;
   return F.nSplat==0||!splatHit(p,l,.0005,distance,floatBitsToUint(l.x+p.z),at,colour);
 }
@@ -1175,6 +1177,7 @@ vec3 sunFace(vec3 o,vec3 d){
   }
   return vec3(0);
 }
+#include "dust.glsl"
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1196,6 +1199,24 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         // The light is already in the photographs. Nothing is added to it.
         if(k==0){geo=vec4(-d,at);guide=vec4(max(colour,vec3(.02)),1.);}
         return Lr+T*colour/F.exposure;
+      }
+    }
+    if(F.dust!=uvec2(0)&&medium<=1.){
+      float at=dustHit(o,d,solid?s.t:300.,hash(pixel^hash(sampleID*8191u+uint(k)*7907u+3u)));
+      if(at>=0.){
+        // The light last left a grain of dust. Its own colour is the only loss.
+        uint dim=4u+uint(k)*40u;
+        Cloud c=CBuf(F.dust).c;
+        if(k==0&&solid){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.diffuse+s.f0*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));}
+        o+=d*at;T*=c.tint;travel+=at;
+        if(k==0)for(int j=0;j<F.nLamps;j++)Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+uint(j)));
+        else if(F.nLamps>0){
+          int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
+          Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+26u))*float(F.nLamps);
+        }
+        d=dustTurn(d,c.lean,sequence(dim+29u));
+        specular=clear=false;found=-1.;
+        continue;
       }
     }
     if(!solid){

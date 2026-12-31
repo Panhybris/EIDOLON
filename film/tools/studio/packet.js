@@ -65,8 +65,9 @@ function live(scene,world,steps,afloat){
   // Until it cracks they move as one, and they fit together exactly.
   const pieces=scene.objects.filter(o=>!o.child&&o.owner.cell?.wall.standing.parted.has(o.owner.cell.i));
   if(pieces.length){
-    const Shards=require('./shards'),{triangles}=require('./space'),gone=new Set(pieces);
-    scene.objects=scene.objects.filter(o=>!gone.has(o));
+    const Shards=require('./shards'),{triangles}=require('./space');
+    // Child objects come right after the block they sit on.
+    const lost=new Set(pieces.map(o=>o.owner));scene.objects=scene.objects.filter(o=>!lost.has(o.owner));
     for(const o of pieces){
       const {wall,i,gap}=o.owner.cell,w=wall.standing,size=wall.cells[i].size,fit=Shards.fit(size,gap,.003,7*i+1);
       for(const c of w.chunks)if(c.i===i&&!c.gone){
@@ -74,6 +75,8 @@ function live(scene,world,steps,afloat){
         const {points,normals}=Shards.skin(c.solid,fit);
         const owner={matrix:new Matrix4(),keys:[],line};
         scene.objects.push({owner,child:false,paint:o.paint,mesh:triangles(points,normals)});
+        // The mortar on a broken block breaks along the same cracks.
+        for(const m of wall.mortar?.get(i)??[]){const bit=Shards.within(m.box,m.at,c.solid,size);if(bit)scene.objects.push({owner,child:true,paint:m.paint,mesh:triangles(...Shards.plain(bit))});}
       }
     }
   }
@@ -82,6 +85,7 @@ function live(scene,world,steps,afloat){
 function write(file, scene, world, steps, review, afloat=[]) {
   if (os.endianness() !== 'LE') throw Error('EID1 needs a little-endian host');
   const moves=world?live(scene,world,steps,afloat):null;
+  const cloud=moves&&scene.walls?require('./dust').film(scene,moves):null;
   const {width,height,fps,frames,sky,exposure,bloom,spp,bounces,lights,objects,cameras} = scene;
   const meshes = new Map();
   const water=objects.filter(o=>!o.child&&o.owner.water);
@@ -147,6 +151,7 @@ function write(file, scene, world, steps, review, afloat=[]) {
       uint(0x54504C53,clouds.length);
       for(const o of clouds){uint(objects.indexOf(o),o.mesh.count);send(o.mesh.splats);}
     }
+    if(cloud)for(const part of cloud.parts)send(part);
     const {fades=[],beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
     if(fades.length||beams.length||scene.mist||scene.rain||rough){
       uint(0x31455645,fades.length);

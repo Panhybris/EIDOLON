@@ -93,7 +93,7 @@ Nothing moves to "tested" without its check.
 | Walls that crack, topple and shatter on landing | Partly | No picture-by-picture check against a real test |
 | Irregular pieces of brick, concrete and glass | Tested | Shapes match measured rock fragments. `test/breaking.js`. Not compared with a filmed brick |
 | Hard, fast blows that punch a hole | Tested | Matches the stress wave in a bar within 1%. No picture-by-picture check against a real test |
-| Dust and visible mortar | Planned, next | |
+| Dust and visible mortar | Tested | Light and fall match theory. `test/dust.js`. The amount of dust per crack is an estimate |
 | Bending metal, splinters | Planned | `studio_fracture` is an older animation, not physics |
 
 ## 7. People
@@ -116,8 +116,8 @@ Nothing moves to "tested" without its check.
 ## Order from here
 
 1. Units in the compiler. Done.
-2. Irregular pieces. Done. Hard blows that punch through. Done. Next: dust and mortar.
-3. Two-way light paths with a caustic round. Clouds.
+2. Irregular pieces. Done. Hard blows that punch through. Done. Dust and mortar. Done.
+3. Next: two-way light paths with a caustic round. Clouds.
 4. Soft bodies and cloth. Water that is pushed back.
 5. A head from licensed scans, skin round, eyes.
 6. Muscles and walking.

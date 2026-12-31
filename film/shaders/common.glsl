@@ -3,7 +3,7 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_GOOGLE_include_directive : enable
-struct Frame { vec3 cam; float time; vec3 right; float lens; vec3 up; float focus; vec3 fwd; float aperture; int W,H,spp,seed; vec3 keyDir; float keySoft; vec3 keyCol; float fog; vec3 skyLow; float fogHeight; vec3 skyHigh; int nLamps; float exposure,bloom,grain,vignette; int frame,people,set_,bounces; vec3 fogCol; float wet; vec3 boxA; float stainOn; vec3 boxB; float rain; float bend; float clay; uvec2 glowList,glowDensity; int nGlow,nSplat; };
+struct Frame { vec3 cam; float time; vec3 right; float lens; vec3 up; float focus; vec3 fwd; float aperture; int W,H,spp,seed; vec3 keyDir; float keySoft; vec3 keyCol; float fog; vec3 skyLow; float fogHeight; vec3 skyHigh; int nLamps; float exposure,bloom,grain,vignette; int frame,people,set_,bounces; vec3 fogCol; float wet; vec3 boxA; float stainOn; vec3 boxB; float rain; float bend; float clay; uvec2 glowList,glowDensity; int nGlow,nSplat; uvec2 dust; };
 struct Inst { uvec2 vtx, idx, att; float tint; uint seed; int kind, who; vec4 surface, finish; };
 struct Vtx { vec3 p; uint n; };
 struct Lamp { vec3 p; float r; vec3 c; float spare; };
@@ -19,6 +19,9 @@ layout(buffer_reference, scalar) readonly buffer WBuf { vec4 v[]; };
 // then red, green and blue with their change along x, y and z.
 struct Blob { vec4 at,a,b,c,red,green,blue; };
 layout(buffer_reference, scalar) readonly buffer PBuf { Blob b[]; };
+// Dust in the air: two moments of a grid of bytes and the share between them.
+struct Cloud { vec3 low; float cell; vec3 tint; float lean; ivec3 size; float mixed; vec2 peak; uvec2 a,b; };
+layout(buffer_reference, scalar) readonly buffer CBuf { Cloud c; };
 layout(buffer_reference, scalar) writeonly buffer OBuf { vec4 v[]; };
 layout(scalar, binding=1) readonly buffer B1 { Frame F; };
 layout(scalar, binding=2) readonly buffer B2 { Inst inst[]; };

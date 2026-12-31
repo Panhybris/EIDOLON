@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Mortar, mixed bricks and real dust
+
+- **What.** Brick walls now have mortar in the joints and bricks of slightly different colours. When a wall breaks, mortar stays on some faces of the bricks, and every crack throws dust that drifts, hangs and settles.
+- **Why.** Light shone through empty joints, all bricks looked the same, and a wall burst without any dust. All three gave the picture away.
+- **How the dust moves.** `film/tools/studio/dust.js` weighs the cracks of each step and lets go grains of about 25 thousandths of a millimetre. Air is solved on a grid (Navier-Stokes without friction, after Stam, 1999). Grains are carried, sink by Stokes' law and drag the air with them. The ball and every brick push the air.
+- **How the dust looks.** `film/shaders/dust.glsl` follows each ray of light until it meets a grain (Woodcock, 1965). It then goes on in a new direction (Henyey and Greenstein, 1941). Dust shades the wall and itself.
+- **Proof of the light.** Light through dust of depth 0.3, 1.5 and 4 is 0.0%, 0.1% and 0.6% off the exponential law. White dust in even white light vanishes, as it must. The shadow of a cloud is 0.1% off, the glow of thin dust 0.5%.
+- **Proof of the motion.** A pinch of dust sinks at the Stokes speed of 4.9 cm/s within 4%. Thirty grams fall together, over four times faster. No weight is lost. The test wall lets go 226 grams.
+- **Unchanged.** Films without walls give identical files, and two of them were compared pixel by pixel: no difference. Score 96.8. Live p99 5.52 and 5.55 ms, against 5.45 before, which is within the noise.
+- **Speed.** Dust adds 32 s to `rubble.eid`, after a rewrite that made it 2.6 times faster.
+- **Checks.** 20 dust answers, 24 processor and 6 graphics runs pass.
+- **My own estimates.** How much dust a crack makes (a skin of 5 thousandths of a millimetre on each side), the mix of grain sizes, how far forward dust throws light, and how much paler powder is than brick. No measurement stands behind these four. Change the amount with `studio_dust`.
+- **How it could still be wrong.** No filmed wall was compared. Dust does not yet rise again when a brick lands in it, and none stays visible on the ground. Bricks scraping along each other make none. Against the sky the dust is still a little grainy at 256 samples.
+- **Legal.** The solver's patent (US 6,266,071) is listed as expired. No code was copied.
+- **Undo.** Revert the commit.
+- **For the owner.** The wall now looks built, and breaks in a cloud of brick dust. Picture: `gauntlet/pictures/2026-12-31-wall-dust.jpg`. Status: verified by numbers, waiting for your eyes.
+
 ## 2026-12-31 · Hard blows punch through a wall
 
 - **What.** A fast heavy ball now goes through a brick wall. Bricks in its way shatter, the bricks above drop in, cracks run down in steps and side panels topple. A slow ball still cracks the wall into big panels.
