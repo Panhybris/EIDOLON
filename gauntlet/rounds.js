@@ -40,6 +40,25 @@ function overFloor(e,l,fov,f,n=24){
   const out=total.map(c=>c/(n*n));
   return out.length===1?out[0]:out;
 }
+// A small lamp seen in a rough mirror: GGX facets, both-way Smith shadowing,
+// and the light of later bounces added back (Turquin, 2019). `alpha` is the
+// square of the roughness; e is the light that meets one square metre head-on.
+const slopes=(nh,a2)=>a2/(PI*(1+(a2-1)*nh*nh)**2);
+const hidden=(nl,nv,a2)=>2*nl*nv/(nl*Math.sqrt(a2+(1-a2)*nv*nv)+nv*Math.sqrt(a2+(1-a2)*nl*nl));
+const kept=new Map();
+function once(nv,a2,n=96){ // white mirror: share that leaves after one bounce
+  const key=nv.toFixed(3)+a2;if(kept.has(key))return kept.get(key);
+  let sum=0;const sv=Math.sqrt(1-nv*nv);
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    const u=(i+.5)/n,f=PI*(j+.5)/n,t2=a2*u/(1-u),c=1/Math.sqrt(1+t2),s=Math.sqrt(1-c*c),vh=nv*c+sv*s*Math.cos(f),nl=2*vh*c-nv;
+    if(vh>0&&nl>0)sum+=hidden(nl,nv,a2)*vh/(nv*c);
+  }
+  kept.set(key,sum/(n*n));return sum/(n*n);
+}
+function shine(v,l,alpha,f0,fresnel){
+  const h=v.map((c,i)=>c+l[i]),k=Math.hypot(...h),nh=h[1]/k,vh=h.reduce((s,c,i)=>s+c*v[i],0)/k,a2=alpha*alpha,nl=l[1],nv=v[1];
+  return fresnel(vh)*(1+f0*(1/once(nv,a2)-1))*slopes(nh,a2)*hidden(nl,nv,a2)/(4*nv);
+}
 const grey=im=>{const m=mean(im);return (m[0]+m[1]+m[2])/3;};
 const rows=(labels,truth,read)=>images=>labels.map((label,i)=>({label,got:read(images[i],i),want:truth(i)}));
 const ladder=[.1,.3,.5,.75,1];
@@ -147,6 +166,18 @@ const rounds=[
       `studio_lamp(${x}, ${h}, 0, ${r}, 2, 2, 2)`,floorCam(0)])),
     cases:rows(list.map(([h,r,x])=>`${h} m up, ${x} m aside, radius ${r}`),i=>{const [h,,x]=list[i];return overSpot(p=>.5/PI*2*h/(h*h+(p[0]-x)**2+p[2]**2)**1.5);},grey)};
   })()},
+{id:'shine',title:'Lamp reflections',plain:'A lamp mirrored in metal or gloss must be exactly as bright as the law says.',law:'Microfacet reflection of a distant lamp',tolerance:.02,
+  ...(()=>{
+    // Roughness, degrees away from the mirror direction, and metal or not.
+    const list=[[.3,0,1],[.3,5,1],[.5,0,1],[.5,15,1],[.3,0,0],[.5,10,0]],eye=tiltEye(40),far=100;
+    const lampAt=off=>[0,far*Math.cos((40+off)*rad),-far*Math.sin((40+off)*rad)];
+    const glass=c=>O.dielectric(c,1,1.5);
+    return {source:list.map(([r,off,metal])=>film([16,16],1,'000000',512,1,[linear(metal?[1,1,1]:[0,0,0],r,metal),'studio_box(0, -0.5, 0, 60, 1, 60, 0)',
+      `studio_lamp(${lampAt(off).join(', ')}, 0.01, 10000, 10000, 10000)`,cam(0,eye,[0,0,0],1)])),
+    cases:rows(list.map(([r,off,m])=>`${m?'metal':'gloss'}, roughness ${r}, ${off} degrees aside`),i=>{const [r,off,m]=list[i],L=lampAt(off);
+      return overFloor(eye,[0,0,0],1,p=>{const to=L.map((c,q)=>c-p[q]),d=Math.hypot(...to),v=eye.map((c,q)=>c-p[q]),e=Math.hypot(...v);
+        return 1e4/(d*d)*shine(v.map(c=>c/e),to.map(c=>c/d),r*r,m?1:.04,m?()=>1:glass);});},grey)};
+  })()},
 {id:'softbox',title:'Softboxes',plain:'A big soft light close to a table must light it by the right amount.',law:'Radiative transfer from an area source',tolerance:.01,
   ...(()=>{
     const list=[[2,1,1],[1,2,1],[.5,1.5,1.5]];
@@ -219,4 +250,4 @@ rounds.push(
 {id:'budget',title:'Game budget',plain:'The cleaned-up picture at only 4 paths per pixel, close to what a live game can afford.',law:'Reconstruction error at 4 paths per pixel',tolerance:.03,scale:1,picture:true,denoise:[true,false],
   source:[still(4),still(1024)],reference:1,
   cases:([a,b])=>[{label:'4 cleaned paths against 1024',got:rmse(a,b),want:0}]});
-module.exports={rounds,still,laws:{overFloor,underSquare,quad,seam}};
+module.exports={rounds,still,laws:{overFloor,underSquare,quad,seam,shine,once}};

@@ -109,4 +109,4 @@ async function main(args){
     console.log('Recorded. The next run must do at least this well.');
   }
 }
-module.exports={main,error,points,usage};
+module.exports={main,render,error,points,usage};

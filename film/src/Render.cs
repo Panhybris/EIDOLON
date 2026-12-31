@@ -71,7 +71,7 @@ public unsafe class Renderer {
         }
         Glows();
         if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End(); g.Bind(tlas);
-        F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.across==default ? 0f : q.beam>0 ? 2f : 1f;
+        F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.beam<0 ? 3f : q.across==default ? 0f : q.beam>0 ? 2f : 1f;
             // Each light has a second slot for the full edge vectors of the emitter.
             if(q.across!=default) {
                 int extra=(i+24)*8;

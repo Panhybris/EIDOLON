@@ -77,4 +77,33 @@ assert(worst<.03,'the sky is off by '+worst);assert(total/seen<.02,'the sky is o
 // Colours a person knows: blue overhead, a yellow sun low down, then red.
 const noon=air.day(60,0,.1),low=air.day(4,0,.1);
 assert(noon.sun[2]/noon.sun[0]>.75);assert(low.sun[0]>1.8*low.sun[1]&&low.sun[1]>5*low.sun[2]);
+// With --gpu: the face of the sun in raw light. It must have the true size and
+// send the camera exactly the sunlight that falls on a card, straight on,
+// through a pane of glass and off a mirror. Counted twice, it would double.
+async function face(){
+  const fs=require('fs'),os=require('os'),path=require('path'),{render}=require('../tools/gauntlet');
+  const bin=path.join(__dirname,'../film/build/bin',process.platform==='win32'?'eidolon-film.exe':'eidolon-film');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'eid-sun-')),up=30,s=Math.sin(up*PI/180),c=Math.cos(up*PI/180),want=air.day(up,0,.1).sun;
+  const views={
+    'straight on':[1,1,[0,0,0],[0,s,-c],['studio_box(0, -50, 0, 1, 1, 1, 0)']],
+    'through glass':[1,(1-.04)/(1+.04),[0,0,0],[0,s,-c],['studio_glass(1.5, 1)','studio_box(0, 0, -3, 4, 6, 0.01, 0)']],
+    'off a mirror':[10,.9,[0,2,2*c/s],[0,0,0],['studio_linear(0.9, 0.9, 0.9, 0, 1, 0, 0)','studio_box(0, -0.5, 0, 9, 1, 9, 0)']],
+  };
+  const N=160;
+  for(const [name,[fov,share,eye,at,body]] of Object.entries(views)){
+    const source=`game "Sun" { size ${N} x ${N} }\non start {\n  studio_begin(${N}, ${N}, 1, 1)\n  studio_sky("ffffff", 1, 0, 256, 6)\n  studio_day(${up}, 0, 0.1, 1)\n  ${body.join('\n  ')}\n  studio_camera(0, ${[...eye,...at].join(', ')}, ${fov}, 4, 0)\n}`;
+    const {images:[{data}]}=await render(bin,source,name.replace(/ /g,''),dir,{});
+    const pixel=(2*Math.tan(fov*PI/360)/N)**2,sum=[0,0,0],back=[0,0,0];let wide=0;
+    for(let x=0;x<N;x++)for(let k=0;k<3;k++)back[k]+=data[4*x+k]/N;
+    const top=Math.max(...Array.from({length:N*N},(_,i)=>data[4*i+1]));
+    for(let i=0;i<N*N;i++){for(let k=0;k<3;k++)sum[k]+=(data[4*i+k]-back[k])*pixel;wide+=data[4*i+1]>.2*top?1:0;}
+    const off=Math.max(...sum.map((v,k)=>Math.abs(v/(want[k]*share)-1))),radius=Math.sqrt(wide*pixel/PI)*180/PI;
+    console.log(`  the sun ${name}: light ${(100*off).toFixed(1)}% off, radius ${radius.toFixed(3)} degrees`);
+    // A little of the mirrored light spreads outside the frame.
+    assert(off<(fov===1?.02:.06),name+': light is off by '+off);
+    if(fov===1)assert(Math.abs(radius/.2666-1)<.02,name+': radius '+radius);
+  }
+  fs.rmSync(dir,{recursive:true});
+}
+if(process.argv.includes('--gpu'))face().catch(e=>{console.error(e);process.exitCode=1;});
 console.log(`Clear sky: air depth, ${seen} directions against random paths (mean difference ${(100*total/seen).toFixed(1)}%) and sun colours passed.`);

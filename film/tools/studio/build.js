@@ -68,6 +68,8 @@ function compile(file,params=new Map(),options={}) {
           const sky=require('./air').day(x,y,z),far=4000;
           scene.horizon={data:sky.data,rotation:0,gain:a};
           scene.lights.push([...sky.toward.map(n=>n*far),far*Math.tan(.2666*Math.PI/180),...sky.sun.map(n=>n*a*far*far)]);
+          // Marks the lamp as the sun, so that the camera sees its disc.
+          scene.lights.at(-1).axes=[0,0,0,0,0,-1];
           lit={kind:0,light:scene.lights.at(-1)};break;
         }
         case 'section':profile.point(x,y);break;

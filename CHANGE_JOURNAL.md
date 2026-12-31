@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · The sun's round disc, and lamp shine that was 60% too weak
+
+- **What.** Two changes. With `studio_day` the camera now sees the sun itself, at its true size. Lamp reflections on metal, plastic and gloss are back at full strength.
+- **Why.** The sky had a glow but no sun. While checking the sun in a mirror, only about 40% of its light came back. A sparkle effect made for water was also being applied to every other surface, since commit `456971d`. No round tested lamp reflections, so the gauntlet missed it.
+- **How.** The disc is 0.533 degrees wide and darker towards its edge by Eddington's law, 0.4 + 0.6 cos. It is drawn only where the eye sees it straight or through clear glass, because aimed rays already carry its light everywhere else. The sparkle effect now runs on water only. The cap on a single bright sample went from 2,000 to 200,000, because it was cutting the sun down.
+- **Proof of the sun.** `test/air.js --gpu`, raw light. Straight on: light 0.0% off, radius 0.267 degrees against 0.267. Through glass: 0.7% off. Off a mirror: 1.3% off.
+- **Proof of the shine.** New round, Lamp reflections: 6 cases of metal and gloss. The old renderer scores 0, the new one 98.7 with 0.3% error. The expected answer was checked with three million random mirror facets: at most 1.3% apart (`gauntlet/check.js`). Picture: `gauntlet/pictures/2026-12-31-lamp-shine.jpg`, old above, new below.
+- **Checks.** 14 processor and 5 graphics test runs pass and all examples compile. Score 96.8, 19 of 20 rounds. The old renderer would score 91.9 with the new round, worked out from its earlier 96.7 and not run again in full. Live p99 5.46 and 5.52 ms.
+- **What failed first.** Keeping the sun apart from the cap left the mirror wrong, and raising the cap did too. The fault was the shine, not the cap.
+- **How it could still be wrong.** Metal and gloss in every scene are brighter than before, so scenes lit by eye may need their lamps turned down. The paper boat film was made with the weak shine. A higher cap could let a rare bright speck through; none was seen. The sun does not flatten near the horizon as the real one does.
+- **Undo.** `git revert` this commit.
+- **For the owner.** You can now see the sun, and metal shines as it should. Status: waiting for your eyes.
+
 ## 2026-12-31 · A clear sky worked out from air, ozone and haze
 
 - **What.** `studio_day(sunHeight, heading, haze, strength)` makes a clear sky and its sun. `examples/flotsam.eid` uses it.

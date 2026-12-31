@@ -46,7 +46,9 @@ Nothing moves to "tested" without its check.
 | Two-way paths, photon maps, VCM, Metropolis, path guiding, manifold methods, caustics | Planned | |
 | Full spectrum everywhere, polarisation, fluorescence, diffraction | Planned | |
 | Overcast sky, CIE law | Tested | `test/weather.js`, within 2% |
-| Clear sky: Rayleigh, haze, ozone, many bounces | Tested | `studio_day`, `test/air.js`, 1% from random paths. Haze uses Henyey-Greenstein, not full Mie. No sun disc yet |
+| Clear sky: Rayleigh, haze, ozone, many bounces | Tested | `studio_day`, `test/air.js`, 1% from random paths. Haze uses Henyey-Greenstein, not full Mie |
+| The sun's round disc, at true size and brightness | Tested | `studio_day`, `test/air.js --gpu`, light within 1.3%. Not flattened near the horizon |
+| Lamp reflections on metal and gloss | Tested | Gauntlet round Lamp reflections, 0.3% |
 | Humidity, clouds with volume | Planned | |
 | Sensor noise, colour fringes, rolling shutter, vignetting check, ACES | Planned | |
 | PSNR, SSIM, Delta E | Planned | LPIPS needs a download |
@@ -112,7 +114,7 @@ Nothing moves to "tested" without its check.
 
 1. Units in the compiler.
 2. Irregular pieces and dust.
-3. Two-way light paths with a caustic round. Sun disc and clouds.
+3. Two-way light paths with a caustic round. Clouds.
 4. Soft bodies and cloth. Water that is pushed back.
 5. A head from licensed scans, skin round, eyes.
 6. Muscles and walking.

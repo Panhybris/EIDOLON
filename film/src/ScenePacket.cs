@@ -255,8 +255,9 @@ public static class ScenePacket {
             Check(tag is 0x31584645 or 0x32584645 or 0x33584645 or 0x34584645,"unknown surface trailer");
             for(int i=0;i<nl;i++){
                 var a=Vec(); var b=Vec();
-                Check((a==default && b==default)||V.Cross(a,b).LengthSquared()>1e-20f,"invalid light axes");
-                moment.lights[i]=moment.lights[i] with { across=a, vertical=b };
+                bool sun=a==default && b==new V(0,0,-1);
+                Check(sun||(a==default && b==default)||V.Cross(a,b).LengthSquared()>1e-20f,"invalid light axes");
+                moment.lights[i]=moment.lights[i] with { across=a, vertical=b, beam=sun?-1:0 };
             }
             foreach(var o in objects){
                 float finish=F(),glass=F(),coat=F();

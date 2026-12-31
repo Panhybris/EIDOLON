@@ -103,6 +103,34 @@ const hemisphere=()=>{const u=draw(),a=2*PI*draw(),r=Math.sqrt(u);return [r*Math
     say(`Softbox ${w} x ${d} m`,got,6/PI*sum/(N/4),.012,'one million random rays');
   }
 }
+{ // Throw light at a rough mirror made of random tilted facets, and count what
+  // leaves near each direction. Heights are drawn separately for the way in
+  // and the way out, given the taller of the two (height-correlated Smith).
+  const lambda=(c,a)=>(Math.sqrt(1+a*a*(1/(c*c)-1))-1)/2;
+  for(const [r,off] of [[.3,0],[.3,5],[.5,0],[.5,15]]){
+    const a=r*r,t=40*rad,q=(40+off)*rad,l=[0,Math.cos(q),-Math.sin(q)],v=[0,Math.cos(t),Math.sin(t)],near=Math.cos(1.2*rad);
+    let seen=0,all=0;const n=3e6;
+    for(let i=0;i<n;i++){
+      // A facet slope from the GGX law; it catches light by its projected area.
+      const u=draw(),f=2*PI*draw(),tan=a*Math.sqrt(u/(1-u)),x=tan*Math.cos(f),z=tan*Math.sin(f),k=1/Math.sqrt(1+x*x+z*z);
+      const catches=l[1]+x*l[0]+z*l[2];if(catches<=0)continue;
+      const lh=catches*k,out=[2*lh*x*k-l[0],2*lh*k-l[1],2*lh*z*k-l[2]];
+      if(out[1]<=0)continue;
+      // A random height is seen from both sides with this chance.
+      const both=1/(1+lambda(l[1],a)+lambda(out[1],a));
+      all+=catches*both;
+      if(out[0]*v[0]+out[1]*v[1]+out[2]*v[2]>near)seen+=catches*both/out[1];
+    }
+    // Light leaving per square metre, over the solid angle of the small cone.
+    let law=0,m=0;
+    for(let i=0;i<40;i++)for(let j=0;j<40;j++){
+      const c=1-(1-near)*(i+.5)/40,s=Math.sqrt(1-c*c),p=2*PI*(j+.5)/40,b=[s*Math.cos(p),c*v[1]+s*Math.sin(p)*v[2],c*v[2]-s*Math.sin(p)*v[1]];
+      law+=laws.shine(b,l,a,1,()=>1)*laws.once(b[1],a*a);m++;
+    }
+    say(`Lamp reflection ${r}, ${off} aside`,law/m,seen/n/(2*PI*(1-near)),.02,'three million random facets');
+    say(`  all of it, one bounce`,laws.once(l[1],a*a)*l[1],all/n,.01,'the same facets');
+  }
+}
 { // Walk photons around the closed ball until the paint absorbs them.
   for(const a of [.5,.8]){
     let bounces=0;const n=4e5;for(let i=0;i<n;i++)while(draw()<a)bounces++;

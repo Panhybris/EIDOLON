@@ -143,7 +143,7 @@ Each wave takes amplitude, wavelength, heading in degrees and phase in degrees. 
 | Function | What it does |
 | --- | --- |
 | `studio_horizon("storm", turn, strength)` or `"clearing"` | `storm` is thick cloud, brightest overhead. `clearing` is a night sky with clouds |
-| `studio_day(sunHeight, heading, haze, strength)` | A clear sky and its sun, worked out from air, ozone and haze. Sun height from 1 to 90 degrees. Haze 0.05 is very clear, 0.3 is milky |
+| `studio_day(sunHeight, heading, haze, strength)` | A clear sky and its sun, worked out from air, ozone and haze. The camera sees the sun's disc. Sun height from 1 to 90 degrees. Haze 0.05 is very clear, 0.3 is milky |
 | `studio_rain(amount)` | Rain from 0 to 1, with rings on the water |
 | `studio_chop(sharpness, foam)` | Pointed waves and white crests, after `studio_tide` |
 | `studio_afloat(clearance)` | The camera rides the swell |
