@@ -11,9 +11,20 @@ function run(bin,args){
 }
 const sdk=process.env.VULKAN_SDK;
 const sdkCompiler=sdk&&path.join(sdk,'Bin',process.platform==='win32'?'glslc.exe':'glslc');
-const glslc=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:'glslc');
+const localCandidates=[
+  path.join(root,'tools','bin',process.platform==='win32'?'glslangValidator.exe':'glslangValidator'),
+  path.join(root,'tools','bin',process.platform==='win32'?'glslang.exe':'glslang'),
+  path.join(root,'..','tools','bin',process.platform==='win32'?'glslangValidator.exe':'glslangValidator'),
+  path.join(root,'..','tools','bin',process.platform==='win32'?'glslang.exe':'glslang')
+];
+const localGlslang=localCandidates.find(p=>fs.existsSync(p));
+const compiler=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:localGlslang)||'glslc';
+const isGlslang=/glslang/i.test(path.basename(compiler));
 for(const shader of ['studio','post']){
   const base='film/shaders/'+shader;
-  run(glslc,['--target-env=vulkan1.2','-O','-I','film/shaders',base+'.comp','-o',base+'.spv']);
+  const args=isGlslang
+    ? ['-V','--target-env','vulkan1.2','-Ifilm/shaders',base+'.comp','-o',base+'.spv']
+    : ['--target-env=vulkan1.2','-O','-I','film/shaders',base+'.comp','-o',base+'.spv'];
+  run(compiler,args);
 }
 run('dotnet',['build','film/film.csproj','-c','Release','--nologo']);

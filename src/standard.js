@@ -394,6 +394,120 @@ for(const [kind,catalog] of [['studio',shot],['film',timeline]]){
     }else E.filmWords[kind==='studio'?'film':'edit'][name]=info;
   }
 }
+// Live native desktop 3D Vulkan engine, PBR asset pipeline, XInput gamepad, and 48 kHz audio bus APIs.
+// When running under `eid play` or a standalone desktop build, `host.live` handles these directly;
+// in pure Node/test runs they safely record/stub without touching Vulkan.
+const liveNoop = () => {};
+const liveState = h => h.live || (h.live = {
+  cmds: [], pads: new Map(), keys: new Set(), pressed: new Set(),
+  mouse: { dx: 0, dy: 0, x: 0, y: 0, down: new Set(), pressed: new Set() },
+  dt: 1 / 60, fps: 60, buses: new Map()
+});
+function defLive(name, params, result, effect, fn) {
+  define(name, params, result, fn, effect);
+}
+// Gamepad (XInput: 0..3 players, axes 0..5 = LX,LY,RX,RY,LT,RT)
+defLive('pad_connected', 'int', 'bool', 'input', (h, i) => !!liveState(h).pads.get(i)?.connected);
+defLive('pad_axis', 'int int', 'num', 'input', (h, i, ax) => liveState(h).pads.get(i)?.axes?.[ax] ?? 0);
+defLive('pad_down', 'int int', 'bool', 'input', (h, i, btn) => !!((liveState(h).pads.get(i)?.buttons ?? 0) & (1 << btn)));
+defLive('pad_pressed', 'int int', 'bool', 'input', (h, i, btn) => !!((liveState(h).pads.get(i)?.pressed ?? 0) & (1 << btn)));
+defLive('pad_rumble', 'int num num num', 'void', 'input', (h, i, low, high, sec) => {
+  liveState(h).cmds.push(['rumble', i, Math.max(0, Math.min(1, low)), Math.max(0, Math.min(1, high)), Math.max(0, sec)]);
+});
+// Audio Bus Mixer (Master <- Music <- MusicDuck / SFX / Ambience / UI / Voice)
+defLive('audio_bus_volume', 'text num', 'void', 'audio', (h, bus, slider01) => {
+  const s = Math.max(0, Math.min(1, slider01));
+  const db = s <= 0 ? -120 : 20 * Math.log10(s * s);
+  liveState(h).buses.set(bus, { slider: s, db });
+  liveState(h).cmds.push(['audio_bus', bus, s]);
+});
+defLive('audio_duck', 'text num num', 'void', 'audio', (h, bus, targetDb, releaseSec) => {
+  liveState(h).cmds.push(['audio_duck', bus, targetDb, Math.max(0.05, releaseSec)]);
+});
+defLive('audio_load_wav', 'int text', 'void', 'audio', (h, slot, p) => liveState(h).cmds.push(['audio_wav', slot, p]));
+defLive('audio_play_3d', 'int num num num num num', 'void', 'audio', (h, id, x, y, z, vol, pitchVar) =>
+  liveState(h).cmds.push(['audio_3d', id, x, y, z, vol, pitchVar]));
+defLive('audio_listener', 'num num num num num num', 'void', 'audio', (h, x, y, z, fx, fy, fz) =>
+  liveState(h).cmds.push(['audio_listener', x, y, z, fx, fy, fz]));
+defLive('audio_music', 'int num', 'void', 'audio', (h, track, intensity) =>
+  liveState(h).cmds.push(['audio_music', track, Math.max(0, Math.min(1, intensity))]));
+// Live Desktop 3D Scene & PBR Asset Pipeline
+defLive('live_begin', 'int int text int', 'void', 'film', (h, w, hh, title, spp) =>
+  liveState(h).cmds.push(['begin', w, hh, title, Math.max(1, Math.min(4, spp | 0))]));
+defLive('live_sky', 'num num num num num num text', 'void', 'film', (h, sx, sy, sz, elev, cloud, expo, hdr) =>
+  liveState(h).cmds.push(['sky', sx, sy, sz, elev, cloud, expo, hdr]));
+defLive('live_ocean', 'num num num num num num', 'void', 'film', (h, levelY, waveH, wind, angle, foam, chop) =>
+  liveState(h).cmds.push(['ocean', levelY, waveH, wind, angle, foam, chop]));
+defLive('live_wake', 'int num num num num num', 'void', 'film', (h, slot, x, z, yaw, speed, beam) =>
+  liveState(h).cmds.push(['wake', slot, x, z, yaw, speed, beam]));
+defLive('live_glb', 'int text num', 'void', 'film', (h, meshId, p, tall) =>
+  liveState(h).cmds.push(['glb', meshId, p, tall]));
+defLive('live_mesh_preset', 'int text num num num', 'void', 'film', (h, meshId, kind, a, b, c) =>
+  liveState(h).cmds.push(['mesh_preset', meshId, kind, a, b, c]));
+defLive('live_material', 'int text num num num num text text text', 'void', 'film',
+  (h, matId, hex, rough, metal, coat, emit, preset, albedo, normal) =>
+    liveState(h).cmds.push(['mat', matId, hex, rough, metal, coat, emit, preset, albedo, normal]));
+defLive('live_instance', 'int int int num num num num num num num num num', 'void', 'film',
+  (h, id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz) =>
+    liveState(h).cmds.push(['inst', id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz]));
+defLive('live_move', 'int num num num num num num num num num', 'void', 'film',
+  (h, id, px, py, pz, rx, ry, rz, sx, sy, sz) =>
+    liveState(h).cmds.push(['move', id, px, py, pz, rx, ry, rz, sx, sy, sz]));
+defLive('live_hide', 'int bool', 'void', 'film', (h, id, hidden) => liveState(h).cmds.push(['hide', id, hidden ? 1 : 0]));
+defLive('live_camera', 'num num num num num num num num num', 'void', 'film',
+  (h, px, py, pz, lx, ly, lz, fov, ap, focus) =>
+    liveState(h).cmds.push(['cam', px, py, pz, lx, ly, lz, fov, ap, focus]));
+defLive('live_light', 'int num num num num num num num num num num num', 'void', 'film',
+  (h, slot, px, py, pz, radius, cr, cg, cb, dx, dy, dz, coneDeg) =>
+    liveState(h).cmds.push(['light', slot, px, py, pz, radius, cr, cg, cb, dx, dy, dz, coneDeg]));
+defLive('live_hud_rect', 'num num num num text num num', 'void', 'film',
+  (h, x, y, w, hh, hex, alpha, r) => liveState(h).cmds.push(['hud_rect', x, y, w, hh, hex, alpha, r]));
+defLive('live_hud_bar', 'num num num num num text text', 'void', 'film',
+  (h, x, y, w, hh, ratio, fg, bg) => liveState(h).cmds.push(['hud_bar', x, y, w, hh, ratio, fg, bg]));
+defLive('live_hud_text', 'text num num num text num int', 'void', 'film',
+  (h, text, x, y, size, hex, alpha, align) => liveState(h).cmds.push(['hud_text', text, x, y, size, hex, alpha, align]));
+defLive('live_hud_line', 'num num num num num text num', 'void', 'film',
+  (h, x0, y0, x1, y1, w, hex, alpha) => liveState(h).cmds.push(['hud_line', x0, y0, x1, y1, w, hex, alpha]));
+defLive('live_key_down', 'int', 'bool', 'input', (h, vk) => liveState(h).keys.has(vk));
+defLive('live_key_pressed', 'int', 'bool', 'input', (h, vk) => liveState(h).pressed.has(vk));
+defLive('live_mouse_dx', '', 'num', 'input', h => liveState(h).mouse.dx);
+defLive('live_mouse_dy', '', 'num', 'input', h => liveState(h).mouse.dy);
+defLive('live_mouse_x', '', 'num', 'input', h => liveState(h).mouse.x);
+defLive('live_mouse_y', '', 'num', 'input', h => liveState(h).mouse.y);
+defLive('live_mouse_down', 'int', 'bool', 'input', (h, btn) => liveState(h).mouse.down.has(btn));
+defLive('live_mouse_pressed', 'int', 'bool', 'input', (h, btn) => liveState(h).mouse.pressed.has(btn));
+defLive('live_dt', '', 'num', 'clock', h => liveState(h).dt);
+defLive('live_fps', '', 'num', 'clock', h => liveState(h).fps);
+defLive('live_frame', '', 'void', 'film', h => liveState(h).cmds.push(['frame']));
+// Skeletal animation, GPU VFX particles, anchored HUD & raycast query
+defLive('live_anim', 'int text num bool', 'void', 'film', (h, instId, clip, t, loop) =>
+  liveState(h).cmds.push(['anim', instId, clip, t, loop ? 1 : 0]));
+defLive('live_particle', 'int num num num num num num num num', 'void', 'film',
+  (h, kind, x, y, z, vx, vy, vz, size, life) =>
+    liveState(h).cmds.push(['particle', kind | 0, x, y, z, vx, vy, vz, size, life]));
+defLive('live_hud_anchor', 'num num num num num num text num num', 'void', 'film',
+  (h, ax, ay, ox, oy, w, hh, hex, alpha, r) =>
+    liveState(h).cmds.push(['hud_anchor', ax, ay, ox, oy, w, hh, hex, alpha, r]));
+defLive('live_raycast', 'num num num num num num num', 'num', 'film',
+  (h, ox, oy, oz, dx, dy, dz, maxDist) => {
+    const boxes = liveState(h).boxes;
+    if (!boxes || !boxes.length) return -1;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const rdx = dx / len, rdy = dy / len, rdz = dz / len;
+    const ix = rdx ? 1 / rdx : 1e30, iy = rdy ? 1 / rdy : 1e30, iz = rdz ? 1 / rdz : 1e30;
+    let best = maxDist;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (!b || b.hidden) continue;
+      const t1 = (b.minX - ox) * ix, t2 = (b.maxX - ox) * ix;
+      const t3 = (b.minY - oy) * iy, t4 = (b.maxY - oy) * iy;
+      const t5 = (b.minZ - oz) * iz, t6 = (b.maxZ - oz) * iz;
+      const tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
+      const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
+      if (tmax >= 0 && tmin <= tmax && tmin < best && tmin >= 0) best = tmin;
+    }
+    return best < maxDist ? best : -1;
+  });
 }
 E.standard = api;
 E.standardEnv = (game, opt) => {
@@ -402,6 +516,7 @@ E.standardEnv = (game, opt) => {
   let previous, separator, pieces;
   const documents = new Map(), tables = new Map();
   const host = {
+    live: opt.live,
     film: opt.film, args: opt.args || [], stdin: opt.stdin ?? '', files: opt.files || new Map(),
     outputs: opt.outputs, written: opt.written || new Set(),
     table(key) {

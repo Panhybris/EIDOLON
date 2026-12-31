@@ -12,13 +12,37 @@ layout(buffer_reference, scalar) readonly buffer IBuf { uint i[]; };
 layout(buffer_reference, scalar) writeonly buffer OBuf { vec4 v[]; };
 layout(scalar, binding=1) readonly buffer B1 { Frame F; };
 layout(scalar, binding=2) readonly buffer B2 { Inst inst[]; };
-layout(scalar, binding=3) readonly buffer B3 { vec4 Uall[]; };   // linear upper hemisphere
+layout(scalar, binding=3) readonly buffer B3 { vec4 Uall[]; };   // every person's numbers
 layout(scalar, binding=4) readonly buffer B4 { Lamp lamps[]; };
 layout(scalar, binding=5) buffer B5 { vec4 acc[]; };             // summed light
 layout(scalar, binding=6) buffer B6 { vec4 aux[]; };             // summed normal, depth
 layout(scalar, binding=7) buffer B7 { vec4 aux2[]; };            // summed colour of the first surface
 layout(scalar, binding=8) buffer B8 { uint outp[]; };
 layout(scalar, binding=9) buffer B9 { vec4 pyr[]; };
+layout(scalar, binding=10) buffer B10 { uint count[]; };
+layout(scalar, binding=11) buffer B11 { ivec4 blocks[]; };
+layout(scalar, binding=12) readonly buffer B12 { float stain[]; }; // blood on each part of each person: 13 parts of 24x64x24 cells
+layout(scalar, binding=13) readonly buffer B13 { float pool[]; };  // blood on the floor, metres deep
+layout(buffer_reference, scalar) readonly buffer U32Buf { uint d[]; };
+struct LiveExtra {
+  vec4 prevCam;       // xyz = prev eye, w = prev lens
+  vec4 prevRight;     // xyz = prev right, w = resetTemporal (1=reset)
+  vec4 prevUp;        // xyz = prev up, w = hasHdriSky (1=use Uall)
+  vec4 prevFwd;       // xyz = prev fwd, w = cloudCover
+  vec4 sunDir;        // xyz = normalized sun dir, w = sunIntensity
+  vec4 sunCol;        // rgb = linear sun tint, w = fogDensity
+  vec4 ocean;         // x = levelY, y = waveH, z = foam, w = time
+  vec4 wakes[4];      // xy = world xz, z = yaw rad, w = speed (packed beam in extra)
+  vec4 wakeMeta[4];   // x = beam width, y = size class (0=small,1=large), z = length, w = active
+  vec4 spots[4];      // xyz = origin, w = range
+  vec4 spotDirs[4];   // xyz = normalized dir, w = cosHalfAngle
+  vec4 spotCols[4];   // rgb = color, w = intensity
+  vec4 partPos[64];   // xyz = world pos, w = radius
+  vec4 partCol[64];   // rgb = linear color/emission, w = signed alpha (<0 = additive fire/spark/flash)
+  ivec4 partMeta;     // x = activeCount, y = enableGI (1=on), z = spare, w = spare
+};
+layout(scalar, binding=14) buffer B14 { vec4 prevAcc[]; };
+layout(scalar, binding=15) readonly buffer B15 { LiveExtra L; };
 const float PI=3.14159265359, TAU=6.28318530718;
 uint hash(uint x){ x^=x>>16; x*=0x7feb352dU; x^=x>>15; x*=0x846ca68bU; return x^(x>>16); }
 float r01(uint u){ return float(hash(u)>>8)*(1./16777216.); }

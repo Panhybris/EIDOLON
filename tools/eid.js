@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// EIDOLON command line.
+// Developer entry point. The Blood CLI is a separate, optional executable.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,28 +8,34 @@ const E = require('../src/node.js');
 const root = path.join(__dirname, '..');
 const [cmd, ...args] = process.argv.slice(2);
 const help = `EIDOLON
-  new [light|eclipse|tide|desk|planet|bike|wall|cut|math] [FILE.eid]
+  new [light|eclipse|boat|cup|desk|planet|bike|wall|cut|math] [FILE.eid]
   learn KIND INPUT.png --metres WIDTH [--roughness MAP.png] [--turn] --out NAME.eidmat
   make FILE.eid [--out FILE.mp4]  Render a 3D film or an edit
   still FILE.eid [FRAME]           Render one frame
   board FILE.eid                  Render a contact sheet
   help film|edit|NAME              List short calls or look up a function
   lsp                             Run the language server over standard input and output
-  brief studio|code TOPIC          Find matching functions and sample projects
+  prompt studio|code BRIEF         Print a local brief grounded in this compiler's API
   check FILE.eid                  Check code and list inferred effects and bounds checks
   build FILE.eid OUTPUT.cjs        Package an app and its runtime for Node
   build FILE.eid OUTPUT.wasm       Write a WebAssembly module for the EIDOLON host
-  run FILE.eid [--steps N] [--seed N]
+  play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
+  build-game FILE.eid OUT_DIR      Package a standalone desktop 3D Vulkan game folder (--web|--exe)
+  edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor
+  bake-human --style tactical|casual --out F.glb  Bake a rigged, animated human .glb via Blender
+  run FILE.eid [--steps N] [--seed N] [--blood MODULE.wasm]
   --wasm name=FILE.wasm           Bind an extern module for run or test (repeatable)
     [--read name=file] [--write name=new-file] [--stdin] [-- ARG...]
   schema [studio|film|all]        Print typed library signatures as JSON
   film [--help]                   Edit, check, inspect and render a timeline
   studio [--help]                 Bake, inspect and render 3D films
-  bench                           Time the three EIDOLON calculation workloads
+  bench [MODULE.wasm]             Compare against the JavaScript answers and optional Blood port
   test                            Run compiler and verification regressions
-  test FILE.eid [--filter TEXT] [--seed N] [--trials N]
+  test FILE.eid [--filter TEXT] [--seed N] [--trials N] [--blood MODULE.wasm]
   fuzz [SEED] [VALID] [BROKEN]    Generate and reduce failing programs
-  replay FILE.json [INDEX]        Run a recorded failure`;
+  replay FILE.json [INDEX]        Run a recorded failure
+  check|build|run|test DIR         Use the installed Blood tools for a package.blood directory
+  blood [ARGS...]                 Forward arguments to the installed Blood CLI (BLOOD_BIN or PATH)`;
 function launch(program, argv, cwd = process.cwd()) {
   const r = spawnSync(program, argv, { cwd, stdio: 'inherit', windowsHide: true });
   if (r.error) throw r.error;
@@ -45,21 +51,44 @@ function main() {
   });
   if (!cmd || cmd === '--help' || cmd === 'help') return console.log(help);
   if (cmd === 'lsp') return require('./editor').start(E);
-  if (cmd === 'brief') return console.log(require('./brief')(E,...args));
+  if (cmd === 'prompt') return console.log(require('./prompt')(E,...args));
   if (cmd === 'schema') return console.log(JSON.stringify(require('./schema')(E.standard,args[0])));
   if (cmd === 'film') return require('../film/tools/timeline').main(args);
   if (cmd === 'studio') return require('../film/tools/studio').main(args).catch(e => {
     console.error('studio: ' + e.message);
     process.exitCode = 1;
   });
+  if (cmd === 'blood') return launch(process.env.BLOOD_BIN || 'blood', args);
   if ((cmd === 'test' && !args.length) || cmd === 'fuzz' || cmd === 'replay' || cmd === 'bench') {
-    const script = { test: 'test/improvements.js', bench: 'benchmarks/run.js',
-      fuzz: 'test/fuzz.js', replay: 'test/fuzz.js' }[cmd];
+    const script = { test: 'test/improvements.js', bench: 'docs/blood-bench/run.js',
+      fuzz: 'gauntlet/fuzz.js', replay: 'gauntlet/fuzz.js' }[cmd];
     if (cmd === 'replay') args.unshift('--replay');
     return launch(process.execPath, [path.join(root, script), ...args]);
   }
+  if (cmd === 'play') {
+    if (!args[0]) throw new Error('Usage: eid play FILE.eid [--size WxH] [--spp N] [--fullscreen] [--headless] [--bench N] [--capture spec] [--dump-audio path]');
+    return require('./play').play(args[0], args.slice(1), E).then(code => { process.exitCode = code; }).catch(e => {
+      console.error(e.line !== undefined ? E.show(e, e.text || '') : e.message);
+      process.exitCode = 1;
+    });
+  }
+  if (cmd === 'build-game') {
+    if (!args[0] || !args[1]) throw new Error('Usage: eid build-game FILE.eid OUT_DIR [--web] [--exe]');
+    return console.log(JSON.stringify(require('./build-game').buildGame(args[0], args[1], E, args.slice(2)), null, 2));
+  }
+  if (cmd === 'edit') {
+    if (!args[0]) throw new Error('Usage: eid edit FILE.eid [--port 8130]');
+    return require('./live-editor').start(args[0], args.slice(1), E);
+  }
+  if (cmd === 'bake-human') {
+    const blender = process.env.BLENDER || 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe';
+    return launch(blender, ['--background', '--python', path.join(root, 'tools/bake_characters.py'), '--', ...args]);
+  }
   if (!['check','build','run','test'].includes(cmd) || !args[0]) throw new Error(help);
   const file = path.resolve(args.shift()), folder = path.dirname(file);
+  if (fs.statSync(file).isDirectory() && fs.existsSync(path.join(file, 'package.blood'))) {
+    return launch(process.env.BLOOD_BIN || 'blood', [cmd, ...args], file);
+  }
   const src = fs.readFileSync(file, 'utf8');
   const opt = { folder, read(name) {
     const p = path.join(folder, name);
@@ -103,7 +132,7 @@ function main() {
     const data = args[0].endsWith('.cjs') ? require('./package-node')(E,c) : c.wasm;
     fs.writeFileSync(args[0], data);
   }
-  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, warnings: c.warnings, externals: c.externals, stats: c.stats }, null, 2));
+  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats }, null, 2));
 }
 try { main(); } catch (e) {
   console.error(e.line !== undefined ? E.show(e, e.text || '') : e.message);

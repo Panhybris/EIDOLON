@@ -1,6 +1,6 @@
 # EIDOLON
 
-Write a film as a program. EIDOLON compiles typed `.eid` files to WebAssembly, builds 3D scenes from code and traces light with Vulkan. The same language runs calculations, processes data and tests its own functions.
+Write films and native desktop 3D games as code. EIDOLON compiles typed `.eid` files to WebAssembly, builds and rigs 3D scenes from code, and traces light in real time and offline with **Vulkan 1.2 hardware ray tracing**.
 
 [![Eclipse, a brass orrery in an observatory with a glowing sun and a blue glass satellite](media/eclipse.jpg)](docs/ECLIPSE.md)
 
@@ -8,6 +8,47 @@ Write a film as a program. EIDOLON compiles typed `.eid` files to WebAssembly, b
 [Read the shot brief](docs/ECLIPSE.md#shot-brief) · [Open the scene](examples/eclipse.eid) · [Check the orbit](test/eclipse.js) · [Read the handbook](docs/HANDBOOK.md)
 
 A stone moon moves between the lens and a miniature sun. Two brass bands turn in opposite directions. A blue glass planet passes below the eclipse as the camera reveals the base of the instrument. The model, materials, movement and eight ticks of the clock are described in [one editable file](examples/eclipse.eid).
+
+## Live 3D on the desktop
+
+`eidolon-film.exe live` runs `.eid` games in a native Windows window with **Vulkan 1.2 ray queries** and a Win32 swapchain. It has no browser layer and no NuGet dependencies.
+
+- **Rendering:** Gerstner ocean with wakes and foam, ray-traced reflections and sun shadows, Rayleigh/Mie sky and clouds, one-ray diffuse GI with contact AO, skin subsurface tint, GPU particles and a ClearType HUD.
+- **Assets:** glTF 2.0 PBR materials (albedo, ORM, normal, emissive), 4-bone skinning with animation clips, Radiance `.hdr` skies and a Blender character baker ([bake_characters.py](tools/bake_characters.py)).
+- **Language:** `struct` with defaults, `enum`, exhaustive `match`, XInput gamepad with rumble, 48 kHz audio buses with ducking and 3D panning.
+- **Tools:** `eid play`, `eid build-game` (desktop folder, `--exe` single file or `--web` Three.js export) and `eid edit` (hot-reload Three.js viewer).
+- **Measured:** 6.53 ms avg / 8.95 ms p95 at 1280 × 720, 1 spp, on an RTX 5050 Laptop GPU.
+
+### Short test prompts
+
+Save as `harbor.eid` and run `node tools/eid.js play harbor.eid`.
+
+```text
+on start {
+  live_begin(1280, 720, "Harbor", 1)
+  live_sky(0.6, 0.3, 0.7, 0.25, 0.4, 1.0, "")
+  live_ocean(0.0, 0.8, 6.0, 0.4, 0.5, 0.7)
+  live_mesh_preset(1, "human", 1.8, 0.0, 0.0)
+  live_material(1, "8a6a55", 0.55, 0.0, 0.0, 0.0, "", "", "")
+  live_instance(1, 1, 1, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_anim(1, "idle", 0.0, true)
+  live_camera(0.0, 1.7, 0.0, 0.0, 1.5, 6.0, 50.0, 0.0, 6.0)
+}
+```
+
+Prompts to try with an agent:
+
+1. *"A person stands on a pier at golden hour. Slow orbit camera. WASD walks, the gamepad also works."*
+2. *"Ten spheres fall onto a box floor. Space drops another. Show FPS in the top-right corner."*
+3. *"Make a bake-human casual character walk in a circle while music ducks under footsteps."*
+
+```powershell
+node tools/eid.js play my-game.eid --size 1280x720 --spp 1
+node tools/eid.js build-game my-game.eid dist/desktop --exe
+node tools/eid.js build-game my-game.eid dist/web --web
+node tools/eid.js edit my-game.eid --port 8130
+node tools/eid.js bake-human --style casual --out assets/person.glb
+```
 
 ## Start with Node
 
