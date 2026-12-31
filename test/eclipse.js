@@ -20,6 +20,8 @@ try {
   const {width:w,height:h,fps,frames,spp,bounces,shutter,samples,trackFrames}=proof;
   assert.deepEqual([w,h,fps,frames,spp,bounces,shutter,samples],[3840,2160,60,240,48,7,180,6]);
   assert.deepEqual(proof.warnings,[]);
+  const controls=Object.fromEntries(proof.controls.map(c=>[c.name,c.value]));
+  assert.deepEqual(controls,{haze:0.001,contrast:1.46,bloom:0.061,fstop:6.3,rays:1.04,angle:13,drive:1,sun:'ffb14f'});
   assert.equal(trackFrames.length,frames);
   const separation=trackFrames.map(({frame,points},i)=>{
     assert.equal(frame,i);

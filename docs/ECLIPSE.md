@@ -19,15 +19,18 @@
 
 Run `node test/eclipse.js` after installing the [scene dependencies](../README.md#start-with-node). The test projects the sun, moon and glass centers through all 240 camera poses. It checks the screen margins, frame-to-frame movement and depth ordering at conjunction. The reference run put the centers 11.58 pixels apart on frame 132. The test measures framing and timing. Judge the materials, reflections and motion in the finished clip.
 
-## Five controls
+## Lighting, focus and movement
 
 Pass these options to `still`, `board` or `make`. Combine them by repeating `--set`.
 
 | Option | Default | Effect |
 | --- | ---: | --- |
+| `--set haze=0` | 0.001 | Remove atmospheric scattering for a clean lighting check. |
+| `--set contrast=1.28` | 1.46 | Soften the contrast around middle gray. |
+| `--set bloom=0.1` | 0.061 | Increase the glow around bright sources. |
 | `--set drive=-1` | 1 | Reverse the two bands while keeping the transit time. |
 | `--set sun=bbddff` | ffb14f | Change the luminous sphere's tint. The surrounding lights keep their own colors. |
-| `--set fstop=8` | 3.8 | Narrow the aperture to bring more of the mechanism into focus. |
+| `--set fstop=8` | 6.3 | Narrow the aperture to bring more of the mechanism into focus. |
 | `--set rays=0` | 1.04 | Remove the thin lens rays while retaining bloom. Valid strengths run from 0 to 3. |
 | `--set angle=30` | 13 | Rotate the six-ray pattern in degrees. |
 

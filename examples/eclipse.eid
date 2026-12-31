@@ -163,11 +163,11 @@ fn foot() needs { film } {
 }
 
 film "Eclipse" 4s at 60 size 3840x2160 {
-  sky(#142844,exposure:1.19,bloom:0.105,spp:48,bounces:7)
-  grade(1.28,1.05,0.015,0.33,0.051)
-  atmosphere(0.0065,0.25)
+  sky(#142844,exposure:1.19,bloom:film_num("bloom",0.061),spp:48,bounces:7)
+  grade(film_num("contrast",1.46),1.05,0.015,0.33,0.051)
+  atmosphere(film_num("haze",0.001),0.25)
   starburst(film_num("rays",1.04),film_num("angle",13))
-  let iris = film_num("fstop",3.8)
+  let iris = film_num("fstop",6.3)
   lens(0,-0.51,0.64,1.08, -0.084,0.416,0, 60,1.052,iris)
   lens(1.1,-0.28,0.563,1.39, -0.021,0.401,0, 53,1.316,iris)
   lens(2.4,0.074,0.487,1.643, 0,0.38,0, 49,1.542,iris)

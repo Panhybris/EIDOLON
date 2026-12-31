@@ -40,7 +40,7 @@ node tools/build-studio.js
 .\eid make my-shot.eid --out my-shot.mp4 --review my-shot.html
 ```
 
-The last command renders the full UHD shot. Allow several GB of temporary space for frame images. Use `--size 1280x720` to preview the camera move. The [shot guide](docs/ECLIPSE.md) explains the five controls and the render budget.
+The last command renders the full UHD shot. Allow several GB of temporary space for frame images. Use `--size 1280x720` to preview the camera move. The [shot guide](docs/ECLIPSE.md) explains the eight controls and the render budget.
 
 ## Write a shot
 
