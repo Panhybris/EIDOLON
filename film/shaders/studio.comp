@@ -191,6 +191,46 @@ vec2 smallWave(vec2 p,vec2 k,float steepness,float phase,float width,inout float
   variance+=.5*sq(steepness)*(1.-sq(gain));
   return k*(steepness*gain*cos(dot(p,k)+phase-omega*F.time)/f);
 }
+// Smooth noise in the plane: two derivatives, then the value from -1 to 1.
+vec3 plain(vec2 p,uint seed){
+  vec2 cell=floor(p),t=p-cell,u=t*t*(3.-2.*t),du=6.*t*(1.-t);
+  uint h=uint(int(cell.x))*1597u+uint(int(cell.y))*3583u+seed*7699u;
+  float a=r01(h),b=r01(h+1597u),c=r01(h+3583u),e=r01(h+5180u);
+  return 2.*vec3((b-a+(a-b-c+e)*u.y)*du.x,(c-a+(a-b-c+e)*u.x)*du.y,a+(b-a)*u.x+(c-a)*u.y+(a-b-c+e)*u.x*u.y-.5);
+}
+// Waves of a windy sea too small for the mesh. Endless straight trains cross
+// into a woven grid. Real waves come in short groups: a narrow-band random
+// wave (Longuet-Higgins, 1984). Each train here is a cosine and a sine with
+// independent slow strengths, so it fades and returns out of step after about
+// two waves. Groups travel at the group speed, each in its own frame.
+// The first trains, 6 m to 20 cm, carry the slope that the mesh had to drop
+// at this distance. The rest, 20 cm to 5 mm, are ripples raised by the wind.
+// Slopes too fine for the pixel become roughness.
+vec2 breeze(vec2 p,float width,float lost,float wind,inout float variance){
+  const int LONG=20,N=48;
+  const float steep=.0112;
+  float big=sqrt(2.*lost/float(LONG)),small=steep*wind;
+  vec2 slope=vec2(0);
+  for(int i=0;i<N;i++){
+    uint seed=uint(i)*131u+17u;
+    float r=r01(seed),f=i<LONG?1.05*pow(30.,(float(i)+r)/float(LONG)):31.4*pow(40.,(float(i-LONG)+r)/float(N-LONG));
+    float gain=1.-smoothstep(.75,2.8,width*f),size=i<LONG?big:small;
+    variance+=.5*sq(size)*(1.-sq(gain));
+    if(gain*size<=.0001)continue;
+    // The sum of two even draws leans towards the wind but reaches all round.
+    float turn=1.95+2.6*(r01(seed+1u)+r01(seed+2u)-1.);
+    vec2 u=vec2(cos(turn),sin(turn)),v=vec2(-u.y,u.x);
+    float omega=sqrt(f*(9.81+.0000728*f*f)),group=(9.81+.0002184*f*f)/(2.*omega);
+    vec2 at=vec2(dot(u,p),dot(v,p)),scale=f/TAU*vec2(.47,.61);
+    vec2 q=(at-vec2(group*F.time,0.))*scale;
+    vec3 even=plain(q+17.3*float(i),seed+3u),odd=plain(q*1.13-9.1*float(i),seed+4u);
+    float a=f*at.x-omega*F.time+TAU*r01(seed+5u),c=cos(a),z=sin(a);
+    // Height is (even sin - odd cos)/f. 1.65 keeps the mean square at one.
+    vec2 along=vec2(even.z*c+odd.z*z,0.)+(even.xy*z-1.13*odd.xy*c)*scale/f;
+    slope+=1.65*size*gain*(along.x*u+along.y*v);
+  }
+  return slope;
+}
 // Follow the local intersection of a floating sheet and the deformed water.
 // The spare packet mask selects only wet sheets. Project the overhang onto
 // the water tangent plane and use a linearized capillary meniscus (metres).
@@ -264,13 +304,13 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
     if(rough){
       pos.xz=s.broken.yz;
       s.facet=vec3(pos.xz,width);
-      // Many rays share a pixel. Let them meet the real ripples, so each
-      // facet flashes by itself, instead of blurring all of them together.
-      width/=clamp(.6*sqrt(float(total)),1.,12.);
+      // Many rays share a pixel, so ripples may be drawn a little finer than
+      // for one ray. A lens still softens those near the size of a pixel.
+      width/=clamp(.6*sqrt(float(total)),1.,1.7);
     }
     vec4 ripples=relief(pos-vec3(.17,0.,.04)*t,vec3(15.,10.,59.),width);
     vec4 capillary=relief(pos-vec3(.09,0.,.052)*t,vec3(106.,19.,143.),width);
-    gradient=.00076*ripples.xyz+.00013*capillary.xyz;
+    if(!rough)gradient=.00076*ripples.xyz+.00013*capillary.xyz;
     variance=.00039*smoothstep(.0018,.012,width);
     if(moving){
       // Short wave trains are refracted by a slower, advected wind field.
@@ -284,9 +324,11 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
         // Slope of a breezy sea (Cox and Munk, 1954), in patches.
         vec4 patch_=relief(vec3(flow*.31,4.),vec3(3.1,4.3,1.),width);
         wind=(2.3+2.2*gust.w)*(1.+1.1*patch_.w);
-        p+=.021*vec2(patch_.w,gust.w)+.004*relief(pos+3.,vec3(31.,1.,37.),width).wx*vec2(1.,.02);
       }
-      vec2 wave=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
+      vec2 wave=vec2(0);
+      if(rough)wave=breeze(pos.xz,width,s.broken.w,wind,variance);
+      else{
+      wave+=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
       wave+=smallWave(p,vec2(95.,24.),.018,3.83,width,variance);
       wave+=smallWave(p,vec2(43.,127.),.016,.87,width,variance);
       wave+=smallWave(p,vec2(131.,-151.),.015,2.38,width,variance);
@@ -304,20 +346,20 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       wave+=smallWave(p,vec2(-593.,-444.),.009,.28,width,variance);
       wave+=smallWave(p,vec2(188.,898.),.008,2.1,width,variance);
       wave+=smallWave(p,vec2(745.,-901.),.006,5.2,width,variance);
-      gradient.xz+=wind*wave;
-      variance*=sq(wind);
+      }
+      gradient.xz+=rough?wave:wind*wave;
+      if(!rough)variance*=sq(wind);
       // A contact ray travels at most 84 mm. The host expands the wet
       // sheets' world bounds by 85 mm before each shutter sample.
       if(previousDistance==0.&&width<.014&&all(greaterThanEqual(s.p,F.keyDir))&&all(lessThanEqual(s.p,F.keyCol)))
         gradient+=(contactSlope(s.p,s.n,width)*m/scale)*(1.-smoothstep(.009,.014,width));
       s.alpha*=rough?mix(.16,.8,smoothstep(.0015,.02,s.facet.z)):.34+.31*wind;
       if(F.rain>0.&&width<.02)gradient.xz+=dropRings(pos.xz,t,width);
-      if(rough)variance+=s.broken.w;
       // Scattered return from submerged water, attenuated at glancing angles.
       float mu=sqrt(max(0.,1.-(1.-sq(dot(s.n,d)))/sq(1.333)));
       // Preserve the local density variation under sky illumination.
       // Direct lighting below uses the actual direction to each source.
-      float side=clamp(1.+.35*ripples.w+.19*capillary.w,.42,1.65);
+      float side=rough?1.:clamp(1.+.35*ripples.w+.19*capillary.w,.42,1.65);
       vec3 scatter=mix(vec3(.26,.55,.72),vec3(1.03,1.47,1.4),mu);
       s.diffuse*=scatter*mix(vec3(1.),vec3(side),vec3(.37,.95,.77));
       if(rough){
@@ -663,15 +705,24 @@ float drawn(float mean,uint h){
   return float(k);
 }
 float glitter(vec3 at,float density){
-  float level=log2(max(at.z*.6,.0004)/.0004),low=floor(level),result=0.;
+  float level=log2(max(at.z*.8,.0004)/.0004),low=floor(level),result=0.;
   for(int i=0;i<2;i++){
     float size=.0004*exp2(low+float(i)),share=i==0?1.-fract(level):fract(level);
-    vec2 cell=floor(at.xy/size);
-    uint h=hash(uint(int(cell.x))*92821u+uint(int(cell.y))*68917u+uint(int(low)+i)*131u);
-    float mean=max(.0008,density*.00060*sq(size/.006));
+    float mean=max(.004,density*.00060*sq(size/.006));
     if(mean>14.){result+=share;continue;}
-    float clock=F.time*5.5+r01(h+5u)*8.,turn=floor(clock),mixes=smoothstep(.25,.75,clock-turn);
-    result+=share*mix(drawn(mean,h+uint(int(turn))*7u),drawn(mean,h+uint(int(turn)+1)*7u),mixes)/mean;
+    // Each group of facets is a soft round spot, not a square cell. Its
+    // reach of 0.75 cells never passes the four nearest cells.
+    vec2 g=at.xy/size,base=floor(g-.5);
+    for(int k=0;k<4;k++){
+      vec2 cell=base+vec2(k&1,k>>1);
+      uint h=hash(uint(int(cell.x))*92821u+uint(int(cell.y))*68917u+uint(int(low)+i)*131u);
+      vec2 away=g-cell-.5-.5*(vec2(r01(h+9u),r01(h+10u))-.5);
+      float spot=1.-dot(away,away)/.5625;
+      if(spot<=0.)continue;
+      float clock=F.time*5.5+r01(h+5u)*8.,turn=floor(clock),mixes=smoothstep(.25,.75,clock-turn);
+      // 3/(pi R^2) keeps the average at one.
+      result+=share*1.6977*sq(spot)*mix(drawn(mean,h+uint(int(turn))*7u),drawn(mean,h+uint(int(turn)+1)*7u),mixes)/mean;
+    }
   }
   return result;
 }
@@ -729,6 +780,12 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec2 back=bounceAt(nv,s.alpha);
   vec3 through=(1.-keptBy(s,nv,back))*entering(s.f0,nl,s.alpha);
   float sheen=distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
+  if(s.facet.z>0.){
+    // Slopes of a windy sea follow the bell curve (Cox and Munk, 1954). The
+    // usual lobe has a longer tail and scatters sparks where none can be.
+    float a2=min(1.,sq(s.alpha)+solidAngle),c2=max(1e-4,nh*nh);
+    sheen*=min(4.,exp((1.-1./c2)/a2)*sq((a2-1.)*c2+1.)/(sq(a2)*sq(c2)));
+  }
   // Close water draws its own ripples, so part of its glint already sits on
   // the crests. Count facets fully where a pixel is too wide to show them.
   float far=mix(.6,1.,smoothstep(.0012,.006,s.facet.z))*(1.-.72*F.rain);

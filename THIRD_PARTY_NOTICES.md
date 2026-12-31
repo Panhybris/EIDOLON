@@ -162,6 +162,7 @@ These are formulas implemented from papers. No code was copied.
 - Light beams in haze: Kulla and Fajardo, *Importance Sampling Techniques for Path Tracing in Participating Media*, 2012.
 - Lamps in the live view: Shirley, Wang and Zimmerman, *Monte Carlo Techniques for Direct Lighting Calculations*, 1996.
 - SiHTIR: Williams, *Casting Curved Shadows on Curved Surfaces*, 1978, for looking from the lamp; Chebyshev's inequality, 1867; Kahn and Marshall, *Methods of Reducing Sample Size in Monte Carlo Computations*, 1953, for adding the difference.
+- Small waves in groups: Longuet-Higgins, *Statistical Properties of Wave Groups in a Random Sea State*, 1984. Slopes of a windy sea: Cox and Munk, 1954.
 - Foam: Worley, *A Cellular Texture Basis Function*, 1996.
 - Detail around the subject: Kuffler, 1953, for centre against surround in the eye; Tomasi and Manduchi, *Bilateral Filtering*, 1998.
 - Particle liquid: Monaghan, *Simulating Free Surface Flows with SPH*, 1994; Wendland, 1995; Morris, Fox and Zhu, 1997; Molteni and Colagrossi, 2009; Adami, Hu and Adams, 2012; Fourtakas and others, 2019.

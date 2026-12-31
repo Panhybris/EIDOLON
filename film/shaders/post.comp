@@ -147,6 +147,25 @@ vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
 void filterStudio(ivec2 p,ivec2 s,int id) {
   int A=(step_&1)*F.W*F.H,B=F.W*F.H-A,stride=1<<step_;
   vec4 c=pyr[A+id],geo=aux[id]/float(n),guide=aux2[id]/float(n);
+  // Sparkles are signal, not noise. The filter below spreads them into dotted
+  // squares. With enough rays do what a lens does instead: a small round
+  // blur, wider out of focus, that keeps the light and only mixes water.
+  if(guide.a>1.92&&n>=64){
+    if(step_>0){pyr[B+id]=c;return;}
+    float coc=F.aperture*float(F.W)/max(.0001,F.lens)*abs(1./max(.001,geo.w)-1./max(.001,F.focus));
+    float sharpness=.5/sq(clamp(.72+.22*coc,.72,1.5));
+    vec3 soft=vec3(0);float all=0.,noiseSum=0.;
+    for(int y=-3;y<=3;y++)for(int x=-3;x<=3;x++){
+      ivec2 q=p+ivec2(x,y);
+      if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
+      int j=q.y*s.x+q.x;
+      if(aux2[j].w<1.92*float(n))continue;
+      vec4 v=pyr[A+j];
+      float w=exp(-sharpness*float(x*x+y*y));
+      soft+=w*v.rgb;noiseSum+=w*w*v.a;all+=w;
+    }
+    pyr[B+id]=vec4(soft/all,noiseSum/sq(all));return;
+  }
   if(guide.a<0. || dot(geo.xyz,geo.xyz)<.55){
     pyr[B+id]=c;return;
   }
@@ -156,8 +175,6 @@ void filterStudio(ivec2 p,ivec2 s,int id) {
   bool water=guide.a>1.92;
   float noise=sqrt(max(0.,c.a))/(.012+center);
   bool adaptive=water&&n>=32;
-  // Sparkles are signal, not noise. With enough rays leave water alone.
-  if(water&&n>=192){pyr[B+id]=c;return;}
   float wide=adaptive&&step_==2?smoothstep(.115,.19,noise):1.;
   if(wide==0.){pyr[B+id]=c;return;}
   vec3 sum=vec3(0);
