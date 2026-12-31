@@ -648,10 +648,9 @@ vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
 // space. Clamp the zenith, wrap longitude, and fade to the base colour
 // below the horizon where a sky-only photograph has no ground.
 // Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
+// p is always a whole-number cell, so the project's integer hash applies.
 float liveHash2(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+  return r01(uint(int(p.x)) * 0x8da6b343u + hash(uint(int(p.y))));
 }
 float liveNoise2(vec2 p) {
   vec2 i = floor(p), f = fract(p);

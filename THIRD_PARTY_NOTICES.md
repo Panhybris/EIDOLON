@@ -132,3 +132,15 @@ The [ambientCG CC0 terms](https://docs.ambientcg.com/license/) apply to the foll
 - [Fabric085](https://ambientcg.com/view?id=Fabric085)
 - [Leather037](https://ambientcg.com/view?id=Leather037)
 - [EveningSkyHDRI043B](https://ambientcg.com/view?id=EveningSkyHDRI043B)
+
+## Optical constants
+
+`film/tools/studio/materials/metals.json` holds the refractive index and absorption of six metals from the [refractiveindex.info database](https://github.com/polyanskiy/refractiveindex.info-database), released under CC0 1.0. The original measurements are Johnson and Christy (1972, 1974) and Rakic (1995). Each entry names its paper.
+
+## Published methods
+
+These are formulas implemented from papers. No code was copied.
+
+- Colour matching curves: Wyman, Sloan and Shirley, *Simple Analytic Approximations to the CIE XYZ Color Matching Functions*, JCGT 2(2), 2013.
+- Reflectance at grazing angles: Kutz, Hasan and Edmondson, *Novel aspects of the Adobe Standard Material*, 2021.
+- The multipliers in the integer hash of `film/shaders/common.glsl` and `film/src/Geo.cs` come from [hash-prospector](https://github.com/skeeto/hash-prospector), released into the public domain under the Unlicense.
