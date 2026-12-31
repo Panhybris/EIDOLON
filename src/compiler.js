@@ -32,6 +32,21 @@ E.contractError = (c, index) => {
   const { message, line, file } = c.contracts[index];
   throw Object.assign(new Error(message), { line, file, text: c.sourceFiles[file || ''] });
 };
+// The host supplies the exact module. A Blood declaration cannot select a
+// file, load native libraries or acquire host imports on its own.
+E.linkBlood = (c, mod) => {
+  const links = Object.create(null);
+  if (!c.blood.length) return links;
+  if (!mod) throw new Error('Provide a Blood WebAssembly module for ' + c.blood.join(', '));
+  const module = mod instanceof WebAssembly.Module ? mod : new WebAssembly.Module(mod);
+  const x = new WebAssembly.Instance(module, {}).exports;
+  x.__wasm_call_ctors?.();
+  for (const n of c.blood) {
+    if (typeof x[n] !== 'function') throw new Error('The Blood module does not export "' + n + '"');
+    links['blood_' + n] = x[n];
+  }
+  return links;
+};
 // Named, explicitly provided, self-contained Wasm modules. Each instance has
 // separate memory and is shared by all aliases from that provider in one run.
 E.linkModules = (c, modules) => {
@@ -82,7 +97,7 @@ E.gather = function (src, opt = {}) {
   E.PPM = metre(src);
   const out = [], state = new Map(); let base = 1 << 24; const join = (from, n) => { const p = from.includes('/') ? from.slice(0, from.lastIndexOf('/')).split('/') : []; for (const q of n.replace(/\\/g, '/').split('/')) { if (q === '..') { if (!p.length) return null; p.pop(); } else if (q && q !== '.') p.push(q); } return p.join('/'); };
   const visit = (s, name, main) => { state.set(name, 1); const b = main ? 0 : base; if (!main) base += s.length + 2; const f = main ? undefined : name; let ast; try { ast = parsed(s, undefined, f, b, opt); } catch (e) { if (e instanceof Err) { e.file ??= f; e.base = b; e.text = s; } throw e; }
-    for (const d of ast) if (d.k === 'use') { const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid'); if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b }); if (state.has(q)) continue; const t = opt.read?.(q); if (t === undefined || t === null) { const near_ = near(q, opt.names?.() || []); throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b }); } visit(String(t), q, false); }
+    for (const d of ast) if (d.k === 'use') { if (E.LIBS && E.LIBS[d.n.replace(/\.eid$/, '')]) continue; const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid'); if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b }); if (state.has(q)) continue; const t = opt.read?.(q); if (t === undefined || t === null) { const near_ = near(q, opt.names?.() || []); throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b }); } visit(String(t), q, false); }
     out.push({ name: f, src: s, base: b, ast: ast.filter(d => d.k !== 'use' && (main || d.k !== 'game')) }); };
   visit(src, opt.name || '', true); return out;
 };
@@ -133,7 +148,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // ================================================================ declarations
   const consts = new Map(), globals = new Map(), arrays = new Map(), props = new Map(), fns = new Map(), kinds = new Map(), mats = new Map(),
-    parts = new Map(), sounds = new Map(), musics = new Map(), sprites = new Map(), maps = new Map(), paints = new Map(), inputs = new Map();
+    parts = new Map(), sounds = new Map(), musics = new Map(), sprites = new Map(), maps = new Map(), paints = new Map(), inputs = new Map(),
+    structs = new Map(), enums = new Map(), structArrays = new Map(), structGlobals = new Map();
   const top = [], huds = [], laws = [], layers = [], warnings = []; let post = null, title = 'Untitled', gameOpts = {}, worldNode = null;
   const cfg = { width: 480, height: 270, pixel: false, tick: 60 };
   const kindIds = new Set(user.filter(d => d.k === 'kind').map(d => d.n));
@@ -162,7 +178,12 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const claim = (n, d, what) => { if (!d.lib) { if (uniq.has(n)) die(`"${n}" is already used as ${uniq.get(n)}`, d.nt || d); uniq.set(n, what + (files.length > 1 ? ` in ${d.file || 'the main file'}` : '')); } };
   // memory
   let mem = 64; const alloc = (bytes, al = 8) => { mem = (mem + al - 1) & ~(al - 1); const a = mem; mem += bytes; return a; };
-  const elSize = t => ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
+  const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
+  const isEnum = t => typeof t === 'string' && t.startsWith('enum:');
+  const enumNameOf = t => t.slice(5);
+  const typeLabel = t => isEnum(t) ? enumNameOf(t) : (TYPE_NAMES[t] || t);
+  const npOf = t => isEnum(t) ? 1 : NP[t];
+  const wtOf = t => isEnum(t) ? I32 : wt(t);
   const MAX = consts.get('MAX');
   const layoutSig = [];
   const addProp = (n, t, base, extra) => { const p = { n, t, base, addr: alloc(elSize(t) * MAX), ...extra }; props.set(n, p); layoutSig.push(n + t); return p; };
@@ -171,9 +192,42 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const d of ast) if (d.k === 'const') consts.set(d.n, cev(d.v));
   for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
   const stateStart = mem = (mem + 4095) & ~4095;
+  for (const d of ast) if (d.k === 'enum') {
+    claim(d.n, d, 'an enum');
+    const variants = new Map();
+    d.variants.forEach((v, idx) => {
+      if (variants.has(v.n)) die(`Duplicate variant "${v.n}" in enum "${d.n}"`, v.t);
+      variants.set(v.n, idx);
+    });
+    enums.set(d.n, { n: d.n, d, variants });
+  }
+  for (const d of ast) if (d.k === 'struct') {
+    claim(d.n, d, 'a struct');
+    const seen = new Set();
+    for (const f of d.fields) {
+      if (seen.has(f.n)) die(`Duplicate field "${f.n}" in struct "${d.n}"`, f.t);
+      seen.add(f.n);
+    }
+    structs.set(d.n, { n: d.n, d, fields: d.fields, map: new Map(d.fields.map(f => [f.n, f])) });
+  }
   for (const d of ast) switch (d.k) {
+    case 'enum': case 'struct': break;
     case 'const': consts.set(d.n, cev(d.v)); break;
-    case 'array': claim(d.n, d, 'an array'); if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
+    case 'array': claim(d.n, d, 'an array'); if (structs.has(d.ty)) {
+      const n = cev(d.z) | 0, sdef = structs.get(d.ty);
+      if (n < 1) die(`Array "${d.n}" needs a positive size`, d);
+      const cols = new Map();
+      for (const f of sdef.fields) {
+        const ft = typ(f.ty, f.t);
+        if (!elSize(ft)) die(`I don't know the type "${f.ty}"`, f.t);
+        const cname = d.n + '__' + f.n;
+        arrays.set(cname, { n: cname, t: ft, len: n, addr: alloc(elSize(ft) * (n + 1)), lib: d.lib });
+        cols.set(f.n, cname);
+        layoutSig.push(cname + ft + n);
+      }
+      structArrays.set(d.n, { n: d.n, s: sdef, len: n, cols });
+      break;
+    } if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
     case 'baseprop': addProp(d.n, d.ty, true, { init: d.v }); break;
     case 'test': {
       if (opt.tests) {
@@ -182,7 +236,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       }
       break;
     }
-    case 'external': {
+    case 'external':
+    case 'blood': {
       claim(d.n, d, 'an external function');
       const valid = t => ['num', 'int'].includes(t);
       if (d.ps.some(p => !valid(p.ty)) || (d.ret && !valid(d.ret)))
@@ -286,7 +341,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // Effects are host services. Local state changes are checked separately by
   // checkShared. Walk the completed call graph so recursion works in any order.
   function checkEffects() {
-    const allowed = new Set(['clock', 'random', 'input', 'storage', 'log', 'assets', 'wasm', 'stdin', 'files', 'args', 'film']);
+    const allowed = new Set(['clock', 'random', 'input', 'storage', 'log', 'assets', 'blood', 'wasm', 'stdin', 'files', 'args', 'film', 'audio']);
     const effects = Object.create(null);
     for (const fn of allFns) {
       if (fn.d.lib || !fn.fx) continue;
@@ -328,15 +383,15 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // make an expression reusable: store in registers
   function reg(e) {
     if (e.stable) return e;
-    const pre = [e.pre], ls = e.parts.map(p => { const l = tmp(wt(e.t)); pre.push(p, O.set(l)); return l; });
+    const pre = [e.pre], ls = e.parts.map(p => { const l = tmp(wtOf(e.t)); pre.push(p, O.set(l)); return l; });
     return R(e.t, ls.map(l => O.get(l)), pre, { kind: e.kind, stable: true });
   }
   function hold(e) { const r = reg(e); flush(r); return r; }
   const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v, stable: true });
   const LD = { num: 0x2b, int: 0x28, bool: 0x28, text: 0x28, entity: 0x28, vec: 0x2b, vec3: 0x2b, color: 0x2b }, ST = { num: 0x39, int: 0x36, bool: 0x36, text: 0x36, entity: 0x36, vec: 0x39, vec3: 0x39, color: 0x39 };
-
-  const loadAt = (t, addrCode, off) => t === 'f32' ? R('num', [[addrCode, O.ld(0x2a, off), O.f64of]]) : t === 'byte' ? R('int', [[addrCode, O.ld(0x2d, off)]]) : R(t, Array.from({ length: NP[t] }, (_, i) => [addrCode, O.ld(LD[t], off + i * 8)]));
-  const storeAt = (t, addrCode, off, e) => t === 'f32' ? [e.pre, addrCode, e.parts[0], O.f32of, O.ld(0x38, off)] : t === 'byte' ? [e.pre, addrCode, e.parts[0], O.ld(0x3a, off)] : [e.pre, e.parts.map((p, i) => [addrCode, p, O.ld(ST[t], off + i * 8)])];
+  const ldOp = t => isEnum(t) ? 0x28 : LD[t], stOp = t => isEnum(t) ? 0x36 : ST[t];
+  const loadAt = (t, addrCode, off) => t === 'f32' ? R('num', [[addrCode, O.ld(0x2a, off), O.f64of]]) : t === 'byte' ? R('int', [[addrCode, O.ld(0x2d, off)]]) : R(t, Array.from({ length: npOf(t) }, (_, i) => [addrCode, O.ld(ldOp(t), off + i * 8)]));
+  const storeAt = (t, addrCode, off, e) => t === 'f32' ? [e.pre, addrCode, e.parts[0], O.f32of, O.ld(0x38, off)] : t === 'byte' ? [e.pre, addrCode, e.parts[0], O.ld(0x3a, off)] : [e.pre, e.parts.map((p, i) => [addrCode, p, O.ld(stOp(t), off + i * 8)])];
 
   // ---------------------------------------------------------------- conversions
   function deref(e) { // object handle -> live column index (0 = nothing)
@@ -348,6 +403,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function conv(e, t, node, why) {
     if (e.t === t) return e;
     if (t === 'num' && e.t === 'int') return e.lit !== undefined ? num(e.lit) : R('num', [[e.parts, O.toF]], e.pre);
+    if (t === 'int' && isEnum(e.t)) return R('int', e.parts, e.pre, { lit: e.lit, stable: e.stable });
     if (t === 'int' && e.t === 'num') { if (e.lit !== undefined && Number.isInteger(e.lit)) return int(e.lit); return R('int', [[e.parts, O.toI]], e.pre); }
     if (t === 'num' && e.t === 'bool') return R('num', [[e.parts, O.toF]], e.pre);
     if (t === 'int' && e.t === 'bool') return R('int', e.parts, e.pre);
@@ -357,8 +413,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (t === 'entity' && e.lit === 0) return R('entity', [O.i32(0)]);
     if (t === 'color' && e.t === 'vec3') return R('color', [...e.parts, O.f64(1)], e.pre);
     if (t === 'text' && (e.t === 'num' || e.t === 'int')) return strOf([{ e }]);
-    if (e.t === 'void') die(`${why || 'This'} needs ${TYPE_NAMES[t]}, but this gives nothing back`, node);
-    die(`${why || 'This'} needs ${TYPE_NAMES[t]}, but this is ${TYPE_NAMES[e.t]}`, node);
+    if (e.t === 'void') die(`${why || 'This'} needs ${typeLabel(t)}, but this gives nothing back`, node);
+    die(`${why || 'This'} needs ${typeLabel(t)}, but this is ${typeLabel(e.t)}`, node);
   }
   function strOf(ps) {
     const pre = [callLib('str_begin', []).pre0];
@@ -450,12 +506,24 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       touch('r', g.n, 'other'); return loadAt(g.t, O.i32(0), g.addr); }, store: e => { touch('w', g.n, 'other'); return storeAt(g.t, O.i32(0), g.addr, e); } }; }
   function gtype(g) {
     if (g.t) return; if (g.busy) die(`"${g.n}" depends on itself`, g.d); g.busy = true;
+    if (g.d.ty && structs.has(g.d.ty)) {
+      const sdef = structs.get(g.d.ty);
+      g.t = 'struct:' + sdef.n; g.struct = sdef;
+      const fields = new Map();
+      for (const f of sdef.fields) {
+        const ft = typ(f.ty, f.t), gn = g.n + '__' + f.n;
+        const fg = { n: gn, d: { n: gn, ty: f.ty, v: null }, lib: g.lib, t: ft, addr: alloc(elSize(ft)) };
+        globals.set(gn, fg); fields.set(f.n, fg); layoutSig.push(gn + ft);
+      }
+      structGlobals.set(g.n, { s: sdef, fields });
+      return;
+    }
     if (g.d.ty) { g.t = typ(g.d.ty, g.d); g.kind = kinds.get(g.d.ty); }
     else if (!g.d.v) die(`"${g.n}" needs a value`, g.d, `Like: let ${g.n} = 0`); else { begin('_t', [], [], { lib: g.lib }); const e = ex(g.d.v); end(); M.funcs.pop(); g.t = e.t === 'int' && !g.lib ? 'num' : e.t === 'raw' ? 'entity' : e.t; g.kind = e.kind; if (g.t === 'void') die(`"${g.n}" needs a value`, g.d); }
     if (g.d.v && g.d.v.k === 'num' && g.lib && g.d.v.isInt && !g.d.ty) g.t = 'int';
     g.addr = alloc(elSize(g.t)); layoutSig.push(g.n + g.t);
   }
-  const typ = (n, node) => { if (kinds.has(n)) return 'entity'; if (n === 'position') return 'vec'; if (n === 'object') return 'entity'; if (NP[n]) return n; die(`I don't know the type "${n}"`, node, 'Types: num, int, bool, text, vec, color, entity, or the name of one of your objects'); };
+  function typ(n, node) { if (enums.has(n)) return 'enum:' + n; if (structs.has(n)) return 'struct:' + n; if (kinds.has(n)) return 'entity'; if (n === 'position') return 'vec'; if (n === 'object') return 'entity'; if (NP[n]) return n; die(`I don't know the type "${n}"`, node, 'Types: num, int, bool, text, vec, color, entity, or the name of one of your objects, structs or enums'); }
   const hasProp = n => props.has(n) && (props.get(n).base ? !props.get(n).hidden : F.kind?.own.has(n) );
   const NS = new Set(['camera', 'world', 'mouse', 'hit']);
 
@@ -470,6 +538,27 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       const nn = near(x.n, names()); die(`I don't know "${x.n}"`, x, ['key', 'keys', 'input', 'Input', 'keyboard'].includes(x.n) ? 'To ask for a key: held(left), pressed(space) or released(space)' : nn ? `Did you mean "${nn}"?` : x.n === 'self' ? '"self" only exists inside an object' : undefined);
     }
     if (x.k === 'get') {
+      // Enum variant access: AiState.Patrol
+      if (x.o.k === 'id' && enums.has(x.o.n) && !lookup(x.o.n)) return null;
+      // Struct array element field access: agents[i].hp
+      if (x.o.k === 'index' && x.o.o.k === 'id' && structArrays.has(x.o.o.n)) {
+        const sa = structArrays.get(x.o.o.n);
+        if (!sa.cols.has(x.n)) die(`Struct "${sa.s.n}" has no field "${x.n}"`, x, `It has: ${sa.s.fields.map(f => f.n).join(', ')}`);
+        return ref({ k: 'index', o: { k: 'id', n: sa.cols.get(x.n), line: x.line, file: x.file }, i: x.o.i, line: x.line, file: x.file });
+      }
+      // Local/global struct variable field access: g.hp
+      if (x.o.k === 'id' && !lookup(x.o.n)?.kind && !NS.has(x.o.n)) {
+        const sg = structGlobals.get(x.o.n);
+        if (sg) {
+          if (!sg.fields.has(x.n)) die(`Struct "${sg.s.n}" has no field "${x.n}"`, x, `It has: ${sg.s.fields.map(f => f.n).join(', ')}`);
+          return globalRef(sg.fields.get(x.n));
+        }
+        const sv = lookup(x.o.n);
+        if (sv?.struct) {
+          if (!sv.fields.has(x.n)) die(`Struct "${sv.struct.n}" has no field "${x.n}"`, x, `It has: ${sv.struct.fields.map(f => f.n).join(', ')}`);
+          return sv.fields.get(x.n).ref();
+        }
+      }
       if (x.o.k === 'id' && NS.has(x.o.n) && !lookup(x.o.n)) {
         const pre = x.o.n + '_'; if (x.n === 'pos') { const a = globalRef(globals.get(pre + 'x')), b = globalRef(globals.get(pre + 'y')); return { t: 'vec', pre: [], load: () => R('vec', [a.load().parts[0], b.load().parts[0]]), store: e => [e.pre, a.store(R('num', [e.parts[0]])), b.store(R('num', [e.parts[1]]))] }; }
         const g = globals.get(pre + x.n); if (!g) { const l = [...globals.keys()].filter(k => k.startsWith(pre)).map(k => k.slice(pre.length)); const nn = near(x.n, l); die(`"${x.o.n}" has no setting "${x.n}"`, x, nn ? `Did you mean ${x.o.n}.${nn}?` : `It has: ${l.join(', ')}`); }
@@ -543,7 +632,37 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         if (fns.has(x.n) && !fns.get(x.n).d.lib && !(F.lib && globals.get(x.n)?.lib)) die(`"${x.n}" is a function. Write ${x.n}() to run it`, x);
         const r = ref(x); const e = r.load(); e.kind = r.kind; return e;
       }
+      case 'struct_lit': {
+        const sdef = structs.get(x.n);
+        if (!sdef) die(`There is no struct called "${x.n}"`, x);
+        const vals = new Map(), pre = [];
+        for (const f of x.fields) {
+          if (!sdef.map.has(f.n)) die(`Struct "${sdef.n}" has no field "${f.n}"`, f.t, `It has: ${sdef.fields.map(q => q.n).join(', ')}`);
+          if (vals.has(f.n)) die(`Duplicate field "${f.n}" in "${sdef.n}"`, f.t);
+          const ft = typ(sdef.map.get(f.n).ty, sdef.map.get(f.n).t);
+          const e = reg(conv(ex(f.v), ft, f.v, `"${sdef.n}.${f.n}"`));
+          if (e.pre.length) pre.push(e.pre);
+          vals.set(f.n, e);
+        }
+        for (const f of sdef.fields) {
+          if (!vals.has(f.n)) {
+            if (!f.def) die(`Missing field "${f.n}" in "${sdef.n}"`, x);
+            const ft = typ(f.ty, f.t);
+            const e = reg(conv(ex(f.def), ft, f.def, `"${sdef.n}.${f.n}"`));
+            if (e.pre.length) pre.push(e.pre);
+            vals.set(f.n, e);
+          }
+        }
+        return { t: 'struct:' + sdef.n, struct: sdef, vals, pre, parts: [], stable: true };
+      }
+      case 'match': return matchExprCode(x, true);
       case 'get': {
+        if (x.o.k === 'id' && enums.has(x.o.n) && !lookup(x.o.n)) {
+          const ed = enums.get(x.o.n);
+          if (!ed.variants.has(x.n)) die(`Enum "${ed.n}" has no variant "${x.n}"`, x, `It has: ${[...ed.variants.keys()].join(', ')}`);
+          const v = ed.variants.get(x.n);
+          return R('enum:' + ed.n, [O.i32(v)], [], { lit: v, stable: true });
+        }
         if (/^(xy|rgb|xyz)$/.test(x.n)) { const e = reg(ex(x.o)); return R(x.n === 'xy' ? 'vec' : 'vec3', e.parts.slice(0, x.n.length), e.pre, { stable: true }); }
         if (x.o.k !== 'id' && x.o.k !== 'get' && x.o.k !== 'index' && x.n in SWZ) { const e = ex(x.o); if (NP[e.t] > 1) { const r = reg(e); if (SWZ[x.n] >= NP[e.t]) die(`${TYPE_NAMES[e.t]} has no .${x.n}`, x); return R('num', [r.parts[SWZ[x.n]]], r.pre, { stable: true }); } }
         const r = ref(x); if (!r) die(`This value has no property "${x.n}"`, x); const e = r.load(); e.pre = [r.pre, e.pre].filter(p => p.length); e.kind = r.kind; return e;
@@ -558,7 +677,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'cond': {
         const c = conv(ex(x.c), 'bool', x.c, '"if"'); let a = ex(x.a), b = ex(x.b); if (a.t === 'raw') a = handle(a); if (b.t === 'raw') b = handle(b);
         if (a.t !== b.t) { if (a.t === 'int' && b.t === 'num') a = conv(a, 'num'); else if (b.t === 'int' && a.t === 'num') b = conv(b, 'num'); else if (isColorish(a.t) && isColorish(b.t)) { a = conv(a, 'color'); b = conv(b, 'color'); } else die(`Both results must be the same type: one is ${TYPE_NAMES[a.t]} and the other is ${TYPE_NAMES[b.t]}`, x); }
-        const ls = a.parts.map(() => tmp(wt(a.t))), st = e => [e.pre, e.parts, ls.slice().reverse().map(l => O.set(l))];
+        const ls = a.parts.map(() => tmp(wtOf(a.t))), st = e => [e.pre, e.parts, ls.slice().reverse().map(l => O.set(l))];
         return R(a.t, ls.map(l => O.get(l)), [flat(c), { iff: 1, a: st(a), b: st(b) }], { stable: true, kind: a.kind });
       }
       case 'bin': return bin(x);
@@ -594,6 +713,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if ((a.t === 'entity' || a.t === 'raw') && (b.t === 'entity' || b.t === 'raw')) { const p = handle(a), q = handle(b); return R('bool', [[p.parts, q.parts, CM[op][0]]], [p.pre, q.pre]); }
       if (a.t === 'text' || b.t === 'text') { if (a.t !== b.t) die('Text can only be compared with text', x); const e = callLib('str_eq', [a, b]); return op === '==' ? e : R('bool', [[e.pre, e.parts, O.eqz]]); }
       if (a.t === 'bool' && b.t === 'bool' || a.t === 'int' && b.t === 'int') return R('bool', [[a.parts, b.parts, CM[op][0]]], pre);
+      if (isEnum(a.t) || isEnum(b.t)) {
+        if (a.t !== b.t) die(`Cannot compare ${typeLabel(a.t)} with ${typeLabel(b.t)}`, x);
+        if (op !== '==' && op !== '!=') die(`Use == or != to compare ${typeLabel(a.t)} values`, x);
+        return R('bool', [[a.parts, b.parts, CM[op][0]]], pre);
+      }
       a = conv(a, 'num', x.a, 'A comparison'); b = conv(b, 'num', x.b, 'A comparison'); return R('bool', [[a.parts, b.parts, CM[op][1]]], pre);
     }
     if (['&', '|', '<<', '>>'].includes(op)) { a = conv(a, 'int', x.a); b = conv(b, 'int', x.b); return R('int', [[a.parts, b.parts, { '&': O.and, '|': O.or, '<<': O.shl, '>>': O.shru }[op]]], pre); }
@@ -686,7 +810,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (!F.lib && foreign.has(n)) {
       const { d, slot } = foreign.get(n);
       if (x.args.length !== d.ps.length) die('"' + n + '" needs ' + d.ps.length + ' arguments', x);
-      service('wasm'); notShared('calls an external Wasm module');
+      service(d.k === 'blood' ? 'blood' : 'wasm'); notShared('calls an external Wasm module');
       const args = x.args.map((a, i) => conv(ex(a), d.ps[i].ty, a));
       order(args);
       const pre = [args.map(flat), O.call(slot)];
@@ -723,9 +847,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     f.ret = d.ret ? typ(d.ret, d) : hasRet(d.b) ? undefined : 'void';
     if (f.timed && constrained(f)) die('A function with range checks or a loop budget cannot wait', d);
     if (f.timed) { if (hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
-    const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < NP[p.t]; i++) wp.push(wt(p.t));
-    begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(NP[f.ret]).fill(wt(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
-    F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: NP[p.t] }, () => li++); F.scopes[0].set(p.n, localVar(p.t, s, p.kind)); }
+    const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < npOf(p.t); i++) wp.push(wtOf(p.t));
+    begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(npOf(f.ret)).fill(wtOf(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
+    F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); F.scopes[0].set(p.n, localVar(p.t, s, p.kind)); }
     for (const p of d.ps) {
       if (!p.bounds) continue;
       const v = lookup(p.n), [lo, hi] = p.bounds, value = v.ref().load().parts;
@@ -740,13 +864,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     body(d.b);
     if (f.ret === undefined) f.ret = 'void';
-    if (f.ret !== 'void') { F.f.rs = Array(NP[f.ret]).fill(wt(f.ret)); emit(Array.from({ length: NP[f.ret] }, () => wt(f.ret) === F64 ? O.f64(0) : O.i32(0))); }
+    if (f.ret !== 'void') { F.f.rs = Array(npOf(f.ret)).fill(wtOf(f.ret)); emit(Array.from({ length: npOf(f.ret) }, () => wtOf(f.ret) === F64 ? O.f64(0) : O.i32(0))); }
     end(); f.state = 2; return f;
   }
   const hasRet = b => { if (!b) return false; return b.some(s => (s.k === 'return' && s.v) || hasRet(s.b?.length !== undefined ? s.b : null) || (s.k === 'if' && (hasRet(s.a)))); };
   const localVar = (t, s, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => R(t, s.map(l => O.get(l)), [], { kind }), store: e => [e.pre, e.parts, s.slice().reverse().map(l => O.set(l))] }) });
   const frameVar = (t, off, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => { const e = loadAt(t, O.get(F.fp), off); e.kind = kind; return e; }, store: e => storeAt(t, O.get(F.fp), off, e) }) });
-  function declare(n, t, kind, node) { let v; if (F.timed) { const c = NP[t]; if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: NP[t] }, () => tmp(wt(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
+  function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
     const as = x.args.map(ex); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
@@ -758,8 +882,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (f.timed) return startFiber(f.fib, self, f.ps, cs, x);
     const pre = [self ? flat(self) : [], cs.map(flat), () => O.call(f.f.i)];
     if (f.ret === 'void' || !f.ret) return { t: 'void', pre, parts: [] };
-    if (NP[f.ret] === 1) { const l = tmp(wt(f.ret)); return R(f.ret, [O.get(l)], [pre, O.set(l)], { stable: true }); }
-    const ls = Array.from({ length: NP[f.ret] }, () => tmp(wt(f.ret))); return R(f.ret, ls.map(l => O.get(l)), [pre, ls.slice().reverse().map(l => O.set(l))], { stable: true });
+    if (npOf(f.ret) === 1) { const l = tmp(wtOf(f.ret)); return R(f.ret, [O.get(l)], [pre, O.set(l)], { stable: true }); }
+    const ls = Array.from({ length: npOf(f.ret) }, () => tmp(wtOf(f.ret))); return R(f.ret, ls.map(l => O.get(l)), [pre, ls.slice().reverse().map(l => O.set(l))], { stable: true });
   }
   function method(x) {
     const o = ex(x.o); if (o.t !== 'entity' && o.t !== 'raw') die(`Only objects can do "${x.f}()"`, x);
@@ -811,6 +935,53 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function join() { const k = newBlock(); emit(O.get(0), call0('fiber_wait'), { iff: 1, a: yieldTo(k) }, jump(k)); open(k); }
 
   // ================================================================ statements
+  function matchExprCode(x, needValue) {
+    const val = reg(ex(x.v));
+    if (!isEnum(val.t) && val.t !== 'int') die(`"match" expects an enum or int, got ${typeLabel(val.t)}`, x.v);
+    const ed = isEnum(val.t) ? enums.get(enumNameOf(val.t)) : null;
+    const seen = new Set(); let hasWild = false;
+    const compiledArms = [];
+    for (const arm of x.arms) {
+      let tag = null;
+      if (arm.pat.wild) {
+        if (hasWild) die('Duplicate "_" arm in match', arm.t);
+        hasWild = true;
+      } else if (ed) {
+        if (arm.pat.enumName && arm.pat.enumName !== ed.n) die(`Expected variant of "${ed.n}", got "${arm.pat.enumName}.${arm.pat.variant}"`, arm.pat.t);
+        if (!ed.variants.has(arm.pat.variant)) die(`Enum "${ed.n}" has no variant "${arm.pat.variant}"`, arm.pat.t, `It has: ${[...ed.variants.keys()].join(', ')}`);
+        if (seen.has(arm.pat.variant)) die(`Duplicate arm "${ed.n}.${arm.pat.variant}" in match`, arm.pat.t);
+        seen.add(arm.pat.variant);
+        tag = ed.variants.get(arm.pat.variant);
+      } else die('Match patterns on ints must use "_"', arm.pat.t);
+      compiledArms.push({ arm, tag });
+    }
+    if (ed && !hasWild) {
+      const missing = [...ed.variants.keys()].filter(k => !seen.has(k));
+      if (missing.length) die(`Non-exhaustive match on "${ed.n}": missing ${missing.map(m => ed.n + '.' + m).join(', ')}`, x);
+    }
+    const buildArm = (arm, ls, rtRef) => sub(() => {
+      if (arm.blk) body(arm.blk);
+      else if (needValue) {
+        let e = ex(arm.expr);
+        if (!rtRef.t) { rtRef.t = e.t; ls.push(...Array.from({ length: npOf(e.t) }, () => tmp(wtOf(e.t)))); }
+        else e = conv(e, rtRef.t, arm.expr, 'This match arm');
+        emit(e.pre, e.parts, ls.slice().reverse().map(l => O.set(l)));
+      } else st({ k: 'do', v: arm.expr, line: arm.t.line, file: arm.t.file });
+    });
+    const ls = [], rtRef = { t: null };
+    let chain = [];
+    for (let i = compiledArms.length - 1; i >= 0; i--) {
+      const { arm, tag } = compiledArms[i];
+      const code = buildArm(arm, ls, rtRef);
+      if (tag === null) chain = code;
+      else chain = [val.parts, O.i32(tag), O.eq, { iff: 1, a: code, b: chain.length ? chain : null }];
+    }
+    if (needValue) {
+      if (!rtRef.t) die('This match does not produce a value', x);
+      return R(rtRef.t, ls.map(l => O.get(l)), [val.pre, chain], { stable: true });
+    }
+    emit(val.pre, chain);
+  }
   function body(b) { scoped(() => b.forEach(st)); }
   const nested = b => sub(() => body(b));
   function st(x) {
@@ -819,8 +990,55 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       return timedStmt(x);
     }
     switch (x.k) {
-      case 'let': { let e = ex(x.v), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = dim(x.v); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return; }
-      case 'set': return assign(x);
+      case 'let': {
+        if (x.v.k === 'struct_lit' || (x.ty && structs.has(x.ty))) {
+          const e = ex(x.v);
+          const sdef = x.ty ? structs.get(x.ty) : e.struct;
+          if (!sdef || e.t !== 'struct:' + sdef.n) die(`"${x.n}" needs ${x.ty || 'a struct'}, but got ${typeLabel(e.t)}`, x.v);
+          emit(e.pre);
+          const fields = new Map();
+          for (const f of sdef.fields) {
+            const ft = typ(f.ty, f.t);
+            const fv = declare(x.n + '__' + f.n, ft, null, x);
+            emit(fv.ref().store(e.vals.get(f.n)));
+            fields.set(f.n, fv);
+          }
+          F.scopes[F.scopes.length - 1].set(x.n, { t: 'struct:' + sdef.n, struct: sdef, fields, ref: () => die(`Use a field like ${x.n}.${sdef.fields[0]?.n || 'x'}`, x) });
+          return;
+        }
+        let e = ex(x.v), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = dim(x.v); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
+      }
+      case 'match': matchExprCode(x, false); return;
+      case 'set': {
+        if (x.op === '=' && x.l.k === 'index' && x.l.o.k === 'id' && structArrays.has(x.l.o.n)) {
+          const sa = structArrays.get(x.l.o.n), e = ex(x.v);
+          if (e.t !== 'struct:' + sa.s.n) die(`Expected ${sa.s.n}, got ${typeLabel(e.t)}`, x.v);
+          emit(e.pre);
+          const idx = reg(conv(ex(x.l.i), 'int', x.l.i, 'An array position'));
+          emit(idx.pre);
+          for (const f of sa.s.fields) {
+            const cname = sa.cols.get(f.n);
+            const r = ref({ k: 'index', o: { k: 'id', n: cname, line: x.line, file: x.file }, i: { k: 'num', v: 0, isInt: true, line: x.line, file: x.file }, line: x.line, file: x.file });
+            const arr = arrays.get(cname), es = elSize(arr.t), sh = Math.log2(es);
+            const ad = tmp(I32);
+            const guard = [idx.parts, O.i32(arr.len), O.geu, { iff: 1, a: [O.i32(lineOf(x)), idx.parts, O.i32(arr.len), O.call(imp.past)] }];
+            emit(guard, idx.parts, Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(ad), storeAt(arr.t, O.get(ad), arr.addr, e.vals.get(f.n)));
+          }
+          return;
+        }
+        if (x.op === '=' && x.l.k === 'id' && (structGlobals.has(x.l.n) || lookup(x.l.n)?.struct)) {
+          const target = structGlobals.get(x.l.n) || lookup(x.l.n);
+          const sdef = target.s || target.struct, e = ex(x.v);
+          if (e.t !== 'struct:' + sdef.n) die(`Expected ${sdef.n}, got ${typeLabel(e.t)}`, x.v);
+          emit(e.pre);
+          for (const f of sdef.fields) {
+            const fr = structGlobals.has(x.l.n) ? globalRef(target.fields.get(f.n)) : target.fields.get(f.n).ref();
+            emit(fr.store(e.vals.get(f.n)));
+          }
+          return;
+        }
+        return assign(x);
+      }
       case 'if': { const c = conv(ex(x.c), 'bool', x.c, '"if"'); emit(flat(c), { iff: 1, a: nested(x.a), b: x.b ? nested(x.b) : null }); return; }
       case 'while': {
         const L = label(), B0 = label();
@@ -899,7 +1117,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'break': case 'continue': { const l = F.loops[F.loops.length - 1]; if (!l) die(`"${x.k}" only works inside a loop`, x); emit(x.k === 'break' ? l.brk() : l.cont()); return; }
       case 'return': {
         if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
-        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = ex(x.v); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(NP[F.ret.ret]).fill(wt(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
+        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = ex(x.v); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
       case 'spring': {
@@ -1326,7 +1544,20 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     emit(callLib('core_init', []).pre0); F.lib = undefined;
     emit(globalRef(globals.get('dt')).store(num(1 / cfg.tick)), globalRef(globals.get('screen_w')).store(num(cfg.width)), globalRef(globals.get('screen_h')).store(num(cfg.height)), globalRef(globals.get('pixel_mode')).store(int(cfg.pixel ? 1 : 0)));
     if (worldNode) for (const o of worldNode.o) { const g = globals.get('world_' + o.n); if (!g) { const l = [...globals.keys()].filter(k => k.startsWith('world_')).map(k => k.slice(6)); die(`"world" has no setting "${o.n}"`, o.t, near(o.n, l) ? `Did you mean "${near(o.n, l)}"?` : `Settings: ${l.join(', ')}`); } if (o.v === null) die(`"${o.n}" needs a value`, o.t); emit(globalRef(g).store(conv(ex(o.v), g.t, o.v, `"${o.n}"`))); }
-    for (const g of globals.values()) if (!g.lib && g.d?.v) { let e = conv(ex(g.d.v), g.t, g.d.v); if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]); emit(globalRef(g).store(e)); }
+    for (const g of globals.values()) {
+      if (g.lib || !g.d?.v) continue;
+      if (g.struct) {
+        const sg = structGlobals.get(g.n), e = ex(g.d.v);
+        if (e.t !== 'struct:' + g.struct.n) die(`"${g.n}" needs ${g.struct.n}, but got ${typeLabel(e.t)}`, g.d.v);
+        emit(e.pre);
+        for (const f of g.struct.fields) emit(globalRef(sg.fields.get(f.n)).store(e.vals.get(f.n)));
+        continue;
+      }
+      if (g.addr === undefined) continue;
+      let e = conv(ex(g.d.v), g.t, g.d.v);
+      if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]);
+      emit(globalRef(g).store(e));
+    }
     const starts = top.filter(t => t.k === 'on' && t.ev === 'start'); for (const it of starts) run(it.b, 'start', it);
     if (!starts.length) { const sc = [...fns.values()].find(f => f.d.scene); if (sc) emit(invoke(sc, { args: [], f: sc.n, line: sc.d.line, s: sc.d.s, e: sc.d.e }, null).pre); }
   });
@@ -1392,8 +1623,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   return {
     standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
-    effects,
-    externals: [...foreign.values()].map(({d}) =>
+    effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
+    externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
     wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),

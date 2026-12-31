@@ -1,4 +1,5 @@
 #version 460
+#extension GL_GOOGLE_include_directive : enable
 #include "common.glsl"
 layout(local_size_x=8,local_size_y=8) in;
 layout(push_constant) uniform P { int mode,lv,n,step_; };
@@ -13,7 +14,7 @@ float energy(vec3 rgb){return dot(luminance,rgb);}
 // Display-referred SDR transform. A neutral 18 percent diffuse card anchors
 // the slope. Compress chroma toward the neutral axis before sRGB encoding.
 vec3 printSDR(vec3 signal) {
-  vec3 grade=F.set_==3&&F.boxA.x>0.?F.boxA.xyz:vec3(1.24,.96,0.);
+  vec3 grade=(F.set_==3||F.set_==4)&&F.boxA.x>0.?F.boxA.xyz:vec3(1.24,.96,0.);
   vec3 c=max(signal,vec3(0))*exp2(grade.z*vec3(.39,.0,-.46));
   float y=max(.0000001,energy(c));
   // Keep the requested contrast through middle grey. Ease the slope over
@@ -247,6 +248,61 @@ vec3 glass(vec2 uv) {
   return halo;
 }
 void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mode==7?lv:0); if(p.x>=s.x||p.y>=s.y)return; int id=p.y*s.x+p.x; vec2 uv=(vec2(p)+.5)/vec2(s);
+  if(F.set_==4){
+    // Real-time desktop 3D Vulkan mode: temporal reprojection + neighborhood clamping + A-trous denoise + filmic bloom + BGRA8 output!
+    if(mode==4){
+      vec4 cur = acc[id] / float(max(n, 1));
+      vec4 geo = aux[id] / float(max(n, 1));
+      vec3 blend = cur.rgb;
+      float histN = 1.0;
+      if(L.prevRight.w < 0.5 && geo.w < 880.0){
+        vec2 suv = (vec2(p) + 0.5 - 0.5 * vec2(F.W, F.H)) * F.lens / float(F.W);
+        vec3 wp = F.cam + normalize(F.fwd + suv.x * F.right - suv.y * F.up) * geo.w;
+        vec3 rel = wp - L.prevCam.xyz;
+        float pz = dot(rel, L.prevFwd.xyz);
+        if(pz > 0.1){
+          float px = dot(rel, L.prevRight.xyz) / pz * (float(F.W) / L.prevCam.w) + 0.5 * float(F.W);
+          float py = -dot(rel, L.prevUp.xyz) / pz * (float(F.W) / L.prevCam.w) + 0.5 * float(F.H);
+          ivec2 q = ivec2(round(vec2(px, py)));
+          if(q.x >= 0 && q.y >= 0 && q.x < F.W && q.y < F.H){
+            vec4 h = prevAcc[q.y * F.W + q.x];
+            if(h.w > 0.5){
+              // 3x3 neighborhood clamp prevents ghosting on moving objects, characters & water
+              vec3 lo = cur.rgb, hi = cur.rgb;
+              for(int dy=-1; dy<=1; dy++) for(int dx=-1; dx<=1; dx++){
+                ivec2 nk = clamp(p + ivec2(dx, dy), ivec2(0), s - 1);
+                vec3 nc = acc[nk.y * F.W + nk.x].rgb / float(max(n, 1));
+                lo = min(lo, nc); hi = max(hi, nc);
+              }
+              vec3 margin = max(vec3(0.025), (hi - lo) * 0.22);
+              vec3 clamped = clamp(h.rgb, max(vec3(0.0), lo - margin), hi + margin);
+              float alpha = 0.32;
+              blend = mix(clamped, cur.rgb, alpha);
+              histN = min(h.w + 1.0, 16.0);
+            }
+          }
+        }
+      }
+      prevAcc[id] = vec4(blend, histN);
+      pyr[id] = vec4(blend, max(0., cur.a - sq(energy(cur.rgb))) / float(max(n, 1)));
+      return;
+    }
+    if(mode==3){ int A=(step_&1)*F.W*F.H,B=F.W*F.H-A; pyr[B+id]=pyr[A+id]; return; }
+    if(mode==5){ if((step_&1)!=0) pyr[id]=pyr[F.W*F.H+id]; return; }
+    if(mode==0){ vec3 c=vec3(0); float w=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ float g=(x==0||x==1?3.:1.)*(y==0||y==1?3.:1.); vec3 src=rd(lv-1,p*2+ivec2(x,y)); c+=(lv==1?highlight(src):src)*g; w+=g; } pyr[off(lv)+id]=vec4(c/w,1); return; }
+    if(mode==1){ vec2 e=1./vec2(size(lv+1)); vec3 c=bi(lv+1,uv)*4.+(bi(lv+1,uv+vec2(e.x,0))+bi(lv+1,uv-vec2(e.x,0))+bi(lv+1,uv+vec2(0,e.y))+bi(lv+1,uv-vec2(0,e.y)))*2.+bi(lv+1,uv+e)+bi(lv+1,uv-e)+bi(lv+1,uv+vec2(e.x,-e.y))+bi(lv+1,uv+vec2(-e.x,e.y)); pyr[off(lv)+id].rgb=mix(pyr[off(lv)+id].rgb,c/16.,.62); return; }
+    // Final resolve directly into BGRA8 for zero-swizzle Win32 SetDIBitsToDevice!
+    vec3 c = rd(0, p);
+    if(F.bloom > 0.) c += F.bloom * 0.22 * (bi(1, uv) * 0.55 + bi(3, uv) * 0.45);
+    c *= 1.0 - 0.35 * F.vignette * pow(length((uv - 0.5) * vec2(1.25, 1.0)), 2.2);
+    c = printSDR(c * F.exposure);
+    uint k = hash(uint(id) + uint(F.frame) * 9176U);
+    float gr = (float(k & 0xffffU) + float(k >> 16)) / 65535.0 - 1.0;
+    c += gr * (0.002 + 0.006 * F.grain);
+    uvec3 q = uvec3(clamp(c, 0., 1.) * 255. + .5);
+    outp[id] = q.z | (q.y << 8) | (q.x << 16) | (255U << 24);
+    return;
+  }
   if(F.set_==3){
     if(mode==8||mode==9){
       ivec2 quarter=size(2);

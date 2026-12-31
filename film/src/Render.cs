@@ -45,7 +45,7 @@ public unsafe class Renderer {
         tinst=g.Make((ulong)instanceCapacity*64,true);
     }
     void Size(int w, int h) { if (w == W && h == H) return; foreach (var b in new[] { acc, aux, aux2, outp, pyr }) g.Free(b); W = w; H = h; ulong n = (ulong)(w * h); acc = g.Make(n * 16); aux = g.Make(n * 16); aux2 = g.Make(n * 16); outp = g.Make(n * 4); pyr = g.Make(n * 16 * 5 / 2); g.Bind(1, frameB); g.Bind(2, instB); g.Bind(3,horizonB??frameB);
-        g.Bind(4,lampB); g.Bind(5,acc); g.Bind(6,aux); g.Bind(7,aux2); g.Bind(8,outp); g.Bind(9,pyr);
+        g.Bind(4,lampB); g.Bind(5,acc); g.Bind(6,aux); g.Bind(7,aux2); g.Bind(8,outp); g.Bind(9,pyr); g.Bind(14,frameB); g.Bind(15,frameB);
     }
     void Build(Moment o) {
         int required=things.Count;

@@ -19,7 +19,7 @@ const UNITS = {
   'kJ/mol': ['molar', 1e3], 'J/mol': ['molar', 1], 'kg/m3': ['dens', 1], 'kg/m³': ['dens', 1],
   hz: ['freq', 1], Hz: ['freq', 1], bpm: ['tempo', 1], x: ['times', 1], '%': ['frac', .01],
 };
-const OPS = ['"""', '->', '..', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<<', '>>', '+', '-', '*', '/', '%', '^', '<', '>', '=', '(', ')', '{', '}', '[', ']', ',', ':', '.', ';', '&', '|', '²', '³'];
+const OPS = ['"""', '->', '=>', '..', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<<', '>>', '+', '-', '*', '/', '%', '^', '<', '>', '=', '(', ')', '{', '}', '[', ']', ',', ':', '.', ';', '&', '|', '²', '³'];
 
 const UNIT_RE = /^(kJ\/mol|J\/mol|kg\/m³|kg\/m3|kPa|MPa|GPa|mmol|px|cm|mm|km|ms|min|mol|deg|°C|°|rad|hz|Hz|bpm|kg|kJ|MJ|kW|kN|mL|Pa|m|s|x|K|g|J|W|N|L|t)(?![A-Za-z0-9_])/;
 function lex(src, lib, file, base = 0) {
@@ -151,7 +151,7 @@ function parse(src, lib, file, base = 0) {
     if (last < t.v.length) parts.push({ v: t.v.slice(last) });
     return N('interp', t, { parts });
   }
-  let words = null;
+  let words = null, noBrace = false;
   function filmCall(t, spec) {
     const {full,fields,defaults,required}=spec;
     const values=Array(fields.length);
@@ -197,8 +197,21 @@ function parse(src, lib, file, base = 0) {
     if (t.t === 'id') {
       if (t.v === 'true' || t.v === 'false') return N('bool', t, { v: t.v === 'true' });
       if (t.v === 'spawn') return spawn(t);
+      if (t.v === 'match') return matchExpr(t);
       if (words && words[t.v] && is('(')) return filmCall(t,words[t.v]);
       if (is('(') && !peek().sp) return N('call', t, { f: t.v, args: args() });
+      if (!noBrace && is('{') && (is('}', 1) || (peek(1).t === 'id' && peek(2).t === 'op' && peek(2).v === ':'))) {
+        next(); const sd = depth; depth = 0; nls(); const fields = [];
+        while (!is('}')) {
+          if (peek().t === 'eof') fail('This struct literal is missing its closing }');
+          const ft = peek(), fn = ident('a field name'); need(':');
+          fields.push({ n: fn, v: expr(), t: ft });
+          if (!eat(',')) endStmt();
+          nls();
+        }
+        next(); depth = sd;
+        return N('struct_lit', t, { n: t.v, fields });
+      }
       return N('id', t, { n: t.v });
     }
     fail(`Expected a value, but found ${desc(t)}`, t);
@@ -213,6 +226,29 @@ function parse(src, lib, file, base = 0) {
     need('{'); nls(); const r = [];
     while (!is('}')) { const t = peek(), n = ident('a property'); need('='); r.push({ n, v: expr(), t }); if (!eat(',')) endStmt(); nls(); }
     next(); return r;
+  }
+  function matchExpr(t) {
+    const prev = noBrace; noBrace = true;
+    const val = expr();
+    noBrace = prev;
+    need('{'); const sd = depth; depth = 0; nls(); const arms = [];
+    while (!is('}')) {
+      if (peek().t === 'eof') fail('This match block is missing its closing }');
+      const pt = peek(); let pat;
+      if (pt.t === 'id' && pt.v === '_') { next(); pat = { wild: true, t: pt }; }
+      else {
+        const a = ident('a variant or enum name');
+        if (eat('.')) pat = { enumName: a, variant: ident('a variant name'), t: pt };
+        else pat = { variant: a, t: pt };
+      }
+      need('=>', 'after this match pattern');
+      const bodyNode = is('{') ? { blk: block() } : { expr: expr() };
+      arms.push({ pat, ...bodyNode, t: pt });
+      if (!eat(',')) endStmt();
+      nls();
+    }
+    next(); depth = sd;
+    return N('match', t, { v: val, arms });
   }
   function range() { const a = add(); if (eat('..')) return { a, b: add() }; return { a }; }
   const typeName = () => { const n = ident('a type'); return n; };
@@ -256,8 +292,9 @@ function parse(src, lib, file, base = 0) {
       const n1 = peek(1), assignish = n1.t === 'op' && ['=', '.', '+=', '-=', '*=', '/=', '->', '['].includes(n1.v) && !(n1.v === '[' && n1.sp);
       if (!assignish) switch (t.v) {
         case 'let': { next(); const n = ident(); const ty = eat(':') ? typeName() : null; need('='); return N('let', t, { n, ty, v: expr() }); }
-        case 'if': { next(); const c = or(); if (is('then')) fail('Use { } for an if statement', peek()); const a = block(); let b = null; const q = p; nls(); if (eat('else')) b = is('if') ? [stmt()] : block(); else p = q; return N('if', t, { c, a, b }); }
-        case 'while': { next(); const c = expr(); return N('while', t, { c, b: block() }); }
+        case 'if': { next(); const prev = noBrace; noBrace = true; const c = or(); noBrace = prev; if (is('then')) fail('Use { } for an if statement', peek()); const a = block(); let b = null; const q = p; nls(); if (eat('else')) b = is('if') ? [stmt()] : block(); else p = q; return N('if', t, { c, a, b }); }
+        case 'match': { next(); return matchExpr(t); }
+        case 'while': { next(); const prev = noBrace; noBrace = true; const c = expr(); noBrace = prev; return N('while', t, { c, b: block() }); }
         case 'together': { next(); if (!is('for')) fail('Write: together for ...', peek()); return N('together', t, { x: stmt() }); }
         case 'loop': next(); return N('while', t, { c: N('bool', t, { v: true }), b: block() });
         case 'repeat': { next(); const n = expr(); return N('for', t, { n: '_i', a: N('num', t, { v: 0, isInt: true }), z: n, b: block() }); }
@@ -325,6 +362,7 @@ function parse(src, lib, file, base = 0) {
       if (!eat(',')) break;
     }
     need(')'); depth--; const ret = eat('->') ? typeName() : null;
+    if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;
       return N('external', t, { n, ps, ret, nt, provider: foreign, symbol });
@@ -458,7 +496,31 @@ function parse(src, lib, file, base = 0) {
       next(); const provider = ident('a module name'); need('fn');
       out.push(fnDecl(t, provider));
     }
+    else if (t.v === 'blood' && is('fn', 1)) { next(); next(); out.push(fnDecl(t, true)); }
     else if (ENTITY.has(t.v)) { next(); const nt = peek(), n = ident('a name'); out.push(kindBody(t, n, { nt })); }
+    else if (t.v === 'struct') {
+      next(); const nt = peek(), n = ident('a struct name'); need('{'); nls(); const fields = [];
+      while (!is('}')) {
+        if (peek().t === 'eof') fail('This struct is missing its closing }');
+        const ft = peek(), fn = ident('a field name'); need(':'); const ty = typeName();
+        const def = eat('=') ? expr() : null;
+        fields.push({ n: fn, ty, def, t: ft });
+        if (!eat(',')) endStmt();
+        nls();
+      }
+      next(); out.push(N('struct', t, { n, nt, fields }));
+    }
+    else if (t.v === 'enum') {
+      next(); const nt = peek(), n = ident('an enum name'); need('{'); nls(); const variants = [];
+      while (!is('}')) {
+        if (peek().t === 'eof') fail('This enum is missing its closing }');
+        const vt = peek(), vn = ident('a variant name');
+        variants.push({ n: vn, t: vt });
+        if (!eat(',')) endStmt();
+        nls();
+      }
+      next(); out.push(N('enum', t, { n, nt, variants }));
+    }
     else if (t.v === 'law') { next(); const n = ident('a name for this law'); need('for', 'and what it applies to'); const f = ident(); out.push({ ...kindBody(t, n), k: 'law', target: f }); }
     else if (t.v === 'let') { next(); const n = ident(); const ty = eat(':') ? typeName() : null; let v = null; if (eat('=')) v = expr(); out.push(N('global', t, { n, ty, v })); }
     else if (t.v === 'const') { next(); const n = ident(); need('='); out.push(N('const', t, { n, v: expr() })); }

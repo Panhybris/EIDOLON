@@ -1,4 +1,5 @@
 #version 460
+#extension GL_GOOGLE_include_directive : enable
 #include "common.glsl"
 // EID1 carries rigid transforms, time-sampled water and layered materials.
 // Isolate this kernel from the much larger character and volume pipeline.
@@ -379,9 +380,70 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
   s.alpha=clamp(sqrt(sq(s.alpha)+variance),.0025,1.);
   s.diffuse=clamp(s.diffuse,vec3(0),vec3(1));
 }
-bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
+// Multi-material PBR glTF texture sampler (obj.kind == 4)
+vec4 sampleRgbaBilinear(U32Buf buf, uint w, uint h, uint off, vec2 uv) {
+  vec2 st = fract(uv) * vec2(w, h) - 0.5;
+  ivec2 p0 = ivec2(floor(st));
+  vec2 f = st - vec2(p0);
+  int iw = int(w), ih = int(h);
+  ivec2 a = ivec2(((p0.x % iw) + iw) % iw, ((p0.y % ih) + ih) % ih);
+  ivec2 b = ivec2((a.x + 1) % iw, (a.y + 1) % ih);
+  vec4 c00 = unpackUnorm4x8(buf.d[off + uint(a.y * iw + a.x)]);
+  vec4 c10 = unpackUnorm4x8(buf.d[off + uint(a.y * iw + b.x)]);
+  vec4 c01 = unpackUnorm4x8(buf.d[off + uint(b.y * iw + a.x)]);
+  vec4 c11 = unpackUnorm4x8(buf.d[off + uint(b.y * iw + b.x)]);
+  return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+vec3 srgbToLin(vec3 c) { return pow(max(c, vec3(0)), vec3(2.2)); }
+void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2 bary, mat3 m, vec3 d, int bounce, inout Surface s) {
+  U32Buf tab = U32Buf(obj.att);
+  uint uvOff = tab.d[1];
+  vec2 uv0 = vec2(uintBitsToFloat(tab.d[uvOff + ia * 2u]), uintBitsToFloat(tab.d[uvOff + ia * 2u + 1u]));
+  vec2 uv1 = vec2(uintBitsToFloat(tab.d[uvOff + ib * 2u]), uintBitsToFloat(tab.d[uvOff + ib * 2u + 1u]));
+  vec2 uv2 = vec2(uintBitsToFloat(tab.d[uvOff + ic * 2u]), uintBitsToFloat(tab.d[uvOff + ic * 2u + 1u]));
+  vec2 uv = uv0 * (1.0 - bary.x - bary.y) + uv1 * bary.x + uv2 * bary.y;
+  uint flags = tab.d[14];
+  vec3 albedo = obj.surface.rgb;
+  float rough = obj.surface.a;
+  float metal = obj.finish.x;
+  if (bounce > 0) {
+    // Fast path for secondary GI/reflection rays: single albedo sample, skip ORM/normal/tangent math!
+    if ((flags & 1u) != 0u) albedo *= srgbToLin(sampleRgbaBilinear(tab, tab.d[2], tab.d[3], tab.d[4], uv).rgb);
+    s.alpha = max(0.01, sq(clamp(rough, 0.08, 1.0)));
+    s.diffuse = albedo * (1.0 - metal);
+    s.f0 = mix(vec3(0.04), albedo, metal);
+    return;
+  }
+  if ((flags & 1u) != 0u) albedo *= srgbToLin(sampleRgbaBilinear(tab, tab.d[2], tab.d[3], tab.d[4], uv).rgb);
+  if ((flags & 2u) != 0u) {
+    vec4 orm = sampleRgbaBilinear(tab, tab.d[5], tab.d[6], tab.d[7], uv);
+    rough *= orm.g;
+    metal = max(metal, orm.b);
+  }
+  s.alpha = max(0.004, sq(clamp(rough, 0.04, 1.0)));
+  s.diffuse = albedo * (1.0 - metal);
+  s.f0 = mix(vec3(0.04), albedo, metal);
+  if ((flags & 4u) != 0u) {
+    vec3 tn = sampleRgbaBilinear(tab, tab.d[8], tab.d[9], tab.d[10], uv).rgb * 2.0 - 1.0;
+    vec3 e1 = m * (b.p - a.p), e2 = m * (c.p - a.p);
+    vec2 du1 = uv1 - uv0, du2 = uv2 - uv0;
+    float det = du1.x * du2.y - du2.x * du1.y;
+    if (abs(det) > 1e-7) {
+      vec3 T = normalize((e1 * du2.y - e2 * du1.y) / det);
+      T = normalize(T - s.n * dot(T, s.n));
+      vec3 B = cross(s.n, T);
+      vec3 pn = normalize(T * tn.x + B * tn.y + s.n * max(0.1, tn.z));
+      if (dot(pn, d) < -0.002 && dot(pn, s.g) > 0.25) s.n = pn;
+    }
+  }
+  if ((flags & 8u) != 0u) {
+    s.emission += srgbToLin(sampleRgbaBilinear(tab, tab.d[11], tab.d[12], tab.d[13], uv).rgb) * max(1.0, obj.finish.z);
+  }
+}
+bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,255,o,.00017,d,300.);
+  float maxDist = F.set_==4 ? 900. : 300.;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,.00017,d,maxDist);
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
   int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
@@ -414,7 +476,9 @@ bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
   s.sheet=0.;s.fabric=0.;s.skin=0.;s.fibreAxis=vec3(0);
   s.emission=obj.surface.rgb*obj.finish.z;
   s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
-  if(obj.finish.w==13.){
+  if(obj.kind==4){
+    applyGltfPbr(obj, a, b, c, ix.i[j], ix.i[j+1], ix.i[j+2], uv, m, d, bounce, s);
+  }else if(obj.finish.w==13.){
     s.eta=obj.tint;
     s.absorption=-log(clamp(obj.surface.rgb,vec3(.00001),vec3(1)))/max(.001,float(obj.seed)*.00001);
     s.diffuse=vec3(0);s.coat=0.;
@@ -434,6 +498,9 @@ bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
   if((obj.seed&0x80000000u)!=0u&&footprintDistance>=0.&&obj.finish.z==0.)
     microSurface(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
   return true;
+}
+bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
+  return intersectMasked(o,d,bounce,footprintDistance,255u,s);
 }
 bool clearRay(vec3 p,vec3 l,float distance){
   rayQueryEXT q;
@@ -580,7 +647,260 @@ vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
 // A latitude-longitude upper hemisphere lights all rays in scene-linear
 // space. Clamp the zenith, wrap longitude, and fade to the base colour
 // below the horizon where a sky-only photograph has no ground.
+// Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
+float liveHash2(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float liveNoise2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(liveHash2(i), liveHash2(i + vec2(1, 0)), f.x),
+             mix(liveHash2(i + vec2(0, 1)), liveHash2(i + vec2(1, 1)), f.x), f.y);
+}
+float liveFbm2(vec2 p) {
+  float v = 0.0, a = 0.52;
+  for (int i = 0; i < 4; i++) {
+    v += a * liveNoise2(p);
+    p = mat2(1.62, -1.21, 1.21, 1.62) * p + vec2(7.3, 3.1);
+    a *= 0.49;
+  }
+  return v;
+}
+vec3 liveSky(vec3 d, bool includeSun) {
+  vec3 sd = normalize(L.sunDir.xyz);
+  float elev = clamp(sd.y, 0.03, 0.95);
+  float h = clamp(d.y, 0.0, 1.0);
+  float sdot = max(0.0, dot(d, sd));
+  float warm = clamp(1.0 - elev * 2.0, 0.0, 1.0);
+  vec3 horizon = mix(vec3(0.24, 0.38, 0.56), vec3(0.58, 0.36, 0.22), warm * 0.80);
+  vec3 zenith  = mix(vec3(0.022, 0.080, 0.25), vec3(0.018, 0.055, 0.18), warm * 0.60);
+  vec3 sky = mix(horizon, zenith, pow(h, 0.48));
+  float horizonBand = exp(-h * 5.8);
+  sky += L.sunCol.rgb * (0.30 * pow(sdot, 3.0) * horizonBand + 0.16 * pow(sdot, 12.0) + 0.38 * pow(sdot, 64.0));
+  if (L.prevFwd.w > 0.01 && d.y > 0.012) {
+    float sc = 1.65 / (d.y + 0.13);
+    vec2 cp = d.xz * sc + vec2(L.ocean.w * 0.014, L.ocean.w * 0.006);
+    float dens = smoothstep(0.64 - 0.25 * L.prevFwd.w, 0.88 - 0.10 * L.prevFwd.w, liveFbm2(cp));
+    float fade = smoothstep(0.012, 0.14, d.y) * (1.0 - smoothstep(0.70, 0.98, d.y));
+    float litSample = liveFbm2(cp + sd.xz * 0.22);
+    vec3 cShadow = mix(vec3(0.08, 0.12, 0.22), vec3(0.18, 0.13, 0.16), warm * 0.65);
+    vec3 cLit = mix(vec3(0.74, 0.68, 0.60), L.sunCol.rgb * 1.05, 0.35 + 0.55 * pow(sdot, 1.5));
+    vec3 cloudCol = mix(cShadow, cLit, smoothstep(0.30, 0.78, litSample + 0.28 * sdot));
+    sky = mix(sky, cloudCol, dens * fade * 0.86);
+  }
+  if (includeSun) {
+    sky += L.sunCol.rgb * (smoothstep(0.99935, 0.99982, sdot) * 7.5 * min(L.sunDir.w, 2.0));
+  }
+  if (d.y < 0.0) {
+    sky = mix(horizon * 0.58, vec3(0.010, 0.036, 0.072), clamp(-d.y * 5.0, 0.0, 1.0));
+  }
+  return max(sky, vec3(0.0));
+}
+vec3 liveOceanNormal(vec3 wp, vec3 baseN, float dist) {
+  float dFade = 1.0 - smoothstep(18.0, 220.0, dist);
+  if (dFade <= 0.005) return baseN;
+  float t = L.ocean.w;
+  vec2 p1 = wp.xz * 0.24 + vec2(t * 0.22, -t * 0.14);
+  vec2 p2 = wp.xz * 0.68 + vec2(-t * 0.34, t * 0.21);
+  vec2 p3 = wp.xz * 1.85 + vec2(t * 0.45, t * 0.28);
+  float h0 = liveFbm2(p1) * 0.55 + liveNoise2(p2) * 0.28 + liveNoise2(p3) * 0.14;
+  float hx = liveFbm2(p1 + vec2(0.08, 0.0)) * 0.55 + liveNoise2(p2 + vec2(0.10, 0.0)) * 0.28 + liveNoise2(p3 + vec2(0.09, 0.0)) * 0.14;
+  float hz = liveFbm2(p1 + vec2(0.0, 0.08)) * 0.55 + liveNoise2(p2 + vec2(0.0, 0.10)) * 0.28 + liveNoise2(p3 + vec2(0.0, 0.09)) * 0.14;
+  vec3 rip = vec3((h0 - hx) * 1.35, 0.0, (h0 - hz) * 1.35) * dFade;
+  return normalize(baseN + rip);
+}
+float liveFoamAt(vec3 wp, float baseWaveY) {
+  float t = L.ocean.w;
+  // Subtle whitecaps only on the tallest wave crests
+  float capNoise = liveNoise2(wp.xz * 0.38 + vec2(t * 0.18, -t * 0.11));
+  float foamAmt = smoothstep(0.95, 1.38, (wp.y - baseWaveY) * 1.3 + capNoise * 0.72) * 0.32 * L.ocean.z;
+  for (int w = 0; w < 4; w++) {
+    if (L.wakeMeta[w].w < 0.5) continue;
+    vec2 rel = wp.xz - L.wakes[w].xy;
+    float cy = cos(L.wakes[w].z), sy = sin(L.wakes[w].z);
+    vec2 lp = vec2(rel.x * cy - rel.y * sy, rel.x * sy + rel.y * cy);
+    float beam = L.wakeMeta[w].x, hlen = L.wakeMeta[w].z * 0.5, spd = L.wakes[w].w;
+    // Hull waterline whitewater collar (grounds the hull firmly in the sea)
+    float dxH = abs(lp.x) - beam * 0.50;
+    float dzH = abs(lp.y) - hlen;
+    float hullDist = length(max(vec2(dxH, dzH), 0.0)) + min(max(dxH, dzH), 0.0);
+    if (hullDist > -0.5 && hullDist < 1.9) {
+      float fn = 0.55 + 0.55 * liveNoise2(wp.xz * 1.95 + vec2(t * 0.55, 0.0));
+      float collar = (1.0 - smoothstep(-0.15, 1.55, abs(hullDist))) * clamp(0.45 + spd * 0.07, 0.35, 1.0);
+      foamAmt = max(foamAmt, collar * fn * 0.78);
+    }
+    // Kelvin V-wake + propeller wash astern
+    float maxLen = L.wakeMeta[w].y > 0.5 ? 58.0 : 32.0;
+    if (lp.y < -hlen * 0.65 && lp.y > -hlen - maxLen && spd > 0.4) {
+      float back = -lp.y - hlen * 0.65;
+      float spread = beam * 0.46 + back * (L.wakeMeta[w].y > 0.5 ? 0.16 : 0.32);
+      float arm = smoothstep(0.65 + back * 0.04, 0.0, abs(abs(lp.x) - spread)) * 0.85;
+      float wash = smoothstep(beam * 0.52 + back * 0.07, 0.0, abs(lp.x)) * (1.0 - smoothstep(3.0, maxLen * 0.85, back));
+      float fn = 0.45 + 0.65 * liveNoise2(wp.xz * 1.5 + vec2(0.0, t * 0.85));
+      float fadeBack = 1.0 - smoothstep(maxLen * 0.35, maxLen, back);
+      foamAmt = max(foamAmt, max(arm, wash) * fadeBack * clamp(spd * 0.22, 0.0, 1.0) * fn * 0.88);
+    }
+  }
+  return clamp(foamAmt, 0.0, 0.90);
+}
+vec3 liveGgXDirect(vec3 n, vec3 v, vec3 l, vec3 diff, vec3 f0, float rough, vec3 radiance) {
+  float nl = max(0.0, dot(n, l));
+  if (nl <= 0.0) return vec3(0.0);
+  float nv = max(0.001, dot(n, v));
+  vec3 h = normalize(l + v);
+  float nh = max(0.0, dot(n, h));
+  float vh = max(0.0, dot(v, h));
+  float a = max(0.025, rough * rough);
+  float a2 = a * a;
+  float denom = nh * nh * (a2 - 1.0) + 1.0;
+  float D = a2 / max(0.0001, PI * denom * denom);
+  float k = (a + 1.0); k = (k * k) * 0.125;
+  float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
+  vec3 Fh = f0 + (1.0 - f0) * fifth(1.0 - vh);
+  vec3 spec = (D * G * Fh) / max(0.001, 4.0 * nv * nl);
+  vec3 kd = (1.0 - Fh) * diff / PI;
+  return (kd + min(spec, vec3(6.0))) * radiance * nl;
+}
+vec3 liveShadeOcean(vec3 o, vec3 d, vec3 wp, vec3 baseN, float dist, uint dim, out vec4 geo, out vec4 guide) {
+  vec3 n = liveOceanNormal(wp, baseN, dist);
+  if (dot(n, d) > -0.02) n = normalize(vec3(n.x, max(abs(n.y), 0.18), n.z));
+  vec3 v = -d;
+  float nv = max(0.001, dot(n, v));
+  vec3 sd = normalize(L.sunDir.xyz);
+  vec3 sunRad = L.sunCol.rgb * min(L.sunDir.w * 1.45, 2.6);
+  float foam = liveFoamAt(wp, L.ocean.x);
+  // Crisp RT sun shadow on water next to floating objects
+  float sunVis = clearRay(wp + vec3(0.0, 0.04, 0.0), sd, 280.0) ? 1.0 : 0.14;
+  // Deep Atlantic navy-teal water body + backlit wave crest subsurface scatter
+  float crest = clamp((wp.y - L.ocean.x) * 1.4 + 0.35, 0.0, 1.0);
+  float backLit = pow(max(0.0, dot(d, sd)), 3.0) * crest;
+  vec3 bodyCol = mix(vec3(0.004, 0.036, 0.080), vec3(0.012, 0.115, 0.160), crest * 0.72)
+               + vec3(0.02, 0.14, 0.17) * (backLit * 0.72 * sunVis);
+  // One clean hardware ray-traced reflection ray against SOLIDS ONLY (0x40) — zero wave self-hit dashes!
+  vec3 rdR = reflect(d, n);
+  if (rdR.y < 0.012) rdR = normalize(vec3(rdR.x, 0.012, rdR.z));
+  vec3 reflCol = liveSky(rdR, false) * vec3(0.84, 0.92, 0.98);
+  Surface rs;
+  if (dist < 260.0 && intersectMasked(wp + vec3(0.0, 0.08, 0.0), rdR, 1, dist, 0x40u, rs)) {
+    vec3 rAmb = liveSky(normalize(vec3(rs.n.x, max(0.15, rs.n.y), rs.n.z)), false) * 0.78;
+    float rSun = max(0.0, dot(rs.n, sd));
+    vec3 rLit = rs.diffuse * (rAmb + sunRad * rSun * 0.65) + rs.emission;
+    float rFade = 1.0 - smoothstep(140.0, 260.0, dist);
+    reflCol = mix(reflCol, rLit * vec3(0.86, 0.93, 0.98), rFade);
+  }
+  float F = clamp(0.02 + 0.66 * pow(1.0 - nv, 4.0), 0.03, 0.62);
+  // Crisp solar glitter path on ocean waves (clamped so it never whites out)
+  vec3 h = normalize(sd + v);
+  float nh = max(0.0, dot(n, h));
+  float glitter = (pow(nh, 180.0) * 1.45 + pow(nh, 36.0) * 0.18) * sunVis;
+  vec3 water = mix(bodyCol, reflCol, F) + sunRad * glitter;
+  // Blend whitewater foam lit naturally by sky + sun
+  if (foam > 0.005) {
+    vec3 skyAmb = liveSky(vec3(0.0, 0.45, 0.0), false) * 0.55 + vec3(0.08, 0.10, 0.14);
+    vec3 foamLit = vec3(0.82, 0.86, 0.90) * (skyAmb + sunRad * (0.42 * sunVis));
+    water = mix(water, foamLit, foam);
+  }
+  geo = vec4(n, dist);
+  guide = vec4(max(vec3(0.06), water), 0.15 + 2.0 * (1.0 - foam));
+  return water;
+}
+vec3 livePath(vec3 o, vec3 d, out vec4 geo, out vec4 guide) {
+  Surface s;
+  if (!intersect(o, d, 0, 0.0, s)) {
+    // Seamless infinite analytic ocean plane past the 620m wave grid — ZERO horizon cliff!
+    if (L.ocean.y >= 0.0 && d.y < -0.0004) {
+      float tInf = (L.ocean.x - o.y) / d.y;
+      if (tInf > 0.5 && tInf < 1800.0) {
+        vec3 wp = o + d * tInf;
+        return liveShadeOcean(o, d, wp, vec3(0.0, 1.0, 0.0), tInf, 4u, geo, guide);
+      }
+    }
+    geo = vec4(0, 0, 0, 900.0);
+    guide = vec4(1, 1, 1, -1);
+    return liveSky(d, true);
+  }
+  if (s.water) {
+    return liveShadeOcean(o, d, s.p, s.n, s.t, 4u, geo, guide);
+  }
+  vec3 v = -d;
+  vec3 n = s.n;
+  float nv = max(0.001, dot(n, v));
+  float rough = clamp(sqrt(s.alpha), 0.04, 1.0);
+  vec3 f0 = reflectance(s, 1.0);
+  vec3 sd = normalize(L.sunDir.xyz);
+  vec3 sunRad = L.sunCol.rgb * min(L.sunDir.w * 1.8, 3.0);
+  vec3 orig = s.p + s.g * 0.002;
+  // Soft sun shadow ray (tight angle jitter keeps shadows razor-crisp without spatial blur)
+  vec2 sj = sequence(31u);
+  vec3 sray = normalize(sd + basis(sd, vec3(cos(sj.y * TAU), sin(sj.y * TAU), 0.0)) * (0.006 * sqrt(sj.x)));
+  float sunVis = (dot(n, sd) > 0.0 && clearRay(orig, sray, 320.0)) ? 1.0 : 0.0;
+  vec3 lit = s.emission + liveGgXDirect(n, v, sd, s.diffuse, f0, rough, sunRad * sunVis);
+  // Pre-integrated warm Skin SSS wrap lighting (alive faces & hands under golden-hour sun!)
+  float isSkin = (s.skin > 0.5 || (s.diffuse.r > s.diffuse.g * 1.18 && s.diffuse.g > s.diffuse.b * 1.08 && rough > 0.32 && rough < 0.78 && f0.r < 0.08)) ? 1.0 : 0.0;
+  if (isSkin > 0.5) {
+    float wrapN = clamp((dot(n, sd) + 0.45) / 1.45, 0.0, 1.0);
+    float backScatter = pow(clamp(dot(v, -sd), 0.0, 1.0), 3.0) * 0.32;
+    float edgeBand = pow(1.0 - abs(dot(n, sd)), 2.0) * 0.22;
+    lit += s.diffuse * sunRad * (vec3(0.42, 0.14, 0.07) * (wrapN * 0.45 * (0.35 + 0.65 * sunVis) + edgeBand + backScatter));
+  }
+  // Subtle triplanar micro-weathering patina on large painted surfaces (kills flat plastic look)
+  float triPat = (liveNoise2(s.p.xy * 1.65) + liveNoise2(s.p.yz * 1.65) + liveNoise2(s.p.xz * 1.65)) * 0.3333 - 0.5;
+  rough = clamp(rough + triPat * 0.08, 0.04, 1.0);
+  // Dynamic point lights (spot lamps, practical lights, emissive flashes)
+  for (int j = 0; j < F.nLamps; j++) {
+    Lamp lp = lamps[j];
+    vec3 toL = lp.p - s.p;
+    float d2 = dot(toL, toL);
+    float dist = sqrt(d2);
+    if (dist < 0.01) continue;
+    vec3 ldir = toL / dist;
+    float att = 1.0 / (1.0 + d2 * 0.045);
+    if (att > 0.01 && dot(n, ldir) > 0.0) {
+      lit += liveGgXDirect(n, v, ldir, s.diffuse, f0, rough, lp.c * (att * 3.0));
+    }
+  }
+  // Combined 1-ray Diffuse GI + Contact AO (1 ray instead of 2 = FASTER + real colored bounce light!)
+  vec2 giR = sequence(19u);
+  float phi = giR.x * TAU;
+  float cosT = sqrt(max(0.0, 1.0 - giR.y));
+  vec3 giDir = basis(n, vec3(cos(phi) * sqrt(giR.y), sin(phi) * sqrt(giR.y), cosT));
+  vec3 skyUp = liveSky(normalize(vec3(n.x, max(0.08, n.y), n.z)), false);
+  vec3 oceanDn = vec3(0.03, 0.07, 0.12);
+  vec3 hemiBase = mix(oceanDn, skyUp, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * 0.48;
+  vec3 indirect = hemiBase;
+  if (L.partMeta.y != 0) {
+    Surface giHit;
+    if (intersectMasked(orig, giDir, 1, s.t, 0x40u, giHit)) {
+      float ao = mix(0.28, 1.0, smoothstep(0.0, 3.2, giHit.t));
+      float gSun = max(0.0, dot(giHit.n, sd));
+      vec3 gSky = liveSky(normalize(vec3(giHit.n.x, max(0.10, giHit.n.y), giHit.n.z)), false) * 0.35;
+      vec3 bounce = giHit.diffuse * (sunRad * gSun * 0.65 + gSky) + giHit.emission * 0.55;
+      float dFade = 1.0 - smoothstep(4.0, 26.0, giHit.t);
+      indirect = mix(hemiBase * ao, bounce * 0.55 + hemiBase * 0.55, dFade * 0.55);
+    }
+  }
+  lit += s.diffuse * (1.0 - f0) * indirect;
+  // Crisp RT mirror/glossy reflection for metal, glass, paint & clearcoat
+  float reflStr = clamp((1.0 - rough) * (0.35 + 0.65 * fifth(1.0 - nv)), 0.0, 0.92);
+  if (reflStr > 0.04 || s.coat > 0.05) {
+    vec3 rdR = reflect(d, n);
+    vec3 rc = liveSky(rdR, false);
+    Surface rs;
+    if (intersect(orig, rdR, 1, s.t, rs)) {
+      float rSun = max(0.0, dot(rs.n, sd));
+      rc = rs.diffuse * (liveSky(normalize(vec3(rs.n.x, max(0.15, rs.n.y), rs.n.z)), false) * 0.65 + sunRad * rSun * 0.6) + rs.emission;
+    }
+    vec3 fr = f0 + (1.0 - f0) * fifth(1.0 - nv);
+    lit += rc * (fr * (1.0 - rough * 0.72) + vec3(s.coat * 0.22));
+  }
+  geo = vec4(n, s.t);
+  guide = vec4(max(vec3(0.06), s.diffuse + f0 * (1.0 - rough)), rough);
+  return lit;
+}
 vec3 environment(vec3 d){
+  if(F.set_==4 && L.prevUp.w < 0.5) return liveSky(d, true);
   if(F.boxB.z<.5)return F.skyLow;
   float x=fract(.5+F.boxB.x+atan(d.x,-d.z)/TAU)*2048.-.5;
   float y=clamp(acos(clamp(d.y,0.,1.))*(1024./PI)-.5,0.,511.);
@@ -592,14 +912,80 @@ vec3 environment(vec3 d){
 }
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
-  vec3 L=vec3(0),T=vec3(1);
+  vec3 Lr=vec3(0),T=vec3(1);
   bool specular=true;
   float medium=1.,travel=0.;
   vec3 extinction=vec3(0);
+  vec3 primaryRd=d, primaryO=o;
+  float primaryDist=900.;
   for(int k=0;k<F.bounces;k++){
     Surface s;
-    if(!intersect(o,d,k,specular?travel:-1.,s))return L+T*environment(d);
+    if(!intersect(o,d,k,specular?travel:-1.,s)){
+      vec3 sky = Lr + T * environment(d);
+      if(F.set_==4 && k==0){
+        geo=vec4(0,0,0,900.);
+        guide=vec4(1,1,1,-1);
+      }
+      return sky;
+    }
     travel+=s.t;
+    if(k==0) primaryDist=s.t;
+    // Live ocean micro-ripple detail, Beer deep tint & dynamic Kelvin/hull foam (F.set_ == 4)
+    if(F.set_==4 && s.water){
+      float dFade = 1.0 - smoothstep(18.0, 190.0, s.t);
+      if(dFade > 0.01){
+        vec2 wp = s.p.xz;
+        float t = L.ocean.w;
+        float r0 = liveFbm2(wp * 0.62 + vec2(t * 0.48, -t * 0.31));
+        float rx = liveFbm2((wp + vec2(0.18, 0.0)) * 0.62 + vec2(t * 0.48, -t * 0.31));
+        float rz = liveFbm2((wp + vec2(0.0, 0.18)) * 0.62 + vec2(t * 0.48, -t * 0.31));
+        float f0 = liveNoise2(wp * 2.15 - vec2(t * 0.72, t * 0.42));
+        float fx = liveNoise2((wp + vec2(0.07, 0.0)) * 2.15 - vec2(t * 0.72, t * 0.42));
+        float fz = liveNoise2((wp + vec2(0.0, 0.07)) * 2.15 - vec2(t * 0.72, t * 0.42));
+        vec3 ripple = vec3(((r0 - rx) * 1.15 + (f0 - fx) * 0.42) * dFade, 0.0, ((r0 - rz) * 1.15 + (f0 - fz) * 0.42) * dFade);
+        vec3 wn = normalize(s.n + ripple * 0.45);
+        if(dot(wn, d) < -0.005) s.n = wn;
+      }
+      // Deep ocean color + wave crest SSS
+      float crest = clamp((s.p.y - L.ocean.x) * 1.25 + 0.35, 0.0, 1.0);
+      vec3 deepCol = mix(vec3(0.006, 0.032, 0.068), vec3(0.015, 0.115, 0.145), crest * 0.8);
+      s.diffuse = deepCol;
+      s.alpha = mix(0.006, 0.022, smoothstep(60.0, 420.0, s.t));
+      // Dynamic Kelvin V-wakes & hull-contact whitewater foam
+      float foamAmt = smoothstep(0.62, 0.94, (s.p.y - L.ocean.x) * 0.85 + liveNoise2(s.p.xz * 0.45 + L.ocean.w * 0.25) * 0.35) * 0.22 * L.ocean.z;
+      for(int w = 0; w < 4; w++){
+        if(L.wakeMeta[w].w < 0.5) continue;
+        vec2 rel = s.p.xz - L.wakes[w].xy;
+        float cy = cos(L.wakes[w].z), sy = sin(L.wakes[w].z);
+        vec2 lp = vec2(rel.x * cy - rel.y * sy, rel.x * sy + rel.y * cy);
+        float beam = L.wakeMeta[w].x, hlen = L.wakeMeta[w].z * 0.5, spd = L.wakes[w].w;
+        // Hull waterline whitewater collar (eliminates razor-sharp hull-water seam!)
+        float dxH = abs(lp.x) - beam * 0.52;
+        float dzH = abs(lp.y) - hlen;
+        float hullDist = length(max(vec2(dxH, dzH), 0.0)) + min(max(dxH, dzH), 0.0);
+        if(hullDist > -0.6 && hullDist < 1.8){
+          float fn = 0.55 + 0.55 * liveNoise2(s.p.xz * 1.9 + vec2(L.ocean.w * 0.6, 0.0));
+          float collar = (1.0 - smoothstep(-0.2, 1.45, abs(hullDist))) * clamp(0.45 + spd * 0.08, 0.35, 1.0);
+          foamAmt = max(foamAmt, collar * fn * 0.85);
+        }
+        // Kelvin V-wake + turbulent prop wash behind vessel
+        if(lp.y < -hlen * 0.7 && lp.y > -hlen - (L.wakeMeta[w].y > 0.5 ? 64.0 : 34.0) && spd > 0.4){
+          float back = -lp.y - hlen * 0.7;
+          float maxLen = L.wakeMeta[w].y > 0.5 ? 64.0 : 34.0;
+          float spread = beam * 0.48 + back * (L.wakeMeta[w].y > 0.5 ? 0.16 : 0.34);
+          float arm = smoothstep(0.65 + back * 0.04, 0.0, abs(abs(lp.x) - spread)) * 0.85;
+          float wash = smoothstep(beam * 0.55 + back * 0.08, 0.0, abs(lp.x)) * (1.0 - smoothstep(4.0, maxLen * 0.85, back));
+          float fn = 0.45 + 0.65 * liveNoise2(s.p.xz * 1.45 + vec2(0.0, L.ocean.w * 0.9));
+          foamAmt = max(foamAmt, max(arm, wash) * (1.0 - smoothstep(maxLen * 0.35, maxLen, back)) * clamp(spd * 0.25, 0.0, 1.0) * fn);
+        }
+      }
+      if(foamAmt > 0.01){
+        foamAmt = clamp(foamAmt, 0.0, 0.92);
+        s.diffuse = mix(s.diffuse, vec3(0.76, 0.82, 0.88), foamAmt);
+        s.alpha = mix(s.alpha, 0.38, foamAmt);
+        if(foamAmt > 0.45) s.water = false;
+      }
+    }
     if(medium>1.)T*=exp(-s.t*extinction);
     vec3 v=-d;
     float nv=max(.0001,sat(dot(s.n,v)));
@@ -615,17 +1001,33 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       vec3 e=T*s.emission;
       // Suppress isolated high-energy paths through small luminous signs.
       if(!specular)e*=min(1.,.28/max(peak(e),.0001));
-      return L+e;
+      return Lr+e;
     }
     uint dim=4u+uint(k)*40u;
     o=s.p+s.g*.00032;
+    // Live directional sunlight + crisp hardware ray-traced soft shadows
+    if(F.set_==4 && L.sunDir.w > 0.01){
+      vec3 sd = normalize(L.sunDir.xyz);
+      float nl = dot(s.n, sd);
+      if(nl > 0.0){
+        vec2 sj = sequence(dim + 31u);
+        vec3 sray = normalize(sd + basis(sd, vec3(cos(sj.y*TAU), sin(sj.y*TAU), 0.0)) * (0.016 * sqrt(sj.x)));
+        if(clearRay(o, sray, 420.0)){
+          vec3 h = normalize(sray + v);
+          float nh = sat(dot(s.n, h)), vh = sat(dot(v, h));
+          vec3 Fh = reflectance(s, vh);
+          vec3 brdf = (1.0 - Fh) * (s.diffuse / PI) + Fh * distribution(max(0.0002, sq(s.alpha)), nh, nv, nl);
+          Lr += T * brdf * L.sunCol.rgb * (nl * L.sunDir.w * 2.8);
+        }
+      }
+    }
     if(k==0){
       for(int j=0;j<F.nLamps;j++)
-        L+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
+        Lr+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
     } else if(F.nLamps>0){
       int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
       vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
-      L+=add*min(1.,4./max(.0001,peak(add)));
+      Lr+=add*min(1.,4./max(.0001,peak(add)));
     }
     if(k+1==F.bounces)break;
     if(s.eta>0.){
@@ -679,7 +1081,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     }
     if(peak(T)<.002)break;
   }
-  return L;
+  return Lr;
 }
 // Homogeneous camera-path extinction with an analytic integral for
 // single scattering from each soft point light. Only enabled on request.
@@ -723,8 +1125,53 @@ void main(){
       d=target-o;
     }
     vec4 g,al;
-    vec3 c=path(o,normalize(d),g,al);
-    if(F.fog>0.)c=air(c,o,normalize(d),g.w);
+    vec3 rd = normalize(d);
+    vec3 c = F.set_==4 ? livePath(o,rd,g,al) : path(o,rd,g,al);
+    if(F.set_==4){
+      // Seamless aerial perspective matching sky horizon color + analytic volumetric searchlights
+      float fogK = L.sunCol.w;
+      if(fogK > 0.00001 && g.w < 890.0){
+        float tr = exp(-fogK * g.w);
+        vec3 hazeCol = liveSky(normalize(vec3(rd.x, max(0.0, rd.y), rd.z)), false);
+        c = c * tr + hazeCol * (1.0 - tr);
+      }
+      for(int sl=0; sl<4; sl++){
+        if(L.spotCols[sl].w <= 0.001) continue;
+        vec3 sOrig = L.spots[sl].xyz, sDir = normalize(L.spotDirs[sl].xyz);
+        float sRange = L.spots[sl].w, cosHalf = L.spotDirs[sl].w;
+        float tc = clamp(dot(sOrig - o, rd), 0.0, min(g.w, sRange * 1.4));
+        vec3 pt = o + rd * tc;
+        vec3 vp = pt - sOrig;
+        float along = dot(vp, sDir);
+        if(along > 1.0 && along < sRange){
+          float cosA = dot(normalize(vp), sDir);
+          float beam = smoothstep(cosHalf - 0.04, cosHalf + 0.08, cosA) * (1.0 - smoothstep(sRange * 0.45, sRange, along));
+          c += L.spotCols[sl].rgb * (beam * L.spotCols[sl].w * 0.28);
+        }
+      }
+      // Analytic GPU VFX particles (spray, smoke, sparks, fire, flashes)
+      int pc = min(L.partMeta.x, 64);
+      for(int pi=0; pi<pc; pi++){
+        vec4 pp = L.partPos[pi];
+        vec3 vp = pp.xyz - o;
+        float tHit = dot(vp, rd);
+        if(tHit > 0.15 && tHit < g.w){
+          float d2 = dot(vp, vp) - tHit * tHit;
+          float r2 = pp.w * pp.w;
+          if(d2 < r2){
+            float u = 1.0 - d2 / max(1e-5, r2);
+            float billow = 0.72 + 0.28 * liveNoise2((o + rd * tHit).xy * 2.5 + float(pi) * 3.1);
+            float w = u * u * billow;
+            vec4 pcol = L.partCol[pi];
+            if(pcol.w < 0.0){
+              c += pcol.rgb * (w * -pcol.w); // additive fire/spark/flash
+            } else {
+              c = mix(c, pcol.rgb * (0.55 + 0.45 * max(0.0, L.sunDir.y)), clamp(w * pcol.w, 0.0, 0.85)); // alpha spray/smoke
+            }
+          }
+        }
+      }
+    } else if(F.fog>0.)c=air(c,o,rd,g.w);
     if(any(isnan(c))||any(isinf(c)))c=vec3(0);
     c*=min(1.,20./max(.0001,peak(c)));
     sum+=vec4(c,sq(dot(Y,c)));geo+=g;guide+=al;

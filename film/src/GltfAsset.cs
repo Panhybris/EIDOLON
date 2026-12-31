@@ -1,0 +1,682 @@
+// Full multi-material PBR glTF 2.0 / .glb + HDRI (.hdr) + PNG/JPEG (via WIC) asset loader.
+// Zero external NuGet dependencies: pure .NET + built-in PNG decoder + Windows Imaging Component (WIC).
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using V = System.Numerics.Vector3;
+using Q = System.Numerics.Quaternion;
+
+namespace EidolonFilm;
+
+public sealed class GltfSkin {
+    public int[] joints = [];
+    public Matrix4x4[] invBind = [];
+}
+public sealed class GltfChannel {
+    public int node;
+    public int path; // 0=translation, 1=rotation, 2=scale
+    public bool step;
+    public float[] times = [];
+    public float[] values = [];
+}
+public sealed class GltfAnim {
+    public string name = "";
+    public float duration;
+    public List<GltfChannel> channels = [];
+}
+public sealed class GltfNode {
+    public int parent = -1;
+    public V t = V.Zero;
+    public Q r = Q.Identity;
+    public V s = V.One;
+    public Matrix4x4 restLocal = Matrix4x4.Identity;
+}
+
+public sealed class PbrPart {
+    public Mesh mesh = new();
+    public uint[] table; // Packed header + per-vertex UVs + Albedo/ORM/Normal/Emissive RGBA8 maps (kind==4 GPU layout)
+    public Vector4 baseColor = Vector4.One;
+    public float roughness = 0.5f, metallic = 0f, clearcoat = 0f, emission = 0f;
+    public int tw = 1, th = 1;
+    public string name = "";
+    // Optional skeletal skinning buffers (bind-pose space)
+    public bool skinned;
+    public int skinIndex = -1;
+    public V[] restPos;
+    public V[] restNorm;
+    public ushort[] joints0; // 4 per vertex
+    public float[] weights0; // 4 per vertex
+}
+
+public sealed class GltfAsset {
+    public List<PbrPart> parts = [];
+    public List<GltfSkin> skins = [];
+    public List<GltfNode> nodes = [];
+    public Dictionary<string, GltfAnim> anims = new(StringComparer.OrdinalIgnoreCase);
+    public V boundsMin, boundsMax;
+    public V normOffset = V.Zero;
+    public float normScale = 1f;
+    public float height;
+    public bool HasSkin => skins.Count > 0 && parts.Any(p => p.skinned);
+
+    // Zero-allocation pose evaluator: writes joint skinning matrices into outJoints (length >= skin.joints.Length).
+    public void EvaluatePose(int skinIdx, string clipName, float time, bool loop, Matrix4x4[] outJoints, Matrix4x4[] scratchLocal, Matrix4x4[] scratchWorld, V[] scratchT, Q[] scratchR, V[] scratchS) {
+        if ((uint)skinIdx >= (uint)skins.Count) return;
+        int nn = nodes.Count;
+        for (int i = 0; i < nn; i++) {
+            scratchT[i] = nodes[i].t;
+            scratchR[i] = nodes[i].r;
+            scratchS[i] = nodes[i].s;
+        }
+        GltfAnim clip = null;
+        if (!string.IsNullOrEmpty(clipName)) anims.TryGetValue(clipName, out clip);
+        if (clip == null && anims.Count > 0) clip = anims.Values.First();
+        if (clip != null && clip.duration > 1e-5f) {
+            float t = loop ? (time % clip.duration + clip.duration) % clip.duration : Math.Clamp(time, 0f, clip.duration);
+            foreach (var ch in clip.channels) {
+                var ts = ch.times;
+                int cnt = ts.Length;
+                if (cnt == 0 || (uint)ch.node >= (uint)nn) continue;
+                int i0 = 0, i1 = 0; float f = 0f;
+                if (t <= ts[0]) { i0 = i1 = 0; }
+                else if (t >= ts[cnt - 1]) { i0 = i1 = cnt - 1; }
+                else {
+                    int lo = 0, hi = cnt - 1;
+                    while (hi - lo > 1) { int mid = (lo + hi) >> 1; if (ts[mid] <= t) lo = mid; else hi = mid; }
+                    i0 = lo; i1 = hi;
+                    f = ch.step ? 0f : (t - ts[i0]) / MathF.Max(1e-6f, ts[i1] - ts[i0]);
+                }
+                var vals = ch.values;
+                if (ch.path == 0) {
+                    var a = new V(vals[i0*3], vals[i0*3+1], vals[i0*3+2]);
+                    var b = new V(vals[i1*3], vals[i1*3+1], vals[i1*3+2]);
+                    scratchT[ch.node] = V.Lerp(a, b, f);
+                } else if (ch.path == 1) {
+                    var a = new Q(vals[i0*4], vals[i0*4+1], vals[i0*4+2], vals[i0*4+3]);
+                    var b = new Q(vals[i1*4], vals[i1*4+1], vals[i1*4+2], vals[i1*4+3]);
+                    if (Q.Dot(a, b) < 0f) b = new Q(-b.X, -b.Y, -b.Z, -b.W);
+                    scratchR[ch.node] = Q.Normalize(Q.Slerp(a, b, f));
+                } else if (ch.path == 2) {
+                    var a = new V(vals[i0*3], vals[i0*3+1], vals[i0*3+2]);
+                    var b = new V(vals[i1*3], vals[i1*3+1], vals[i1*3+2]);
+                    scratchS[ch.node] = V.Lerp(a, b, f);
+                }
+            }
+        }
+        for (int i = 0; i < nn; i++) {
+            scratchLocal[i] = Matrix4x4.CreateScale(scratchS[i])
+                            * Matrix4x4.CreateFromQuaternion(scratchR[i])
+                            * Matrix4x4.CreateTranslation(scratchT[i]);
+        }
+        // Resolve node world transforms (topological parent-before-child fallback loop)
+        for (int i = 0; i < nn; i++) {
+            var m = scratchLocal[i];
+            for (int p = nodes[i].parent; p >= 0; p = nodes[p].parent) m *= scratchLocal[p];
+            scratchWorld[i] = m;
+        }
+        var sk = skins[skinIdx];
+        for (int j = 0; j < sk.joints.Length; j++) {
+            int ni = sk.joints[j];
+            outJoints[j] = sk.invBind[j] * ((uint)ni < (uint)nn ? scratchWorld[ni] : Matrix4x4.Identity);
+        }
+    }
+
+    // Zero-allocation 4-bone Linear Blend Skinning into destination vertex buffer.
+    public void SkinInto(PbrPart part, Matrix4x4[] jointMats, Vtx[] dst) {
+        int nv = part.restPos.Length;
+        float sc = normScale;
+        V off = normOffset;
+        var rp = part.restPos;
+        var rn = part.restNorm;
+        var j0 = part.joints0;
+        var w0 = part.weights0;
+        int nJ = jointMats.Length;
+        for (int i = 0; i < nv; i++) {
+            int o = i * 4;
+            V p = rp[i], n = rn[i];
+            V sp = V.Zero, sn = V.Zero;
+            float wSum = 0f;
+            for (int k = 0; k < 4; k++) {
+                float w = w0[o + k];
+                if (w <= 0.0001f) continue;
+                int ji = j0[o + k];
+                if ((uint)ji >= (uint)nJ) continue;
+                ref var M = ref jointMats[ji];
+                sp += V.Transform(p, M) * w;
+                sn += V.TransformNormal(n, M) * w;
+                wSum += w;
+            }
+            if (wSum < 0.0001f) { sp = p; sn = n; }
+            else if (MathF.Abs(wSum - 1f) > 0.001f) { float inv = 1f / wSum; sp *= inv; sn *= inv; }
+            dst[i].p = (sp - off) * sc;
+            float nl = sn.Length();
+            dst[i].n = Mesh.Pack(nl > 1e-6f ? sn / nl : V.UnitY);
+        }
+    }
+
+    // Header layout for kind == 4 (all uint32 offsets from table start):
+    // [0] numVerts
+    // [1] uvOffset (numVerts * 2 floats: u,v)
+    // [2] albedoW, [3] albedoH, [4] albedoOffset (albedoW * albedoH uint32 RGBA8 sRGB)
+    // [5] ormW,    [6] ormH,    [7] ormOffset    (G=roughness, B=metallic)
+    // [8] normW,   [9] normH,   [10] normOffset  (tangent-space RGB normal)
+    // [11] emiW,   [12] emiH,   [13] emiOffset   (emissive RGBA8 sRGB)
+    // [14] hasFlags (bit0=albedo, bit1=orm, bit2=norm, bit3=emi), [15] spare
+    public static uint[] PackPbrTable(
+        Vector2[] uvs,
+        (int w, int h, byte[] px)? albedo,
+        (int w, int h, byte[] px)? orm,
+        (int w, int h, byte[] px)? norm,
+        (int w, int h, byte[] px)? emi)
+    {
+        int nv = uvs.Length;
+        int uvOff = 16;
+        int albOff = uvOff + nv * 2;
+        int albLen = albedo is { } a ? a.w * a.h : 1;
+        int ormOff = albOff + albLen;
+        int ormLen = orm is { } o ? o.w * o.h : 1;
+        int nrmOff = ormOff + ormLen;
+        int nrmLen = norm is { } n ? n.w * n.h : 1;
+        int emiOff = nrmOff + nrmLen;
+        int emiLen = emi is { } e ? e.w * e.h : 1;
+
+        var tab = new uint[emiOff + emiLen];
+        tab[0] = (uint)nv;
+        tab[1] = (uint)uvOff;
+        uint flags = 0;
+
+        for (int i = 0; i < nv; i++) {
+            tab[uvOff + i * 2] = BitConverter.SingleToUInt32Bits(uvs[i].X);
+            tab[uvOff + i * 2 + 1] = BitConverter.SingleToUInt32Bits(uvs[i].Y);
+        }
+
+        static void CopyRgba(uint[] dst, int off, (int w, int h, byte[] px)? img, uint fallback) {
+            if (img is { } im) {
+                var src = MemoryMarshal.Cast<byte, uint>(im.px.AsSpan(0, im.w * im.h * 4));
+                src.CopyTo(dst.AsSpan(off));
+            } else {
+                dst[off] = fallback;
+            }
+        }
+
+        tab[2] = (uint)(albedo?.w ?? 1); tab[3] = (uint)(albedo?.h ?? 1); tab[4] = (uint)albOff;
+        if (albedo != null) flags |= 1;
+        CopyRgba(tab, albOff, albedo, 0xFFFFFFFFu);
+
+        tab[5] = (uint)(orm?.w ?? 1); tab[6] = (uint)(orm?.h ?? 1); tab[7] = (uint)ormOff;
+        if (orm != null) flags |= 2;
+        CopyRgba(tab, ormOff, orm, 0xFF00FFFFu); // R=1, G=1, B=0
+
+        tab[8] = (uint)(norm?.w ?? 1); tab[9] = (uint)(norm?.h ?? 1); tab[10] = (uint)nrmOff;
+        if (norm != null) flags |= 4;
+        CopyRgba(tab, nrmOff, norm, 0xFFFF8080u); // (0.5, 0.5, 1.0)
+
+        tab[11] = (uint)(emi?.w ?? 1); tab[12] = (uint)(emi?.h ?? 1); tab[13] = (uint)emiOff;
+        if (emi != null) flags |= 8;
+        CopyRgba(tab, emiOff, emi, 0xFF000000u);
+
+        tab[14] = flags;
+        return tab;
+    }
+
+    public static GltfAsset Load(string path, float targetHeight = 0f) {
+        if (!File.Exists(path)) throw new FileNotFoundException("Asset not found: " + path);
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        string baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+
+        byte[] jsonBytes;
+        byte[] binData = [];
+        if (ext == ".glb") {
+            var f = File.ReadAllBytes(path);
+            if (f.Length < 20 || BinaryPrimitives.ReadUInt32LittleEndian(f) != 0x46546C67)
+                throw new InvalidDataException(path + " is not a valid .glb file");
+            int jl = BinaryPrimitives.ReadInt32LittleEndian(f.AsSpan(12));
+            jsonBytes = f.AsSpan(20, jl).ToArray();
+            int off = 20 + jl;
+            while (off + 8 <= f.Length) {
+                int cl = BinaryPrimitives.ReadInt32LittleEndian(f.AsSpan(off));
+                uint ct = BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(off + 4));
+                if (ct == 0x004E4942) { // BIN
+                    binData = f.AsSpan(off + 8, Math.Min(cl, f.Length - off - 8)).ToArray();
+                    break;
+                }
+                off += 8 + cl;
+            }
+        } else if (ext == ".gltf") {
+            jsonBytes = File.ReadAllBytes(path);
+        } else {
+            throw new InvalidDataException("Unsupported 3D asset format: " + ext + " (use .glb or .gltf)");
+        }
+
+        using var doc = JsonDocument.Parse(jsonBytes);
+        var root = doc.RootElement;
+        JsonElement[] Arr(string k) => root.TryGetProperty(k, out var e) ? e.EnumerateArray().ToArray() : [];
+        static int IntOf(JsonElement e, string k, int d = -1) => e.TryGetProperty(k, out var x) ? x.GetInt32() : d;
+        static float FltOf(JsonElement e, string k, float d = 0f) => e.TryGetProperty(k, out var x) ? x.GetSingle() : d;
+
+        var buffers = Arr("buffers");
+        var bufBytes = new byte[buffers.Length][];
+        for (int i = 0; i < buffers.Length; i++) {
+            if (buffers[i].TryGetProperty("uri", out var uriEl)) {
+                string uri = uriEl.GetString() ?? "";
+                if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) {
+                    int comma = uri.IndexOf(',');
+                    bufBytes[i] = Convert.FromBase64String(uri[(comma + 1)..]);
+                } else {
+                    bufBytes[i] = File.ReadAllBytes(Path.Combine(baseDir, Uri.UnescapeDataString(uri)));
+                }
+            } else {
+                bufBytes[i] = binData;
+            }
+        }
+
+        var views = Arr("bufferViews");
+        var accessors = Arr("accessors");
+        var nodes = Arr("nodes");
+        var meshes = Arr("meshes");
+        var materials = Arr("materials");
+        var textures = Arr("textures");
+        var images = Arr("images");
+
+        byte[] ReadView(int bvIdx, out int offset, out int length) {
+            var vw = views[bvIdx];
+            int bi = IntOf(vw, "buffer", 0);
+            offset = IntOf(vw, "byteOffset", 0);
+            length = IntOf(vw, "byteLength", 0);
+            return bufBytes[bi];
+        }
+
+        float[] ReadAcc(int accIdx, out int per) {
+            var e = accessors[accIdx];
+            per = e.GetProperty("type").GetString() switch {
+                "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16,
+                var t => throw new InvalidDataException("Unsupported accessor type: " + t)
+            };
+            int n = e.GetProperty("count").GetInt32();
+            int ct = e.GetProperty("componentType").GetInt32();
+            int sz = ct is 5120 or 5121 ? 1 : ct is 5122 or 5123 ? 2 : 4;
+            var o = new float[n * per];
+            if (!e.TryGetProperty("bufferView", out var bvEl)) return o;
+            int bvIdx = bvEl.GetInt32();
+            var data = ReadView(bvIdx, out int vOff, out _);
+            int at = vOff + IntOf(e, "byteOffset", 0);
+            int stride = IntOf(views[bvIdx], "byteStride", sz * per);
+            bool nm = e.TryGetProperty("normalized", out var no) && no.GetBoolean();
+            int pr = per;
+            for (int i = 0; i < n; i++) {
+                for (int k = 0; k < pr; k++) {
+                    var s = data.AsSpan(at + i * stride + k * sz);
+                    o[i * pr + k] = ct switch {
+                        5126 => BinaryPrimitives.ReadSingleLittleEndian(s),
+                        5125 => BinaryPrimitives.ReadUInt32LittleEndian(s),
+                        5123 => BinaryPrimitives.ReadUInt16LittleEndian(s) / (nm ? 65535f : 1f),
+                        5121 => s[0] / (nm ? 255f : 1f),
+                        5122 => BinaryPrimitives.ReadInt16LittleEndian(s) / (nm ? 32767f : 1f),
+                        _ => (sbyte)s[0] / (nm ? 127f : 1f)
+                    };
+                }
+            }
+            return o;
+        }
+
+        int[] ReadIdx(int accIdx) {
+            var e = accessors[accIdx];
+            int n = e.GetProperty("count").GetInt32();
+            int ct = e.GetProperty("componentType").GetInt32();
+            var data = ReadView(e.GetProperty("bufferView").GetInt32(), out int vOff, out _);
+            int at = vOff + IntOf(e, "byteOffset", 0);
+            var o = new int[n];
+            for (int i = 0; i < n; i++) {
+                o[i] = ct == 5125 ? (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at + i * 4))
+                     : ct == 5123 ? BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(at + i * 2))
+                     : data[at + i];
+            }
+            return o;
+        }
+
+        var imgCache = new Dictionary<int, (int w, int h, byte[] px)>();
+        (int w, int h, byte[] px)? LoadTex(JsonElement matEl, string parentKey, string texKey) {
+            JsonElement target = matEl;
+            if (parentKey != null) {
+                if (!matEl.TryGetProperty(parentKey, out target)) return null;
+            }
+            if (!target.TryGetProperty(texKey, out var tiEl)) return null;
+            int ti = IntOf(tiEl, "index", -1);
+            if (ti < 0 || ti >= textures.Length) return null;
+            int ii = IntOf(textures[ti], "source", -1);
+            if (ii < 0 || ii >= images.Length) return null;
+            if (imgCache.TryGetValue(ii, out var cached)) return cached;
+            var im = images[ii];
+            byte[] raw;
+            if (im.TryGetProperty("bufferView", out var bvEl)) {
+                var src = ReadView(bvEl.GetInt32(), out int off, out int len);
+                raw = src.AsSpan(off, len).ToArray();
+            } else if (im.TryGetProperty("uri", out var uEl)) {
+                string uri = uEl.GetString() ?? "";
+                if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) {
+                    int comma = uri.IndexOf(',');
+                    raw = Convert.FromBase64String(uri[(comma + 1)..]);
+                } else {
+                    raw = File.ReadAllBytes(Path.Combine(baseDir, Uri.UnescapeDataString(uri)));
+                }
+            } else return null;
+            var decoded = DecodeImage(raw);
+            imgCache[ii] = decoded;
+            return decoded;
+        }
+
+        Matrix4x4 Local(JsonElement e) {
+            float[] FArr(string k, float[] d) => e.TryGetProperty(k, out var x) ? x.EnumerateArray().Select(q => q.GetSingle()).ToArray() : d;
+            if (e.TryGetProperty("matrix", out _)) {
+                var q = FArr("matrix", null);
+                return new(q[0],q[1],q[2],q[3],q[4],q[5],q[6],q[7],q[8],q[9],q[10],q[11],q[12],q[13],q[14],q[15]);
+            }
+            var t = FArr("translation", [0,0,0]);
+            var r = FArr("rotation", [0,0,0,1]);
+            var s = FArr("scale", [1,1,1]);
+            return Matrix4x4.CreateScale(s[0],s[1],s[2])
+                 * Matrix4x4.CreateFromQuaternion(new Q(r[0],r[1],r[2],r[3]))
+                 * Matrix4x4.CreateTranslation(t[0],t[1],t[2]);
+        }
+
+        var parent = Enumerable.Repeat(-1, nodes.Length).ToArray();
+        for (int i = 0; i < nodes.Length; i++)
+            if (nodes[i].TryGetProperty("children", out var ch))
+                foreach (var c in ch.EnumerateArray()) parent[c.GetInt32()] = i;
+
+        Matrix4x4 World(int i) {
+            var M = Local(nodes[i]);
+            for (int k = parent[i]; k >= 0; k = parent[k]) M *= Local(nodes[k]);
+            return M;
+        }
+
+        var asset = new GltfAsset { boundsMin = new(1e9f), boundsMax = new(-1e9f) };
+        // Parse node hierarchy (TRS) for skeletal animations
+        for (int i = 0; i < nodes.Length; i++) {
+            var ne = nodes[i];
+            var gn = new GltfNode { parent = parent[i], restLocal = Local(ne) };
+            if (ne.TryGetProperty("translation", out var te)) {
+                var a = te.EnumerateArray().Select(q => q.GetSingle()).ToArray();
+                gn.t = new V(a[0], a[1], a[2]);
+            }
+            if (ne.TryGetProperty("rotation", out var re)) {
+                var a = re.EnumerateArray().Select(q => q.GetSingle()).ToArray();
+                gn.r = Q.Normalize(new Q(a[0], a[1], a[2], a[3]));
+            }
+            if (ne.TryGetProperty("scale", out var se)) {
+                var a = se.EnumerateArray().Select(q => q.GetSingle()).ToArray();
+                gn.s = new V(a[0], a[1], a[2]);
+            }
+            asset.nodes.Add(gn);
+        }
+        // Parse glTF skins
+        foreach (var skEl in Arr("skins")) {
+            var skin = new GltfSkin();
+            skin.joints = skEl.TryGetProperty("joints", out var je) ? je.EnumerateArray().Select(x => x.GetInt32()).ToArray() : [];
+            skin.invBind = new Matrix4x4[skin.joints.Length];
+            if (skEl.TryGetProperty("inverseBindMatrices", out var ibmEl)) {
+                var fa = ReadAcc(ibmEl.GetInt32(), out _);
+                for (int j = 0; j < skin.joints.Length; j++) {
+                    int o = j * 16;
+                    skin.invBind[j] = new Matrix4x4(
+                        fa[o+0], fa[o+1], fa[o+2], fa[o+3],
+                        fa[o+4], fa[o+5], fa[o+6], fa[o+7],
+                        fa[o+8], fa[o+9], fa[o+10], fa[o+11],
+                        fa[o+12], fa[o+13], fa[o+14], fa[o+15]);
+                }
+            } else {
+                for (int j = 0; j < skin.invBind.Length; j++) skin.invBind[j] = Matrix4x4.Identity;
+            }
+            asset.skins.Add(skin);
+        }
+        // Parse glTF animations
+        int animIdx = 0;
+        foreach (var anEl in Arr("animations")) {
+            var anim = new GltfAnim {
+                name = anEl.TryGetProperty("name", out var nm) ? (nm.GetString() ?? $"clip{animIdx}") : $"clip{animIdx}"
+            };
+            animIdx++;
+            var samplers = anEl.TryGetProperty("samplers", out var smEl) ? smEl.EnumerateArray().ToArray() : [];
+            if (anEl.TryGetProperty("channels", out var chEl)) {
+                foreach (var c in chEl.EnumerateArray()) {
+                    if (!c.TryGetProperty("target", out var tg) || !tg.TryGetProperty("node", out var nd)) continue;
+                    int si = IntOf(c, "sampler", -1);
+                    if ((uint)si >= (uint)samplers.Length) continue;
+                    var sp = samplers[si];
+                    string pstr = tg.GetProperty("path").GetString() ?? "";
+                    int pathCode = pstr == "translation" ? 0 : pstr == "rotation" ? 1 : pstr == "scale" ? 2 : -1;
+                    if (pathCode < 0) continue;
+                    var times = ReadAcc(sp.GetProperty("input").GetInt32(), out _);
+                    var vals = ReadAcc(sp.GetProperty("output").GetInt32(), out _);
+                    bool step = sp.TryGetProperty("interpolation", out var ie) && ie.GetString() == "STEP";
+                    if (times.Length > 0 && times[^1] > anim.duration) anim.duration = times[^1];
+                    anim.channels.Add(new GltfChannel { node = nd.GetInt32(), path = pathCode, step = step, times = times, values = vals });
+                }
+            }
+            asset.anims[anim.name] = anim;
+        }
+
+        for (int i = 0; i < nodes.Length; i++) {
+            int mi = IntOf(nodes[i], "mesh", -1);
+            if (mi < 0) continue;
+            int nodeSkin = IntOf(nodes[i], "skin", -1);
+            var M = nodeSkin >= 0 ? Matrix4x4.Identity : World(i);
+            foreach (var pr in meshes[mi].GetProperty("primitives").EnumerateArray()) {
+                var attrs = pr.GetProperty("attributes");
+                if (!attrs.TryGetProperty("POSITION", out var posEl)) continue;
+                var posArr = ReadAcc(posEl.GetInt32(), out _);
+                int n = posArr.Length / 3;
+                var nrmArr = attrs.TryGetProperty("NORMAL", out var nrmEl) ? ReadAcc(nrmEl.GetInt32(), out _) : null;
+                var uvArr = attrs.TryGetProperty("TEXCOORD_0", out var uvEl) ? ReadAcc(uvEl.GetInt32(), out _) : null;
+                var jntArr = nodeSkin >= 0 && attrs.TryGetProperty("JOINTS_0", out var jnEl) ? ReadAcc(jnEl.GetInt32(), out _) : null;
+                var wgtArr = nodeSkin >= 0 && attrs.TryGetProperty("WEIGHTS_0", out var wgEl) ? ReadAcc(wgEl.GetInt32(), out _) : null;
+                var uvs = new Vector2[n];
+                var mesh = new Mesh();
+                bool hasSkin = nodeSkin >= 0 && jntArr != null && wgtArr != null && nodeSkin < asset.skins.Count;
+                var restP = hasSkin ? new V[n] : null;
+                var restN = hasSkin ? new V[n] : null;
+                var j0 = hasSkin ? new ushort[n * 4] : null;
+                var w0 = hasSkin ? new float[n * 4] : null;
+                for (int k = 0; k < n; k++) {
+                    var lp = new V(posArr[k*3], posArr[k*3+1], posArr[k*3+2]);
+                    var ln = nrmArr != null ? new V(nrmArr[k*3], nrmArr[k*3+1], nrmArr[k*3+2]) : V.UnitY;
+                    var wp = V.Transform(lp, M);
+                    var wn = V.Normalize(V.TransformNormal(ln, M));
+                    mesh.Add(wp, wn);
+                    if (hasSkin) {
+                        restP[k] = lp;
+                        restN[k] = wn;
+                        for (int c = 0; c < 4; c++) {
+                            j0[k*4 + c] = (ushort)Math.Clamp((int)jntArr[k*4 + c], 0, 65535);
+                            w0[k*4 + c] = wgtArr[k*4 + c];
+                        }
+                    }
+                    asset.boundsMin = V.Min(asset.boundsMin, wp);
+                    asset.boundsMax = V.Max(asset.boundsMax, wp);
+                    uvs[k] = uvArr != null ? new Vector2(uvArr[k*2], uvArr[k*2+1]) : default;
+                }
+                int mt = IntOf(pr, "material", -1);
+                var part = new PbrPart {
+                    mesh = mesh, skinned = hasSkin, skinIndex = hasSkin ? nodeSkin : -1,
+                    restPos = restP, restNorm = restN, joints0 = j0, weights0 = w0
+                };
+                (int w, int h, byte[] px)? alb = null, orm = null, nrm = null, emi = null;
+                if (mt >= 0 && mt < materials.Length) {
+                    var me = materials[mt];
+                    part.name = me.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
+                    if (me.TryGetProperty("pbrMetallicRoughness", out var pbr)) {
+                        if (pbr.TryGetProperty("baseColorFactor", out var cf)) {
+                            var c = cf.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+                            part.baseColor = new(c[0], c[1], c[2], c[3]);
+                        }
+                        part.roughness = FltOf(pbr, "roughnessFactor", 1f);
+                        part.metallic = FltOf(pbr, "metallicFactor", 0f);
+                    }
+                    if (me.TryGetProperty("emissiveFactor", out var ef)) {
+                        var c = ef.EnumerateArray().Select(x => x.GetSingle()).ToArray();
+                        part.emission = MathF.Max(c[0], MathF.Max(c[1], c[2]));
+                    }
+                    alb = LoadTex(me, "pbrMetallicRoughness", "baseColorTexture");
+                    orm = LoadTex(me, "pbrMetallicRoughness", "metallicRoughnessTexture");
+                    nrm = LoadTex(me, null, "normalTexture");
+                    emi = LoadTex(me, null, "emissiveTexture");
+                }
+                uint attr = Mesh.Attr(Mat.Model, 1f, 0);
+                if (pr.TryGetProperty("indices", out var ixEl)) {
+                    var idx = ReadIdx(ixEl.GetInt32());
+                    for (int t = 0; t + 2 < idx.Length; t += 3) mesh.Tri(idx[t], idx[t+1], idx[t+2], attr);
+                } else {
+                    for (int t = 0; t + 2 < n; t += 3) mesh.Tri(t, t+1, t+2, attr);
+                }
+                part.tw = alb?.w ?? 1;
+                part.th = alb?.h ?? 1;
+                part.table = PackPbrTable(uvs, alb, orm, nrm, emi);
+                asset.parts.Add(part);
+            }
+        }
+        if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
+        float h0 = asset.boundsMax.Y - asset.boundsMin.Y;
+        float s0 = targetHeight > 0 && h0 > 1e-5f ? targetHeight / h0 : 1f;
+        var mid = new V((asset.boundsMin.X + asset.boundsMax.X) * 0.5f, asset.boundsMin.Y, (asset.boundsMin.Z + asset.boundsMax.Z) * 0.5f);
+        asset.normOffset = mid;
+        asset.normScale = s0;
+        if (targetHeight > 0) {
+            foreach (var p in asset.parts) {
+                for (int k = 0; k < p.mesh.nv; k++) p.mesh.v[k].p = (p.mesh.v[k].p - mid) * s0;
+                p.mesh.lo = (p.mesh.lo - mid) * s0;
+                p.mesh.hi = (p.mesh.hi - mid) * s0;
+            }
+            asset.boundsMin = (asset.boundsMin - mid) * s0;
+            asset.boundsMax = (asset.boundsMax - mid) * s0;
+        }
+        asset.height = asset.boundsMax.Y - asset.boundsMin.Y;
+        return asset;
+    }
+
+    // Loads PNG/JPEG/BMP/TIFF -> RGBA8 via Windows Imaging Component (WIC) with zero extra dependencies.
+    public static (int w, int h, byte[] px) DecodeImage(byte[] bytes) => DecodeWithWic(bytes);
+
+    // Loads a Radiance RGBE (.hdr) equirectangular environment into half-float CHW planar array for Renderer.SetHorizon.
+    public static Half[] LoadHdr(string path) {
+        var bytes = File.ReadAllBytes(path);
+        int p = 0;
+        while (p < bytes.Length) {
+            int nl = Array.IndexOf(bytes, (byte)'\n', p);
+            if (nl < 0) throw new InvalidDataException("Invalid HDR header");
+            string line = System.Text.Encoding.ASCII.GetString(bytes, p, nl - p).TrimEnd('\r');
+            p = nl + 1;
+            if (line.Length == 0) break;
+        }
+        int nl2 = Array.IndexOf(bytes, (byte)'\n', p);
+        string resLine = System.Text.Encoding.ASCII.GetString(bytes, p, nl2 - p).Trim();
+        p = nl2 + 1;
+        var toks = resLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int H = int.Parse(toks[1]), W = int.Parse(toks[3]);
+        var rgbe = new byte[W * H * 4];
+        var scan = new byte[W * 4];
+        for (int y = 0; y < H; y++) {
+            if (W < 8 || W > 0x7fff || bytes[p] != 2 || bytes[p+1] != 2 || ((bytes[p+2] << 8) | bytes[p+3]) != W) {
+                Array.Copy(bytes, p, rgbe, y * W * 4, W * 4);
+                p += W * 4;
+                continue;
+            }
+            p += 4;
+            for (int c = 0; c < 4; c++) {
+                int x = 0;
+                while (x < W) {
+                    int b = bytes[p++];
+                    if (b > 128) {
+                        int count = b - 128;
+                        byte val = bytes[p++];
+                        for (int k = 0; k < count && x < W; k++) scan[x++ * 4 + c] = val;
+                    } else {
+                        for (int k = 0; k < b && x < W; k++) scan[x++ * 4 + c] = bytes[p++];
+                    }
+                }
+            }
+            Array.Copy(scan, 0, rgbe, y * W * 4, W * 4);
+        }
+        // Resample upper hemisphere into 2048x512 CHW Half[] (matching Renderer.SetHorizon)
+        const int TW = 2048, TH = 512;
+        var outH = new Half[3 * TW * TH];
+        for (int ty = 0; ty < TH; ty++) {
+            int sy = Math.Clamp((int)((ty + 0.5f) / TH * (H * 0.5f)), 0, H - 1);
+            for (int tx = 0; tx < TW; tx++) {
+                int sx = Math.Clamp((int)((tx + 0.5f) / TW * W), 0, W - 1);
+                int si = (sy * W + sx) * 4;
+                int e = rgbe[si + 3];
+                float scale = e == 0 ? 0f : MathF.ScaleB(1f / 256f, e - 128);
+                int di = ty * TW + tx;
+                outH[di] = (Half)(rgbe[si + 1] * scale);              // G
+                outH[di + TW * TH] = (Half)(rgbe[si + 2] * scale);    // B
+                outH[di + 2 * TW * TH] = (Half)(rgbe[si + 0] * scale);// R
+            }
+        }
+        return outH;
+    }
+
+    // Minimal Windows Imaging Component (WIC) JPEG/PNG/BMP/TIFF -> RGBA8 decoder.
+    static readonly Guid CLSID_WICImagingFactory = new("cacaf262-9370-4615-a13b-9f5539da4c0a");
+    static readonly Guid IID_IWICImagingFactory = new("ec5ec8a9-c395-4314-9c77-54d7a935ff70");
+    static readonly Guid GUID_WICPixelFormat32bppRGBA = new("f5c7ad2d-6a8d-43dd-a7a8-a29935261ae9");
+
+    [DllImport("ole32.dll")] static extern int CoInitializeEx(nint reserved, uint coInit);
+    [DllImport("ole32.dll")] static extern int CoCreateInstance(in Guid rclsid, nint pUnkOuter, uint dwClsContext, in Guid riid, out nint ppv);
+    [DllImport("shlwapi.dll")] static extern nint SHCreateMemStream(byte[] pInit, uint cbInit);
+
+    static unsafe (int w, int h, byte[] px) DecodeWithWic(byte[] bytes) {
+        CoInitializeEx(0, 0);
+        int hr = CoCreateInstance(CLSID_WICImagingFactory, 0, 1, IID_IWICImagingFactory, out nint factory);
+        if (hr < 0 || factory == 0) throw new InvalidOperationException("WIC unavailable (hr=" + hr + ")");
+        nint stream = SHCreateMemStream(bytes, (uint)bytes.Length);
+        if (stream == 0) throw new InvalidOperationException("Failed to create memory stream for image");
+        try {
+            // IWICImagingFactory::CreateDecoderFromStream (vtable slot 4)
+            var fvt = *(nint**)factory;
+            var createDec = (delegate* unmanaged[Stdcall]<nint, nint, nint, uint, out nint, int>)fvt[4];
+            hr = createDec(factory, stream, 0, 0, out nint decoder);
+            if (hr < 0) throw new InvalidDataException("WIC could not decode image (hr=" + hr + ")");
+            try {
+                // IWICBitmapDecoder::GetFrame (vtable slot 13)
+                var dvt = *(nint**)decoder;
+                var getFrame = (delegate* unmanaged[Stdcall]<nint, uint, out nint, int>)dvt[13];
+                hr = getFrame(decoder, 0, out nint frame);
+                if (hr < 0) throw new InvalidDataException("WIC GetFrame failed");
+                try {
+                    // IWICImagingFactory::CreateFormatConverter (vtable slot 10)
+                    var createConv = (delegate* unmanaged[Stdcall]<nint, out nint, int>)fvt[10];
+                    hr = createConv(factory, out nint conv);
+                    if (hr < 0) throw new InvalidDataException("WIC CreateFormatConverter failed");
+                    try {
+                        // IWICFormatConverter::Initialize (vtable slot 8)
+                        var cvt = *(nint**)conv;
+                        Guid fmt = GUID_WICPixelFormat32bppRGBA;
+                        var init = (delegate* unmanaged[Stdcall]<nint, nint, in Guid, uint, nint, double, uint, int>)cvt[8];
+                        hr = init(conv, frame, fmt, 0, 0, 0.0, 0);
+                        if (hr < 0) throw new InvalidDataException("WIC Initialize converter failed");
+                        // IWICBitmapSource::GetSize (vtable slot 3)
+                        var getSize = (delegate* unmanaged[Stdcall]<nint, out uint, out uint, int>)cvt[3];
+                        getSize(conv, out uint w, out uint h);
+                        uint stride = w * 4;
+                        var px = new byte[stride * h];
+                        // IWICBitmapSource::CopyPixels (vtable slot 7)
+                        var copyPx = (delegate* unmanaged[Stdcall]<nint, nint, uint, uint, byte*, int>)cvt[7];
+                        fixed (byte* p = px) {
+                            hr = copyPx(conv, 0, stride, (uint)px.Length, p);
+                        }
+                        if (hr < 0) throw new InvalidDataException("WIC CopyPixels failed");
+                        return ((int)w, (int)h, px);
+                    } finally { ReleaseCom(conv); }
+                } finally { ReleaseCom(frame); }
+            } finally { ReleaseCom(decoder); }
+        } finally { ReleaseCom(stream); ReleaseCom(factory); }
+    }
+
+    static unsafe void ReleaseCom(nint p) {
+        if (p == 0) return;
+        var vt = *(nint**)p;
+        var rel = (delegate* unmanaged[Stdcall]<nint, uint>)vt[2];
+        rel(p);
+    }
+}

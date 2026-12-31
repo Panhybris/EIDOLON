@@ -7,21 +7,29 @@ public unsafe class Buf { public ulong h, mem, size, addr; public void* map; pub
 public class Accel { public ulong h, addr; public Buf buf; public Buf scratch, inst; public int cap; }
 public class Pipe { public ulong h; }
 
-public unsafe class Gpu {
+public unsafe partial class Gpu {
     [DllImport("vulkan-1")] static extern nint vkGetInstanceProcAddr(nint inst, byte* name);
     nint inst, phys, dev, queue, cmd; ulong pool, fence, descSet, layout, setLayout; uint family; VkPhysicalDeviceMemoryProperties memProps; ulong scratchAlign = 256;
-    public string Name; public ulong used; public const int BINDINGS = 10; public double lastMs;
+    public string Name; public ulong used; public const int BINDINGS = 16; public double lastMs;
 
-    static void Ck(int r, string what) { if (r != 0) throw new Exception($"The graphics driver reported error {r} while trying to {what}" + (r == -4 ? " (the GPU was reset: try a smaller --size or lower --spp)" : r is -1 or -2 ? " (not enough memory: close other programs or lower the detail)" : "")); }
+    static void Ck(int r, string what) { if (r != 0) throw new Exception($"The graphics driver reported error {r} while trying to {what}" + (r == -4 ? " (the GPU was reset: try --tiles 2 or a smaller size)" : r is -1 or -2 ? " (not enough memory: close other programs or lower the detail)" : "")); }
     static byte* S(string s) => (byte*)Marshal.StringToHGlobalAnsi(s);
     // Windows calls the loader vulkan-1. Linux distributions ship it as libvulkan.so.1.
     static Gpu() {
         if(!OperatingSystem.IsWindows()) NativeLibrary.SetDllImportResolver(typeof(Gpu).Assembly,(name,assembly,path)=>
             name=="vulkan-1" && NativeLibrary.TryLoad(OperatingSystem.IsMacOS()?"libvulkan.1.dylib":"libvulkan.so.1",out var h) ? h : 0);
     }
-    public Gpu() {
+    public Gpu(bool enablePresent = false) {
         Load(n => vkGetInstanceProcAddr(0, S(n)));
-        var app = new VkApplicationInfo { sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, apiVersion = (1u << 22) | (2u << 12) }; var ici = new VkInstanceCreateInfo { sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, pApplicationInfo = &app };
+        var app = new VkApplicationInfo { sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, apiVersion = (1u << 22) | (2u << 12) };
+        var iexts = stackalloc byte*[2];
+        iexts[0] = S("VK_KHR_surface");
+        iexts[1] = S("VK_KHR_win32_surface");
+        var ici = new VkInstanceCreateInfo {
+            sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, pApplicationInfo = &app,
+            enabledExtensionCount = enablePresent && OperatingSystem.IsWindows() ? 2u : 0u,
+            ppEnabledExtensionNames = enablePresent && OperatingSystem.IsWindows() ? iexts : null
+        };
         nint i; Ck(vkCreateInstance(&ici, null, &i), "start Vulkan"); inst = i; Load(n => vkGetInstanceProcAddr(inst, S(n)));
         uint cnt = 0; vkEnumeratePhysicalDevices(inst, &cnt, null); var ds = stackalloc nint[(int)cnt]; vkEnumeratePhysicalDevices(inst, &cnt, ds); int best = -1;
         for (int d = 0; d < cnt; d++) {
@@ -36,8 +44,9 @@ public unsafe class Gpu {
         var fas = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, accelerationStructure = 1, pNext = &frq };
         var f12 = new VkPhysicalDeviceVulkan12Features { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, bufferDeviceAddress = 1, scalarBlockLayout = 1, pNext = &fas };
         var f2 = new VkPhysicalDeviceFeatures2 { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, pNext = &f12 }; f2.features.shaderInt64 = 1;
-        var exts = stackalloc byte*[3]; exts[0] = S("VK_KHR_ray_query"); exts[1] = S("VK_KHR_acceleration_structure"); exts[2] = S("VK_KHR_deferred_host_operations");
-        var dci = new VkDeviceCreateInfo { sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, pNext = &f2, queueCreateInfoCount = 1, pQueueCreateInfos = &qci, enabledExtensionCount = 3, ppEnabledExtensionNames = exts };
+        var exts = stackalloc byte*[4]; exts[0] = S("VK_KHR_ray_query"); exts[1] = S("VK_KHR_acceleration_structure"); exts[2] = S("VK_KHR_deferred_host_operations"); exts[3] = S("VK_KHR_swapchain");
+        uint devExtCount = enablePresent && OperatingSystem.IsWindows() ? 4u : 3u;
+        var dci = new VkDeviceCreateInfo { sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, pNext = &f2, queueCreateInfoCount = 1, pQueueCreateInfos = &qci, enabledExtensionCount = devExtCount, ppEnabledExtensionNames = exts };
         nint dv; Ck(vkCreateDevice(phys, &dci, null, &dv), "open the graphics card"); dev = dv; nint qu; vkGetDeviceQueue(dev, family, 0, &qu); queue = qu; fixed (VkPhysicalDeviceMemoryProperties* m = &memProps) vkGetPhysicalDeviceMemoryProperties(phys, m);
         var pci = new VkCommandPoolCreateInfo { sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, flags = 2, queueFamilyIndex = family }; ulong po; Ck(vkCreateCommandPool(dev, &pci, null, &po), "make a command pool"); pool = po;
         var cai = new VkCommandBufferAllocateInfo { sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, commandPool = pool, commandBufferCount = 1 }; nint cb; Ck(vkAllocateCommandBuffers(dev, &cai, &cb), "make a command buffer"); cmd = cb;
@@ -56,8 +65,8 @@ public unsafe class Gpu {
         var ci = new VkBufferCreateInfo { sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, size = size, usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR };
         ulong h; Ck(vkCreateBuffer(dev, &ci, null, &h), "make a buffer"); b.h = h; VkMemoryRequirements rq; vkGetBufferMemoryRequirements(dev, h, &rq);
         uint want = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; int type = -1; fixed (VkPhysicalDeviceMemoryProperties* m = &memProps) { var ty = &m->memoryTypes_0; for (int i = 0; i < m->memoryTypeCount && type < 0; i++) if ((rq.memoryTypeBits >> i & 1) != 0 && (ty[i].propertyFlags & want) == want) type = i; }
-        var fl = new VkMemoryAllocateFlagsInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT }; var allocation = new VkMemoryAllocateInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, pNext = &fl, allocationSize = rq.size, memoryTypeIndex = (uint)type };
-        ulong mem; Ck(vkAllocateMemory(dev, &allocation, null, &mem), $"reserve {size >> 20} MB"); b.mem = mem; Ck(vkBindBufferMemory(dev, h, mem, 0), "bind memory"); if (host) { void* p; Ck(vkMapMemory(dev, mem, 0, size, 0, &p), "map memory"); b.map = p; } else used += rq.size;
+        var fl = new VkMemoryAllocateFlagsInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT }; var ai = new VkMemoryAllocateInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, pNext = &fl, allocationSize = rq.size, memoryTypeIndex = (uint)type };
+        ulong mem; Ck(vkAllocateMemory(dev, &ai, null, &mem), $"reserve {size >> 20} MB"); b.mem = mem; Ck(vkBindBufferMemory(dev, h, mem, 0), "bind memory"); if (host) { void* p; Ck(vkMapMemory(dev, mem, 0, size, 0, &p), "map memory"); b.map = p; } else used += rq.size;
         var bi = new VkBufferDeviceAddressInfo { sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, buffer = h }; b.addr = vkGetBufferDeviceAddress(dev, &bi); return b;
     }
     public void Free(Buf b) { if (b == null || b.h == 0) return; vkDestroyBuffer(dev, b.h, null); vkFreeMemory(dev, b.mem, null); if (b.map == null) used -= b.size; b.h = 0; }
@@ -116,7 +125,7 @@ public unsafe class Gpu {
     public Accel Soup2(Buf verts, int nv, Buf index, int nt, int most, Accel old = null) {
         var g = new VkAccelerationStructureGeometryKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR, flags = VK_GEOMETRY_OPAQUE_BIT_KHR };
         g.geometry.triangles = new() { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR, vertexFormat = VK_FORMAT_R32G32B32_SFLOAT, vertexStride = 16, maxVertex = (uint)nv - 1, indexType = VK_INDEX_TYPE_UINT32 }; g.geometry.triangles.vertexData.deviceAddress = verts.addr; g.geometry.triangles.indexData.deviceAddress = index.addr;
-        var b = new VkAccelerationStructureBuildGeometryInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR, type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, geometryCount = 1, pGeometries = &g };
+        var b = new VkAccelerationStructureBuildGeometryInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR, type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR, geometryCount = 1, pGeometries = &g };
         uint n = (uint)most; var sz = new VkAccelerationStructureBuildSizesInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR }; var a = old;
         if (a == null) { vkGetAccelerationStructureBuildSizesKHR(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b, &n, &sz); a = new Accel(); a.h = MakeAS(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sz.accelerationStructureSize, out a.buf, out a.addr); a.scratch = Make(sz.buildScratchSize + scratchAlign); }
         b.dstAccelerationStructure = a.h; b.scratchData.deviceAddress = a.scratch.addr + scratchAlign - 1 & ~(scratchAlign - 1); var r = new VkAccelerationStructureBuildRangeInfoKHR { primitiveCount = (uint)Math.Max(1, nt) }; var pr = &r; vkCmdBuildAccelerationStructuresKHR(cmd, 1, &b, &pr); Barrier(); return a;
