@@ -148,6 +148,51 @@ const hemisphere=()=>{const u=draw(),a=2*PI*draw(),r=Math.sqrt(u);return [r*Math
     say(`Lens blur at ${d} m`,k*ap*Math.abs(1/f-1/d),Math.sqrt(2*m/n),.01,'rays through random points of the lens');
   }
 }
+{ // Throw random rays in three dimensions at a slab and at a ball, let chance
+  // decide at every face, and count what lands in a round patch of the table.
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],patch=.15;
+  // One ray keeps one polarisation, written as a direction of the wave.
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const l=Math.hypot(...a);return a.map(v=>v/l);};
+  const meet=(d,e,n,n1,n2)=>{ // n faces the ray; returns the new way and the wave
+    const c=-dot(d,n),s=cross(d,n),flat=Math.hypot(...s)<1e-9,u=flat?e:unit(s),q=cross(u,d),es=dot(e,u),ep=dot(e,q);
+    const s2=(1-c*c)*(n1/n2)**2,bounce=d.map((v,i)=>v+2*c*n[i]);
+    let rs=1,rp=1,go=null;
+    if(s2<1){const c2=Math.sqrt(1-s2);rs=(n1*c-n2*c2)/(n1*c+n2*c2);rp=(n2*c-n1*c2)/(n2*c+n1*c2);go=unit(d.map((v,i)=>v*n1/n2+(n1/n2*c-c2)*n[i]));}
+    const R=es*es*rs*rs+ep*ep*rp*rp;
+    if(!go||draw()<R){const w=cross(u,bounce);return [bounce,unit(u.map((v,i)=>v*es*rs+w[i]*ep*rp)),true];}
+    const w=cross(u,go),a=es*Math.sqrt(1-rs*rs),b=ep*Math.sqrt(1-rp*rp);return [go,unit(u.map((v,i)=>v*a+w[i]*b)),false];
+  };
+  const aim=c=>{const z=1-draw()*(1-c),f=2*PI*draw(),s=Math.sqrt(1-z*z),d=[s*Math.cos(f),-z,s*Math.sin(f)],e=unit(cross(d,[1,0,.3])),q=cross(d,e),g=2*PI*draw();return [d,e.map((v,i)=>v*Math.cos(g)+q[i]*Math.sin(g))];};
+  const N=1.5e6,disc=(E,x,n=300)=>{let s=0;for(let i=0;i<n;i++)for(let j=0;j<n;j++){const r=patch*Math.sqrt((i+.5)/n),f=2*PI*(j+.5)/n;s+=E(Math.hypot(x+r*Math.cos(f),r*Math.sin(f)));}return s/(n*n)*PI*patch**2;};
+  for(const [t,n,x] of [[.2,1.5,0],[.5,1.33,.8]]){
+    const wide=Math.cos(.5);let hit=0;
+    for(let i=0;i<N;i++){
+      let [d,e]=aim(wide),p=[0,3,0],inside=false;
+      const go=y=>{const k=(y-p[1])/d[1];p=p.map((v,q)=>v+k*d[q]);};
+      go(1.5+t);for(let q=0;q<40;q++){
+        const up=d[1]>0,r=meet(d,e,[0,up?-1:1,0],inside?n:1,inside?1:n);d=r[0];e=r[1];if(!r[2])inside=!inside;
+        if(!inside)break;go(d[1]>0?1.5+t:1.5);
+      }
+      if(d[1]<0){go(0);if(Math.hypot(p[0]-x,p[2])<patch)hit++;}
+    }
+    say(`Light through a slab, ${x} m aside`,20*2*PI*(1-wide)*hit/N,disc(r=>laws.underSlab(20,3,t,n,r),x,60),.02,'1.5 million random rays with their own polarisation');
+  }
+  for(const [y,x] of [[.7,0],[1.5,.42]]){
+    const D=8-y,wide=Math.sqrt(1-(.5/D)**2);let hit=0;
+    for(let i=0;i<N;i++){
+      let [d,e]=aim(wide),p=[0,8,0],inside=false;const mid=[0,y,0];
+      {const o=p.map((v,q)=>v-mid[q]),b=dot(o,d),k=-b-Math.sqrt(Math.max(0,b*b-dot(o,o)+.25));p=p.map((v,q)=>v+k*d[q]);}
+      for(let q=0;q<60;q++){
+        let g=p.map((v,q)=>(v-mid[q])/.5);if(inside)g=g.map(v=>-v);
+        const r=meet(d,e,g,inside?1.5:1,inside?1:1.5);d=r[0];e=r[1];if(!r[2])inside=!inside;
+        if(!inside)break;const l=-2*dot(p.map((v,q)=>v-mid[q]),d);p=p.map((v,q)=>v+l*d[q]);
+      }
+      if(d[1]<0){const k=-p[1]/d[1];if(Math.hypot(p[0]+k*d[0]-x,p[2]+k*d[2])<patch)hit++;}
+    }
+    const E=laws.underBall(20,8,.5,y,1.5,2),rings=E=>{let s=0;for(let i=0;i<patch/.002-.01;i++)s+=E([(i+.5)*.002,0,0])*PI*.002**2*(2*i+1);return s;};
+    say(`Light through a ball ${y} m up`,20*2*PI*(1-wide)*hit/N,x?disc(r=>E([r,0,0]),x):rings(E),.02,'1.5 million random rays with their own polarisation');
+  }
+}
 // Every scene must compile. A round that cannot run proves nothing.
 for(const r of rounds)for(const src of [r.source].flat()){
   try{E.compile(src,E.LIBS);}catch(e){if(!/studio_(surface|dispersion)/.test(src)){failed++;console.log('DIFFER',r.title,e.message);}}

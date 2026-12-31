@@ -83,6 +83,42 @@ const seam=u=>smooth((.5-Math.abs(u))/.073)/.927;
 // square of half-width a at height h.
 const underSquare=(a,h,p)=>4*a*a*quad((u,v)=>h*h/(PI*(h*h+(2*a*u-p[0])**2+(2*a*v-p[2])**2)**2),60);
 
+// Lamp light on a table behind glass, both polarisations followed apart.
+const faces=(c1,n1,n2)=>{const s2=(1-c1*c1)*(n1/n2)**2;if(s2>=1)return {s:1,p:1,c:0};const c2=Math.sqrt(1-s2);
+  return {s:((n1*c1-n2*c2)/(n1*c1+n2*c2))**2,p:((n2*c1-n1*c2)/(n2*c1+n1*c2))**2,c:c2};};
+// A flat slab of thickness t, lamp of strength I at height h, table at 0.
+// A ray at angle a lands at x(a). The light in da spreads over the ring dx.
+function underSlab(I,h,t,n,x){
+  let sum=0;
+  for(let m=0;m<6;m++){
+    const land=a=>(h-t)*Math.tan(a)+(2*m+1)*t*Math.tan(Math.asin(Math.sin(a)/n));
+    let lo=0,hi=1.5;for(let i=0;i<60;i++){const q=(lo+hi)/2;if(land(q)<x)lo=q;else hi=q;}
+    const a=Math.max(lo,1e-5),e=1e-6,r=faces(Math.cos(a),1,n),part=['s','p'].reduce((q,k)=>q+.5*(1-r[k])**2*r[k]**(2*m),0);
+    sum+=I*part*Math.sin(a)/(land(a)*(land(a+e)-land(a-e))/(2*e));
+  }
+  return sum;
+}
+// A glass ball of radius R at height y. Rays from the lamp stay in the plane
+// through its axis. Follow each one with all its inner reflections and count
+// the light that lands in each ring of the table.
+function underBall(I,h,R,y,n,most,step=.002){
+  const ring=new Float64Array(Math.ceil(most/step)),N=400000,D=h-y,top=Math.asin(R/D);
+  const land=(x,z,dx,dz,w)=>{if(dz>=0)return;const at=Math.abs(x-dx*z/dz);if(at<most)ring[Math.floor(at/step)]+=w;};
+  for(let i=0;i<N;i++){
+    const a=top*(i+.5)/N,w=I*2*PI*Math.sin(a)*top/N;
+    let dx=Math.sin(a),dz=-Math.cos(a),b=D*Math.cos(a),t=b-Math.sqrt(Math.max(0,b*b-D*D+R*R)),x=t*dx,z=h+t*dz;
+    let nx=x/R,nz=(z-y)/R,c=-(dx*nx+dz*nz),f=faces(c,1,n);
+    land(x,z,dx+2*c*nx,dz+2*c*nz,w*(f.s+f.p)/2);
+    let S=.5*(1-f.s),P=.5*(1-f.p);const k=c/n-f.c;dx=dx/n+k*nx;dz=dz/n+k*nz;
+    for(let q=0;q<12;q++){
+      const l=-2*(dx*(x)+dz*(z-y));x+=l*dx;z+=l*dz;nx=-x/R;nz=-(z-y)/R;c=-(dx*nx+dz*nz);f=faces(c,n,1);
+      const g=c*n-f.c;land(x,z,dx*n+g*nx,dz*n+g*nz,w*(S*(1-f.s)+P*(1-f.p)));
+      S*=f.s;P*=f.p;dx+=2*c*nx;dz+=2*c*nz;
+    }
+  }
+  return p=>{const i=Math.floor(Math.hypot(p[0],p[2])/step);return ring[i]/(PI*step*step*((i+1)**2-i**2));};
+}
+
 const rounds=[
 {id:'matte',title:'Matte energy',plain:'A white matte ball in an evenly lit white room must vanish.',law:'Lambert, conservation of energy',tolerance:.01,
   ...furnace(()=>matte(1),[1])},
@@ -178,6 +214,22 @@ const rounds=[
       return overFloor(eye,[0,0,0],1,p=>{const to=L.map((c,q)=>c-p[q]),d=Math.hypot(...to),v=eye.map((c,q)=>c-p[q]),e=Math.hypot(...v);
         return 1e4/(d*d)*shine(v.map(c=>c/e),to.map(c=>c/d),r*r,m?1:.04,m?()=>1:glass);});},grey)};
   })()},
+{id:'caustic',title:'Focused light',plain:'Light that shines through glass must arrive behind it, and a glass ball must gather it into a bright spot.',law:'Snell, Fresnel and the conservation of light',tolerance:.03,
+  ...(()=>{
+    // Thickness of a slab, index, metres aside, seen from above through it or from below.
+    const slabs=[[.2,1.5,0,0],[.5,1.33,.8,0],[.2,1.5,.3,1]],h=3;
+    // Height of a ball of radius 0.5, metres aside, field of view: before the
+    // focus, its bright rim, behind the focus, and the shadow beside it.
+    const balls=[[.7,.01,3],[.7,.1,3],[1.5,.01,6],[1.5,.42,6]],eye=(x,y)=>y<1?[x+.5,.17,.02]:[x+.8,.3,.02],lamp=8;
+    const spot=(x,above)=>above?[x,2.6,.02]:[x+.5,.8,.02],glass=n=>[linear([1,1,1],0),`studio_glass(${n}, 1)`];
+    return {source:[...slabs.map(([t,n,x,up])=>film([12,12],1,'000000',1024,up?3:1,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
+        ...glass(n),`studio_box(0, ${1.5+t/2}, 0, 20, ${t}, 20, 0)`,`studio_lamp(0, ${h}, 0, 0.005, 20, 20, 20)`,cam(0,spot(x,up),[x,0,0],1.5)])),
+      ...balls.map(([y,x,fov])=>film([12,12],1,'000000',1024,1,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
+        ...glass(1.5),`studio_ball(0, ${y}, 0, 0.5)`,`studio_lamp(0, ${lamp}, 0, 0.005, 20, 20, 20)`,cam(0,eye(x,y),[x,0,0],fov)]))],
+    cases:rows([...slabs.map(([t,n,x,up])=>`slab ${t} m, index ${n}, ${x} m aside${up?', seen through it':''}`),...balls.map(([y,x])=>`ball ${y} m up, ${x} m aside`)],i=>{
+      if(i<slabs.length){const [t,n,x,up]=slabs[i],through=up?(1-((n-1)/(n+1))**2)**2:1;return through*.5/PI*overFloor(spot(x,up),[x,0,0],1.5,p=>underSlab(20,h,t,n,Math.hypot(p[0],p[2])),8);}
+      const [y,x,fov]=balls[i-slabs.length],E=underBall(20,lamp,.5,y,1.5,2);return .5/PI*overFloor(eye(x,y),[x,0,0],fov,E,200);},grey)};
+  })()},
 {id:'softbox',title:'Softboxes',plain:'A big soft light close to a table must light it by the right amount.',law:'Radiative transfer from an area source',tolerance:.01,
   ...(()=>{
     const list=[[2,1,1],[1,2,1],[.5,1.5,1.5]];
@@ -250,4 +302,4 @@ rounds.push(
 {id:'budget',title:'Game budget',plain:'The cleaned-up picture at only 4 paths per pixel, close to what a live game can afford.',law:'Reconstruction error at 4 paths per pixel',tolerance:.03,scale:1,picture:true,denoise:[true,false],
   source:[still(4),still(1024)],reference:1,
   cases:([a,b])=>[{label:'4 cleaned paths against 1024',got:rmse(a,b),want:0}]});
-module.exports={rounds,still,laws:{overFloor,underSquare,quad,seam,shine,once}};
+module.exports={rounds,still,laws:{overFloor,underSquare,quad,seam,shine,once,underSlab,underBall}};
