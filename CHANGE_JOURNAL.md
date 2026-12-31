@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Light shines through glass and water
+
+- **What.** Light now passes through glass and clear water and lands behind them. A glass ball gathers a lamp into a bright spot, tinted glass colours its shadow, and ripples draw bright moving lines on the floor of a pool.
+- **Why.** All glass threw a solid black shadow. A ray that starts at the eye almost never finds a lamp through glass.
+- **How.** Before each group of samples, 4 million rays leave the lamps towards the glass and are followed until they land (photon mapping, Jensen, 1996). The eye's rays count what landed within about a pixel and a half. Code: `film/shaders/photons.glsl`, `Aim` and `Shoot` in `Render.cs`.
+- **Proof.** New scored round, Focused light, added in its own commit before the fix. Seven exact answers, each confirmed by a second method. Error 100% before, 1.1% after. Score with the new round 92.2 before, 96.8 after.
+- **Also.** Sparkles on clear water no longer smear into dotted squares in long exposures.
+- **Unchanged.** Scenes with glass use a shader of their own. The shader for all other scenes is the same file to the last byte. Two sea films were compared pixel by pixel: no difference.
+- **Speed.** The pool takes 5.7 s a frame at 1280x720 and 256 samples, against 3.5 s before. Live p99 5.36 and 5.22 ms, against 5.52 and 5.55.
+- **Checks.** 24 processor and 6 graphics runs pass. 20 of 21 rounds pass. Game budget still fails, at 4.9%.
+- **Old fault found, not yet fixed.** On windy seas the ripple slope in `detailMaterial` starts from a value that was never set. The look of the sea depends on what the driver leaves there. A first version of this change brought out dark stripes. Starting from zero removes the sparkles, and about four times the present slope comes closest to the approved look.
+- **How it could still be wrong.** No real pool was compared. Light from the sky and from glowing objects is not sent through glass this way, only light from lamps and the sun. The open sea stays opaque. A few white dots remain inside glass balls, and tiles are a little grainy at 256 samples. The live view does not use this yet.
+- **Legal.** Written from the paper. No code was copied. The later progressive method is not used.
+- **New example.** `examples/pool.eid`.
+- **Undo.** Revert the commit.
+- **For the owner.** Glass and water now throw light, not only shadow. Picture: `gauntlet/pictures/2026-12-31-glass-light.jpg`. Status: verified by numbers, waiting for your eyes.
+
 ## 2026-12-31 · Mortar, mixed bricks and real dust
 
 - **What.** Brick walls now have mortar in the joints and bricks of slightly different colours. When a wall breaks, mortar stays on some faces of the bricks, and every crack throws dust that drifts, hangs and settles.

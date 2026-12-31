@@ -43,7 +43,8 @@ Nothing moves to "tested" without its check.
 | Motion blur | Partly | 16 looks per frame |
 | Skin, light under a surface | Partly | No exact check |
 | Brushed metal, Beckmann, wet and dirty surfaces | Planned | |
-| Two-way paths, photon maps, VCM, Metropolis, path guiding, manifold methods, caustics | Planned | |
+| Photon maps, caustics from lamps and sun through glass and clear water | Tested | Round Focused light, 1.1%. Not in the live view |
+| Two-way paths, VCM, Metropolis, path guiding, manifold methods | Planned | |
 | Full spectrum everywhere, polarisation, fluorescence, diffraction | Planned | |
 | Overcast sky, CIE law | Tested | `test/weather.js`, within 2% |
 | Clear sky: Rayleigh, haze, ozone, many bounces | Tested | `studio_day`, `test/air.js`, 1% from random paths. Haze uses Henyey-Greenstein, not full Mie |
@@ -117,7 +118,7 @@ Nothing moves to "tested" without its check.
 
 1. Units in the compiler. Done.
 2. Irregular pieces. Done. Hard blows that punch through. Done. Dust and mortar. Done.
-3. Next: two-way light paths with a caustic round. Clouds.
+3. Light through glass with a caustic round. Done. Next: set the ripple strength of windy seas on purpose. Clouds.
 4. Soft bodies and cloth. Water that is pushed back.
 5. A head from licensed scans, skin round, eyes.
 6. Muscles and walking.

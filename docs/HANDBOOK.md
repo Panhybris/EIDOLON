@@ -88,7 +88,7 @@ For a bigger reflection, increase the area light's width or height. To show curv
 | `surface("basalt")` | Rough stone with a damp region close to world height zero |
 | `surface("pigment")` | A red absorbing film with variable gloss. Choose a red base paint. |
 | `surface("water")` | Dark reflective interface with filtered ripples. Use a dark blue base. |
-| `paint(#d9f7fc,0.06)` then `glass(1.52,0.25)` | Smooth glass with color specified over 25 cm of travel. Use a closed mesh and enough bounces. |
+| `paint(#d9f7fc,0.06)` then `glass(1.52,0.25)` | Smooth glass with color specified over 25 cm of travel. Use a closed mesh and enough bounces. Lamps and the sun shine through it and gather behind it. [See the pool](../examples/pool.eid) |
 | `iridescence(410,1.77)` | A 410 nm thin layer with an angle-dependent color response |
 | `facet(0,0,0, 1,0,0, 0,1,0)` | A triangle with three distinct, non-collinear points |
 

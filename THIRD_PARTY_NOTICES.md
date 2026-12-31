@@ -173,6 +173,7 @@ These are formulas implemented from papers. No code was copied.
 - Floating: Archimedes; Lamb, *Hydrodynamics*, 1932.
 - Breaking: Kawai, 1978; Hertz, 1882; Hestenes and Stiefel, 1952. Strengths are typical handbook values.
 - Dust: Stokes, 1851; Stam, *Stable Fluids*, 1999 (US patent 6,266,071, listed as expired); Woodcock and others, 1965; Henyey and Greenstein, 1941; Kubelka and Munk, 1931; van de Hulst, 1980.
+- Light through glass: Jensen, *Global Illumination using Photon Maps*, 1996.
 - Statistics and fitting: Hestenes, 1958; Levenberg, 1944; Marquardt, 1963; Huber, 1964; Nelder and Mead, 1965; Neumaier, 1974; Nielsen, 1999. Checked with the public Misra1a data of the US standards institute NIST.
 - Gaussian splats: Kerbl, Kopanas, Leimkuehler and Drettakis, *3D Gaussian Splatting for Real-Time Radiance Field Rendering*, 2023, for the model and the file layout. Enderton, Sintorn, Shirley and Luebke, *Stochastic Transparency*, 2010, for blending without sorting.
 - Sound: Bristow-Johnson, *Audio EQ Cookbook*, for the band-pass. Schroeder, *Natural Sounding Artificial Reverberation*, 1962.
