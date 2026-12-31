@@ -14,6 +14,11 @@ public unsafe class Gpu {
 
     static void Ck(int r, string what) { if (r != 0) throw new Exception($"The graphics driver reported error {r} while trying to {what}" + (r == -4 ? " (the GPU was reset: try a smaller --size or lower --spp)" : r is -1 or -2 ? " (not enough memory: close other programs or lower the detail)" : "")); }
     static byte* S(string s) => (byte*)Marshal.StringToHGlobalAnsi(s);
+    // Windows calls the loader vulkan-1. Linux distributions ship it as libvulkan.so.1.
+    static Gpu() {
+        if(!OperatingSystem.IsWindows()) NativeLibrary.SetDllImportResolver(typeof(Gpu).Assembly,(name,assembly,path)=>
+            name=="vulkan-1" && NativeLibrary.TryLoad(OperatingSystem.IsMacOS()?"libvulkan.1.dylib":"libvulkan.so.1",out var h) ? h : 0);
+    }
     public Gpu() {
         Load(n => vkGetInstanceProcAddr(0, S(n)));
         var app = new VkApplicationInfo { sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, apiVersion = (1u << 22) | (2u << 12) }; var ici = new VkInstanceCreateInfo { sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, pApplicationInfo = &app };

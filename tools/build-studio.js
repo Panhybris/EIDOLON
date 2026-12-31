@@ -16,4 +16,7 @@ for(const shader of ['studio','post']){
   const base='film/shaders/'+shader;
   run(glslc,['--target-env=vulkan1.2','-O','-I','film/shaders',base+'.comp','-o',base+'.spv']);
 }
-run('dotnet',['build','film/film.csproj','-c','Release','--nologo']);
+// The project targets .NET 11. Build against .NET 10 when that is the newest SDK present.
+const sdkVersion=spawnSync('dotnet',['--version'],{cwd:root,encoding:'utf8',windowsHide:true});
+const major=Number(/^(\d+)\.\d+\.\d+/m.exec(sdkVersion.stdout??'')?.[1]);
+run('dotnet',['build','film/film.csproj','-c','Release','--nologo',...(major===10?['-p:EidolonNet=net10.0']:[])]);

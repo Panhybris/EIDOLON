@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType><AssemblyName>eidolon-film</AssemblyName><RootNamespace>EidolonFilm</RootNamespace>
-    <TargetFramework>net11.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <EidolonNet Condition="'$(EidolonNet)' == ''">net11.0</EidolonNet><TargetFramework>$(EidolonNet)</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>true</InvariantGlobalization><TieredPGO>false</TieredPGO><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <OutputPath>build/bin/</OutputPath><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>

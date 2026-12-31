@@ -25,6 +25,7 @@ const help = `EIDOLON
   schema [studio|film|all]        Print typed library signatures as JSON
   film [--help]                   Edit, check, inspect and render a timeline
   studio [--help]                 Bake, inspect and render 3D films
+  gauntlet [--help]               Score the 3D renderer against known physics
   bench                           Time the three EIDOLON calculation workloads
   test                            Run compiler and verification regressions
   test FILE.eid [--filter TEXT] [--seed N] [--trials N]
@@ -50,6 +51,10 @@ function main() {
   if (cmd === 'film') return require('../film/tools/timeline').main(args);
   if (cmd === 'studio') return require('../film/tools/studio').main(args).catch(e => {
     console.error('studio: ' + e.message);
+    process.exitCode = 1;
+  });
+  if (cmd === 'gauntlet') return require('./gauntlet').main(args).catch(e => {
+    console.error('gauntlet: ' + e.message);
     process.exitCode = 1;
   });
   if ((cmd === 'test' && !args.length) || cmd === 'fuzz' || cmd === 'replay' || cmd === 'bench') {

@@ -1,0 +1,210 @@
+'use strict';
+// Each round is a small EIDOLON film whose correct picture is known from
+// physics. `cases` returns pairs of measured and true values in linear light.
+const O=require('../film/tools/studio/optics');
+const PI=Math.PI,rad=PI/180;
+const film=(size,frames,sky,spp,bounces,body)=>`game "Gauntlet" { size ${size[0]} x ${size[1]} }
+on start {
+  studio_begin(${size[0]}, ${size[1]}, 1, ${frames})
+  studio_sky("${sky}", 1, 0, ${spp}, ${bounces})
+${body.map(l=>'  '+l).join('\n')}
+}`;
+const cam=(t,e,l,fov=2,focus=4,ap=0)=>`studio_camera(${[t,...e,...l,fov,focus,ap].join(', ')})`;
+const linear=(c,rough=1,metal=0,coat=0,glow=0)=>`studio_linear(${[...c,rough,metal,coat,glow].join(', ')})`;
+// Base index 1 removes the reflection and leaves an ideal matte surface.
+const matte=a=>[linear([a,a,a]),'studio_glaze(1, 1, 1)'];
+// Average over a frame, or over a centred fraction of it.
+function mean(im,part=1){
+  const out=[0,0,0],{w,h,data}=im;let n=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    if(Math.abs((x+.5)/w-.5)>part/2||Math.abs((y+.5)/h-.5)>part/2)continue;
+    for(let i=0;i<3;i++)out[i]+=data[4*(y*w+x)+i];n++;
+  }
+  return out.map(v=>v/n);
+}
+const grey=im=>{const m=mean(im);return (m[0]+m[1]+m[2])/3;};
+const rows=(labels,truth,read)=>images=>labels.map((label,i)=>({label,got:read(images[i],i),want:truth(i)}));
+const ladder=[.1,.3,.5,.75,1];
+// White balls far apart in an evenly white room. They must vanish into it.
+function furnace(paint,steps,bounces=12,part){
+  return {source:film([24,24],steps.length,'ffffff',384,bounces,[
+    ...steps.flatMap((r,i)=>[...paint(r),`studio_ball(${i*30}, 0, 0, 0.5)`]),
+    ...steps.map((r,i)=>cam(i,[i*30,0,4],[i*30,0,0],16))]),
+    cases:images=>steps.map((r,i)=>({label:'roughness '+r,got:mean(images[i],.7),want:[1,1,1]}))};
+}
+const angles=[0,30,50,60,70,78,84];
+const tilted=(paint,extra=[])=>film([16,16],angles.length,'ffffff',256,2,[...paint,'studio_box(0, -0.5, 0, 60, 1, 60, 0)',...extra,
+  ...angles.map((a,i)=>{const t=Math.max(a,.05)*rad;return cam(i,[0,3*Math.cos(t),3*Math.sin(t)],[0,0,0],.6);})]);
+const floorCam=(i,x=0)=>cam(i,[x,3,.02],[x,0,0],.8);
+const quad=(f,n=200)=>{let s=0;for(let i=0;i<n;i++)for(let j=0;j<n;j++)s+=f((i+.5)/n-.5,(j+.5)/n-.5);return s/(n*n);};
+const smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
+const seam=u=>smooth((.5-Math.abs(u))/.073)/.927;
+// Irradiance factor of a parallel square of half-width a at height d.
+const square=(a,d)=>{const x=a/d,q=Math.sqrt(1+x*x);return 4*(x/q)*Math.atan(x/q)/PI;};
+
+const rounds=[
+{id:'matte',title:'Matte energy',plain:'A white matte ball in an evenly lit white room must vanish.',law:'Lambert, conservation of energy',tolerance:.01,
+  ...furnace(()=>matte(1),[1])},
+{id:'metal',title:'Rough metal energy',plain:'White metal must return all its light, polished or rough.',law:'Microfacet multiple scattering',tolerance:.015,
+  ...furnace(r=>[linear([1,1,1],r,1)],ladder)},
+{id:'gloss',title:'Gloss and plastic energy',plain:'White glossy plastic must return all its light.',law:'Fresnel reflection plus the light let through',tolerance:.015,
+  ...furnace(r=>[linear([1,1,1],r)],ladder)},
+{id:'varnish',title:'Varnish energy',plain:'A clear varnish over white must not lose light.',law:'Layered energy balance',tolerance:.015,
+  ...furnace(r=>[linear([1,1,1],r,0,1)],ladder)},
+{id:'glass',title:'Clear glass energy',plain:'A clear glass ball bends light but absorbs none.',law:'Snell, Fresnel, total internal reflection',tolerance:.01,
+  ...furnace(()=>[linear([1,1,1],0),'studio_glass(1.5, 1)'],[0],24,.99)},
+{id:'fresnel',title:'Glancing reflections',plain:'Black gloss reflects 4% face-on and nearly everything at a glance.',law:'Fresnel equations, n = 1.5',tolerance:.02,
+  source:tilted([linear([0,0,0],0)]),cases:rows(angles.map(a=>a+'°'),i=>O.dielectric(Math.cos(angles[i]*rad),1,1.5),grey)},
+{id:'gold',title:'Measured gold',plain:'Gold must match gold measured in a laboratory, at every angle.',law:'Fresnel equations with complex index n + ik',tolerance:.02,
+  source:tilted([linear([...O.metalPaint('gold').f0.map(v=>+v.toFixed(5))],0,1),'studio_surface("gold")']),
+  fallback:tilted([linear([...O.metalPaint('gold').f0.map(v=>+v.toFixed(5))],0,1)]),
+  cases:rows(angles.map(a=>a+'°'),i=>O.metal('gold',Math.cos(angles[i]*rad)),im=>mean(im))},
+{id:'iron',title:'Measured iron',plain:'Iron darkens slightly before it brightens at the edge. Simple formulas miss that dip.',law:'Fresnel equations with complex index n + ik',tolerance:.02,
+  source:tilted([linear([...O.metalPaint('iron').f0.map(v=>+v.toFixed(5))],0,1),'studio_surface("iron")']),
+  fallback:tilted([linear([...O.metalPaint('iron').f0.map(v=>+v.toFixed(5))],0,1)]),
+  cases:rows(angles.map(a=>a+'°'),i=>O.metal('iron',Math.cos(angles[i]*rad)),im=>mean(im))},
+{id:'bubble',title:'Soap-film colour',plain:'A thin film must show the colour that real light waves produce.',law:'Airy interference over the visible spectrum',tolerance:.05,scale:.1,
+  ...(()=>{
+    const list=[[180,0],[320,0],[480,0],[480,50],[700,30],[1100,0]];
+    return {source:film([16,16],list.length,'ffffff',256,2,[
+      ...list.flatMap(([nm],i)=>[linear([0,0,0],0),`studio_iridescence(${nm}, 1.36)`,`studio_box(${i*40}, -0.5, 0, 30, 1, 30, 0)`]),
+      ...list.map(([,a],i)=>{const t=Math.max(a,.05)*rad;return cam(i,[i*40,3*Math.cos(t),3*Math.sin(t)],[i*40,0,0],.6);})]),
+    cases:rows(list.map(([n,a])=>n+' nm '+a+'°'),i=>O.integrate(l=>O.film(Math.cos(list[i][1]*rad),list[i][0],1.36,1.52,l)),im=>mean(im))};
+  })()},
+{id:'tint',title:'Tinted glass depth',plain:'Thicker coloured glass must look deeper in colour, by an exact law.',law:'Beer-Lambert absorption with inner reflections',tolerance:.01,
+  ...(()=>{
+    const list=[.05,.2,.6,1.5],c=[.8,.4,.15];
+    return {source:film([16,16],list.length,'ffffff',512,16,[
+      ...list.flatMap((t,i)=>[linear(c,0),'studio_glass(1.5, 0.5)',`studio_box(${i*40}, 0, 0, 20, ${t}, 20, 0)`]),
+      ...list.map((t,i)=>cam(i,[i*40,3,.004],[i*40,0,0],.6))]),
+    cases:rows(list.map(t=>t+' m'),i=>c.map(v=>{const a=v**(list[i]/.5),R=.04;return R+(1-R)**2*(R*a*a+a)/(1-R*R*a*a);}),im=>mean(im))};
+  })()},
+{id:'prism',title:'Prism rainbow',plain:'Glass must split white light into colours, as real glass does.',law:'Sellmeier dispersion of BK7 and Snell',tolerance:.08,
+  ...(()=>{
+    // A wedge bends a view of a thin white bar. Compare where red, green
+    // and blue land, in pixels, with a two-surface Snell calculation.
+    const wedge=20*rad,D=6,W=480,fov=9,depth=2;
+    const bend=n=>{const a=Math.asin(Math.sin(wedge)*n);return a-wedge;};
+    const h=Math.tan(wedge)*2,x=v=>+v.toFixed(5);
+    const at=n=>Math.tan(bend(n))*D;
+    const mid=at(1.5168);
+    const pts=[[-1,0],[1,0],[1,h]],z=[.8,-.8],f=(a,b,c)=>`studio_facet(${[...a,...b,...c].map(x).join(', ')})`;
+    // The flat face looks at the camera and the sloped face at the bar.
+    const P=(i,s)=>[pts[i][0],s,-pts[i][1]];
+    const faces=[f(P(0,-.8),P(1,-.8),P(1,.8)),f(P(0,-.8),P(1,.8),P(0,.8)),f(P(1,-.8),P(2,-.8),P(2,.8)),f(P(1,-.8),P(2,.8),P(1,.8)),
+      f(P(0,-.8),P(0,.8),P(2,.8)),f(P(0,-.8),P(2,.8),P(2,-.8)),f(P(0,-.8),P(2,-.8),P(1,-.8)),f(P(0,.8),P(1,.8),P(2,.8))];
+    const slab=h/2;
+    const trace=n=>{ // from pixel angle to the bar plane, solved for the bar centre
+      let lo=-fov*rad,hi=fov*rad;
+      const land=a=>{const x0=depth*1e3*Math.tan(a),t=Math.asin(Math.sin(a)/n);
+        // surface height below the entry point at x: z = -(x+1) tan(wedge)
+        const s=(x0+1)*Math.tan(wedge)/(1-Math.tan(t)*Math.tan(wedge)),x1=x0+s*Math.tan(t);
+        const out=Math.asin(n*Math.sin(t+wedge))-wedge;
+        return x1+(D-s)*Math.tan(out);};
+      return {land};
+    };
+    // A parallel view is approximated by a distant camera.
+    const far=60,pixel=2*far*Math.tan(fov/60*4*rad)/W;
+    const place=n=>{
+      let lo=-.9,hi=.9;
+      const land=x0=>{const a=Math.atan(x0/far),t=Math.asin(Math.sin(a)/n),s=(x0+1)*Math.tan(wedge)/(1-Math.tan(t)*Math.tan(wedge));
+        const x1=x0+s*Math.tan(t),e=n*Math.sin(t+wedge),o=Math.asin(e)-wedge;return x1+(D-s)*Math.tan(o);};
+      for(let i=0;i<60;i++){const m=(lo+hi)/2;if(land(m)<mid)lo=m;else hi=m;}
+      return (lo+hi)/2/pixel;
+    };
+    const want=O.integrate(l=>place(O.bk7(l)));
+    const view=2*Math.atan(Math.tan(fov/60*4*rad)*(16/W))/rad;
+    return {source:film([W,16],1,'000000',4096,6,[
+      linear([1,1,1],0),'studio_glass(1.5168, 1)','studio_dispersion(64.17)',...faces,
+      linear([1,1,1],1,0,0,8),`studio_box(${x(mid)}, 0, ${-D}, 0.02, 3, 0.02, 0)`,
+      cam(0,[0,0,far],[0,0,0],view,far)]),
+    fallback:film([W,16],1,'000000',4096,6,[linear([1,1,1],0),'studio_glass(1.5168, 1)',...faces,
+      linear([1,1,1],1,0,0,8),`studio_box(${x(mid)}, 0, ${-D}, 0.02, 3, 0.02, 0)`,cam(0,[0,0,far],[0,0,0],view,far)]),
+    // Spread between channels. No dispersion scores a spread of zero.
+    cases:([im])=>{
+      const m=[0,0,0],s=[0,0,0];
+      for(let i=0;i<im.w*im.h;i++)for(let k=0;k<3;k++){const v=im.data[4*i+k];s[k]+=v;m[k]+=v*((i%im.w)+.5-im.w/2);}
+      const c=m.map((v,k)=>v/s[k]);
+      return [{label:'red to green, px',got:c[1]-c[0],want:want[1]-want[0]},{label:'green to blue, px',got:c[2]-c[1],want:want[2]-want[1]}];
+    }};
+  })()},
+{id:'lamp',title:'Round lamps',plain:'Twice as far from a lamp must be exactly a quarter of the light.',law:'Inverse-square law and Lambert cosine',tolerance:.01,
+  ...(()=>{
+    const list=[[2,.1,0],[1,.5,0],[.8,.3,0],[1,.2,1]];
+    return {source:list.map(([h,r,x])=>film([12,12],1,'000000',512,1,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
+      `studio_lamp(${x}, ${h}, 0, ${r}, 2, 2, 2)`,floorCam(0)])),
+    cases:rows(list.map(([h,r,x])=>`${h} m up, ${x} m aside, radius ${r}`),i=>{const [h,,x]=list[i],d=h*h+x*x;return .5/PI*2*h/d**1.5;},grey)};
+  })()},
+{id:'softbox',title:'Softboxes',plain:'A big soft light close to a table must light it by the right amount.',law:'Radiative transfer from an area source',tolerance:.01,
+  ...(()=>{
+    const list=[[2,1,1],[1,2,1],[.5,1.5,1.5]];
+    return {source:list.map(([h,w,d])=>film([12,12],1,'000000',1024,1,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
+      `studio_area(0, ${h}, 0, 0, 0, 0, ${w}, ${d}, 6, 6, 6)`,floorCam(0)])),
+    cases:rows(list.map(([h,w,d])=>`${w} x ${d} m at ${h} m`),i=>{const [h,w,d]=list[i];
+      return .5/PI*6/PI*quad((u,v)=>seam(u)*seam(v)*h*h/(h*h+(u*w)**2+(v*d)**2)**2);},grey)};
+  })()},
+{id:'glow',title:'Glowing objects',plain:'Anything that glows must light the things around it.',law:'Form factor of a luminous square',tolerance:.02,
+  ...(()=>{
+    const list=[[.5,1,2],[.25,1,20],[1,.5,.8]];
+    return {source:list.map(([a,h,e])=>film([12,12],1,'000000',2048,2,[...matte(.5),'studio_box(0, -0.5, 0, 40, 1, 40, 0)',
+      linear([1,1,1],1,0,0,e),`studio_box(0, ${h+.0005}, 0, ${2*a}, 0.001, ${2*a}, 0)`,cam(0,[2.6,.8,.02],[0,0,0],.5)])),
+    cases:rows(list.map(([a,h,e])=>`${2*a} m square, brightness ${e}`),i=>{const [a,h,e]=list[i];return .5*e*square(a,h);},grey)};
+  })()},
+{id:'bounce',title:'Bounced light',plain:'Light in a closed white room must build up through many bounces.',law:'Integrating sphere, sum of a geometric series',tolerance:.015,
+  ...(()=>{
+    const list=[[.5,2],[.8,2],[.8,60]];
+    return {source:list.map(([a,p])=>film([12,12],1,'000000',512,32,[...matte(a),'studio_ball(0, 0, 0, 2)',
+      `studio_lamp(0, 0, 0, 0.001, ${p}, ${p}, ${p})`,cam(0,[.3,.2,0],[1,.3,.4],20,1)])),
+    // The ball is a faceted mesh, so the wall is slightly nearer than 2 m.
+    cases:rows(list.map(([a,p])=>`paint ${a*100}%, lamp ${p}`),i=>{const [a,p]=list[i];return p/(4*PI)*a/(1-a);},grey)};
+  })()},
+{id:'focus',title:'Lens blur',plain:'Out-of-focus lights must blur to the size a real lens gives.',law:'Thin lens circle of confusion',tolerance:.03,
+  ...(()=>{
+    const f=2,ap=.02,list=[4,1.2,8],W=96,H=96,fov=8,k=H/2/Math.tan(fov/2*rad),r=.004;
+    return {source:list.map(d=>film([W,H],1,'000000',2048,1,[linear([1,1,1],1,0,0,5),
+      `studio_ball(0, 0, ${-d}, ${r})`,cam(0,[0,0,0],[0,0,-1],fov,f,ap)])),
+    cases:images=>images.map((im,i)=>{
+      let s=0,m=0;for(let j=0;j<W*H;j++){const v=im.data[4*j],x=j%W+.5-W/2,y=Math.floor(j/W)+.5-H/2;s+=v;m+=v*(x*x+y*y);}
+      const d=list[i],coc=k*ap*Math.abs(1/f-1/d),spot=k*r/d;
+      // Second moment of a disc is R^2/2. The pixel filter adds its own.
+      const filter=2*.89*.89/6;
+      return {label:`focus 2 m, light at ${d} m`,got:Math.sqrt(Math.max(0,2*(m/s-filter))),want:Math.hypot(coc,spot)};
+    })};
+  })()},
+{id:'exposure',title:'Film response',plain:'Grey must stay grey, never clip early, and a photographer\'s grey card must land in the middle.',law:'18% grey card, sRGB encoding',tolerance:.02,picture:true,
+  ...(()=>{
+    const stops=[-6,-4,-2,0,2,4,6];
+    return {source:film([16,16],stops.length,'000000',4,1,[
+      ...stops.flatMap((s,i)=>[linear([1,1,1],1,0,0,+(.18*2**s).toPrecision(6)),`studio_box(${i*40}, 0, 0, 20, 20, 1, 0)`]),
+      ...stops.map((s,i)=>cam(i,[i*40,0,4],[i*40,0,0],20))]),
+    cases:images=>{
+      const m=images.map(im=>mean(im)),y=m.map(v=>v[1]);
+      const drift=Math.max(...m.map(v=>Math.max(...v)-Math.min(...v)));
+      const order=y.slice(1).every((v,i)=>v>y[i]+.004);
+      return [{label:'grey card',got:y[3],want:1.055*.18**(1/2.4)-.055},{label:'neutral',got:1-drift,want:1},
+        {label:'every stop visible',got:order?1:0,want:1},{label:'headroom at +6 stops',got:y[6]<1?1:0,want:1}];
+    }};
+  })()},
+];
+
+// Two rounds without a closed form. They compare a small budget with a
+// very long exposure of the same scene from the same renderer.
+const still=(spp,bounces=6)=>film([160,90],1,'0b0e14',spp,bounces,[
+  linear([.55,.5,.45],.6),'studio_box(0, -0.5, 0, 12, 1, 12, 0)',
+  linear([.6,.18,.12],.5),'studio_box(-2.2, 1, -1, 0.2, 4, 6, 0)',
+  linear([.95,.7,.35],.25,1),'studio_ball(-0.9, 0.6, 0, 0.6)',
+  linear([.7,.75,.8],.35,0,1),'studio_ball(0.45, 0.5, 0.4, 0.5)',
+  linear([.95,.97,1],0),'studio_glass(1.5, 1)','studio_ball(1.5, 0.45, 0.2, 0.45)',
+  linear([1,.6,.3],1,0,0,24),'studio_ball(0.1, 1.9, -0.9, 0.16)',
+  'studio_area(2.5, 3, 2, 0, 0.4, 0, 1, 1.4, 18, 20, 24)',
+  cam(0,[.6,1.3,4.6],[.1,.6,0],34,4.6)]);
+const rmse=(a,b,lum)=>{let s=0;const n=a.w*a.h;for(let i=0;i<n;i++)for(let k=0;k<3;k++){
+  let x=a.data[4*i+k],y=b.data[4*i+k];if(lum){x=x/(1+x);y=y/(1+y);}s+=(x-y)**2;}return Math.sqrt(s/(3*n));};
+rounds.push(
+{id:'noise',title:'Grain',plain:'A quick render should already look close to a very long one.',law:'Monte Carlo variance at 16 paths per pixel',tolerance:.03,scale:1,
+  source:[still(16),still(4096)],reference:1,
+  cases:([a,b])=>[{label:'16 paths against 4096',got:rmse(a,b,true),want:0}]},
+{id:'budget',title:'Game budget',plain:'The cleaned-up picture at only 4 paths per pixel, close to what a live game can afford.',law:'Reconstruction error at 4 paths per pixel',tolerance:.03,scale:1,picture:true,denoise:[true,false],
+  source:[still(4),still(4096)],reference:1,
+  cases:([a,b])=>[{label:'4 cleaned paths against 4096',got:rmse(a,b),want:0}]});
+module.exports={rounds,still};
