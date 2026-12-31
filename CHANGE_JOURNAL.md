@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · The paper boat film, final version
+
+- **What.** All three shots of `examples/paper_boat.eid` rendered again with the new water, spray and light.
+- **Time.** 571, 924 and 443 seconds for shots 3, 1 and 2: 32.3 minutes for 360 frames at 1920x1080, 256 rays per pixel, 16 moments per frame, on an RTX 3080. The first version took 20.5 minutes.
+- **Faults still visible.** A few jagged pixels on the tip of the boat. Storm water looks a little like dark metal. Sparkles change faster than in real footage: likeness between frames 0.51, against 0.69 and 0.95.
+- **For the owner.** Status: waiting for your eyes.
+
 ## 2026-12-31 · Water that looks filmed, checked against a real sea
 
 - **What.** Small waves are rebuilt. Every size from 6 m to 5 mm is present, in short groups that fade and return, out to the horizon. Sparkles are round and soft, as through a lens.
