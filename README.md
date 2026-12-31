@@ -50,6 +50,19 @@ node tools/eid.js edit my-game.eid --port 8130
 node tools/eid.js bake-human --style casual --out assets/person.glb
 ```
 
+## A project that remembers
+
+`eid changes` keeps the story of a project: what changed, why, what was tried and failed, and the test that proves it. The tool finds the changed files and runs the proof itself. It refuses an entry whose proof fails.
+
+```powershell
+node tools/eid.js changes                 # the last changes, and files nobody recorded
+node tools/eid.js changes about skin      # why something is the way it is
+node tools/eid.js changes prove units     # run old proofs again and name those that broke
+node tools/eid.js changes start           # begin a record for your own game
+```
+
+Read this project's own record in [CHANGE_JOURNAL.md](CHANGE_JOURNAL.md), or open `docs/CHANGES.html` for a page with pictures and search. Agents start with [AGENTS.md](AGENTS.md).
+
 ## Start with Node
 
 Run the following from the repository root with Node.js 24. The math example fits a line to four measurements, runs a Fourier transform and checks the result of a Fresnel calculation.

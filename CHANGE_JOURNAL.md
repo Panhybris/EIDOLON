@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · EIDOLON remembers its own changes
+
+- **What.** `eid changes` records every change with its reason, its proof and what did not work. It lists the changed files itself, runs the proof itself and refuses a proof that fails. `about` finds the story of a file, function or subject. `prove` runs old proofs again and names those that no longer hold. `fix` repairs programs that use a renamed function, and the compiler tells the new name. `docs/CHANGES.html` shows everything with pictures and a search box. `AGENTS.md` tells every agent to use it.
+- **Why.** Claude and Antigravity both change EIDOLON and could not see each other's work. On 31 December the project had split in two versions without anyone noticing. Blood keeps release notes on GitHub, and no command of its own records, finds or checks changes (its repository was read on 31 December 2026).
+- **Proof.** The tool was broken on purpose in four ways, and `test/changes.js` caught each one. changes.js: Change record: 42 answers passed. improvements.js: 20 regression groups passed. crowd_and_hints.js: crowd_and_hints tests passed.
+- **Proved by.** `test/changes.js`, `test/improvements.js`, `test/crowd_and_hints.js`.
+- **Not good enough yet.** An agent can still ignore `AGENTS.md`. The tool then notices the changed files, but nobody can invent the lost reason. It checks that a proof passes, not that the reason is true.
+- **Files.** `tools/eid.js`.
+- **New files.** `test/changes.js`, `tools/changes.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Every change to EIDOLON is now written down with its reason and proof, and you can read it all on one page.
+
 ## 2026-12-31 · Two lines of work joined
 
 - **What.** The people, crowds, body camera and speed work made on the desktop now live in one version with the exact light, breaking walls, sea and clouds from this repository. Both started from the same commit and had grown apart.

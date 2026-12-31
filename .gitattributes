@@ -4,3 +4,6 @@
 *.webp binary
 *.jpg binary
 *.png binary
+# Two people can add entries at once. Keep both.
+CHANGE_JOURNAL.md merge=union
+changes.txt merge=union

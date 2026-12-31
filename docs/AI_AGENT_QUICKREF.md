@@ -14,6 +14,10 @@ Concise single-page syntax & API map so AI agents hit zero-retry compiles.
 - **Strings:** Interpolation `"FPS {live_fps():0}"`, `"{val:2}"`.
 - **Opt-in libraries:** `use "human"`, `use "crowd"`, `use "physics"` (loaded only when called).
 
+## The change record
+- **Before work:** `node tools/eid.js changes`, and `changes about NAME` for the reasons behind a file or function.
+- **After every change:** `node tools/eid.js changes add ...` as shown in [AGENTS.md](../AGENTS.md). The tool runs the proof.
+
 ## 2. Live 3D Desktop Vulkan API
 ```eid
 live_begin(w, h, title, spp)                         // spp 1..4 (1280x720, 1 = real-time RT)

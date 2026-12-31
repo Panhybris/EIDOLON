@@ -7,6 +7,9 @@ const { spawnSync } = require('node:child_process');
 const E = require('../src/node.js');
 const root = path.join(__dirname, '..');
 const [cmd, ...args] = process.argv.slice(2);
+// A renamed function is remembered in the change record. Say its new name.
+const show = E.show;
+E.show = (e, src) => show(require('./changes').hint(e), src);
 const help = `EIDOLON
   new [light|eclipse|tide|desk|planet|bike|wall|cut|math] [FILE.eid]
   learn KIND INPUT.png --metres WIDTH [--roughness MAP.png] [--turn] --out NAME.eidmat
@@ -29,6 +32,8 @@ const help = `EIDOLON
   schema [studio|film|all]        Print typed library signatures as JSON
   film [--help]                   Edit, check, inspect and render a timeline
   studio [--help]                 Bake, inspect and render 3D films
+  changes [about|add|check|prove|fix|page|--help]
+                                  Remember every change, why it was made and how it was proven
   gauntlet [--help]               Score the 3D renderer against known physics
   bench                           Time the three EIDOLON calculation workloads
   test                            Run compiler and verification regressions
@@ -64,12 +69,15 @@ function main() {
     console.error('gauntlet: ' + e.message);
     process.exitCode = 1;
   });
+  if (cmd === 'changes') return require('./changes').main(args);
   if (cmd === 'blood') return launch(process.env.BLOOD_BIN || 'blood', args);
   if ((cmd === 'test' && !args.length) || cmd === 'fuzz' || cmd === 'replay' || cmd === 'bench') {
     const script = { test: 'test/improvements.js', bench: 'benchmarks/run.js',
       fuzz: 'test/fuzz.js', replay: 'test/fuzz.js' }[cmd];
     if (cmd === 'replay') args.unshift('--replay');
-    return launch(process.execPath, [path.join(root, script), ...args]);
+    launch(process.execPath, [path.join(root, script), ...args]);
+    if (cmd === 'test') require('./changes').remind();
+    return;
   }
   if (cmd === 'play') {
     if (!args[0]) throw new Error('Usage: eid play FILE.eid [--size WxH] [--spp N] [--fullscreen] [--headless] [--bench N] [--capture spec] [--dump-audio path]');
