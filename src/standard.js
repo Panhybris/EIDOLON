@@ -273,7 +273,7 @@ const studio = {
   arc:'num num num num num num', lathe:'num num num int', cove:'num num num num num',
   facet:'num num num num num num num num num', wave:'num num num num', sea:'num num num num num int',
   tide:'num num', buoy:'num num num',
-  glass:'num num', iridescence:'num num',
+  glass:'num num', dispersion:'num', iridescence:'num num',
   knock:'num num num num num num num',
   glaze:'num num num', surface:'text', linear:'num num num num num num num',
   grade:'num num num num num', atmosphere:'num num', horizon:'text num num', starburst:'num num',
@@ -339,7 +339,7 @@ const shot={
   lathe:'x y z sides',cove:'width frontZ backZ radius height',
   facet:'ax ay az bx by bz cx cy cz',wave:'amplitude wavelength headingDeg phaseDeg',sea:'x y z width depth divisions',
   tide:'depth gravity',buoy:'length beam responseSeconds',
-  glass:'indexOfRefraction tintDistance',iridescence:'nanometres indexOfRefraction',
+  glass:'indexOfRefraction tintDistance',dispersion:'abbeNumber',iridescence:'nanometres indexOfRefraction',
   knock:'seconds x y z hertz decaySeconds gain',
   glaze:'coatRoughness baseIor coatIor',surface:'name',linear:'red green blue roughness metallic coat emission',
   grade:'contrast saturation warmth vignette grain',atmosphere:'haze wear',horizon:'name rotation strength',starburst:'strength angleDegrees',
@@ -367,7 +367,7 @@ const timeline={
 };
 const trailing = {
   studio_tide:[20,9.81],studio_buoy:[.075],
-  studio_glass:[1.52,1],studio_iridescence:[1.36],
+  studio_glass:[1.52,1],studio_dispersion:[64.17],studio_iridescence:[1.36],
   studio_knock:[370,.12,.32],
   studio_sky:['1b263b',1.14,.08,32,5], studio_horizon:['dusk',0,1], studio_lamp:[.45,12,11,10],
   studio_camera:[0,0,0,35,4,0],studio_lens:[49,4,5.6,24],

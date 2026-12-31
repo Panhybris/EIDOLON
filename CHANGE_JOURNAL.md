@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Real metals, real glass, real soap film
+
+- **What.** Reflections follow the exact Fresnel equations instead of a shortcut. `studio_surface("gold")`, `copper`, `silver`, `aluminium`, `iron` and `titanium` use laboratory data. Soap films add up 34 wavelengths instead of 3. `studio_dispersion(abbe)` after `studio_glass` splits white light into colours.
+- **Prediction.** Every round of this group passes. They do.
+- **Proof.** Glancing reflections 21% to 0.1%, gold 2.6% to 2.0%, iron 28% to 1.7%, soap film 16% to 0.1%, prism 100% to 1.4%. Score 78.9 to 96.7, 18 of 19 pass. Eight test files pass. Picture: `gauntlet/pictures/2026-12-31-six-metals.jpg`.
+- **A wrong turn that helped.** The prism first missed by 17%. The cause was the old brightness limit of `20.` on single samples, which cut pure colours. It is now 2000. Eclipse and the one-lamp room show no stray bright dots.
+- **How it could still be wrong.** Gold passes at 2.0% against a 2% limit, with nothing to spare. The metal curve is a three-number fit of the measured data.
+- **Sources.** Fresnel, Airy, Cauchy. Kutz, Hasan and Edmondson 2021. Metal data CC0.
+- **Undo.** `git revert` this commit.
+- **For the owner.** Metals now have the colours of real metals. Status: waiting for your eyes.
+
 ## 2026-12-31 · Glowing objects light the room
 
 - **What.** Rays are now aimed at glowing objects instead of waiting to hit them by luck, and the brightness cut-off of .28 is gone. A made-up term that weakened large round lamps is gone too.

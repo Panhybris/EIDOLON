@@ -100,12 +100,21 @@ function compile(file,params=new Map(),options={}) {
         case 'iridescence':
           range(x,0,2000,'Coating thickness in nm');range(y,1,3,'Film index of refraction');
           paint=Object.assign([...paint],{finish:14,baseIor:y,coatIor:x});break;
+        case 'dispersion':
+          range(x,10,200,'Abbe number');
+          if(paint.finish!==13)throw Error('Use studio_dispersion after studio_glass');
+          paint=Object.assign([...paint],{finish:13,baseIor:paint.baseIor,coatIor:paint.coatIor});paint[5]=x;break;
         case 'surface':{
+          // Metals measured in a laboratory keep the roughness and coat of the paint.
+          const {metals,metalPaint}=require('./optics'),metal=Object.keys(metals).indexOf(x);
+          if(metal>=0){
+            paint=Object.assign([...metalPaint(x).f0,paint[3],1,paint[5],paint[6]],{finish:16,baseIor:1+metal/10,coatIor:1.5});break;
+          }
           // 5..6 is the continuous glaze range in the existing EFX1 format.
           const names=['plain','wool','skin','steel','leather',null,null,'paper','basalt','water','ceramic','wood','pigment',null,null,'plaster'];
           if(!profiles.has(x))profiles.set(x,require('./stock').load(x,path.dirname(path.resolve(file))));
           const stock=profiles.get(x),id=names.indexOf(stock?.kind??x);
-          if(id<0)throw Error('Unknown surface '+x+'. Try '+names.filter(Boolean).join(', ')+', timber or a .eidmat file.');
+          if(id<0)throw Error('Unknown surface '+x+'. Try '+names.filter(Boolean).join(', ')+', timber, '+Object.keys(metals).join(', ')+' or a .eidmat file.');
           paint=Object.assign([...paint],{finish:id,stock});break;
         }
         case 'grade':

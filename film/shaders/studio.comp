@@ -45,11 +45,16 @@ vec3 unpackN(uint e) {
   if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
   return normalize(v);
 }
-struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; };
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; };
+// How a surface reflects: exact clear material, metal, or a colour already
+// worked out for this view.
+const int CLEAR=0,METAL=1,FIXED=2;
 // Unpolarized air-to-water Fresnel reflectance. Use the same factor for
 // sampling, direct light and bounced paths, including at the horizon.
 vec3 reflectance(Surface s,float cosine){
-  if(!s.water)return fresnel(s.f0,cosine);
+  if(s.law==FIXED)return s.f0;
+  if(s.law==METAL)return metalFresnel(s.f0,s.edge,cosine);
+  if(!s.water)return clearFresnel(s.f0,cosine);
   float c=sat(cosine),ior=1.333;
   float g=sqrt(sq(ior)-1.+sq(c));
   float rs=(c-g)/(c+g),rp=(sq(ior)*c-g)/(sq(ior)*c+g);
@@ -412,7 +417,7 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
     if ((flags & 1u) != 0u) albedo *= srgbToLin(sampleRgbaBilinear(tab, tab.d[2], tab.d[3], tab.d[4], uv).rgb);
     s.alpha = max(0.01, sq(clamp(rough, 0.08, 1.0)));
     s.diffuse = albedo * (1.0 - metal);
-    s.f0 = mix(vec3(0.04), albedo, metal);
+    s.f0 = mix(vec3(0.04), albedo, metal); s.law = metal > 0. ? METAL : CLEAR;
     return;
   }
   if ((flags & 1u) != 0u) albedo *= srgbToLin(sampleRgbaBilinear(tab, tab.d[2], tab.d[3], tab.d[4], uv).rgb);
@@ -423,7 +428,7 @@ void applyGltfPbr(Inst obj, Vtx a, Vtx b, Vtx c, uint ia, uint ib, uint ic, vec2
   }
   s.alpha = max(0.004, sq(clamp(rough, 0.04, 1.0)));
   s.diffuse = albedo * (1.0 - metal);
-  s.f0 = mix(vec3(0.04), albedo, metal);
+  s.f0 = mix(vec3(0.04), albedo, metal); s.law = metal > 0. ? METAL : CLEAR;
   if ((flags & 4u) != 0u) {
     vec3 tn = sampleRgbaBilinear(tab, tab.d[8], tab.d[9], tab.d[10], uv).rgb * 2.0 - 1.0;
     vec3 e1 = m * (b.p - a.p), e2 = m * (c.p - a.p);
@@ -467,6 +472,7 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   s.diffuse=obj.surface.rgb*(1.-obj.finish.x);
   s.f0=mix(vec3(.04),obj.surface.rgb,obj.finish.x);
   s.coat=obj.finish.y;
+  s.law=obj.finish.x>0.?METAL:CLEAR;s.edge=vec3(1);s.abbe=0.;
   s.coatR=.01;s.coatF0=.04;
   if(obj.finish.w>=5.&&obj.finish.w<=6.){
     float ior=float(obj.seed)*.00001;
@@ -488,16 +494,26 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   }else if(obj.finish.w==13.){
     s.eta=obj.tint;
     s.absorption=-log(clamp(obj.surface.rgb,vec3(.00001),vec3(1)))/max(.001,float(obj.seed)*.00001);
-    s.diffuse=vec3(0);s.coat=0.;
+    s.diffuse=vec3(0);s.coat=0.;s.abbe=obj.finish.y;
     s.f0=vec3(sq((s.eta-1.)/(s.eta+1.)));
   }else if(obj.finish.w==14.){
-    // Two interfaces, RGB wavelength samples and a dielectric substrate.
-    float film=obj.tint,cosIn=clamp(-dot(s.n,d),0.,1.);
-    float cosFilm=sqrt(max(0.,1.-(1.-cosIn*cosIn)/(film*film)));
-    float r0=(1.-film)/(1.+film),r1=(film-1.52)/(film+1.52);
-    vec3 phase=(2.*TAU*film*cosFilm*float(obj.seed)*.00001)/vec3(610.,550.,460.);
-    vec3 crossTerm=2.*r0*r1*cos(phase);
-    s.f0=clamp((r0*r0+r1*r1+crossTerm)/(1.+sq(r0*r1)+crossTerm),0.,1.);
+    // Light reflected by both faces of a thin film on glass, both
+    // polarizations, summed over the visible spectrum (Airy, 1833).
+    float film=obj.tint,c=clamp(-dot(s.n,d),0.,1.),s2=1.-c*c;
+    float t1=sqrt(1.-s2/(film*film)),t2=sqrt(1.-s2/(1.52*1.52));
+    vec2 a=vec2((c-film*t1)/(c+film*t1),(film*c-t1)/(film*c+t1));
+    vec2 b=vec2((film*t1-1.52*t2)/(film*t1+1.52*t2),(1.52*t1-film*t2)/(1.52*t1+film*t2));
+    float path_=2.*TAU*film*t1*float(obj.seed)*.00001;
+    vec3 seen=vec3(0);
+    for(int k=0;k<34;k++){
+      vec2 mixed=2.*a*b*cos(path_/(385.+10.*float(k)));
+      vec2 r=(a*a+b*b+mixed)/(1.+a*a*b*b+mixed);
+      seen+=band[k]*.5*(r.x+r.y);
+    }
+    s.f0=clamp(seen,0.,1.);s.law=FIXED;
+  }else if(obj.finish.w==16.){
+    int metal=clamp(int(obj.tint*10.+.5)-10,0,metalFace.length()-1);
+    s.f0=metalFace[metal];s.edge=metalEdge[metal];s.law=METAL;s.diffuse=vec3(0);
   }else if(obj.finish.w>=7.&&obj.finish.z==0.)
     detailMaterial(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,int(obj.finish.w),uint(i),footprintDistance,s);
   else if(bounce==0&&F.wet>0.&&obj.finish.z==0.)
@@ -535,10 +551,14 @@ float softEdge(vec2 p){
   vec2 edge=smoothstep(vec2(0.),vec2(.073),.5-abs(p));
   return edge.x*edge.y/(.927*.927);
 }
+// Share of the light the surface itself keeps from its body colour.
+vec3 keptBy(Surface s,float nv,vec2 back){
+  return s.law==CLEAR?clearReturned(s.f0,nv,s.alpha):s.law==FIXED?min(vec3(1),s.f0*(back.x+back.y)*manyBounces(s.f0,back)):returned(s.f0,back);
+}
 // Share of the light a clear coat keeps from the layers under it.
 float coatShare(Surface s,float nv){
   if(s.coat<=0.)return 0.;
-  return s.coat*returned(vec3(s.coatF0),bounceAt(nv,s.coatR)).x;
+  return s.coat*clearReturned(vec3(s.coatF0),nv,s.coatR).x;
 }
 vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,vec2 u){
   float a=coat?s.coatR:s.alpha;
@@ -559,7 +579,7 @@ vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,ve
   if(!clearRay(origin,ray,distance))return vec3(0);
   float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
   float pdf=reflectionDensity(a,nh,nv),other=sq(distance)/(area*abs(facing));
-  float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
+  float fc=s.coat*clearFresnel(vec3(s.coatF0),vh).x;
   vec3 Fh=coat?vec3(fc):(1.-coatShare(s,nv))*reflectance(s,vh)*manyBounces(s.f0,bounceAt(nv,a));
   float spec=distribution(a*a,nh,nv,nl);
   vec2 st=vec2(dot(xy,axis.p)/dot(axis.p,axis.p),dot(xy,axis.c)/dot(axis.c,axis.c));
@@ -611,7 +631,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   float nh=sat(dot(s.n,h)),vh=sat(dot(v,h));
   vec3 Fh=reflectance(s,vh);
   vec2 back=bounceAt(nv,s.alpha);
-  vec3 through=(1.-returned(s.f0,back))*entering(s.f0,nl,s.alpha);
+  vec3 through=(1.-keptBy(s,nv,back))*entering(s.f0,nl,s.alpha);
   vec3 value=through*s.diffuse*((1.-s.sheet)/PI)+baseScale*Fh*manyBounces(s.f0,back)*distribution(min(1.,sq(s.alpha)+solidAngle),nh,nv,nl);
   if(s.water){
     // Scattered light beneath the facets. Compare the incident angle
@@ -638,7 +658,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     value+=s.skin*s.diffuse*wrap*vec3(.062,.025,.013);
   }
   if(s.coat>0.){
-    float fc=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh));
+    float fc=s.coat*clearFresnel(vec3(s.coatF0),vh).x;
     value=value*(1.-coatShare(s,nv))+coatScale*fc*distribution(min(1.,sq(s.coatR)+solidAngle),nh,nv,nl);
   }
   float a=xi.y*TAU;
@@ -693,7 +713,7 @@ vec3 glowing(Surface s,vec3 v,vec3 origin,float nv,vec2 back,vec3 kept,float coa
     value+=reflectance(s,vh)*manyBounces(s.f0,back)*((1.-coat)*distribution(sq(s.alpha),nh,nv,nl)
       *weight(chance,pick.gloss*reflectionDensity(s.alpha,nh,nv)));
     if(s.coat>0.)
-      value+=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-vh))*distribution(sq(s.coatR),nh,nv,nl)
+      value+=s.coat*clearFresnel(vec3(s.coatF0),vh).x*distribution(sq(s.coatR),nh,nv,nl)
         *weight(chance,pick.coat*reflectionDensity(s.coatR,nh,nv));
   }
   if(peak(value)<=0.||!clearRay(origin,normalize(target-origin),length(target-origin)))return vec3(0);
@@ -981,6 +1001,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   float medium=1.,travel=0.;
   // Chance of the last bounce direction, or -1 when only a bounce can find it.
   float found=-1.;
+  // Wavelength in nm after glass has split the light, or 0 for all colours.
+  float wave=0.;
   vec3 extinction=vec3(0);
   vec3 primaryRd=d, primaryO=o;
   float primaryDist=900.;
@@ -1058,7 +1080,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     vec3 fr=reflectance(s,nv);
     float coat=coatShare(s,nv);
     vec2 back=bounceAt(nv,s.alpha);
-    vec3 kept=returned(s.f0,back);
+    vec3 kept=keptBy(s,nv,back);
     if(k==0){
       geo=vec4(s.n,s.t);
       // Roughness is in [0,1]. Tag water separately to preserve its slope guide.
@@ -1108,6 +1130,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     if(s.eta>0.){
       // Isolated closed dielectric in air. Choose a ray with the exact
       // unpolarized Fresnel probability, including total internal reflection.
+      // One colour travels on once glass has split the light (Cauchy, 1836).
+      float drift=s.abbe>0.?(s.eta-1.)/(s.abbe*1.909625e-6):0.;
+      if(drift>0.&&wave>0.)s.eta+=drift*(1./sq(wave)-1./sq(587.56));
       float nextMedium=medium>1.?1.:s.eta;
       float ratio=medium/nextMedium;
       float ct2=1.-ratio*ratio*max(0.,1.-nv*nv);
@@ -1117,6 +1142,14 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       if(ct2<=0.||sequence(dim+28u).x<.5*(rs*rs+rp*rp)){
         d=reflect(-v,s.n);
       }else{
+        if(drift>0.&&wave==0.){
+          vec2 u=sequence(dim+34u);
+          int k=0;while(k<33&&bandPick[k]<=u.x)k++;
+          T*=band[k]/max(1e-6,bandPick[k]-(k>0?bandPick[k-1]:0.));
+          wave=380.+10.*(float(k)+u.y);
+          nextMedium=s.eta+drift*(1./sq(wave)-1./sq(587.56));
+          ratio=medium/nextMedium;
+        }
         d=refract(-v,s.n,ratio);
         o=s.p-s.g*.00032;
         T*=ratio*ratio;
@@ -1142,7 +1175,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       float a2=sq(alpha),lit=sqrt(mix(nl*nl,1.,a2)),seen=sqrt(mix(nv*nv,1.,a2));
       float mask=nl*(nv+seen)/(nl*seen+nv*lit);
       float hv=sat(dot(h,v));
-      if(top) T*=s.coat*(s.coatF0+(1.-s.coatF0)*fifth(1.-hv))*mask*sum/coat;
+      if(top) T*=s.coat*clearFresnel(vec3(s.coatF0),hv).x*mask*sum/coat;
       else T*=reflectance(s,hv)*manyBounces(s.f0,back)*mask*(1.-coat)*sum/ws;
       specular=alpha<.22;
       found=(top?coat:ws)/sum*reflectionDensity(alpha,sat(dot(s.n,h)),nv);
@@ -1160,7 +1193,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       specular=false;
       found=wd/sum*sqrt(1.-r.y)/PI*(s.sheet>0.?(dot(d,s.g)<0.?s.sheet:1.-s.sheet):1.);
     }
-    if(peak(T)<.002)break;
+    if(peak(abs(T))<.002)break;
   }
   return Lr;
 }
@@ -1254,7 +1287,9 @@ void main(){
       }
     } else if(F.fog>0.)c=air(c,o,rd,g.w);
     if(any(isnan(c))||any(isinf(c)))c=vec3(0);
-    c*=min(1.,20./max(.0001,peak(c)));
+    // Last guard against a single runaway sample. High enough to leave any
+    // light source in view, and any one colour split from it, untouched.
+    c*=min(1.,2000./max(.0001,peak(abs(c))));
     sum+=vec4(c,sq(dot(Y,c)));geo+=g;guide+=al;
   }
   if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
