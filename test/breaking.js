@@ -16,17 +16,52 @@ const c=STUFF.concrete,I=.1**4/12;
   // at 20, 40 and 80 cells alike, so this checks its known accuracy.
   const s=grid([2,.4,.1],[40,8,1],c),f=new Float64Array(s.x.length);for(let j=0;j<8;j++){s.hold(s.id(0,j,0));f[6*s.id(39,j,0)+1]=-100/8;}
   s.solve(f);near(-s.x[6*s.id(39,4,0)+1],100*1.95**3/(3*c.young*.1*.4**3/12)+100*1.95/(5/6*c.young/2.4*.04),.045,'Tip of a deep beam');}
+{// A loose brick bends under a blow. Exact answers for a beam that floats.
+  const size=[.24,.075,.115],L=size[0],A=size[1]*size[2],cell={size,volume:L*A,group:{ids:[0],held:false}},w=Object.create(Standing.prototype);w.s={stuff:STUFF.brick,cells:[cell]};
+  const run=hits=>w.judge({i:0,c:null,long:L,A,hits:hits.map(([x,f])=>({press:0,spots:[{at:[x,.0375,0],force:[0,f,0]}]}))}),full=1.29*2e6*A*size[1]/6;
+  near(run([[0,1e4]]).use,1e4*L/8/full,1e-9,'Brick struck in the middle');const e=run([[L/2,1e4]]);near(e.use,1e4*L*4/27/full,1e-9,'Brick struck at its end');near(e.snap.at[0],L/6,1e-9,'It snaps a third of the way along');
+  near(run([[0,-1e4],[.1,5e3],[-.1,5e3]]).use,1e4*.2/4/full,1e-9,'Brick pressed on two supports');
+}
+{// Pieces must fill the block exactly and look like broken rock: 556 real ones
+  // had 6.63 faces and 8.93 corners on average (Domokos and others, 2020).
+  const S=require('../film/tools/studio/shards'),rand=require('../film/tools/studio/space').random(5),size=[.24,.075,.115];let f=0,c=0,n=0;
+  for(let i=0;i<300;i++){
+    const r=S.shatter(S.box(size),{area:.08,hit:[.1*(rand()-.5),0,.05],rand});let v=0;
+    for(const p of r.parts){n++;f+=p.faces.length;const k=S.corners(p).length;c+=k;v+=p.volume;assert.equal(k-p.faces.reduce((q,e)=>q+e.length,0)/2+p.faces.length,2,'A piece must be closed');}
+    assert.ok(Math.abs(v/(size[0]*size[1]*size[2])-1)<1e-12&&(r.area>=.08||r.parts.length===24),'Pieces must fill the block');
+  }
+  checks+=2;near(f/n,6.63,.12,'Faces of a piece');near(c/n,8.93,.12,'Corners of a piece');
+  const warp=S.roughness(size,3);let v=0;for(const p of S.shatter(S.box(size),{area:.08,rand}).parts){const {points:q}=S.skin(p,warp);for(let k=0;k<q.length;k+=9)v+=(q[k]*(q[k+4]*q[k+8]-q[k+5]*q[k+7])+q[k+1]*(q[k+5]*q[k+6]-q[k+3]*q[k+8])+q[k+2]*(q[k+3]*q[k+7]-q[k+4]*q[k+6]))/6;}
+  near(v,size[0]*size[1]*size[2],2e-3,'Volume with rough faces');
+}
 (async()=>{
   await R.init();
+  // Mass, momentum and spin of everything that moves.
+  const sums=w=>{const o=new Float64Array(7);w.forEachRigidBody(b=>{if(!b.isDynamic())return;const m=b.mass(),v=b.linvel(),p=b.worldCom(),a=b.angvel(),q=b.rotation(),I=b.principalInertia(),t=b.principalInertiaLocalFrame();
+    const T=require('../film/tools/studio/node_modules/three'),f=new T.Quaternion(q.x,q.y,q.z,q.w).multiply(new T.Quaternion(t.x,t.y,t.z,t.w)),s=new T.Vector3(a.x,a.y,a.z).applyQuaternion(f.clone().invert()).multiply(new T.Vector3(I.x,I.y,I.z)).applyQuaternion(f);
+    [m,m*v.x,m*v.y,m*v.z,m*(p.y*v.z-p.z*v.y)+s.x,m*(p.z*v.x-p.x*v.z)+s.y,m*(p.x*v.y-p.y*v.x)+s.z].forEach((e,i)=>o[i]+=e);});return o;};
+  // One brick falls on a stone floor, tilted. Spin is measured against the
+  // momentum times the length of the brick.
+  function drop(height,stuff,tilt=.6){
+    const w=forces.world(R,60);w.createCollider(R.ColliderDesc.cuboid(5,.5,5).setTranslation(0,-.5,0).setFriction(.6));
+    const s=grid([.24,.075,.115],[1,1,1],stuff,[0,height+.13,0]),one=new Standing(R,w,s),b=one.groups[0].body;b.setRotation({x:0,y:0,z:Math.sin(tilt),w:Math.cos(tilt)},true);if(tilt)b.setAngvel({x:1,y:2,z:3},true);
+    let kept=0;const crack=one.shatter;one.shatter=function(){const a=sums(w);crack.call(this);const b=sums(w);kept=Math.max(kept,...a.map((v,i)=>Math.abs(v-b[i])/(i?Math.hypot(a[1],a[2],a[3])*(i<4?1:.24):a[0])));};
+    for(let i=0;i<1920*(1+Math.sqrt(height));i++)one.step();
+    const parts=one.chunks.filter(c=>!c.gone),low=Math.min(1,...parts.map(c=>c.body.translation().y)),mass=parts.reduce((q,c)=>q+c.body.mass(),0);w.free();return {crushed:one.crushed,parts:parts.length,kept,low,mass};
+  }
+  const flat=drop(1,STUFF.brick,0),tap=drop(.05,STUFF.brick),fall=drop(4,STUFF.brick),beam=drop(4,STUFF.steel);if(process.argv.includes('-v'))console.log(tap,fall,beam);
+  assert.equal(flat.crushed,0,'A brick that lands flat from 1 m must stay whole');checks++;
+  assert.equal(tap.crushed,0,'A brick dropped 5 cm must stay whole');assert.ok(fall.parts>1,'A brick dropped 4 m must break');assert.equal(beam.crushed,0,'Steel must not shatter');
+  assert.ok(fall.kept<1e-4,'Mass, momentum and spin must survive the crack: '+fall.kept);assert.ok(fall.low>0,'Pieces must stay above the floor');near(fall.mass,.24*.075*.115*1900,1e-5,'Mass of the pieces');checks+=5;
   function hit(speed,mass,stuff,bond){
     const w=forces.world(R,60);w.createCollider(R.ColliderDesc.cuboid(20,.5,20).setTranslation(0,-.5,0).setFriction(.6));
     const s=masonry([0,0,0],[2.4,1.5,.115],.24,.075,stuff,bond),wall=new Standing(R,w,s),r=.12;
     const ball=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,.9,.4).setLinvel(0,0,-speed).setCcdEnabled(true));w.createCollider(R.ColliderDesc.ball(r).setMass(mass).setRestitution(.1),ball);
     const kick=()=>{let z=0;w.forEachRigidBody(b=>{if(b.isDynamic())z+=b.mass()*b.linvel().z;});return z;};
     let first=null;for(let i=0;i<1920*1.2;i++){const n=wall.broken,m=kick();wall.step();if(first===null&&wall.broken>n)first=kick()/m;}
-    const heavy=wall.groups.reduce((q,g)=>q+(g.held?g.ids.reduce((a,i)=>a+s.cells[i].volume*stuff.density,0):g.body.mass()),0);
-    const low=Math.min(...s.cells.map((_,i)=>wall.pose(i).at[1]));
-    const out={broken:wall.broken,parts:wall.groups.length,mass:heavy,first,ball:ball.linvel().z,low,solves:wall.solves,far:Math.max(...s.cells.map((_,i)=>Math.abs(wall.pose(i).at[2])))};w.free();return out;
+    const heavy=wall.groups.reduce((q,g)=>q+(g.held?g.ids.reduce((a,i)=>a+s.cells[i].volume*stuff.density,0):g.body.mass()),0)+wall.chunks.reduce((q,c)=>q+(c.gone?0:c.body.mass()),0);
+    const low=Math.min(...s.cells.map((_,i)=>wall.parted.has(i)?1:wall.pose(i).at[1]),...wall.chunks.map(c=>c.gone?1:c.body.translation().y));
+    const out={broken:wall.broken,parts:wall.groups.length,mass:heavy,first,ball:ball.linvel().z,low,solves:wall.solves,crushed:wall.crushed,pieces:wall.chunks.filter(c=>!c.gone).length};w.free();return out;
   }
   const soft=hit(.02,1,STUFF.brick,STUFF.mortar),hard=hit(9,40,STUFF.brick,STUFF.mortar),steel=hit(9,40,STUFF.steel,STUFF.steel);
   if(process.argv.includes('-v'))console.log(soft,hard,steel);

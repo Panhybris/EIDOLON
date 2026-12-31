@@ -43,8 +43,45 @@ function geometry(mesh) {
       indices.some(x=>x>=p.count)) throw Error('Invalid triangle geometry');
   return {vertices, indices};
 }
+// Let the bodies move first and write down where each one is at every frame.
+// Which blocks break, and into what, is known only when all is at rest.
+function live(scene,world,steps,afloat){
+  const {frames,fps}=scene,walls=(scene.walls??[]).map(w=>w.standing),log=[];
+  const owners=[...new Set(scene.objects.filter(o=>!o.child&&(o.owner.rb||o.owner.cell)).map(o=>o.owner))];
+  for(let frame=0;frame<frames;frame++){
+    const now=new Map();
+    for(const a of owners)
+      if(a.rb){const p=a.rb.translation(),q=a.rb.rotation();now.set(a,{at:[p.x,p.y,p.z],turn:q});}
+      else if(!a.cell.wall.standing.parted.has(a.cell.i))now.set(a,a.cell.wall.standing.pose(a.cell.i));
+    for(const w of walls)for(const c of w.chunks)if(!c.gone)now.set(c,w.frame(c));
+    log.push(now);
+    if(frame+1<frames)for(let j=0;j<steps;j++){
+      // Water forces change slowly. Refresh them 240 times a second.
+      if(afloat.length&&j%8===0){const dt=8/(steps*fps);for(const wet of afloat)wet(frame/fps+j/(steps*fps),dt);}
+      if(walls.length)require('./breaking').stepAll(world,walls);else world.step();
+    }
+  }
+  // A block that broke is drawn as its final pieces from the first frame on.
+  // Until it cracks they move as one, and they fit together exactly.
+  const pieces=scene.objects.filter(o=>!o.child&&o.owner.cell?.wall.standing.parted.has(o.owner.cell.i));
+  if(pieces.length){
+    const Shards=require('./shards'),{triangles}=require('./space'),gone=new Set(pieces);
+    scene.objects=scene.objects.filter(o=>!gone.has(o));
+    for(const o of pieces){
+      const {wall,i,gap}=o.owner.cell,w=wall.standing,size=wall.cells[i].size,fit=Shards.fit(size,gap,.003,7*i+1);
+      for(const c of w.chunks)if(c.i===i&&!c.gone){
+        const line=[];for(let q=c;q;q=q.from)line.push(q);line.push(o.owner);
+        const {points,normals}=Shards.skin(c.solid,fit);
+        const owner={matrix:new Matrix4(),keys:[],line};
+        scene.objects.push({owner,child:false,paint:o.paint,mesh:triangles(points,normals)});
+      }
+    }
+  }
+  return log;
+}
 function write(file, scene, world, steps, review, afloat=[]) {
   if (os.endianness() !== 'LE') throw Error('EID1 needs a little-endian host');
+  const moves=world?live(scene,world,steps,afloat):null;
   const {width,height,fps,frames,sky,exposure,bloom,spp,bounces,lights,objects,cameras} = scene;
   const meshes = new Map();
   const water=objects.filter(o=>!o.child&&o.owner.water);
@@ -92,8 +129,7 @@ function write(file, scene, world, steps, review, afloat=[]) {
       for (const o of objects) {
         const a = o.owner;
         if (!o.child) {
-          if (a.cell) {const p=a.cell.wall.standing.pose(a.cell.i);a.matrix.compose(v.set(...p.at),q.copy(p.turn),unit);}
-          if (a.rb) a.matrix.compose(v.copy(a.rb.translation()),q.copy(a.rb.rotation()),unit);
+          if (a.rb||a.cell||a.line) {const now=moves[frame],p=now.get(a.line?a.line.find(c=>now.has(c)):a);a.matrix.compose(v.set(...p.at),q.copy(p.turn),unit);}
           if (a.keys.length) a.matrix = pose(...sample(a.keys,time,scene.curve));
         }
         const local = typeof o.local==='function' ? o.local(a.matrix,time) : o.local;
@@ -105,11 +141,6 @@ function write(file, scene, world, steps, review, afloat=[]) {
       require('./projection').evaluate(scene,frame,row,review);
       if (!row.every(Number.isFinite)) throw Error('Non-finite pose at frame ' + frame);
       send(row);
-      if (world && frame+1 < frames) for (let j=0;j<steps;j++) {
-        // Water forces change slowly. Refresh them 240 times a second.
-        if(afloat.length&&j%8===0){const dt=8/(steps*fps);for(const wet of afloat)wet(time+j/(steps*fps),dt);}
-        if(scene.walls)require('./breaking').stepAll(world,scene.walls.map(w=>w.standing));else world.step();
-      }
     }
     const clouds=objects.filter(o=>o.mesh.splats);
     if(clouds.length){

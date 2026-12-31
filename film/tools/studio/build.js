@@ -171,7 +171,7 @@ function compile(file,params=new Map(),options={}) {
           wall.cells.forEach((cell,i)=>{
             const gap=v[8]==='brick'?.004:.0006,dims=cell.size.map(n=>n-gap);
             add(new T.Matrix4().setPosition(...cell.at),[{mesh:geometry('brick'+dims.map(n=>n.toFixed(4)),()=>new (require('three/addons/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry)(...dims,2,.003))}]);
-            current.cell={wall,i};
+            current.cell={wall,i,gap};
           });break;
         }
         case 'spray':

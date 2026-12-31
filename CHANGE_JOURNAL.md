@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2026-12-31 · Bricks that break into rough pieces
+
+- **What.** A brick, and every piece of one, now has its own strength. It snaps when a blow bends it too far, and splits when it is pressed between two points. The pieces are irregular, have rough broken faces and can break again.
+- **How.** `film/tools/studio/shards.js` cuts a block in two with a flat crack, then cuts a part again, and so on. `breaking.js` finds the bending along the block from all contacts and its own inertia, and picks the weakest section. Films with moving bodies now run the whole motion first and draw afterwards, because only then is it known which bricks broke.
+- **Proof.** `test/breaking.js`, 27 answers. Bending matches the exact answers for a beam that floats: struck in the middle, at the end, and on two supports. 300 bricks gave pieces with 6.44 faces and 8.87 corners on average. 556 real rock fragments had 6.63 and 8.93. The pieces fill the brick to 12 digits. Mass, momentum and spin survive each crack to about 1 part in 100,000.
+- **Test drops.** Dropped flat, a brick stays whole. Dropped on an edge it breaks from about 60 cm.
+- **Speed.** The stress calculation skips joints that carry no load. Same answer to the last bit, about twice as fast. The motion of `breach.eid` takes 20 s instead of 31 s.
+- **Unchanged.** `breakthrough.eid` and `flotsam.eid` give identical files. Score 96.8, live p99 5.51 ms.
+- **Numbers taken from others.** 3% of a blow goes into cracks (a calibrated rockfall model at 5 to 10 m/s). One square metre of crack in brick takes 50 J (published models use 20 to 80). Bricks take 1.29 times more in bending than in tension (measured). The two-point formula is quoted from memory of Hiramatsu and Oka, 1966. The paper itself was not opened.
+- **How it could still be wrong.** No film of a real brick was compared. All bricks are equally strong, and real ones differ. A perfectly flat fall never breaks a brick here. The energy of a crack is not taken from the speed of the pieces.
+- **Found on the way.** A 134 kg ball at 90 km/h bounces off the wall. It should go through. The wall answers as if the load had time to spread. This was so before, and is the next round.
+- **Also open.** Mortar is not drawn, so light shows through the joints. No dust yet.
+- **Undo.** Revert the commit.
+- **For the owner.** Bricks now snap, chip and crumble instead of staying perfect blocks. Picture: `gauntlet/pictures/2026-12-31-broken-bricks.jpg`. Status: verified by numbers, waiting for your eyes.
+
 ## 2026-12-31 · The language checks units
 
 - **What.** Metres, kilograms, seconds and the rest now follow every step of a formula: times, divide, squares, roots, functions, constants, lists and film commands. A wrong mix is refused with a plain sentence. A right one is converted by itself. A unit can also stand as a type: `fn fall(h: m) -> s`.
