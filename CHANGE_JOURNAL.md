@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Falling things no longer go through thin sheets in films
+
+- **What.** forces.body makes every body of a film. A body that can move always follows its path, also when it starts at rest. build.js, the contact meter and test/forces.js use this one function.
+- **Why.** Only things that started with a speed were protected, so a dropped coin went through a 2 mm sheet in 5 of 50 falls and a rod in 2 of 50. The contact meter tested a copy of the film code, so a repair could not show.
+- **Proof.** node gauntlet/contact.js: coin 5 of 50 to 0, rod 2 of 50 to 0, both also spinning at 40 rad/s. 200 bodies: 0.764 ms a step before, 0.776 after, seven turns each, ranges 0.750 to 0.781 and 0.763 to 0.783. Skills: physics-tuning, benchmark-checklist, fable-judge. forces.js: 131 physics answers match the textbook. studio.js: studio tests passed. floating.js: 15 floating answers match.
+- **Proved by.** `test/forces.js`, `test/studio.js`, `test/floating.js`.
+- **Not good enough yet.** Pieces of a broken wall have no path test yet (G7.17). Flat games and lib/solid.eid still let some coins through (G7.4, G7.5)
+- **Files.** `film/tools/studio/build.js`, `film/tools/studio/forces.js`, `gauntlet/contact.js`, `test/forces.js`.
+- **Done on the list.** G7.3.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A coin or a rod that falls in a film now stops on a thin metal sheet. Before, one coin in ten went through it.
+
 ## 2027-01-01 · The gauntlet launches every 30 minutes and does one small step each time
 
 - **What.** PROMPT.md, the /gauntlet skill, CONTINUE.md and the guard test say 30 minutes instead of 10. Each launch does one step, proves it, saves and ends.

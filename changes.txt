@@ -112,7 +112,7 @@ ca9e97622e1d film/tools/studio/air.js
 65a2b28b53a4 film/tools/studio/alive.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-049f13acfa78 film/tools/studio/build.js
+097947b8523d film/tools/studio/build.js
 78dee8327e7d film/tools/studio/clouds.js
 e27e7ca2a17c film/tools/studio/drops.js
 5e00f2d84e1d film/tools/studio/dust.js
@@ -124,7 +124,7 @@ b248fcfc603c film/tools/studio/floating.js
 232d2d2a85cf film/tools/studio/foley.js
 cd26a4259170 film/tools/studio/folk.js
 6e75f4be22cb film/tools/studio/footfalls.js
-cc5bb67bd3fb film/tools/studio/forces.js
+6e44477fd559 film/tools/studio/forces.js
 8b17e0994fca film/tools/studio/fracture.js
 a1265e68cd5b film/tools/studio/glb.js
 6d11d5dbc89c film/tools/studio/groom.js
@@ -166,7 +166,7 @@ ce8070095cec film/tools/studio/wake.js
 dd064a223806 film/tools/studio/weather.js
 fb20b284d335 film/tools/timeline.js
 3874c3c21df2 gauntlet/check.js
-42b4b115b2e4 gauntlet/contact.js
+88f5763a8592 gauntlet/contact.js
 8a9c9bc29788 gauntlet/rounds.js
 52fb97fe866b lib/body.eid
 e79f1c46a1c7 lib/components.eid
@@ -219,7 +219,7 @@ af05b4b1491d test/ferry.js
 82d257c98b02 test/film_take.js
 4be49c4b80b8 test/floating.js
 651bf402e916 test/fluid.js
-65958e19a645 test/forces.js
+1df6e055834a test/forces.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
 f6e8b99e99ca test/gauntlet-prompt.js

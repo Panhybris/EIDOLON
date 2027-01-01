@@ -7,8 +7,8 @@ let count=0;
 const near=(name,got,want,tolerance)=>{assert.ok(Math.abs(got-want)<=tolerance,`${name}: got ${got}, expected ${want} within ${tolerance}`);count++;};
 function setup(fps,zero){const w=forces.world(R,fps);if(zero)w.gravity={x:0,y:0,z:0};return w;}
 function put(w,density,at,shape,{friction=0,bounce=0,speed,turn}={}){
-  const d=(density?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.fixed()).setTranslation(...at);
-  if(speed)d.setLinvel(...speed).setCcdEnabled(true);
+  const d=forces.body(R,density).setTranslation(...at);
+  if(speed)d.setLinvel(...speed);
   if(turn)d.setRotation(turn);
   const b=w.createRigidBody(d);
   w.createCollider((Array.isArray(shape)?R.ColliderDesc.cuboid(...shape):R.ColliderDesc.ball(shape)).setDensity(density).setFriction(friction).setRestitution(bounce),b);
@@ -48,5 +48,11 @@ R.init({}).then(()=>{
   run(w,10);near('tower of ten',apart(place(top),[0,1.9,0]),0,.002);w.free();
   w=setup(24);put(w,0,[0,-.5,0],[5,.5,5],{friction:.6});put(w,100,[0,.1,0],[.1,.1,.1],{friction:.6});top=put(w,20000,[0,.4,0],[.2,.2,.2],{friction:.6});
   run(w,4);near('1600 times the weight on one block',place(top)[1],.4,.006);w.free();
+  // These five falls went through a sheet of 2 mm before falling things were watched.
+  for(const [high,k] of [[3,0],[5,0],[10,0],[10,2],[20,0]]){
+    w=setup(24);put(w,0,[0,0,0],[10,.001,10],{friction:.5,bounce:.2});
+    const coin=put(w,7800,[.01*k,high+k*.0137,0],[.0125,.001,.0125],{friction:.5,bounce:.2,turn:{x:Math.sin(k*.13),y:0,z:0,w:Math.cos(k*.13)}});let low=1;
+    run(w,Math.sqrt(2*high/g)+.8,()=>{low=Math.min(low,coin.translation().y);});assert.ok(low>0,`a coin falls through a 2 mm sheet from ${high} m`);count++;w.free();
+  }
   console.log(count+' physics answers match the textbook');
 }).catch(e=>{console.error(e.message);process.exitCode=1;});

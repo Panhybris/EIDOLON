@@ -158,6 +158,7 @@ Done when each surface matches a measured one within 2%.
 - [ ] **F2.9** Scratches, fingerprints, edge wear.
 - [ ] **F2.10** Wet and drying surfaces per spot. Now a whole object.
 - [ ] **F2.11** Materials read from photographs.
+- [ ] **F2.12** Brass, steel, chrome and nickel as measured metals, like gold and copper.
 
 ### F3 Air, clouds and weather
 
@@ -490,7 +491,7 @@ Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its 
 
 - [~] **G7.1** The overlap meter: runs over any film or game and names the deepest overlap, both things and the picture.
 - [ ] **G7.2** Floors of any width in flat games. Today a very wide one is not felt when `capacity` is small, and no message says so.
-- [ ] **G7.3** Thin and fast things in films. Today a dropped coin goes through a 2 mm sheet 5 times in 50.
+- [x] **G7.3** Thin and fast things in films: coins, rods and balls, still or spinning, through a 2 mm sheet. Done 2027-01-01.
 - [ ] **G7.4** Thin and fast things in flat games. Today grazing shots at 10,000 points a second go through 28 times in 100.
 - [ ] **G7.5** Coins and rods among the solid things of `lib/solid.eid`. Today 3 of 40 go through.
 - [ ] **G7.6** Hair that feels arms, hands, thighs and clothes.
@@ -504,6 +505,7 @@ Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its 
 - [ ] **G7.14** Flat contact along the drawn outline, within 1 pixel.
 - [ ] **G7.15** In front and behind in layered worlds.
 - [ ] **G7.16** The same contact 10 km from the middle of the world.
+- [ ] **G7.17** Pieces of a broken wall on a thin sheet, in films.
 
 ## H. Chemistry and heat
 

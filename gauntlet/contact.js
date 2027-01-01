@@ -73,17 +73,17 @@ always {
   game.step(60);
   return [game.g('through'),n];
 }
-// Film bodies. build.js protects only things that start with a speed, so a
-// dropped coin goes without. Drops from 1 to 20 m onto a steel sheet of 2 mm.
-async function film({half,round,guard}) {
-  const R=require(path.join(studio,'node_modules/@dimforge/rapier3d-compat')),{world}=require(path.join(studio,'forces'));
+// Film bodies, made by the same function that builds a film, so a repair there
+// shows here. Drops from 1 to 20 m onto a steel sheet of 2 mm.
+async function film({half,round,spin=0}) {
+  const R=require(path.join(studio,'node_modules/@dimforge/rapier3d-compat')),{world,body:make}=require(path.join(studio,'forces'));
   await R.init({});
   let through=0,n=0;
   for(const high of [1,3,5,10,20])for(let k=0;k<10;k++) {
     const w=world(R,24),wall=w.createRigidBody(R.RigidBodyDesc.fixed());
     w.createCollider(R.ColliderDesc.cuboid(10,.001,10).setFriction(.5).setRestitution(.2),wall);
-    const body=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(.01*k,high+k*.0137,0)
-      .setRotation({x:Math.sin(k*.13),y:0,z:0,w:Math.cos(k*.13)}).setCcdEnabled(guard));
+    const body=w.createRigidBody(make(R,7800).setTranslation(.01*k,high+k*.0137,0)
+      .setRotation({x:Math.sin(k*.13),y:0,z:0,w:Math.cos(k*.13)}).setAngvel({x:spin,y:0,z:spin*.3}));
     const shape=round?R.ColliderDesc.ball(round):R.ColliderDesc.cuboid(...half);
     w.createCollider(shape.setDensity(7800).setFriction(.5).setRestitution(.2),body);
     const steps=Math.round((Math.sqrt(2*high/9.81)+.8)/w.timestep);
@@ -108,10 +108,11 @@ const CASES=[
   ['3D solids','coin 25x2 mm, 2 mm wall, 100 m/s','holds',solid,{make:disc,speed:100}],
   ['3D solids','coin 25x2 mm, 2 mm wall, 1,000 m/s','open',solid,{make:disc,speed:1000}],
   ['3D solids','rod 30x1 cm, 2 mm wall, 100 m/s','open',solid,{make:rod,speed:100}],
-  ['films','dropped coin, starts at rest as films build it','open',film,{half:[.0125,.001,.0125],guard:false}],
-  ['films','the same coin with protection','holds',film,{half:[.0125,.001,.0125],guard:true}],
-  ['films','dropped rod 30x1 cm, starts at rest','open',film,{half:[.15,.005,.005],guard:false}],
-  ['films','dropped ball 20 mm, starts at rest','holds',film,{round:.01,guard:false}],
+  ['films','dropped coin 25x2 mm','holds',film,{half:[.0125,.001,.0125]}],
+  ['films','the same coin, spinning 40 rad/s','holds',film,{half:[.0125,.001,.0125],spin:40}],
+  ['films','dropped rod 30x1 cm','holds',film,{half:[.15,.005,.005]}],
+  ['films','the same rod, spinning 40 rad/s','holds',film,{half:[.15,.005,.005],spin:40}],
+  ['films','dropped ball 20 mm','holds',film,{round:.01}],
 ];
 const one=process.argv.indexOf('--case');
 if(one>0) {
