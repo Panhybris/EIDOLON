@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Separate actor coordinates and prevent presentation from changing stored data
+
+- **What.** Use the actual width of each actor property in Wasm and Node. Load older vector saves with the original spacing and keep each triple separately. Reject save, load and file writes inside renderAt.
+- **Why.** Two adjacent actors shared one component. The second actor overwrote the first. A save requested while inspecting a frame could also run at the next simulation tick.
+- **Proof.** contracts.js: Nominal types, named argument order, pure contracts and state effects passed. simulation.js: Scheduled writes, presentation isolation, human time and saved stream isolation passed. save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed. conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded.
+- **Proved by.** `test/contracts.js`, `test/simulation.js`, `test/save-schema.js`, `test/conformance.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/node.js`, `src/standard.js`, `test/contracts.js`, `test/simulation.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Moving one actor leaves its neighbour alone and inspecting a frame cannot queue a saved game.
+
 ## 2027-01-01 · Keep film source locations out of saved scene data
 
 - **What.** Keep the object and key source locations available to the inspector as non-enumerable properties. Assert that source positions stay out of JSON.

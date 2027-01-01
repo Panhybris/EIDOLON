@@ -1,5 +1,22 @@
 'use strict';
 const assert=require('node:assert/strict'),E=require('../src/node');
+// The original host advanced a 24-byte property by 16 bytes. The next
+// actor wrote 4 over actor one's z. Preserve what that save actually held.
+const rig='game "Rig" { capacity 64 }\nobject A { eye:vec3=(1,2,3) }\non start { let a=spawn A let b=spawn A b.eye=(4,5,6) log a.eye.z log b.eye.z }';
+const bytes=require('node:zlib').gunzipSync(Buffer.from(require('node:fs').readFileSync(require('node:path').join(__dirname,'rig-8899030.b64'),'utf8'),'base64'));
+for(const optimize of [false,true]){
+  const pair=E.run(rig,{optimize});
+  assert.deepEqual(pair.log,['3','6']);
+  const clean=E.pack(pair.game,pair.game.first);
+  assert.ok(E.unpack(pair.game,bytes).ok);
+  assert.deepEqual(pair.p('eye',1),[1,2,4]);
+  assert.deepEqual(pair.p('eye',2),[4,5,6]);
+  assert.ok(E.unpack(pair.game,clean).ok);
+  assert.deepEqual(pair.p('eye',1),[1,2,3]);
+  assert.deepEqual(pair.p('eye',2),[4,5,6]);
+}
+const actor=E.run('object A { eye:WorldPoint=WorldPoint((1,2,3)) }\non start { spawn A }');
+assert.deepEqual(actor.p('eye',1),[1,2,3]);
 const src=`let next:int=0
 fn step_value()->int { next+=1 return next }
 fn price(base:int, tax:int)->int pure { return base*10+tax }

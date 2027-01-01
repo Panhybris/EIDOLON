@@ -119,7 +119,7 @@ An optional schedule in the project or E.run options lists zero-argument, non-wa
 }
 ```
 
-Queue input with `game.queueKey(tick, key, down)`. Events for the same tick are applied in insertion order before input. A key reflects its last transition. Use `game.renderAt(seconds)` to draw from an isolated memory snapshot at the current simulation state. Repeated calls leave memory and random positions unchanged. Host output such as log entries can repeat. Do not write files or issue save requests during presentation. To inspect an earlier simulation state, replay to its tick first.
+Queue input with `game.queueKey(tick, key, down)`. Events for the same tick are applied in insertion order before input. A key reflects its last transition. Use `game.renderAt(seconds)` to draw from an isolated memory snapshot at the current simulation state. Repeated calls leave memory and random positions unchanged. Host output such as log entries can repeat. During renderAt, attempts to save, load or write files fail before changing stored data. Other host callbacks must avoid side effects. To inspect an earlier simulation state, replay to its tick first.
 
 ```eid
 on start {

@@ -589,7 +589,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // ================================================================ names
   function propRef(raw, p) { // raw: stable index expr
-    const sz = Math.log2(elSize(p.t)); const a = [raw.parts, O.i32(sz), O.shl], whose = raw.whose || 'other';
+    const bytes = elSize(p.t), shift = Math.log2(bytes), whose = raw.whose || 'other';
+    const a = Number.isInteger(shift) ? [raw.parts, O.i32(shift), O.shl] : [raw.parts, O.i32(bytes), O.mul];
     return { field:p.n, actor:raw.parts, t: p.t, pre: raw.pre, load: () => { touch('r', '.' + p.n, whose); return loadAt(p.t, a, p.addr); }, store: e => { touch('w', '.' + p.n, whose); return storeAt(p.t, a, p.addr, e); } };
   }
   const PSEUDO = { pos: ['x', 'y'], vel: ['vx', 'vy'], size: ['w', 'h'] };

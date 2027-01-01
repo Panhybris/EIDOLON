@@ -122,7 +122,7 @@ E.pack = function (G, first) {
     const [group,name]=key.split('.');
     if(dir[group][name]) dir[group][name].id=field.id;
   }
-  const head = enc.encode(JSON.stringify({ textLayout:c.textLayout??1, retired:c.saveSchema?.retired||[], saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
+  const head = enc.encode(JSON.stringify({ propertyLayout:2, textLayout:c.textLayout??1, retired:c.saveSchema?.retired||[], saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
   const raw = new Uint8Array(at); { let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; } } const body = squeeze(raw);
   const r = new Uint8Array(20 + head.length + 3 + body.length & ~3), v = new DataView(r.buffer); r.set(enc.encode(MAGIC)); v.setUint32(8, head.length, true); v.setUint32(12, body.length, true); r.set(head, 20); r.set(body, 20 + head.length); v.setUint32(16, hash(r.subarray(20)), true); return r;
 };
@@ -135,6 +135,7 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   // Both save layouts carry JSON strings. Decode old saves by interning
   // their Unicode values into the target layout, never copying text addresses.
   if(![1,2].includes(H.textLayout??1))return {why:'Unknown text layout'};
+  if(![1,2].includes(H.propertyLayout??1))return {why:'Unknown property layout'};
   try { convertFields(G,H,body,lost); }
   catch(e) { return {why:e.message}; }
   const kindTo = new Map(H.kinds.map(k => [k.id, c.kinds.find(q => q.n === k.n)?.id ?? 0])), gone = H.kinds.filter(k => !kindTo.get(k.id)).map(k => k.n);
@@ -145,7 +146,17 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   const get = d => { if (d.converted) return d.converted; const u = new Uint8Array(d.z); u.set(body.subarray(d.o, d.o + d.n)); if (d.t === 'text') { const w = new Int32Array(u.buffer); for (let i = 0; i < w.length; i++) w[i] = tx(w[i]); } return u; };
   for (const [n, d] of Object.entries(c.globals)) { if (NOW.has(n)) continue; const o = H.dir.g[n]; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + SZ[d.t]); continue; } if (o && o.t === d.t && !(o.same && !same)) B.set(get(o), d.a); else { if (!o && !d.lib) fresh.push(n); if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, 1)[0] = intern(G, held[n]); } }
   for (const n of Object.keys(H.dir.g)) if (!c.globals[n] && !/^_|^world_/.test(n)) lost.push(n);
-  for (const [n, d] of Object.entries(c.props)) { const o = H.dir.p[n], z = SZ[d.t]; B.fill(0, d.a, d.a + z * c.max); if (o && o.t === d.t) B.set(get(o), d.a); }
+  for (const [n, d] of Object.entries(c.props)) {
+    const o = H.dir.p[n], z = SZ[d.t];
+    B.fill(0, d.a, d.a + z * c.max);
+    if (!o || o.t !== d.t) continue;
+    const values=get(o);
+    if(z===24 && (H.propertyLayout??1)===1) {
+      // Old Wasm addressed vec3 at 16*i. Copy exactly the components
+      // visible to each actor then, including any previously shared value.
+      for(let i=0;i<H.top;i++) B.set(values.subarray(i*16,i*16+z),d.a+i*z);
+    } else B.set(values, d.a);
+  }
   for (const [n, d] of Object.entries(c.arrays)) { if (d.a < c.stateStart || NOW.has(n) || n === 'amt') continue; const o = H.dir.a[n], z = SZ[d.t] * d.n; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + z); continue; } if (o && o.t === d.t) { const u = get(o); if (u.length < z && !d.lib && !same && d.t === 'text') new Int32Array(G.mem.buffer, d.a, d.n).set(heldA[n].map(t => t === null ? 0 : intern(G, t))); else if (d.lib || same) B.fill(0, d.a, d.a + z); B.set(u.subarray(0, Math.min(u.length, z)), d.a); if (u.length > z && !d.lib) lost.push(`${n} from place ${d.n} on`); } else if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, d.n).set(heldA[n].map(t => t === null ? 0 : intern(G, t))); }
   if (c.arrays.amt && H.dir.a.amt && c.species.length) { const u = new Float64Array(get(H.dir.a.amt).buffer), A = new Float64Array(G.mem.buffer, c.arrays.amt.a, c.arrays.amt.n), k = H.species.length; A.fill(0); c.species.forEach((f, j) => { const q = H.species.indexOf(f); if (q >= 0) for (let i = 0; i < H.top; i++) A[i * c.species.length + j] = u[i * k + q]; }); }
   // the lists of who is alive
@@ -182,7 +193,7 @@ E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) 
   const grow = (G, bytes) => { const N = H.make(Math.min(65000, G.c.max * 4)); N.x.init(); const r = E.unpack(N, bytes); if (r.why) throw new Error('The world could not be made bigger: ' + r.why); arr(N, 'keys').set(arr(G, 'keys')); for (const n of [...inputs, 'screen_w', 'screen_h', 'pixel_mode']) { const a = G.c.globals[n], b = N.c.globals[n]; new Uint8Array(N.mem.buffer, b.a, SZ[b.t]).set(new Uint8Array(G.mem.buffer, a.a, SZ[a.t])); } N.first = G.first; N.quiet = false; H.swap(N); last = null; since = []; return N; };
   const told = G => { const h = G.hold; G.hold = null; for (const t of h || []) H.say(t); };
   const K = {
-    ask: (what, name) => { if (H.game()?.quiet) return; asked.push([what, name]); }, has: name => { try { return !E.peek(H.store.get(H.game().c.title, name)).why; } catch { return false; } },
+    ask: (what, name) => { if (H.game()?.presenting) throw Error('Cannot '+what+' during presentation'); if (H.game()?.quiet) return; asked.push([what, name]); }, has: name => { try { return !E.peek(H.store.get(H.game().c.title, name)).why; } catch { return false; } },
     begin(G) { // the first moment. If the start alone makes more objects than fit, it starts again with more room
       G.hold = []; G.x.init(); while (i32(G, 'full_said')[0] && G.c.max < 65000) { asked.length = 0; G = H.make(Math.min(65000, G.c.max * 4)); G.hold = []; G.x.init(); } told(G); G.first = firstOf(G); last = null; since = []; return G; },
     step(G) {

@@ -123,15 +123,15 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-c68331a114ba src/compiler.js
+e034f14717e3 src/compiler.js
 114ea3444a2f src/debug.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
-0dae99635d65 src/keep.js
-f06004f91870 src/node.js
+6458ead6edd9 src/keep.js
+a33f5c9f053e src/node.js
 d833101b50d3 src/parser.js
 fd839e815909 src/solid.js
-ab061739a81b src/standard.js
+c1b1c8022e0d src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
 ce13e94a54e6 src/wasm.js
@@ -144,7 +144,7 @@ c49b08801342 test/cinema.js
 a71fe952c358 test/clouds.js
 6bcdb41e6580 test/comparisons.js
 fa3fd500398d test/conformance.js
-bfd1f74924b7 test/contracts.js
+e762dd28fdce test/contracts.js
 a0e1f93ae9f1 test/crowd_and_hints.js
 47b9b3bb9344 test/diagnostics.js
 50e158a5f37d test/documentation.js
@@ -171,7 +171,7 @@ f8948ed743b8 test/project.js
 766c59ad54a1 test/returns.js
 45bcc2328741 test/round.js
 44db2328711b test/save-schema.js
-eb2b92e776b8 test/simulation.js
+c54f4c09b3c7 test/simulation.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js

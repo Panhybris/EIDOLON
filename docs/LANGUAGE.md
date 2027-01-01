@@ -15,6 +15,10 @@ Compare the [original inputs, outputs and warnings](language-before.json) with [
 
 All 30 shipped examples and benchmarks/jobs.eid compiled before and after the checks. The benchmark already warns about array p. A separate compile forcing all 460 functions across ten libraries found no bad comparison or missing return. The current [catalog check](../test/catalog.js) compiles 471 functions including the new helpers. One library relied on an out-of-range integer during conversion to num. In lib/core.eid the random divisor is now 2147483648.0 so seed 1234 still begins with 0.89 and 0.23. Check other projects for out-of-range integer literals and overflowing named products. Return analysis is conservative for computed conditions and range lengths. It does not prove arbitrary loop termination.
 
+### Actor coordinates in old saves
+
+On 8899030, storing (4,5,6) on a second actor changed the previous actor’s (1,2,3) to (1,2,4). The compiler stepped 16 bytes between 24-byte vec3 properties. New programs use all 24 bytes for each actor. Save property layout 2 stores separate triples. The [old rig fixture](../test/contracts.js) verifies that an old save restores (1,2,4) and (4,5,6) as independent triples. An earlier overwritten component cannot be reconstructed.
+
 ## Numerical and memory boundaries
 
 | Operation | Ordinary example | Edge case |

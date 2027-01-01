@@ -631,6 +631,7 @@ E.standardEnv = (game, opt) => {
     const { run, params, result } = api[name];
     env['std_' + name] = (line,...values) => {
       try {
+        if(game.presenting && name==='write_text')throw Error('Cannot write files during presentation');
         const args = values.map((v,i) => params[i] === 'text' ? E.textAt(game,v) : v);
         host.line = E.where?.(game.c,line) || line;
         game.observe?.(name,line,args);

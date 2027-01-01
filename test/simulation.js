@@ -1,6 +1,18 @@
 'use strict';
 const assert=require('node:assert/strict'),E=require('../src/node');
 const run=(src,opt)=>E.run('game "Sim" { capacity 64 }\n'+src,{seed:1234,...opt});
+for(const action of ['save','load']){
+  const store=E.memoryStore();
+  const g=run('fn view() { '+action+' "slot" }',{store,schedule:{presentation:{tasks:['view']}}});
+  assert.throws(()=>g.renderAt(1),/presentation/);
+  g.step();
+  assert.deepEqual(store.names('Sim'),[]);
+  assert.deepEqual(g.log,[]);
+}
+const files=new Map();
+const writer=run('fn view() { write_text("output","oops") }',{files,schedule:{presentation:{tasks:['view']}}});
+assert.throws(()=>writer.renderAt(1),/presentation/);
+assert.equal(files.size,0);
 const rewards=`let loot:num=0
 let damage:num=0
 always {
