@@ -32,7 +32,7 @@ function read(file) {
         attributes:p.attributes,indices:p.indices,shapes:mesh.extras?.targetNames??[],numbers});
   }
   if(!parts.length)throw Error(path.basename(file)+' has no surface');
-  return {file,parts,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
+  return {file,parts,extras:json.extras,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
     clips:(json.animations??[]).map((a,i)=>a.name??'clip'+i),shapes:[...new Set(parts.flatMap(p=>p.shapes))]};
 }
 module.exports={read};

@@ -200,6 +200,23 @@ function compile(file,params=new Map(),options={}) {
             who.look.splice(0,3,x,y,a);who.look.splice(4,2,z,b);}
           break;
         }
+        case 'groom':{
+          // Hair, brows, lashes, beard and down on the latest person.
+          const who=last().person,grow=require('./groom');
+          if(!who||who.groomed)throw Error('Use groom once after studio_actor');
+          if(x!=='none'&&!grow.cuts.includes(x))throw Error('Unknown haircut '+x+'. Try none, '+grow.cuts.join(', '));
+          range(y,0,1,'Melanin');range(z,0,1,'Red');range(a,0,60,'Beard in millimetres');range(b,.2,3,'Length');range(c,0,3,'Mess');
+          who.groomed=true;
+          const wear=(strands,dark,red,look)=>{
+            if(strands)scene.objects.push({owner:current,child:true,person:who,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),strands:{...strands,pigment:grow.pigment(Math.min(1,dark),red),...look}});
+          };
+          if(x!=='none')wear(grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7}),y,z);
+          wear(grow.brows(who.model),y*1.1+.06,z);
+          wear(grow.lashes(who.model),Math.max(.8,y),0);
+          if(a>0)wear(grow.beard(who.model,{millimetres:a}),y*.95+.05,Math.min(1,z+.12));
+          wear(grow.down(who.model),.10,.05,{along:.25,around:.35});
+          break;
+        }
         case 'pigment':
           range(x,0,1,'Melanin');range(y,0,1,'Red');
           paint=Object.assign([...paint],{pigment:require('./strands').pigment(x,y)});break;

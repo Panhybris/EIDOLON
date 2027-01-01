@@ -82,6 +82,28 @@ def sets_at(d,level):
     """The marked area of every small face, from the face it was divided from."""
     return np.repeat(np.repeat(d['sets'],d['lt0']),4**(level-1))
 
+def lids(p,n,eye,side):
+    """The front edge of both eyelids, from the outer corner to the inner one, and
+    the way out of the skin there. Points and ways in metres, in the mesh's places."""
+    v=(p-eye)*[side,1,1]; r=np.linalg.norm(v,axis=1); m=n*[side,1,1]
+    near=np.where((r>.0118)&(r<.0150)&(v[:,1]<-.001))[0]; v=v[near]; m=m[near]
+    turn=np.arctan2(v[:,2],v[:,0]); out=[]
+    for sign in (1,-1):
+        edge=[]; way=[]
+        for a in np.linspace(.10,math.pi-.18,44)*sign:
+            k=np.where(np.abs(np.angle(np.exp(1j*(turn-a))))<.06)[0]
+            # The edge faces half to the front and half to the gap between the lids.
+            want=np.array([-math.cos(a)*.5,-1,-math.sin(a)]); want/=np.linalg.norm(want)
+            w=np.exp(12*(m[k]@want-1)) if len(k) else np.zeros(0); full=w.sum()>1e-4
+            edge.append(w@v[k]/w.sum() if full else [np.nan]*3); way.append(w@m[k]/w.sum() if full else [np.nan]*3)
+        edge,way=np.array(edge),np.array(way); known=np.isfinite(edge[:,0]); at=np.arange(len(edge))
+        for x in (edge,way):
+            for c in range(3): x[:,c]=np.interp(at,at[known],x[known,c])
+        for _ in range(4):
+            for x in (edge,way): x[1:-1]=.25*x[:-2]+.5*x[1:-1]+.25*x[2:]
+        way/=np.linalg.norm(way,axis=1,keepdims=True); out.append((edge*[side,1,1]+eye,way*[side,1,1]))
+    return out
+
 def regions(p,q,area,d,M):
     """Kinds of skin, 0 to 1: lips flush oily socket, scalp beard brow wet."""
     mm=p*1000; x=np.abs(mm[:,0]); y=mm[:,1]; z=mm[:,2]; n=len(p)
@@ -93,14 +115,17 @@ def regions(p,q,area,d,M):
     lips=smooth(-.5,.6,inside(flat,M['lips_top']+M['lips_low'][::-1]))*front
     within=member['mouth']&(y>-138)&(np.abs(z-1502)<30)&(x<31); lips=np.maximum(lips,within*1.)
     eye=np.stack([np.abs(d['eyeL'][0]),d['eyeL'][1],d['eyeL'][2]])*1000
-    deep=np.linalg.norm(xyz-eye,axis=1)
-    wet=smooth(13.3,12.5,deep)*member['eyes']
-    inner=blob(xyz,(18.5,-121,1569.6),(2.2,5,2.2))*member['eyes']
-    wet=np.maximum(wet,smooth(.3,.7,inner)); lips=np.maximum(lips,.75*smooth(.3,.7,inner)+.35*wet*(y<-112))
+    deep=np.linalg.norm(xyz-eye,axis=1); by=(deep<20)&(y<-112); rim=np.full(n,99.)
+    for edge,_ in lids(p,d['n3'],d['eyeL'],1):
+        rim[by]=np.minimum(rim[by],along(xyz[by],np.abs(edge*1000*[1,-1,1])*[1,-1,1])[0])
+    # Behind the front edge of the lid the skin is wet.
+    wet=np.where(by,smooth(.9,.1,rim)*smooth(13.5,12.9,deep),0); wet=np.maximum(wet,member['eyes']*1.); wet=np.maximum(wet,by*smooth(12.5,12.1,deep))
+    inner=blob(xyz,(18.6,-122,1569.8),(2.0,7,2.0))*by
+    wet=np.maximum(wet,smooth(.3,.7,inner)); lips=np.maximum(lips,.75*smooth(.3,.7,inner)+.35*wet*by)
     wet=np.maximum(wet,.5*within)
     nose=blob(xyz,(0,-162,1539),(17,26,15)); wing=blob(xyz,(17,-143,1533),(8,12,9))
     flush=.75*blob(xyz,(45,-122,1541),(24,40,20))+.75*nose+.7*wing+.35*blob(xyz,(0,-143,1471),(17,30,14))+.85*member['ears']+.12
-    flush+=.35*smooth(15.5,13.2,deep)*member['eyes']
+    flush+=np.where(by,.5*smooth(3.2,.4,rim),0)
     oily=.95*nose+.8*wing+.55*blob(xyz,(0,-140,1615),(38,40,30))+.45*blob(xyz,(24,-134,1547),(13,20,15))+.45*blob(xyz,(0,-143,1471),(16,30,13))+.15
     socket=.9*blob(xyz,(31,-128,1562.5),(17,18,6))+.55*blob(xyz,(33,-130,1582),(18,20,6))+.6*blob(xyz,(17,-125,1573),(6,20,8))
     line=np.array(M['hair']); edge=np.interp(turn,line[:,0],line[:,1])
@@ -141,7 +166,7 @@ class Glb:
         if bounds: e['min']=[float(x) for x in a.min(0)]; e['max']=[float(x) for x in a.max(0)]
         if norm: e['normalized']=True
         s.accessors.append(e); return len(s.accessors)-1
-    def write(s,path,parts,joints,standing):
+    def write(s,path,parts,joints,extras):
         f=lambda a:np.ascontiguousarray(a,'<f4'); nodes=[]; meshes=[]; materials=[]; names=[j[0] for j in joints]
         for name,parent,at in joints:
             base=joints[names.index(parent)][2] if parent else np.zeros(3)
@@ -167,7 +192,7 @@ class Glb:
             materials.append(dict(name=part['name'],pbrMetallicRoughness=dict(baseColorFactor=[r,g,b,1],roughnessFactor=rough,metallicFactor=0)))
             meshes.append(mesh); nodes.append(dict(name=part['name'],mesh=len(meshes)-1,skin=0)); roots.append(len(nodes)-1)
         doc=dict(asset=dict(version='2.0',generator='EIDOLON film_person'),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
-            materials=materials,skins=[skin],accessors=s.accessors,bufferViews=s.views,buffers=[dict(byteLength=len(s.bin))],extras=dict(standing=standing))
+            materials=materials,skins=[skin],accessors=s.accessors,bufferViews=s.views,buffers=[dict(byteLength=len(s.bin))],extras=extras)
         text=json.dumps(doc,separators=(',',':')).encode(); text+=b' '*(-len(text)%4); s.bin+=b'\0'*(-len(s.bin)%4)
         with open(path,'wb') as out:
             out.write(struct.pack('<III',0x46546C67,2,28+len(text)+len(s.bin))+struct.pack('<II',len(text),0x4E4F534A)+text+struct.pack('<II',len(s.bin),0x004E4942)+s.bin)
@@ -186,7 +211,7 @@ def relax(p,q,times,hold=None,amount=.5):
 
 def person(source,sex,out):
     d=load(source,sex); M=MALE if sex=='male' else FEMALE
-    p=d['p3']; q=d['lv3'].reshape(-1,4); area=sets_at(d,3); n=normals(p,q); kinds=regions(p,q,area,d,M)
+    p=d['p3']; q=d['lv3'].reshape(-1,4); area=sets_at(d,3); n=d['n3']=normals(p,q); kinds=regions(p,q,area,d,M)
     mm=p*1000; joints=[('Hips',None,(0,0,.93)),('Chest','Hips',(0,.0,1.28)),('Neck','Chest',(0,.022,1.425)),('Head','Neck',(0,-.032,1.532)),
         ('Eye_L','Head',d['eyeL']),('Eye_R','Head',d['eyeR'])]
     names=[j[0] for j in joints]
@@ -206,7 +231,9 @@ def person(source,sex,out):
         at=bp@look.T; un=bn@look.T; to=lambda v:np.stack([v[:,0],-v[:,2],v[:,1]],1)
         jj=np.zeros((len(bp),4),int); jj[:,0]=names.index('Eye_'+side); ww=np.zeros((len(bp),4)); ww[:,0]=1
         parts.append(dict(name='Eye_'+side,p=to(at)+d['eye'+side],n=to(un),j=jj,w=ww,rest=bp,t=tri(bq)))
-    Glb().write(out,parts,joints,float(d['p3'][:,2].max()))
+    places=lambda v:np.round(gl(v),6).tolist()
+    edges={side:[dict(edge=places(e),way=places(w)) for e,w in lids(p,n,d['eye'+side],1 if side=='L' else -1)] for side in 'LR'}
+    Glb().write(out,parts,joints,dict(standing=float(p[:,2].max()),lids=edges))
     print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])
 if __name__=='__main__':
     a=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]
