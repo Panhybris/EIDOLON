@@ -31,7 +31,7 @@ async function render(bin,source,name,dir,{picture,denoise}){
   const scene=compile(file);
   await bake(scene,packet,require('../film/tools/studio/projection').audit([],false));
   const r=spawnSync(bin,['packet','--in',packet,'--out',out,'--starburst','0',...(picture?[]:['--linear']),...(denoise?[]:['--raw'])],{encoding:'utf8',windowsHide:true});
-  if(r.error||r.status!==0)throw Error((r.error?.message??r.stderr).trim().split('\n').slice(0,3).join(' '));
+  if(r.error||r.status!==0)throw Error((r.error?.message??(r.stderr||'The renderer stopped with code '+r.status)).trim().split('\n').slice(0,3).join(' '));
   const images=[];
   for(let f=0;f<scene.frames;f++){
     const base=path.join(out,String(f).padStart(6,'0'));
