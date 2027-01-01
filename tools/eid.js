@@ -22,7 +22,7 @@ const help = `EIDOLON
   upgrade FILE.eid [--apply|--rollback]  Preview or update the project edition
   lsp                             Run the language server over standard input and output
   brief studio|code TOPIC          Find matching functions and sample projects
-  check FILE.eid                  Check code and list inferred effects and bounds checks
+  check FILE.eid [--json]         Check code and list inferred effects and bounds checks
   build FILE.eid OUTPUT.cjs        Package an app and its runtime for Node
   build FILE.eid OUTPUT.wasm       Write a WebAssembly module for the EIDOLON host
   play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
@@ -173,9 +173,10 @@ function main() {
     const data = args[0].endsWith('.cjs') ? require('./package-node')(E,c) : c.wasm;
     fs.writeFileSync(args[0], data);
   }
-  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, stateEffects:c.stateEffects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats }, null, 2));
+  console.log(JSON.stringify({ file,diagnostics:c.warnings, tests: c.tests, operations: c.standard, effects: c.effects, stateEffects:c.stateEffects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats }, null, 2));
 }
 try { main(); } catch (e) {
-  console.error(e.line !== undefined ? E.show(e, e.text || '') : e.message);
+  if(cmd==='check'&&args.includes('--json'))console.log(JSON.stringify({diagnostics:[E.diagnostic(e)]}));
+  else console.error(e.line !== undefined ? E.show(e, e.text || '') : e.message);
   process.exitCode = 1;
 }

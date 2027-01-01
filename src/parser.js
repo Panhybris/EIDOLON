@@ -11,6 +11,7 @@ E.diagnostic = (err, base = err.base || 0) => {
   const relative = ({s,e,...rest}) => ({...rest,s:s-base,e:e-base});
   return {code:err.code || 'E1000',message:err.message,line:err.line,file:err.file || err.lib || '',
     s:(err.s??base)-base,e:(err.e??base)-base,hint:err.hint,expected:err.expected,actual:err.actual,
+    unit:err.unit,candidates:err.candidates,allowedEffects:err.allowedEffects,
     edits:(err.edits||[]).map(relative),related:(err.related||[]).map(relative)};
 };
 
@@ -26,7 +27,7 @@ const UNITS = {
   'kJ/mol': ['molar', 1e3], 'J/mol': ['molar', 1], 'kg/m3': ['dens', 1], 'kg/m³': ['dens', 1],
   hz: ['freq', 1], Hz: ['freq', 1], bpm: ['tempo', 1], x: ['times', 1], '%': ['frac', .01],
 };
-const OPS = ['"""', '->', '=>', '..', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<<', '>>', '+', '-', '*', '/', '%', '^', '<', '>', '=', '(', ')', '{', '}', '[', ']', ',', ':', '.', ';', '&', '|', '²', '³'];
+const OPS = ['?', '"""', '->', '=>', '..', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<<', '>>', '+', '-', '*', '/', '%', '^', '<', '>', '=', '(', ')', '{', '}', '[', ']', ',', ':', '.', ';', '&', '|', '²', '³'];
 
 const UNIT_RE = /^(kJ\/mol|J\/mol|kg\/m³|kg\/m3|kPa|MPa|GPa|mmol|px|cm|mm|km|ms|min|mol|deg|°C|°|rad|hz|Hz|bpm|kg|kJ|MJ|kW|kN|mL|Pa|m|s|x|K|g|J|W|N|L|t)(?![A-Za-z0-9_])/;
 function lex(src, lib, file, base = 0) {
@@ -229,6 +230,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
   }
   function atom() {
     const t = next();
+    if (t.t==='op' && t.v==='?') return N('hole',t);
     if (t.t === 'num') return N('num', t, { v: t.v, unit: t.unit, text: t.text, isInt: t.isInt });
     if (t.t === 'color') return N('color', t, { v: t.v });
     if (t.t === 'str') return interp(t);
@@ -419,6 +421,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     }
     need(')'); depth--; const arrow = eat('->'), resultToken = arrow && peek();
     const rq = {}, ret = arrow ? (foreign ? typeName() : quantityType(rq)) : null;
+    if(resultToken)resultToken.e=T[p-1].e;
     if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;

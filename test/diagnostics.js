@@ -1,0 +1,40 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),E=require('../src/node'),assert=require('node:assert/strict');
+const src='fn choose(length:m,waited:s) -> m pure { return ? }';
+let data;
+assert.throws(()=>E.compile(src),e=>{
+  data=E.diagnostic(e);
+  assert.equal(e.code,'E1401');
+  assert.equal(data.expected,'num');
+  assert.equal(data.unit,'m');
+  assert.deepEqual(data.allowedEffects,[]);
+  assert.deepEqual(data.candidates,['length']);
+  assert.equal(src.slice(data.s,data.e),'?');
+  return true;
+});
+assert.throws(()=>E.compile('fn price(n:int) -> int needs { log } { return ? }'),e=>e.allowedEffects[0]==='log'&&e.candidates[0]==='n');
+assert.throws(()=>E.compile('let count:int=?'),e=>e.expected==='int');
+assert.throws(()=>E.compile('fn dormant(a) { let b:int=? }'),{code:'E1401'});
+const messages=[],send=require('../tools/editor').session(E,msg=>messages.push(msg));
+const uri='untitled:shop';
+const open=text=>send({method:'textDocument/didOpen',params:{textDocument:{uri,text,version:1}}});
+open(src);
+assert.deepEqual(messages.at(-1).params.diagnostics[0].data,data);
+const chain='fn valid(x:int)->bool { return 0 < x < 10 }';
+open(chain);
+const diagnostic=messages.at(-1).params.diagnostics[0];
+assert.equal(diagnostic.code,'E1002');
+send({id:1,method:'textDocument/codeAction',params:{textDocument:{uri},context:{diagnostics:[diagnostic]}}});
+assert.match(messages.at(-1).result[0].edit.changes[uri][0].newText,/x and x/);
+const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'eid-diagnostic-'));
+try{
+  const file=path.join(dir,'sample.eid');
+  fs.writeFileSync(file,src);
+  const cli=(...a)=>require('node:child_process').spawnSync(process.execPath,[path.resolve(__dirname,'../tools/eid.js'),...a],{cwd:dir,encoding:'utf8',windowsHide:true});
+  const result=cli('check',file,'--json');
+  assert.equal(result.status,1);
+  assert.deepEqual(JSON.parse(result.stdout).diagnostics[0],JSON.parse(JSON.stringify(data)));
+  assert.equal(cli('build',file,'bad.cjs').status,1);
+  assert.ok(!fs.existsSync(path.join(dir,'bad.cjs')));
+} finally{for(const n of fs.readdirSync(dir))fs.unlinkSync(path.join(dir,n));fs.rmdirSync(dir);}
+console.log('Compiler, CLI and editor diagnostics, quick repair and release hole rejection passed.');

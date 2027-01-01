@@ -123,13 +123,13 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-90c16f90ec93 src/compiler.js
+6fa7378ff5d4 src/compiler.js
 114ea3444a2f src/debug.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 b2a9e603619f src/keep.js
 f06004f91870 src/node.js
-10644c77ab57 src/parser.js
+d833101b50d3 src/parser.js
 fd839e815909 src/solid.js
 ab061739a81b src/standard.js
 fcb8f97ed65a src/units.js
@@ -144,6 +144,7 @@ a71fe952c358 test/clouds.js
 6bcdb41e6580 test/comparisons.js
 bfd1f74924b7 test/contracts.js
 a0e1f93ae9f1 test/crowd_and_hints.js
+a40e0f3c97db test/diagnostics.js
 860d84e7b6ee test/drops.js
 16480f3ee392 test/dust.js
 ef8db007bccb test/eclipse.js
@@ -157,7 +158,7 @@ af05b4b1491d test/ferry.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
 f842aa565698 test/human_bio.js
-1fdfcec53fdd test/improvements.js
+60ee004973c6 test/improvements.js
 9d4c34e732d2 test/integers.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
@@ -184,8 +185,8 @@ c4fdc91f1ce1 tools/brief.js
 bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
-d60ed7c6fea0 tools/editor.js
-0df1f6820b89 tools/eid.js
+6b20b04047a8 tools/editor.js
+92d24483ffa5 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js

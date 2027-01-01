@@ -677,7 +677,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (!F.lib) {
         checkedIndex(proved);
         if (sure && (sure[1] < 0 || sure[0] >= a.len)) {
-          warnings.push({ line: x.line, file: x.file, message: 'Index outside "' + a.n + '" (0..' + a.len + ')' });
+          warnings.push(E.diagnostic(new Err('Index outside "'+a.n+'" (0..'+a.len+')',x.i,null,{code:'W1001'}),files.find(f=>f.name===x.file)?.base||0));
         }
       }
       if (!F.lib && !proved) {
@@ -704,8 +704,25 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // ================================================================ expressions
   const isColorish = t => t === 'color' || t === 'vec3';
-  function ex(x) {
+  function hole(x,expected,unit) {
+    const d=F?.ret?.d, allowedEffects=d?.pure?[]:d?.needs??null;
+    const candidates=[],seen=new Set();
+    function consider(n,t,q) {
+      if(seen.has(n))return;
+      seen.add(n);
+      if(t!==expected || (unit && (!q || !Q.same(Q.named(unit),q))))return;
+      candidates.push(n);
+    }
+    for(const scope of [...(F?.scopes||[])].reverse())for(const [n,v] of scope)consider(n,v.t,v.dim);
+    if(!d?.pure)for(const [n,g] of globals)if(!g.lib && g.d?.v!==x)consider(n,g.t,declared(g.d));
+    const permissions=allowedEffects===null?'inferred services':allowedEffects.join(', ')||'no host services';
+    die('Unresolved placeholder needs '+(unit||expected||'a value')+' with '+permissions,x,
+      candidates.length?'In scope: '+candidates.join(', '):'Replace ? with a value before building.',
+      {code:'E1401',expected:expected||null,actual:'?',unit:unit||null,allowedEffects,candidates});
+  }
+  function ex(x,expected,unit) {
     switch (x.k) {
+      case 'hole': return hole(x,expected,unit);
       case 'num': return x.isInt ? int(x.v) : num(x.v);
       case 'bool': return R('bool', [O.i32(x.v ? 1 : 0)], [], { stable: true });
       case 'color': return R('color', x.v.map(v => O.f64(v)), [], { stable: true });
@@ -939,7 +956,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (effect) service(effect);
       notShared('uses ' + n + ' on the host');
       const {values:args,setup}=argumentsFor(x,api[n].labels||[],(a,i)=>{
-        let value=hostUnit(ex(a),a,n,api[n].labels?.[i]);
+        let value=hostUnit(ex(a,api[n].ids?.[i]||params[i]),a,n,api[n].labels?.[i]);
         const expected=api[n].ids?.[i];
         if(expected && (a.label || nominal[value.t]))value={...conv(value,expected,a,n),t:params[i]};
         return conv(value,params[i],a,n);
@@ -1075,7 +1092,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
-    const {values:as,nodes,setup}=argumentsFor(x,f.d.ps.map(p=>p.n),(a,i)=>fit(ex(a),a,declared(f.d.ps[i]),f.d.ps[i]?.n)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
+    const {values:as,nodes,setup}=argumentsFor(x,f.d.ps.map(p=>p.n),(a,i)=>fit(ex(a,f.d.ps[i]?.ty,f.d.ps[i]?.u),a,declared(f.d.ps[i]),f.d.ps[i]?.n)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
     order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, nodes[i], `"${f.ps[i].n}"`));
     f.d.ps.forEach((p, i) => {
       if (p.bounds && cs[i].lit !== undefined && (cs[i].lit < p.bounds[0] || cs[i].lit >= p.bounds[1]))
@@ -1213,7 +1230,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           F.scopes[F.scopes.length - 1].set(x.n, { t: 'struct:' + sdef.n, struct: sdef, fields, ref: () => die(`Use a field like ${x.n}.${sdef.fields[0]?.n || 'x'}`, x) });
           return;
         }
-        const u = declared(x); let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = u || Q.known(dim(x.v)); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
+        const u = declared(x); let e = fit(ex(x.v,x.ty,x.u), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = u || Q.known(dim(x.v)); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
       }
       case 'match': matchExprCode(x, false); return;
       case 'set': {
@@ -1325,7 +1342,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'return': {
         if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
         if (!x.v && F.ret && F.ret.ret !== 'void') { emit(0x00); return; }
-        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
+        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v,F.ret.ret,F.ret.d.u), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
       case 'spring': {
@@ -1512,7 +1529,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const r = ref(x.l); if (!r) die("This can't be changed", x.l); if (x.l.k === 'id' && consts.has(x.l.n) && !lookup(x.l.n)) die(`"${x.l.n}" is a constant`, x.l);
     if (r.g?.lib && !F.lib && ['dt', 'time'].includes(r.g.n)) die(`"${r.g.n}" is controlled by the engine`, x.l);
     if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add"); else if (!F.lib) { const p = dim(x.l), q = Q.known(dim(x.v)); if (p?.hard && q?.hard && !q.loose && !Q.plain(q)) die(`This would turn ${Q.name(p)} into something else`, x, 'Put the result in a new variable'); }
-    const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
+    const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v,r.t,into_?.unit); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
     e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); }
     if (opt.trace && (r.g?.n||r.field)===opt.trace.field && ['num','int','bool'].includes(r.t)) {
       if(F.share)die('Tracing a shared write needs a serial loop',x);
@@ -1785,7 +1802,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         continue;
       }
       if (g.addr === undefined) continue;
-      let e = conv(fit(ex(g.d.v), g.d.v, declared(g.d), `"${g.n}"`), g.t, g.d.v);
+      let e = conv(fit(ex(g.d.v,g.t,g.d.u), g.d.v, declared(g.d), `"${g.n}"`), g.t, g.d.v);
       if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]);
       emit(globalRef(g).store(e));
     }
@@ -1859,6 +1876,15 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // compile everything the program never calls too, so mistakes are still reported
   for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.pure || f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
   for (const f of allFns) if (!f.d.lib && !f.state && (f.d.ret || hasRet(f.d.b))) missingValue(f.d);
+  // Even an unused untyped function must not hide a hole in a release.
+  if(src.includes('?')){
+    function checkHoles(o) {
+      if(!o || typeof o!=='object')return;
+      if(o.k==='hole')hole(o);
+      for(const v of Object.values(o))checkHoles(v);
+    }
+    checkHoles(user);
+  }
   const known = new Set(['when', 'every', 'at', 'always', 'on', 'drawblock', 'keep']); for (const t of top) if (t.k === 'on' && ['hit', 'destroy', 'break'].includes(t.ev)) die(`"on ${t.ev}" belongs inside an object`, t);
 
   // ================================================================ paints (GPU code)

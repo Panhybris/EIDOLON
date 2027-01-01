@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Share typed diagnostics with tools and editors
+
+- **What.** Add E1401 placeholders with context and candidate names. Return diagnostics and quick fixes through check --json and the language server. Give array warnings precise spans.
+- **Why.** A text-only failure left code editors guessing which repair was safe.
+- **Proof.** diagnostics.js: Compiler, CLI and editor diagnostics, quick repair and release hole rejection passed. authoring.js: Editor protocol, brief signatures, 100000 CSV rows, portable build, profiles, optics and packets passed.
+- **Proved by.** `test/diagnostics.js`, `test/authoring.js`.
+- **Files.** `src/compiler.js`, `src/parser.js`, `test/improvements.js`, `tools/editor.js`, `tools/eid.js`.
+- **New files.** `test/diagnostics.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The editor can repair a simple range and tell you which values fit a missing expression.
+
 ## 2027-01-01 · Store dialogue as UTF-8 and edit displayed characters
 
 - **What.** Use version 2 UTF-8 strings and decode legacy JSON save text. Count bytes, code points and graphemes separately. The bitmap HUD uses fallback glyphs beyond its atlas. Include our own multilingual fixture.
