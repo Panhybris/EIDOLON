@@ -49,6 +49,7 @@ f70fc5baaba9 examples/table.eid
 8019707a7833 examples/tide.eid
 bbb0f55b58f9 examples/umbra.eid
 85264e98f291 examples/verification.eid
+9a2c1957d4c9 examples/watch.eid
 c72d6f20f227 film/film.csproj
 c8876960b159 film/shaders/clouds.glsl
 ecd8deca9819 film/shaders/common.glsl
@@ -59,7 +60,7 @@ eea7cf02a473 film/shaders/dust.glsl
 948a48f0570f film/shaders/photons.glsl
 d0c27f0bd2ad film/shaders/post.comp
 bedb7d79db7f film/shaders/sihtir.glsl
-60ba4b95c6ed film/shaders/studio.comp
+a03143a1a4d2 film/shaders/studio.comp
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
 eb5c7c7430c9 film/src/ClipPlayer.cs
@@ -75,7 +76,7 @@ d80c69edbb0c film/src/NativeBounds.cs
 cdb5cec4a0c0 film/src/NativeGame.cs
 c25533187cbe film/src/Program.cs
 5bde69cb261d film/src/Render.cs
-a9705eca1df5 film/src/ScenePacket.cs
+1bba0ede6cc3 film/src/ScenePacket.cs
 1ff5647d40a4 film/src/Vk.cs
 4aed320f64f3 film/tools/compose.js
 1a9a21a61c9d film/tools/edit.js
@@ -84,7 +85,7 @@ df704fb1bac6 film/tools/sequence.js
 ca9e97622e1d film/tools/studio/air.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-cf739eca3a09 film/tools/studio/build.js
+fdf583d99c9f film/tools/studio/build.js
 78dee8327e7d film/tools/studio/clouds.js
 e27e7ca2a17c film/tools/studio/drops.js
 5e00f2d84e1d film/tools/studio/dust.js
@@ -107,6 +108,7 @@ da1883162141 film/tools/studio/mount.js
 41fae110cd3c film/tools/studio/nave.js
 be4e6d6e616c film/tools/studio/optics.js
 b6aa1988dc40 film/tools/studio/packet.js
+9a6655360e32 film/tools/studio/plate.js
 15daea69a0b2 film/tools/studio/player.js
 4b727affb347 film/tools/studio/projection.js
 d747e2a5514e film/tools/studio/review.js
@@ -152,7 +154,7 @@ f8a31592a1f3 src/keep.js
 e67c2dd1a201 src/node.js
 b7fbd9769a82 src/parser.js
 fd839e815909 src/solid.js
-c1b1c8022e0d src/standard.js
+af1004662512 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
 1d7f6accd375 src/wasm.js
@@ -222,6 +224,7 @@ c3924847f629 test/soft.js
 a7f62aa0b103 test/unicode.js
 77896b73a402 test/units.js
 7cba1a18e009 test/wake.js
+f4c2051721f7 test/watch.js
 b9c4dfbc7bc0 test/weather.js
 dd724be45e18 test/workloads.js
 5be92db3d6bb test/workshop.js

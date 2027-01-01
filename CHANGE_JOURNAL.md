@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Parts cut from sheet, and metal with tool marks
+
+- **What.** New film words outline, plate and machined. outline and plate cut a flat part with any edge, holes and a polished bevel. machined gives metal the grooves of turning, brushing or spotting. examples/watch.eid builds the going train of a watch with them: 80, 75 and 80 teeth on pinions of 10, 10 and 8, rubies in gold settings, steel bridges and a balance.
+- **Why.** The owner asked for the watch from a Bloodshot video in EIDOLON. Gears could not be made, and metal had no tool marks.
+- **Proof.** Eclipse, Still life, Tide and Breakthrough were rendered by the version before and after. Tide and Breakthrough are identical. The two films with glass differ by at most 7 of 255 steps in single pixels. Eclipse also differs between two runs of the old version, by 1 step. watch.js: White metal in a white room (truth 1): turned 1.0002, brushed 1.0002, spotted 1.0002, glare across the lines 6.5 times as strong as along them.
+- **Proved by.** `test/watch.js --gpu`.
+- **What failed first.** Area lamps over the rubies: they are not seen through glass, so the gold under the stones stayed black. Glowing cards work. Noise cleaning smeared the grooves, so the still uses --raw.
+- **Not good enough yet.** Only a still was made, the train has not been filmed. The grooves were judged by eye and not measured on real brass. The background is emptier than in the video.
+- **Files.** `film/shaders/studio.comp`, `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `src/standard.js`.
+- **New files.** `examples/watch.eid`, `film/tools/studio/plate.js`, `test/watch.js`.
+- **Begun on the list.** F2.4.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** EIDOLON can now make gears and machined metal, and the watch close-up stands beside the one in the video.
+
 ## 2027-01-01 · The sun's second reflection in a pane of glass is back
 
 - **What.** The limit on how much one ray of sunlight may add in glass no longer cuts light that was mirrored once inside the glass and is seen sharply. test/sunglass.js now also measures the sun in a flat pane, front and back together.

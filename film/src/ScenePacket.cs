@@ -460,11 +460,11 @@ public static class ScenePacket {
             }
             foreach(var o in objects){
                 float finish=F(),glass=F(),coat=F();
-                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
+                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16 || finish>=18 && finish<=20) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
                       glass>=1 && glass<=3 && (finish==13?coat>=.001f&&coat<=100:finish==14?coat>=0&&coat<=2000:coat>=1&&coat<=3),"invalid layered surface");
                 o.finish.W=finish;
                 if(finish>=5 && finish<=6){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
-                if(finish is 13 or 14 or 16){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
+                if(finish is 13 or 14 or 16 or 18 or 19 or 20){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
             }
             if(tag>=0x32584645) {
                 int patches=Count(tag==0x32584645?1:0,Math.Min(64,no)),terms=0;
