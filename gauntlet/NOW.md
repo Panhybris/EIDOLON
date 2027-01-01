@@ -2,11 +2,11 @@
 
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
-Paused: no
+Paused: yes
 Round: 2
 Subject: Contact
-Sign of life: 2027-01-01 10:01 UTC, a cloud session without a graphics card
-Doing now: nothing. Two hourly tasks launch the next step every 30 minutes, at minute 12 and 42. The first launch came at 09:42 and did G7.2
+Sign of life: 2027-01-01 10:03 UTC, a cloud session without a graphics card
+Doing now: nothing. The owner stopped the loop. Both hourly tasks are switched off. `go on` starts it again with the next action
 Best version so far: the one in this branch
 Skills used: `systematic-debugging` proved the cause before the repair, because the width at which a floor turns into a ghost came out as predicted for four sizes; `physics-tuning` asked for 20 and 240 pictures a second, and both hold; `benchmark-checklist` showed that the first comparison had measured the new code twice; `fable-judge` ran the new test on the old code, and there it fails
 Craft used: [Forces and contact](CRAFT.md#forces-and-contact), 3 hold, 3 broken, 2 not looked at. Broken: coins and grazing shots in flat games (G7.4), and the list of ropes that runs full in silence (G7.18)
@@ -37,6 +37,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 - Helper agents are too expensive. Work alone.
 - It must never stop, and launch every 30 minutes (first wish 10, then "every 30 minutes is ok"). Proof wanted: launches that really came, seen in this file.
+- Stop the loop.
 - Use my RTX 3080 computer for the 3D pictures.
 - Put the Craft into the loop, and start the loop now. Done in round 2: `test/gauntlet-prompt.js` fails without it.
 - Always use the skills, in the prompt too, and look through the finished work with them for mistakes. All 95 are installed.
