@@ -162,7 +162,7 @@ af05b4b1491d test/ferry.js
 839494c21360 test/game_lang.js
 f842aa565698 test/human_bio.js
 72d4a400c65c test/improvements.js
-9d4c34e732d2 test/integers.js
+36d224704c4c test/integers.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 ff8857efd96a test/materials.js

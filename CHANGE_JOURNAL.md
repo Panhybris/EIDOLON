@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Publish upgrade evidence and preserve the signed constant remainder
+
+- **What.** Link each change to its reproducer, proof and limits. Record the original difference between the negative constant and runtime remainders and assert it in both modes.
+- **Why.** The same expression with a negative dividend gives different results in a named constant and at runtime. The multiplication fix must leave this existing behaviour visible and unchanged.
+- **Proof.** integers.js: Integer products and numeric edge cases passed in both modes. documentation.js: 14 executable documentation blocks and 201 host signatures passed.
+- **Proved by.** `test/integers.js`, `test/documentation.js`.
+- **Files.** `test/integers.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The upgrade report shows what was checked, what to review before shipping and what cannot be restored from an old save.
+
 ## 2027-01-01 · Carry enum tags and report changes of storage kind
 
 - **What.** Store four bytes per enum, keep initialized defaults when an older save omitted those bytes, validate field names and retired IDs, and check storage kind in compatibility reports. Test migrated globals, actor fields and arrays.

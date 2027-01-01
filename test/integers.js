@@ -30,6 +30,8 @@ on start { log result(true) log result(false) }`,{optimize});
   const edges=E.run(`array a:int[2]
 let inf:num=1/0
 let nan:num=0/0
+const SignedRem=-5 % 3
+let constantRem:num=SignedRem
 let rem:num=-5 % 3
 let cast:int=int(0/0)
 let huge:int=int(1/0)
@@ -42,6 +44,7 @@ log a[4]
 log a[0]
 }`,{optimize});
   assert.deepEqual(['inf','nan','rem','cast','huge','low','high'].map(n=>edges.g(n)),[Infinity,NaN,1,0,2147483647,-2147483648,2147483647]);
+  assert.equal(edges.g('constantRem'),-2,'preserve the original signed constant remainder');
   assert.deepEqual(edges.log.filter(s=>!s.includes('outside the list')),['0','77','23']);
   assert.equal(edges.c.warnings.length,3);
 }
