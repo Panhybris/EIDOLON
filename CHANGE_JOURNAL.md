@@ -13,6 +13,19 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Claude Opus 5.6.
 - **For the owner.** You can now see it in a film: a metal counter and a rod fall onto a thin sheet and stay on top, where before both fell through.
+## 2027-01-01 · No hair crosses her throat any more
+
+- **What.** groom.js: a hair only follows leading hairs that go its way, at most 8 cm apart over the first 40 cm. With none it keeps its own way. New test/hair.js. Skills: blender-hair-grooming (found the guides across the parting), compare-screenshots (throat clean, parting and locks unchanged), fable-judge (claims run again).
+- **Why.** At the parting, and where hair divides over the shoulder, the nearest leading hair may fall to the other side. 237 hairs were drawn across the throat by it. They were neither strays nor pushed by the collar.
+- **Proof.** Old code: 237, 341 and 359 crossing hairs with three seeds, new code: 0. All leading hairs are identical to the last bit, 97 of 100 hairs too. Pictures from the front, above, turned both ways and 8 in a row at the fastest turn. Time for a picture in turn: old 15.0 and 16.2 s, new 15.5, 15.5 and 16.9 s. Picture: gauntlet/pictures/2027-01-01-hair-throat.jpg. hair.js: Hair passed. people.js: People files passed.
+- **Proved by.** `test/hair.js`, `test/people.js`.
+- **Not good enough yet.** Very messy hair (mess 3): 119 of 298 still cross. A few pale hairs stand off beside her left shoulder. Big locks have no small ones inside. Games do not grow this hair yet.
+- **Files.** `film/tools/studio/groom.js`.
+- **New files.** `test/hair.js`.
+- **Done on the list.** P3.7.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The fine hairs that lay across the woman's throat and shirt are gone, also when she turns her head.
 
 ## 2027-01-01 · Picture job on the RTX 3080: old and new light look the same
 

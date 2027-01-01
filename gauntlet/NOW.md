@@ -3,24 +3,24 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 3
+Round: 5
 Subject: Looks of characters
-Sign of life: 2027-01-01 10:55 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Sign of life: 2027-01-01 13:25 UTC, the computer with the RTX 3080, branches `claude/picture-job-3080` and `claude/coin-film`, joined
 Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch
-Skills used: `compare-screenshots` found no difference between old and new light that the eye can see, and then, looking at one picture alone, two red tears in her neck; `systematic-debugging` proved the cause, because the tears lie exactly where the fifth bone takes the place of the fourth, and it stopped two wrong guesses; `fable-judge` ran every claim again from a fresh build and named what is not proven
-Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), 2 hold, 1 broken, 3 not looked at. Hold: skin follows all its bones, and edges of cloth have a hem. Broken: fine hairs lie across her throat and shirt (P3.7)
+Skills used: `physics-tuning` let the same falls run with the old rule and the new one, 800 of them; `compare-screenshots` showed coin and rod under the sheet before and on top now; `fable-judge` found that the slow film ran at life speed, now corrected. Round 4: `blender-hair-grooming` found 237 hairs tied to a guide on the other side of the parting
+Craft used: [Forces and contact](CRAFT.md#forces-and-contact), 2 hold, 0 broken, 6 not looked at. Hold: what starts at rest follows its path, and we shot and counted. From round 4, broken: big locks without small ones inside, so her hair still hangs like a curtain (P3.8)
 
 ## Next action
 
-After two repairs comes the look back: her hair, with a skill that never looked at our work.
-Kind: look back
-Skills: `blender-hair-grooming`, `compare-screenshots`, `fable-judge`
+The second of two repairs: small locks inside the big ones, box P3.8.
+Kind: repair, 2 of 2
+Skills: `blender-hair-grooming`, `scenario-maya-groom`, `fable-judge`
 Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first)
 
-1. Build her as [CONTINUE.md](../docs/CONTINUE.md) says. Draw her face and neck at 800x1000, lens 85 mm, and the turning head of `film/people/turn.eid`.
-2. Count the hairs that cross the throat and the front of the shirt (P3.7). Find out whether they are strays by rule, or hairs that the collar pushed there.
-3. Control: the two big locks beside her face keep their shape, and the picture takes no longer.
+1. Draw her hair from the front, from behind and in the turn of `film/people/turn.eid`. Three to five small locks belong in each big one, no two alike.
+2. The code is `film/tools/studio/groom.js`. Very messy hair (`mess` 3) has to keep clear of the throat.
+3. Control: `test/hair.js` passes, the parting and his short hair stay as they are, and the picture takes no longer.
 
 **Then, in this order:**
 - G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.

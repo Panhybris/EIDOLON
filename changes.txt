@@ -128,7 +128,7 @@ cd26a4259170 film/tools/studio/folk.js
 6e44477fd559 film/tools/studio/forces.js
 8b17e0994fca film/tools/studio/fracture.js
 a1265e68cd5b film/tools/studio/glb.js
-6d11d5dbc89c film/tools/studio/groom.js
+02b1c2dda66f film/tools/studio/groom.js
 260fe0f63cc4 film/tools/studio/horizon.js
 da0d286f31e8 film/tools/studio/impact.js
 8f359915e70b film/tools/studio/index.js
@@ -225,6 +225,7 @@ af05b4b1491d test/ferry.js
 839494c21360 test/game_lang.js
 08721a41dc2a test/gauntlet-prompt.js
 bfcf34a032e5 test/grouping.js
+8d7656d14401 test/hair.js
 f842aa565698 test/human_bio.js
 0c7f192dc647 test/improvements.js
 36d224704c4c test/integers.js

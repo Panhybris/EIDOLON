@@ -8,11 +8,12 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 6 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 7 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
 | `systematic-debugging` | 2 | 2 | Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
-| `compare-screenshots` | 1 | 1 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck |
+| `compare-screenshots` | 3 | 1 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck |
+| `blender-hair-grooming` | 1 | 1 | Hairs at the parting followed a guide on the other side, across the throat |
 | `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
 | `who-said-that` | 1 | 1 | A rule of the loop that the owner never asked for |
 | `audit-decisions` | 1 | 1 | The loop put contact before the looks of characters. The owner had named looks first |
@@ -26,7 +27,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 For the look back. In the order of the owner's first wish, and the first one that this computer can prove comes next.
 
-1. **Looks of characters:** `blender-hair-grooming`, `blender-pbr-materials`, `3d-cloth-material`, `blender-clothing`, `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa`
+1. **Looks of characters:** `blender-pbr-materials`, `3d-cloth-material`, `blender-clothing`, `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa`
 2. **Places:** `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design`
 3. **Movement:** `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys`
 4. **Light and finish:** `scenario-blender-lighting-rendering`, `game-visuals`, `shader-art-coding`, `scenario-video-color-grade`

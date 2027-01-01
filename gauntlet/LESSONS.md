@@ -6,7 +6,7 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 
 | | |
 | --- | --- |
-| Rounds done | 2 |
+| Rounds done | 4 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
 | Claims we had to take back | 3 |
@@ -16,6 +16,8 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, causes: NOW.md offered two causes for the hairs on her throat, strays or the collar, and both were wrong. Printing the path of six of those hairs beside their leader showed the third in one minute. Rule: follow a few faulty ones by number before you choose between guesses.
+- 2027-01-01, speed: twice a new picture took double the time, once while other work ran and once alone. Five more in turn showed no difference. Rule: one slow run is neither proof nor noise, repeat it in turn.
 - 2027-01-01, causes: for two red marks on her neck I named two wrong causes, the cut under the collar and the seam to the arm. A picture with the cut switched off showed the same marks. Rule: before you name a cause, switch it off and look.
 - 2027-01-01, looking: the picture job asked only for differences between old and new. The tear at the neck was in both, and nobody had written it down. Rule: after comparing two pictures, look at one of them alone.
 - 2027-01-01, controls: `cloth_drop` came out identical, byte for byte, but it never uses the changed lines. Rule: first ask whether a scene runs the code it has to test.
