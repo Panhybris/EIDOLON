@@ -165,7 +165,10 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
     const c = compile(files, used, opt);
     c.symbols = files.flatMap(file=>file.ast.filter(d=>d.k==='fn').map(d=>({
       id:JSON.stringify([file.name||'',d.n]), name:d.n, file:file.name||'',
-      parameters:d.ps.map(p=>({name:p.n,type:p.ty,optional:!!p.defaultValue})), result:d.ret, generic:d.generic
+      offset:d.nt.s-file.base,line:d.line,
+      parameters:d.ps.map(p=>({name:p.n,type:p.u||p.ty,optional:!!p.defaultValue,
+        defaultText:p.defaultValue && file.src.slice(p.defaultValue.s-file.base,
+          (p.defaultValue.a||p.defaultValue).e-file.base)})), result:d.u||d.ret, generic:d.generic
     })));
     c.stats.cache = reuse;
     if (cache) {
@@ -713,7 +716,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       return;
     }
     if (g.d.ty) { g.t = typ(g.d.ty, g.d); g.kind = kinds.get(g.d.ty); }
-    else if (!g.d.v) die(`"${g.n}" needs a value`, g.d, `Like: let ${g.n} = 0`); else { begin('_t', [], [], { lib: g.lib }); const e = ex(g.d.v); end(); M.funcs.pop(); g.t = e.t === 'int' && !g.lib ? 'num' : e.t === 'raw' ? 'entity' : e.t; g.kind = e.kind; if (g.t === 'void') die(`"${g.n}" needs a value`, g.d); }
+    else if (!g.d.v) die(`"${g.n}" needs a value`, g.d, `Like: let ${g.n} = 0`); else { begin('_t', [], [], { lib: g.lib }); M.funcs.pop(); const e = ex(g.d.v); end(); g.t = e.t === 'int' && !g.lib ? 'num' : e.t === 'raw' ? 'entity' : e.t; g.kind = e.kind; if (g.t === 'void') die(`"${g.n}" needs a value`, g.d); }
     if (g.d.v && g.d.v.k === 'num' && g.lib && g.d.v.isInt && !g.d.ty) g.t = 'int';
     g.addr = alloc(elSize(g.t)); layoutSig.push(g.n + g.t);
   }
@@ -1972,7 +1975,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const sp = k.items.find(i => i.k === 'sprite'); if (sp) k.sprite = sprites.get(sp.n) || die(`There is no sprite called "${sp.n}"`, sp.nt, near(sp.n, sprites.keys()) ? `Did you mean "${near(sp.n, sprites.keys())}"?` : undefined);
     // properties first so any object can refer to any other
     let ci = 0; for (const it of k.items) {
-      if (it.k === 'prop') { const b = props.get(it.n); if (b?.base) continue; let t; if (it.ty) t = typ(it.ty, it); else { begin('_t', [I32], [], { kind: k, self: 0 }); const e = ex(it.v); end(); M.funcs.pop(); t = e.t === 'int' ? 'num' : e.t === 'raw' ? 'entity' : e.t; if (t === 'void') die(`"${it.n}" needs a value`, it); } if (b && b.t !== t) die(`"${it.n}" is ${TYPE_NAMES[b.t]} in another object, but ${TYPE_NAMES[t]} here`, it, 'A property name must hold the same type everywhere'); if (!b) addProp(it.n, t, false); k.own.set(it.n, it); }
+      if (it.k === 'prop') { const b = props.get(it.n); if (b?.base) continue; let t; if (it.ty) t = typ(it.ty, it); else { begin('_t', [I32], [], { kind: k, self: 0 }); M.funcs.pop(); const e = ex(it.v); end(); t = e.t === 'int' ? 'num' : e.t === 'raw' ? 'entity' : e.t; if (t === 'void') die(`"${it.n}" needs a value`, it); } if (b && b.t !== t) die(`"${it.n}" is ${TYPE_NAMES[b.t]} in another object, but ${TYPE_NAMES[t]} here`, it, 'A property name must hold the same type everywhere'); if (!b) addProp(it.n, t, false); k.own.set(it.n, it); }
       if (['when', 'every'].includes(it.k)) { it.hid ??= `_${it.k}_${k.n}_${k.rules = (k.rules || 0) + 1}`; if (!props.has(it.hid)) addProp(it.hid, it.k === 'when' ? 'int' : 'num', true, { hidden: true }); }
       if (it.k === 'chain') { it.hid = '_chain' + ci++; if (!props.has(it.hid)) addProp(it.hid, 'int', true, { hidden: true }); if (it.o.at === undefined) it.o.at = null; if (it.cn && !props.has(it.cn)) { addProp(it.cn, 'int', false); k.own.set(it.cn, it); } }
     }

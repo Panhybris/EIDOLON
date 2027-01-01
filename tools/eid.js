@@ -18,6 +18,7 @@ const help = `EIDOLON
   board FILE.eid                  Render a contact sheet
   help film|edit|NAME              List short calls or look up a function
   lsp                             Run the language server over standard input and output
+  serve [WORKERS]                 Parallel JSON-lines builds, documentation and game debugging
   brief studio|code TOPIC          Find matching functions and sample projects
   check FILE.eid                  Check code and list inferred effects and bounds checks
   build FILE.eid OUTPUT.cjs        Package an app and its runtime for Node
@@ -64,6 +65,9 @@ function main() {
   });
   if (!cmd || cmd === '--help' || cmd === 'help') return console.log(help);
   if (cmd === 'lsp') return require('./editor').start(E);
+  if (cmd === 'serve') return require('./compile-service').start(args[0]).catch(e=>{
+    console.error(e.message); process.exitCode=1;
+  });
   // `prompt` is the older spelling of `brief`.
   if (cmd === 'brief' || cmd === 'prompt') return console.log(require('./brief')(E,...args));
   if (cmd === 'schema') return console.log(JSON.stringify(require('./schema')(E.standard,args[0])));
@@ -126,12 +130,15 @@ function main() {
     return;
   }
   if (['kernel','build','check'].includes(cmd)) {
+    if(args.includes('--release') && (args.includes('--dev') || args.includes('--O0')))
+      throw Error('Choose a single build profile');
     for (let i=args.length-1;i>=0;i--) {
       if (args[i] === '--scalar') opt.simd = false;
       else if (args[i] === '--no-grouping') opt.grouping = false;
       else if (args[i] === '--no-neighborhoods') opt.neighborhoods = false;
       else if (cmd === 'check' && args[i] === '--loop-report') opt.loopReport = true;
-      else if (args[i] === '--O0') opt.optimize = false;
+      else if (args[i] === '--O0' || args[i]==='--dev') opt.optimize = false;
+      else if (args[i] === '--release') opt.optimize = true;
       else if (args[i].startsWith('--')) throw Error('Unknown option ' + args[i]);
       else continue;
       args.splice(i,1);

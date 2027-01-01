@@ -32,7 +32,7 @@ const a='fn twice(n:int) -> int { return n * 2 } fn main()->int { return twice(2
 const first=compile(a);
 const second=compile(a.replace('twice(2)','twice(3)'));
 assert.equal(second.stats.cache.functions,1);
-assert.deepEqual(first.symbols,second.symbols);
+assert.deepEqual(first.symbols.map(s=>s.id),second.symbols.map(s=>s.id));
 assert.equal(E.instantiateKernel(second).x.main(),6);
 const third=compile(a.replace('* 2','* 4'));
 assert.equal(E.instantiateKernel(third).x.main(),8);

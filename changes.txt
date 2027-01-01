@@ -137,7 +137,7 @@ bf98ba17a3d3 lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-291aab0b84c5 src/compiler.js
+48e3e4ff45f5 src/compiler.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 f6af3208db25 src/keep.js
@@ -180,10 +180,11 @@ ff8857efd96a test/materials.js
 1bf2362f064b test/native-game.js
 506c56950525 test/native.js
 56f252fb8003 test/neighborhood.js
-a01192dba253 test/optimizer-cycle.js
+caaed0cd4ca0 test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
 4376abd781f2 test/resources.js
 45bcc2328741 test/round.js
+26aa3d063c3c test/service.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
@@ -199,9 +200,10 @@ c4fdc91f1ce1 tools/brief.js
 ac2cd31bed8e tools/build-game.js
 bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
+b62892db2659 tools/compile-service.js
 bc0d57aa100f tools/easy.js
-d60ed7c6fea0 tools/editor.js
-4e737765667d tools/eid.js
+daff74cfa0a5 tools/editor.js
+590de62865f0 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js

@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Parallel build service, dependency-aware editor and isolated reloads
+
+- **What.** Add eid serve with project-local caches, JSON requests, dev and release builds, generated signatures and documentation, watch values, step, and transactional hot reload. The editor follows imports, verifies suggested edits, and refreshes only consumers. Fix a temporary type probe dropping functions during global and property inference.
+- **Why.** Unrelated open documents repeated semantic checks. A user function first called in an inferred initializer produced invalid code.
+- **Proof.** service.js: Dependency invalidation, verified fixes, parallel builds, documentation and transactional reload passed. optimizer-cycle.js: typed arithmetic, fusion guards, cached functions, generic specializations and defaults passed. authoring.js: Editor protocol, brief signatures, 100000 CSV rows, portable build, profiles, optics and packets passed.
+- **Proved by.** `test/service.js`, `test/optimizer-cycle.js`, `test/authoring.js`.
+- **What failed first.** A first cross-file definition test surfaced a pre-existing malformed instruction stream in inferred initializers.
+- **Not good enough yet.** The step debugger is for isolated simulations. The scene editor remains the separate graphics workflow.
+- **Files.** `src/compiler.js`, `test/optimizer-cycle.js`, `tools/editor.js`, `tools/eid.js`.
+- **New files.** `test/service.js`, `tools/compile-service.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The editor checks fewer files and can suggest a correction only after compiling it. A failed reload leaves the previous simulation running.
+
 ## 2027-01-01 · Fuse independent array stages, simplify typed values and cache scalar leaves
 
 - **What.** Add constant propagation, common expression and dead value elimination in typed double blocks, hoist invariant splats, fuse proven same-index stages and key scalar leaf bodies by signature and expression. Verify source closures before exact cache hits. Parse trailing defaults and specialize one-parameter generics. Emit stable user function IDs.
