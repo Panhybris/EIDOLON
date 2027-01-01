@@ -3,6 +3,7 @@
 // skin. It grows where the model says that kind of skin is, and keeps to the
 // shape of the head. Places are in metres in the model's own resting pose, y up
 // and the face along z. film/src/People.cs carries it along and lets it swing.
+const {Worker,isMainThread,workerData}=require('node:worker_threads');
 const {random,pigment,find}=require('./strands');
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),mix=(a,b,t)=>a+(b-a)*t;
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
@@ -13,28 +14,32 @@ const blend=(...v)=>{const o=[0,0,0];for(let i=0;i<v.length;i+=2)for(let k=0;k<3
 const flat=(a,n)=>unit(blend(1,a,-dot(a,n),n));
 // Smooth, repeatable waviness over the head, -1 to 1.
 function wave(p,size,salt) {
-  const q=p.map(x=>x/size),i=q.map(Math.floor),f=q.map((x,k)=>{const t=x-i[k];return t*t*(3-2*t);});
-  let sum=0;
+  const qx=p[0]/size,qy=p[1]/size,qz=p[2]/size,ix=Math.floor(qx),iy=Math.floor(qy),iz=Math.floor(qz);
+  let fx=qx-ix,fy=qy-iy,fz=qz-iz,sum=0;
+  fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);fz=fz*fz*(3-2*fz);
   for(let k=0;k<8;k++) {
-    const c=[k&1,k>>1&1,k>>2];
-    let h=Math.imul(i[0]+c[0],73856093)^Math.imul(i[1]+c[1],19349663)^Math.imul(i[2]+c[2],83492791)^Math.imul(salt,2654435761|0);
+    const a=k&1,b=k>>1&1,c=k>>2;
+    let h=Math.imul(ix+a,73856093)^Math.imul(iy+b,19349663)^Math.imul(iz+c,83492791)^Math.imul(salt,2654435761|0);
     h=Math.imul(h^h>>>15,0x2c1b3c6d);h=Math.imul(h^h>>>12,0x297a2d39);h^=h>>>15;
-    sum+=(c[0]?f[0]:1-f[0])*(c[1]?f[1]:1-f[1])*(c[2]?f[2]:1-f[2])*((h>>>0)/2147483648-1);
+    sum+=(a?fx:1-fx)*(b?fy:1-fy)*(c?fz:1-fz)*((h>>>0)/2147483648-1);
   }
   return sum;
 }
+// Numbers that several threads may read and write at once.
+const common=(T,n)=>new T(new SharedArrayBuffer(T.BYTES_PER_ELEMENT*n));
+const share=a=>{const b=common(a.constructor,a.length);b.set(a);return b;};
 const KIND={lips:0,flush:1,oily:2,socket:3,scalp:4,beard:5,brow:6,wet:7};
 function ground(model) {
   if(model.ground)return model.ground;
   const part=model.parts.findIndex(p=>p.attributes._REGION0!==undefined);
   if(part<0)throw Error('This model does not say where hair grows. Build it with tools/film_person.py');
-  const {attributes:a,indices,numbers}=model.parts[part],p=numbers(a.POSITION),n=numbers(a.NORMAL),ix=numbers(indices),r0=numbers(a._REGION0),r1=numbers(a._REGION1);
+  const {attributes:a,indices,numbers}=model.parts[part],p=share(numbers(a.POSITION)),n=share(numbers(a.NORMAL)),ix=share(numbers(indices)),r0=share(numbers(a._REGION0)),r1=share(numbers(a._REGION1));
   const kind=(i,k)=>k<4?r0[4*i+k]:r1[4*i+k-4];
   // The middle of the head, and how far the skin is from it in each direction.
   // The poles lie at the ears, where nothing grows.
   const lo=[9,9,9],hi=[-9,-9,-9];
   for(let i=0;i<p.length/3;i++)if(kind(i,KIND.scalp)>.5)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[3*i+k]);hi[k]=Math.max(hi[k],p[3*i+k]);}
-  const mid=[(lo[0]+hi[0])/2,hi[1]-.092,(lo[2]+hi[2])/2-.004],W=192,H=96,far=new Float32Array(W*H);
+  const mid=[(lo[0]+hi[0])/2,hi[1]-.092,(lo[2]+hi[2])/2-.004],W=192,H=96,far=common(Float32Array,W*H);
   for(let i=0;i<p.length/3;i++) {
     const v=[p[3*i]-mid[0],p[3*i+1]-mid[1],p[3*i+2]-mid[2]],l=Math.hypot(...v);
     if(l>.16||p[3*i+1]<lo[1]+.012||kind(i,KIND.flush)>.8&&Math.abs(v[0])>.06)continue;
@@ -50,74 +55,129 @@ function ground(model) {
       if(!own)far[e*W+u]=mean;else if(pass>36)far[e*W+u]=.5*own+.5*mean;
     }
   }
-  const reach=v=>{
-    const l=Math.hypot(v[0],v[1],v[2]);
-    const u=(Math.atan2(v[2],v[1])/(2*Math.PI)+.5)*W-.5+W,e=clamp((Math.asin(clamp(v[0]/l,-1,1))/Math.PI+.5)*H-.5,0,H-1.001);
-    const i=Math.floor(u),j=Math.floor(e),f=u-i,g=e-j,at=(x,y)=>far[y*W+x%W];
-    return (at(i,j)*(1-f)+at(i+1,j)*f)*(1-g)+(at(i,j+1)*(1-f)+at(i+1,j+1)*f)*g;
-  };
-  return model.ground={part,p,n,ix,kind,mid,reach,wide:W,high:H,skull:far};
+  return model.ground={...known({part,p,n,ix,r0,r1,mid,wide:W,high:H,skull:far})};
+}
+// The same ground with the questions one can ask it.
+function known(g) {
+  g.kind=(i,k)=>k<4?g.r0[4*i+k]:g.r1[4*i+k-4];
+  g.reach=v=>reach(g,v[0],v[1],v[2]);
+  return g;
+}
+// How far the skin is from the middle of the head in a direction.
+function reach(g,x,y,z) {
+  const W=g.wide,H=g.high,f=g.skull,l=Math.sqrt(x*x+y*y+z*z);
+  const u=(Math.atan2(z,y)/(2*Math.PI)+.5)*W-.5+W,e=clamp((Math.asin(clamp(x/l,-1,1))/Math.PI+.5)*H-.5,0,H-1.001);
+  const i=Math.floor(u),j=Math.floor(e),a=u-i,b=e-j,i0=i%W,i1=(i+1)%W,r=j*W;
+  return (f[r+i0]*(1-a)+f[r+i1]*a)*(1-b)+(f[r+W+i0]*(1-a)+f[r+W+i1]*a)*b;
 }
 // The body as a grid of distances to its surface, in metres and below zero
 // inside, so that long hair can lie on it. One grid for the head, one for the
-// rest, each moving with its own joint.
+// rest, each moving with its own joint. Hollows that only open through a slit,
+// like the mouth, are closed: hair must not fall in.
 function solids(model) {
   if(model.solids)return model.solids;
-  const g=ground(model),sets=[[],[]],cell=.006,room=.03;
+  const g=ground(model),cell=.006,room=.03,open=1.1*cell,wide=.30,low=g.mid[1]-.56,found=[],lo=[-wide,low,9],hi=[wide,-9,-9];
+  let total=0;
   model.parts.forEach((part,k)=>{
     const a=part.attributes;
-    if(/eye/i.test(part.material)||a.JOINTS_0===undefined)return;
-    const p=part.numbers(a.POSITION),n=part.numbers(a.NORMAL),j=part.numbers(a.JOINTS_0),w=part.numbers(a.WEIGHTS_0);
+    if(a.JOINTS_0===undefined)return;
+    const p=part.numbers(a.POSITION),n=part.numbers(a.NORMAL),j=part.numbers(a.JOINTS_0),w=part.numbers(a.WEIGHTS_0),head=model.joints.map(x=>/^(Head|Eye)/.test(x));
+    const list=new Int32Array(p.length/3),set=new Uint8Array(p.length/3);let m=0;
     for(let i=0;i<p.length/3;i++) {
+      if(p[3*i+1]<low||Math.abs(p[3*i])>wide)continue;
       let best=0;for(let c=1;c<4;c++)if(w[4*i+c]>w[4*i+best])best=c;
-      if(p[3*i+1]<g.mid[1]-.56||Math.abs(p[3*i])>.30)continue;
-      sets[model.joints[j[4*i+best]]==='Head'?0:1].push([p[3*i],p[3*i+1],p[3*i+2],n[3*i],n[3*i+1],n[3*i+2],k,i,w[4*i+best]]);
+      if(p[3*i+1]>hi[1])hi[1]=p[3*i+1];
+      if(p[3*i+2]>hi[2])hi[2]=p[3*i+2];
+      if(p[3*i+2]<lo[2])lo[2]=p[3*i+2];
+      set[m]=head[j[4*i+best]]?0:1;list[m++]=i;
     }
+    if(m){found.push({k,p,n,w,list,set,m,eye:/eye/i.test(part.material)});total+=m;}
   });
-  return model.solids=sets.filter(s=>s.length).map(s=>{
-    const lo=[9,9,9],hi=[-9,-9,-9];
-    for(const v of s)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],v[k]);hi[k]=Math.max(hi[k],v[k]);}
-    for(let k=0;k<3;k++){lo[k]-=room;hi[k]+=room;}
-    const size=lo.map((x,k)=>Math.ceil((hi[k]-x)/cell)+1),[X,Y,Z]=size,near=new Int32Array(X*Y*Z).fill(-1),far=new Float32Array(X*Y*Z).fill(9);
-    const ask=(c,x,y,z,i)=>{
-      if(i<0)return;
-      const v=s[i],l=(lo[0]+x*cell-v[0])**2+(lo[1]+y*cell-v[1])**2+(lo[2]+z*cell-v[2])**2;
-      if(l<far[c]){far[c]=l;near[c]=i;}
+  // The grid ends where the body is cut off, so that no air comes in there.
+  lo[2]-=room;hi[2]+=room;hi[1]+=room;
+  const size=lo.map((x,c)=>Math.ceil((hi[c]-x)/cell)+1),[X,Y,Z]=size,all=X*Y*Z,at=new Float32Array(6*total),whose=new Uint8Array(total),tie=[[0,0,0],[0,0,0]];
+  let m=0;
+  for(const f of found)for(let q=0;q<f.m;q++,m++) {
+    const i=f.list[q],own=Math.max(f.w[4*i],f.w[4*i+1],f.w[4*i+2],f.w[4*i+3]);
+    for(let c=0;c<3;c++){at[6*m+c]=f.p[3*i+c]-lo[c];at[6*m+3+c]=f.n[3*i+c];}
+    whose[m]=f.set[q];
+    if(!f.eye&&own>tie[f.set[q]][0])tie[f.set[q]]=[own,f.k,i];
+  }
+  // The nearest point of the surface for the places around it, handed on from
+  // neighbour to neighbour, outward from the skin.
+  const queue=new Int32Array(all),waits=new Uint8Array(all);
+  const spread=(near,far,use)=>{
+    near.fill(-1);far.fill(9);waits.fill(0);
+    let head=0,tail=0,many=0;
+    const ask=(o,x,y,z,i)=>{
+      const a=x*cell-at[6*i],b=y*cell-at[6*i+1],d=z*cell-at[6*i+2],l=Math.fround(a*a+b*b+d*d);
+      if(l>=far[o]||l>.0025)return;
+      far[o]=l;near[o]=i;
+      if(!waits[o]){waits[o]=1;queue[tail]=o;tail=tail+1===all?0:tail+1;many++;}
     };
-    s.forEach((v,i)=>{
-      const x=Math.floor((v[0]-lo[0])/cell),y=Math.floor((v[1]-lo[1])/cell),z=Math.floor((v[2]-lo[2])/cell);
-      for(let k=0;k<8;k++){const a=x+(k&1),b=y+(k>>1&1),c=z+(k>>2);ask(c*X*Y+b*X+a,a,b,c,i);}
-    });
-    for(let pass=0;pass<4;pass++) {
-      const back=pass&1,step=back?-1:1;
-      for(let c=back?Z-1:0;c>=0&&c<Z;c+=step)for(let b=back?Y-1:0;b>=0&&b<Y;b+=step)for(let a=back?X-1:0;a>=0&&a<X;a+=step) {
-        const at=c*X*Y+b*X+a;
-        for(let dz=-1;dz<2;dz++)for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++) {
-          const x=a+dx,y=b+dy,z=c+dz;
-          if((dx||dy||dz)&&x>=0&&y>=0&&z>=0&&x<X&&y<Y&&z<Z)ask(at,a,b,c,near[z*X*Y+y*X+x]);
-        }
-      }
+    for(let i=0;i<total;i++) {
+      if(!use(i))continue;
+      const x=Math.floor(at[6*i]/cell),y=Math.floor(at[6*i+1]/cell),z=Math.floor(at[6*i+2]/cell);
+      for(let k=0;k<8;k++){const a=x+(k&1),b=y+(k>>1&1),c=z+(k>>2);if(a<X&&b<Y&&c<Z)ask((c*Y+b)*X+a,a,b,c,i);}
     }
-    for(let c=0,at=0;c<Z;c++)for(let b=0;b<Y;b++)for(let a=0;a<X;a++,at++) {
-      const v=s[near[at]],l=Math.sqrt(far[at]),off=(lo[0]+a*cell-v[0])*v[3]+(lo[1]+b*cell-v[1])*v[4]+(lo[2]+c*cell-v[2])*v[5];
-      far[at]=l<2*cell?off:Math.sign(off||1)*l;
+    while(many) {
+      const o=queue[head],i=near[o],a=o%X,b=(o/X|0)%Y,c=o/(X*Y)|0;
+      head=head+1===all?0:head+1;many--;waits[o]=0;
+      if(a)ask(o-1,a-1,b,c,i);if(a<X-1)ask(o+1,a+1,b,c,i);
+      if(b)ask(o-X,a,b-1,c,i);if(b<Y-1)ask(o+X,a,b+1,c,i);
+      if(c)ask(o-X*Y,a,b,c-1,i);if(c<Z-1)ask(o+X*Y,a,b,c+1,i);
     }
-    const tie=s.reduce((a,b)=>b[8]>a[8]?b:a);
-    const at=(x,y,z)=>far[clamp(z,0,Z-1)*X*Y+clamp(y,0,Y-1)*X+clamp(x,0,X-1)];
-    // Distance at a place, and the way out.
-    const feel=p=>{
-      const q=p.map((x,k)=>(x-lo[k])/cell),i=q.map(Math.floor),f=q.map((x,k)=>x-i[k]);
-      if(i.some((x,k)=>x<0||x>=size[k]-1))return null;
-      let d=0;const way=[0,0,0];
-      for(let k=0;k<8;k++) {
-        const o=[k&1,k>>1&1,k>>2],v=at(i[0]+o[0],i[1]+o[1],i[2]+o[2]),w=o.map((x,c)=>x?f[c]:1-f[c]);
-        d+=v*w[0]*w[1]*w[2];
-        way[0]+=(o[0]?v:-v)*w[1]*w[2];way[1]+=(o[1]?v:-v)*w[0]*w[2];way[2]+=(o[2]?v:-v)*w[0]*w[1];
-      }
-      return {d,way:unit(way)};
-    };
-    return {part:tie[6],point:tie[7],lo,cell,size,far,feel};
+  };
+  const near=new Int32Array(all),far=new Float32Array(all);
+  spread(near,far,()=>true);
+  // Air comes from above, in front and behind, through anything wider than a slit.
+  const air=new Uint8Array(all);let head=0,tail=0;
+  const visit=o=>{if(!air[o]&&far[o]>open*open){air[o]=1;queue[tail++]=o;}};
+  for(let c=0;c<Z;c++)for(let b=0;b<Y;b++)for(let a=0;a<X;a++)if(!c||c===Z-1||b===Y-1)visit((c*Y+b)*X+a);
+  while(head<tail) {
+    const o=queue[head++],a=o%X,b=(o/X|0)%Y,c=o/(X*Y)|0;
+    if(a)visit(o-1);if(a<X-1)visit(o+1);if(b)visit(o-X);if(b<Y-1)visit(o+X);if(c)visit(o-X*Y);if(c<Z-1)visit(o+X*Y);
+  }
+  // Only skin that looks out on that air counts.
+  const seen=new Uint8Array(total);
+  for(let i=0;i<total;i++) {
+    const q=[0,1,2].map(c=>Math.round((at[6*i+c]+1.6*open*at[6*i+3+c])/cell));
+    for(let k=0;k<27&&!seen[i];k++) {
+      const x=q[0]+k%3-1,y=q[1]+(k/3|0)%3-1,z=q[2]+(k/9|0)-1;
+      if(x<0||y<0||z<0||x>=X||y>=Y||z>=Z||air[(z*Y+y)*X+x])seen[i]=1;
+    }
+  }
+  spread(near,far,i=>seen[i]);
+  const owner=Uint8Array.from(near,i=>i<0?2:whose[i]),one=new Int32Array(all),off=new Float32Array(all);
+  return model.solids=[0,1].filter(s=>tie[s][0]>0).map(s=>{
+    spread(one,off,i=>seen[i]&&whose[i]===s);
+    // Only the part of the grid where this body can be felt.
+    const a0=[X,Y,Z],a1=[0,0,0];
+    for(let i=0;i<total;i++)if(seen[i]&&whose[i]===s)for(let c=0;c<3;c++){const q=at[6*i+c]/cell;a0[c]=Math.min(a0[c],Math.floor(q)-5);a1[c]=Math.max(a1[c],Math.ceil(q)+5);}
+    for(let c=0;c<3;c++){a0[c]=Math.max(0,a0[c]);a1[c]=Math.min(size[c]-1,a1[c]);}
+    const part=a1.map((x,c)=>x-a0[c]+1),out=common(Float32Array,part[0]*part[1]*part[2]);
+    for(let c=0,t=0;c<part[2];c++)for(let b=0;b<part[1];b++)for(let a=0;a<part[0];a++,t++) {
+      const x=a+a0[0],y=b+a0[1],z=c+a0[2],o=(z*Y+y)*X+x,i=6*one[o],l=i<0?.05:Math.sqrt(off[o]);
+      const up=i<0?1:(x*cell-at[i])*at[i+3]+(y*cell-at[i+1])*at[i+4]+(z*cell-at[i+2])*at[i+5];
+      out[t]=air[o]?l:i>=0&&l<1.6*cell?up:owner[o]===s?-l:owner[o]===2?-.05:.03;
+    }
+    return {part:tie[s][1],point:tie[s][2],lo:lo.map((x,c)=>x+a0[c]*cell),cell,size:part,far:out};
   });
+}
+// Distance from a place to a body, and the way out of it in OUT.
+const OUT=new Float64Array(3);
+function feel(b,x,y,z) {
+  const X=b.size[0],Y=b.size[1],Z=b.size[2],d=b.far,c=1/b.cell;
+  x=(x-b.lo[0])*c;y=(y-b.lo[1])*c;z=(z-b.lo[2])*c;
+  const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z);
+  if(!(i>=0&&j>=0&&k>=0&&i<X-1&&j<Y-1&&k<Z-1))return 9;
+  const f=x-i,g=y-j,h=z-k,o=(k*Y+j)*X+i,q=X*Y;
+  const a0=d[o]+(d[o+1]-d[o])*f,a1=d[o+X]+(d[o+X+1]-d[o+X])*f,b0=d[o+q]+(d[o+q+1]-d[o+q])*f,b1=d[o+q+X]+(d[o+q+X+1]-d[o+q+X])*f;
+  const lower=a0+(a1-a0)*g,upper=b0+(b1-b0)*g;
+  const wx=((d[o+1]-d[o])*(1-g)+(d[o+X+1]-d[o+X])*g)*(1-h)+((d[o+q+1]-d[o+q])*(1-g)+(d[o+q+X+1]-d[o+q+X])*g)*h;
+  const wy=(a1-a0)*(1-h)+(b1-b0)*h,wz=upper-lower,l=Math.sqrt(wx*wx+wy*wy+wz*wz)||1;
+  OUT[0]=wx/l;OUT[1]=wy/l;OUT[2]=wz/l;
+  return lower+(upper-lower)*h;
 }
 // Triangles of one kind of skin, with their share of the strands.
 function field(g,share,within) {
@@ -156,102 +216,188 @@ function short(h,s,r,{lie,lift,long,thick,bend=0,tip=.25}) {
   }
 }
 
+// The part of a way that lies flat against a direction, one long.
+function lay(o,ax,ay,az,x,y,z) {
+  const d=ax*x+ay*y+az*z;ax-=d*x;ay-=d*y;az-=d*z;
+  const l=Math.sqrt(ax*ax+ay*ay+az*az)||1;
+  o[0]=ax/l;o[1]=ay/l;o[2]=az/l;
+}
+const AWAY=new Float64Array(3),DOWN=new Float64Array(3),OVER=new Float64Array(3),WAY=new Float64Array(3);
 // How each cut combs the hair. Given a place on the head, as a direction from
-// its middle, and the height above the eyes: the way, the length and the lift.
+// its middle, and that hair's own waviness: the way it goes there. And once for
+// every hair: how long it is, how steeply it leaves the skin, how high it lies.
 const CUTS={
   // Short at the sides, longer on top, combed over from a part on the left.
-  short:{count:95000,per:14,clumps:1100,swing:[9,3.2,.35,5,1],
-    comb(d,g,v) {
-      const whorl=unit([-.10,.80,-.60]),away=flat(blend(-1,whorl),d),swirl=cross(d,away);
-      const ahead=smooth(.15,.65,d[2]),edge=d[1]+.05*v.long1+.20*ahead,top=smooth(.46,.74,edge),back=smooth(.02,-.50,d[2]),front=smooth(.10,.66,d[2]),left=smooth(.30,.40,d[0]);
-      const down=flat([.10*Math.sign(d[0]),-1,-.32-1.1*ahead],d),over=flat([-.90,.10,-.34-.62*front],d);
-      const crown=unit(blend(1,away,.35,swirl)),comb=unit(blend(left,down,1-left,over));
-      const way=flat(blend(1-top,down,top*(1-back),comb,top*back,crown,.34*v.lock1,cross(d,comb)),d);
-      const low=smooth(-.55,.50,d[1]),long=mix(mix(.0035,.021,low),mix(mix(.044,.030,back),.062,front)*mix(1,.5,left),top);
-      return {way,long:long*(1+.20*v.long2+.16*v.lock2),lift:mix(mix(.50,.62,low),mix(.70,1.28,front*(1-left)),top)+.16*v.lock2*top,
+  short:{count:95000,per:14,clumps:1100,swing:[9,3.2,.35,5,1,0],
+    way(x,y,z,v,o) {
+      const ahead=smooth(.15,.65,z),top=smooth(.46,.74,y+.05*v.long1+.20*ahead),back=smooth(.02,-.50,z),front=smooth(.10,.66,z),left=smooth(.30,.40,x);
+      lay(AWAY,.0995,-.7960,.5970,x,y,z);
+      lay(DOWN,.10*Math.sign(x),-1,-.32-1.1*ahead,x,y,z);
+      lay(OVER,-.90,.10,-.34-.62*front,x,y,z);
+      let kx=AWAY[0]+.35*(y*AWAY[2]-z*AWAY[1]),ky=AWAY[1]+.35*(z*AWAY[0]-x*AWAY[2]),kz=AWAY[2]+.35*(x*AWAY[1]-y*AWAY[0]);
+      let cx=left*DOWN[0]+(1-left)*OVER[0],cy=left*DOWN[1]+(1-left)*OVER[1],cz=left*DOWN[2]+(1-left)*OVER[2];
+      const k=1/(Math.sqrt(kx*kx+ky*ky+kz*kz)||1),c=1/(Math.sqrt(cx*cx+cy*cy+cz*cz)||1);
+      kx*=k;ky*=k;kz*=k;cx*=c;cy*=c;cz*=c;
+      const a=1-top,b=top*(1-back),e=top*back,t=.34*v.lock1;
+      lay(o,a*DOWN[0]+b*cx+e*kx+t*(y*cz-z*cy),a*DOWN[1]+b*cy+e*ky+t*(z*cx-x*cz),a*DOWN[2]+b*cz+e*kz+t*(x*cy-y*cx),x,y,z);
+    },
+    style(x,y,z,v) {
+      const ahead=smooth(.15,.65,z),top=smooth(.46,.74,y+.05*v.long1+.20*ahead),back=smooth(.02,-.50,z),front=smooth(.10,.66,z),left=smooth(.30,.40,x);
+      const low=smooth(-.55,.50,y),long=mix(mix(.0035,.021,low),mix(mix(.044,.030,back),.062,front)*mix(1,.5,left),top);
+      return {long:long*(1+.20*v.long2+.16*v.lock2),lift:mix(mix(.50,.62,low),mix(.70,1.28,front*(1-left)),top)+.16*v.lock2*top,
         rise:top*mix(mix(.014,.008,back),.030,front)*(1-.6*left)*(1+.45*v.lock2),hold:mix(5,2.1,top)};
     }},
   // Long, parted near the middle, falling behind the shoulders.
-  long:{count:100000,per:32,clumps:1500,swing:[5,.25,.10,2.6,1.6,1],body:true,
-    comb(d,g,v) {
+  long:{count:100000,per:32,clumps:1500,swing:[11,.30,.14,1.6,1.2,1],body:true,
+    way(x,y,z,v,o) {
       // From the part outward and back, then down. Behind the crown, down at once.
-      const side=d[0]>.12?1:-1,top=smooth(.30,.80,d[1]),behind=smooth(.05,-.55,d[2]),front=smooth(.25,.80,d[2]);
-      const over=flat([side,.05,-.30-.55*front],d),down=flat([side*.12,-1,-.10-.25*front],d);
-      const way=flat(blend(top*(1-.8*behind),over,1-top*(1-.8*behind),down,.16*v.long1+.16*v.lock1,cross(d,down)),d);
-      return {way,long:.40*(1+.07*v.long2+.05*v.lock2),lift:mix(.30,.85,top*(.35+.65*front)),rise:.006+.011*top,hold:1.5,fall:1,
+      const side=x>.12?1:-1,top=smooth(.30,.80,y)*(1-.8*smooth(.05,-.55,z)),front=smooth(.25,.80,z);
+      lay(OVER,side,.05,-.30-.55*front,x,y,z);
+      lay(DOWN,side*.12,-1,-.10-.25*front,x,y,z);
+      const t=.16*(v.long1+v.lock1);
+      lay(o,top*OVER[0]+(1-top)*DOWN[0]+t*(y*DOWN[2]-z*DOWN[1]),top*OVER[1]+(1-top)*DOWN[1]+t*(z*DOWN[0]-x*DOWN[2]),top*OVER[2]+(1-top)*DOWN[2]+t*(x*DOWN[1]-y*DOWN[0]),x,y,z);
+    },
+    style(x,y,z,v) {
+      const top=smooth(.30,.80,y),front=smooth(.25,.80,z);
+      return {long:.40*(1+.07*v.long2+.05*v.lock2),lift:mix(.30,.85,top*(.35+.65*front)),rise:.006+.011*top,hold:1.5,fall:1,
         curl:.0042,turn:v.lock2*2.2+v.long2*2};
     }},
 };
-function head(model,{cut,length=1,mess=1,seed=7}) {
-  const g=ground(model),c=CUTS[cut];
-  if(!c)throw Error('Unknown haircut '+cut+'. Try '+Object.keys(CUTS).join(', '));
-  const feel=c.body?solids(model):[],rnd=random(seed),area=field(g,i=>g.kind(i,KIND.scalp)**1.7),h=set(g,c.count,c.per),per=c.per;
-  const grow=(r,own,into,at)=>{
-    const v0=r.at.map((x,k)=>x-g.mid[k]),d0=unit(v0);
-    const look={long1:wave(r.at,.045,seed+1),long2:wave(r.at,.028,seed+2),lock1:wave(r.at,.011,seed+3),lock2:wave(r.at,.014,seed+4)};
-    // At the edge the hair is shorter and finer, and there is less of it.
-    const near=smooth(.15,.95,(g.kind(g.ix[3*r.t],KIND.scalp)+g.kind(g.ix[3*r.t+1],KIND.scalp))/2);
-    const s=c.comb(d0,g,look),long=s.long*length*(1+.16*(own()-.5))*mix(.45,1,near),step=long/(per-1);
-    const twist=mess*.16*(own()+own()-1),layer=s.rise*own()**.8*Math.sqrt(length);
-    let way=s.way,side=cross(d0,way),d=unit(blend(Math.sin(s.lift),r.up,Math.cos(s.lift),way,twist,side)),p=r.at.slice();
-    for(let j=0;j<per;j++) {
-      const o=at+3*j;into[o]=p[0];into[o+1]=p[1];into[o+2]=p[2];
-      const v=p.map((x,k)=>x-g.mid[k]),l=Math.hypot(...v),n=v.map(x=>x/l),high=l-g.reach(v);
+// One hair, from its root to its tip, into a list of places.
+function grow(g,c,bodies,r,own,{length,mess,seed},into,at) {
+  const per=c.per,[mx,my,mz]=g.mid;
+  let px=r.at[0],py=r.at[1],pz=r.at[2],vx=px-mx,vy=py-my,vz=pz-mz,l=Math.sqrt(vx*vx+vy*vy+vz*vz);
+  let nx=vx/l,ny=vy/l,nz=vz/l;
+  const v={long1:wave(r.at,.045,seed+1),long2:wave(r.at,.028,seed+2),lock1:wave(r.at,.011,seed+3),lock2:wave(r.at,.014,seed+4)};
+  // At the edge the hair is shorter and finer, and there is less of it.
+  const near=smooth(.15,.95,(g.kind(g.ix[3*r.t],KIND.scalp)+g.kind(g.ix[3*r.t+1],KIND.scalp))/2);
+  const s=c.style(nx,ny,nz,v),long=s.long*length*(1+.16*(own()-.5))*mix(.45,1,near),step=long/(per-1);
+  const twist=mess*.16*(own()+own()-1),layer=s.rise*own()**.8*Math.sqrt(length),fall=s.fall?1:0;
+  c.way(nx,ny,nz,v,WAY);
+  // Long hair is laid in small steps, so that it bends softly over a shoulder.
+  const fine=fall?Math.max(1,Math.ceil(step/.0035)):1,bit=step/fine;
+  const up=Math.sin(s.lift),on=Math.cos(s.lift),pull=fall?1-Math.exp(-s.hold*bit/.012):clamp(s.hold*step/.012,0,.9);
+  // In front of the ears it falls over the chest, behind them down the back.
+  const ahead=nz>.02+.22*v.long2?1:-1;
+  let dx=up*r.up[0]+on*WAY[0]+twist*(ny*WAY[2]-nz*WAY[1]),dy=up*r.up[1]+on*WAY[1]+twist*(nz*WAY[0]-nx*WAY[2]),dz=up*r.up[2]+on*WAY[2]+twist*(nx*WAY[1]-ny*WAY[0]);
+  let d=1/(Math.sqrt(dx*dx+dy*dy+dz*dz)||1);dx*=d;dy*=d;dz*=d;
+  for(let j=0;j<per;j++) {
+    const o=at+3*j;
+    into[o]=px;into[o+1]=py;into[o+2]=pz;
+    if(s.curl&&j) {
+      // A soft wave that begins below the ears.
+      const x=j/(per-1),y=s.curl*smooth(.30,.85,x)*mess,b=j*step/.075*6.283+s.turn;
+      into[o]+=y*Math.sin(b);into[o+2]+=y*Math.cos(b+.6);
+    }
+    for(let i=0;i<fine;i++) {
+      vx=px-mx;vy=py-my;vz=pz-mz;l=Math.sqrt(vx*vx+vy*vy+vz*vz);nx=vx/l;ny=vy/l;nz=vz/l;
+      const high=l-reach(g,vx,vy,vz),held=fall?smooth(-.05,.01,vy):1;
       // Keep along the head at this hair's own height, and go the combed way.
-      const here=high<.03&&!(s.fall&&p[1]<g.mid[1]-.02)?c.comb(n,g,look).way:[0,-1,0];
-      const want=clamp((layer+.0012-high)*60,-1.4,1.6);
-      const pull=clamp(s.hold*step/.012,0,.9);
-      let to=blend(1,here,want,n,s.fall?.9*smooth(.0,.10,j*step):.12,[0,-1,0],twist,cross(n,here));
-      d=unit(blend(1-pull,d,pull,unit(to)));
-      for(let k=0;k<3;k++)p[k]+=step*d[k];
-      const v2=p.map((x,k)=>x-g.mid[k]),l2=Math.hypot(...v2),least=g.reach(v2)+.0006+.5*layer*Math.min(1,j/3);
-      if(l2<least&&!(s.fall&&p[1]<g.mid[1]-.045))for(let k=0;k<3;k++)p[k]=g.mid[k]+v2[k]*least/l2;
-      if(j>2)for(const b of feel) {
-        const t=b.feel(p),room=.0035+.5*layer;
-        if(t&&t.d<room){for(let k=0;k<3;k++)p[k]+=(room-t.d)*t.way[k];const into=dot(d,t.way);if(into<0)d=unit(blend(1,d,-into,t.way));}
+      // Below the ears long hair lets go of the head and hangs.
+      if(high<.03&&held>0) {
+        c.way(nx,ny,nz,v,WAY);
+        WAY[0]*=held;WAY[1]=mix(-1,WAY[1],held);WAY[2]*=held;
+      }else{WAY[0]=0;WAY[1]=-1;WAY[2]=0;}
+      const want=clamp((layer+.0012-high)*60,-1.4,1.6)*held,weight=fall?.9*smooth(0,.10,(j+i/fine)*step)*mix(1,smooth(.30,.72,Math.abs(nx)),smooth(.15,.5,nz)*smooth(-.1,.15,ny)):.12;
+      let tx=WAY[0]+want*nx+twist*(ny*WAY[2]-nz*WAY[1]),ty=WAY[1]+want*ny-weight+twist*(nz*WAY[0]-nx*WAY[2]),tz=WAY[2]+want*nz+twist*(nx*WAY[1]-ny*WAY[0]);
+      if(fall&&j>1)for(const b of bodies) {
+        // Near a body it goes along the skin instead of into it.
+        const away=feel(b,px,py,pz),room=.0035+.6*layer;
+        if(away>room+.03)continue;
+        const k=smooth(room+.03,room,away)*(1-.7*held),t=Math.sqrt(tx*tx+ty*ty+tz*tz)||1,out=Math.max(0,OUT[1]);
+        tx/=t;ty/=t;tz=tz/t+1.1*k*out*ahead;
+        const into=Math.min(0,tx*OUT[0]+ty*OUT[1]+tz*OUT[2])*k;
+        tx-=into*OUT[0];ty-=into*OUT[1];tz-=into*OUT[2];
+        if(away<room){px+=(room-away)*.5*OUT[0];py+=(room-away)*.5*OUT[1];pz+=(room-away)*.5*OUT[2];}
       }
-      if(s.curl) {
-        // A soft wave that begins below the ears.
-        const x=(j+1)/(per-1),y=s.curl*smooth(.30,.85,x)*mess,b=j*step/.075*6.283+s.turn;
-        into[o]+=y*Math.sin(b);into[o+2]+=y*Math.cos(b+.6);
+      d=pull/(Math.sqrt(tx*tx+ty*ty+tz*tz)||1);
+      dx=(1-pull)*dx+d*tx;dy=(1-pull)*dy+d*ty;dz=(1-pull)*dz+d*tz;
+      d=1/(Math.sqrt(dx*dx+dy*dy+dz*dz)||1);dx*=d;dy*=d;dz*=d;
+      px+=bit*dx;py+=bit*dy;pz+=bit*dz;
+      vx=px-mx;vy=py-my;vz=pz-mz;
+      if(!(fall&&vy<-.045)) {
+        const far=Math.sqrt(vx*vx+vy*vy+vz*vz),least=reach(g,vx,vy,vz)+.0006+.5*layer*Math.min(1,(j+i/fine)/3);
+        if(far<least){const k=least/far;px=mx+vx*k;py=my+vy*k;pz=mz+vz*k;}
       }
     }
-    return long;
-  };
-  // Leading hairs first. The others gather toward the nearest one.
-  const lead=Array.from({length:c.clumps},(_,i)=>root(g,area.list[find(area.sums,(i+rnd())/c.clumps*area.total)],rnd));
-  const lines=new Float32Array(c.clumps*per*3);
-  lead.forEach((r,i)=>grow(r,rnd,lines,3*per*i));
-  const cell=.012,grid=new Map(),key=(x,y,z)=>x*73856093^y*19349663^z*83492791;
-  lead.forEach((r,i)=>{const k=key(...r.at.map(x=>Math.floor(x/cell)));if(!grid.has(k))grid.set(k,[]);grid.get(k).push(i);});
-  const own=new Float32Array(per*3);
-  h.near=new Int32Array(3*h.count);h.share=new Float32Array(3*h.count);
-  for(let s=0;s<h.count;s++) {
-    const r=root(g,area.list[find(area.sums,(s+rnd())/h.count*area.total)],rnd),q=r.at.map(x=>Math.floor(x/cell));
-    plant(h,s,r);
-    grow(r,rnd,own,0);
-    const best=[[9,0],[9,0],[9,0]];
-    for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)for(const i of grid.get(key(q[0]+x,q[1]+y,q[2]+z))??[]) {
-      const a=lead[i].at,l=Math.hypot(a[0]-r.at[0],a[1]-r.at[1],a[2]-r.at[2]);
-      if(l<best[2][0]&&!best.some(b=>b[1]===i&&b[0]<9)){best[2]=[l,i];best.sort((u,v)=>u[0]-v[0]);}
+  }
+  return long;
+}
+// The hairs of a head, a few thousand at a time. Each has its own luck, so it
+// does not matter which thread grows it.
+const BATCH=2500;
+function follow(job,from,to) {
+  const {g,cut,bodies,look,sums,list,leads,lines,h}=job,c=CUTS[cut],per=c.per,{mess,seed}=look,cell=.012;
+  if(!job.grid) {
+    job.grid=new Map();
+    for(let i=0;i<c.clumps;i++) {
+      const k=Math.floor(leads[3*i]/cell)*73856093^Math.floor(leads[3*i+1]/cell)*19349663^Math.floor(leads[3*i+2]/cell)*83492791;
+      if(!job.grid.has(k))job.grid.set(k,[]);
+      job.grid.get(k).push(i);
+    }
+  }
+  const own=new Float64Array(3*per),dist=[9,9,9],who=[0,0,0];
+  for(let s=from;s<to;s++) {
+    const rnd=random(seed*7+s*3+1),r=root(g,list[find(sums,(s+rnd())/h.count*sums[sums.length-1])],rnd),at=r.at;
+    plant(h,s,r);h.part[s]=g.part;
+    grow(g,c,bodies,r,rnd,look,own,0);
+    const qx=Math.floor(at[0]/cell),qy=Math.floor(at[1]/cell),qz=Math.floor(at[2]/cell);
+    dist.fill(9);who.fill(0);
+    for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++) {
+      const close=job.grid.get((qx+x)*73856093^(qy+y)*19349663^(qz+z)*83492791);
+      if(close)for(const i of close) {
+        const l=Math.sqrt((leads[3*i]-at[0])**2+(leads[3*i+1]-at[1])**2+(leads[3*i+2]-at[2])**2);
+        if(l>=dist[2]||(who[0]===i&&dist[0]<9)||(who[1]===i&&dist[1]<9))continue;
+        let k=2;while(k>0&&dist[k-1]>l){dist[k]=dist[k-1];who[k]=who[k-1];k--;}
+        dist[k]=l;who[k]=i;
+      }
     }
     let all=0;
-    for(let k=0;k<3;k++){const w=best[k][0]<9?1/(1e-6+best[k][0]**2):0;h.near[3*s+k]=best[k][1];h.share[3*s+k]=w;all+=w;}
+    for(let k=0;k<3;k++){const w=dist[k]<9?1/(1e-6+dist[k]**2):0;h.near[3*s+k]=who[k];h.share[3*s+k]=w;all+=w;}
     for(let k=0;k<3;k++)h.share[3*s+k]=all?h.share[3*s+k]/all:k?0:1;
-    const i=best[0][1],a=lead[i].at,gather=best[0][0]<9?(.62+.36*rnd())*(1-.30*mess*rnd()):0,off=[0,1,2].map(k=>r.at[k]-a[k]);
-    const edge=g.kind(g.ix[3*r.t],KIND.scalp),thick=.0000375*(.82+.36*rnd())*mix(.55,1,smooth(.1,.9,edge)),stray=rnd()<.05*mess?1:0,curl=[rnd()*6.283,rnd()*6.283],amp=mess*(.0005+.0011*rnd()+.004*stray*rnd());
+    const i=who[0],gather=dist[0]<9?(.62+.36*rnd())*(1-.30*mess*rnd()):0;
+    const edge=g.kind(g.ix[3*r.t],KIND.scalp),thick=.0000375*(.82+.36*rnd())*mix(.55,1,smooth(.1,.9,edge)),stray=rnd()<.05*mess?1:0,c0=rnd()*6.283,c1=rnd()*6.283,amp=mess*(.0005+.0011*rnd()+.004*stray*rnd());
     for(let j=0;j<per;j++) {
       const x=j/(per-1),o=4*(s*per+j),b=3*(i*per+j),w=gather*(1-stray)*smooth(.05,.95,x);
       for(let k=0;k<3;k++) {
-        const led=lines[b+k]+off[k]*mix(1,.28,x);
-        h.points[o+k]=mix(own[3*j+k],led,w)+amp*x*Math.sin(curl[k%2]+k*2.1+x*(5+k));
+        const led=lines[b+k]+(at[k]-leads[3*i+k])*mix(1,.28,x);
+        h.points[o+k]=mix(own[3*j+k],led,w)+amp*x*Math.sin((k&1?c1:c0)+k*2.1+x*(5+k));
       }
       h.points[o+3]=thick*mix(1,.72,x*x);
     }
   }
+}
+// Takes one batch after another until none is left. 0 free, 1 taken, 2 done.
+function work(job) {
+  const {state}=job;
+  for(let b=0;b<state.length;b++) {
+    if(Atomics.compareExchange(state,b,0,1)!==0)continue;
+    follow(job,b*BATCH,Math.min(job.h.count,(b+1)*BATCH));
+    Atomics.store(state,b,2);Atomics.notify(state,b);
+  }
+}
+function head(model,{cut,length=1,mess=1,seed=7}) {
+  const g=ground(model),c=CUTS[cut];
+  if(!c)throw Error('Unknown haircut '+cut+'. Try '+Object.keys(CUTS).join(', '));
+  const bodies=c.body?solids(model):[],rnd=random(seed),look={length,mess,seed},per=c.per;
+  const area=field(g,i=>g.kind(i,KIND.scalp)**1.7),sums=share(Float64Array.from(area.sums)),list=share(Int32Array.from(area.list));
+  // Leading hairs first. The others gather toward the nearest one.
+  const lines=common(Float32Array,3*per*c.clumps),leads=common(Float32Array,3*c.clumps);
+  for(let i=0;i<c.clumps;i++) {
+    const r=root(g,list[find(sums,(i+rnd())/c.clumps*area.total)],rnd);
+    leads.set(r.at,3*i);grow(g,c,bodies,r,rnd,look,lines,3*per*i);
+  }
+  const n=c.count,h={count:n,per,points:common(Float32Array,4*per*n),part:common(Int32Array,n),tri:common(Int32Array,n),spot:common(Float32Array,2*n),near:common(Int32Array,3*n),share:common(Float32Array,3*n)};
+  const {part,p,n:out,ix,r0,r1,mid,wide,high,skull}=g,job={g:{part,p,n:out,ix,r0,r1,mid,wide,high,skull},cut,bodies,look,sums,list,leads,lines,h,state:common(Int32Array,Math.ceil(n/BATCH))};
+  // Half the processor helps. This thread works too, and finishes alone if it must.
+  const hands=Math.max(0,Math.min(6,(require('node:os').cpus().length>>1)-1)),help=[];
+  for(let i=0;i<hands;i++)try{const w=new Worker(__filename,{workerData:{groom:job}});w.on('error',()=>{});w.unref();help.push(w);}catch{break;}
+  work({...job,g});
+  for(let b=0;b<job.state.length;b++)if(Atomics.load(job.state,b)!==2&&Atomics.wait(job.state,b,1,20000)==='timed-out')follow({...job,g},b*BATCH,Math.min(n,(b+1)*BATCH));
   // How it swings: beats a second at the root and at the tip, how well it keeps
-  // its bends, how much the air holds it, and seconds to settle in wind.
-  h.lead={count:c.clumps,per,points:lines,how:[...c.swing,0].slice(0,6),solids:feel,mid:g.mid,wide:g.wide,high:g.high,skull:g.skull};
+  // its bends, how much the air holds it, seconds to settle, and whether it
+  // hangs by its own weight.
+  h.lead={count:c.clumps,per,points:lines,how:c.swing,solids:bodies,mid:g.mid,wide:g.wide,high:g.high,skull:g.skull};
   return h;
 }
 function brows(model,{seed=3,thick=1}={}) {
@@ -335,4 +481,5 @@ function down(model,{seed=13}={}) {
   }
   return h;
 }
-module.exports={head,brows,lashes,beard,down,pigment,cuts:Object.keys(CUTS)};
+if(!isMainThread&&workerData?.groom)work({...workerData.groom,g:known(workerData.groom.g)});
+module.exports={head,solids,brows,lashes,beard,down,pigment,cuts:Object.keys(CUTS)};

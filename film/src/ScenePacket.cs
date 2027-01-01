@@ -686,6 +686,7 @@ public static class ScenePacket {
                 return m;
             };
             r.UpdateWater=t=>{before?.Invoke(t);folk.Update(r,Math.Clamp(t*fps,0,frames-1));};
+            if(has("hair")){Console.WriteLine("hair "+folk.Measure(selected,opt("hair","")));return;}
         }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
         (Shot shot,Matrix4x4[] poses) At(int frame) {
