@@ -220,7 +220,7 @@ public unsafe class Renderer {
     // Light in skin and hair takes many steps. Keep each piece of work far below
     // the two seconds after which Windows restarts the graphics card.
     void Patient(int from, int per, int spp, int w, int h) {
-        folk ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", g.roundStrands ? "people_round.spv" : "people.spv"));
+        folk ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "people" + (g.roundStrands ? "_round" : "") + (F.clouds != 0 ? "_clouds" : "") + ".spv"));
         for (int s = 0; s < per;) {
             int n = Math.Clamp((int)(250 / Math.Max(.001, perRow * 64)), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s));
             if (F.shots != 0) Shoot(from + s);

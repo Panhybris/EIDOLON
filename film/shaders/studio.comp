@@ -1318,6 +1318,15 @@ vec3 sunFace(vec3 o,vec3 d){
 #include "people.glsl"
 #endif
 #ifndef LIVE
+// What the eye sees gets light from every lamp. Later bounces pick one. Each
+// use is written once: a driver copies the whole lamp code to every caller.
+ivec2 lampsFor(int k,uint dim){
+  if(k==0||F.nLamps==0)return ivec2(0,F.nLamps);
+  int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
+  return ivec2(j,j+1);
+}
+// Keep one lucky bounce from burning a dot into a night exposure.
+vec3 calm(vec3 add){return add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));}
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1361,11 +1370,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         Cloud c=CBuf(F.dust).c;
         if(k==0&&solid){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.diffuse+s.f0*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));}
         o+=d*at;T*=c.tint;travel+=at;
-        if(k==0)for(int j=0;j<F.nLamps;j++)Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+uint(j)));
-        else if(F.nLamps>0){
-          int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
-          Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+26u))*float(F.nLamps);
-        }
+        ivec2 lit=lampsFor(k,dim);
+        for(int j=lit.x;j<lit.y;j++)
+          Lr+=T*dustLit(o,-d,c.lean,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
         d=dustTurn(d,c.lean,sequence(dim+29u));
         specular=clear=false;found=-1.;
 #ifdef GLASS
@@ -1400,11 +1407,10 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       uint dim=4u+uint(k)*40u;
       if(k==0){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),strandTone(f)),.6);}
       nearest=.00001;
-      if(k==0)for(int j=0;j<F.nLamps;j++)Lr+=strandLit(s,f,j,sequence(dim+uint(j)));
-      else if(F.nLamps>0){
-        int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
-        vec3 add=T*strandLit(s,f,j,sequence(dim+26u))*float(F.nLamps);
-        Lr+=add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));
+      ivec2 lit=lampsFor(k,dim);
+      for(int j=lit.x;j<lit.y;j++){
+        vec3 add=T*strandLit(s,f,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
+        Lr+=k==0?add:calm(add);
       }
       if(fine++<24)most++;
       if(F.nGlow>0)Lr+=T*strandGlow(s,f,k+1>=most,sequence(dim+32u),sequence(dim+33u));
@@ -1457,14 +1463,12 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       // This light has been counted where it landed.
     }else
 #endif
-    if(k==0){
-      for(int j=0;j<F.nLamps;j++)
-        Lr+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
-    } else if(F.nLamps>0){
-      int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
-      vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
-      // Keep one lucky bounce from burning a dot into a night exposure.
-      Lr+=add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));
+    {
+      ivec2 lit=lampsFor(k,dim);
+      for(int j=lit.x;j<lit.y;j++){
+        vec3 add=T*illuminate(s,v,o,nv,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
+        Lr+=k==0?add:calm(add);
+      }
     }
     float ws=max(.001,peak(kept))*(1.-coat);
     float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
