@@ -1,0 +1,102 @@
+// Optional numeric components. Hot masks are separate from binary64 rows.
+// Zero means no row. Handles include the object's generation, including in saves.
+const COMPONENT_ROWS = 256
+array _sparse_index: int[MAX]
+array _sparse_seen: entity[MAX]
+array _sparse_dirty: int[MAX]
+array _sparse_owner: entity[COMPONENT_ROWS + 1]
+array _sparse_next: int[COMPONENT_ROWS + 1]
+array _sparse_bits: int[COMPONENT_ROWS + 1]
+array _sparse_data: num[(COMPONENT_ROWS + 1) * 32]
+let _sparse_top:int = 0
+let _sparse_free:int = 0
+
+fn _sparse_release(r:int) {
+  let slot:int = handle_int(_sparse_owner[r]) & 65535
+  if _sparse_index[slot] == r { _sparse_index[slot] = 0 }
+  _sparse_bits[r] = 0
+  _sparse_owner[r] = as_entity(0)
+  _sparse_next[r] = _sparse_free
+  _sparse_free = r
+}
+
+// Reclaim deleted owners lazily, or explicitly between batches.
+fn sparse_collect() {
+  for r in 1..(_sparse_top+1) {
+    if _sparse_bits[r] != 0 and slot_of(_sparse_owner[r]) == 0 { _sparse_release(r) }
+  }
+}
+
+fn _sparse_find(who:entity) -> int {
+  let i:int = slot_of(who)
+  if i == 0 or handle_int(_sparse_seen[i]) != handle_int(who) { return 0 }
+  return _sparse_index[i]
+}
+
+fn sparse_has(who:entity, field:int) -> bool {
+  if field < 0 or field >= 32 { return false }
+  let r:int = _sparse_find(who)
+  return (_sparse_bits[r] & (1 << field)) != 0
+}
+
+fn sparse_get(who:entity, field:int) -> num {
+  if field < 0 or field >= 32 { return 0 }
+  let r:int = _sparse_find(who)
+  if (_sparse_bits[r] & (1 << field)) == 0 { return 0 }
+  return _sparse_data[r * 32 + field]
+}
+
+// Return false on an invalid handle, invalid field or exhausted pool.
+fn sparse_put(who:entity, field:int, value:num) -> bool {
+  let i:int = slot_of(who)
+  if i == 0 or field < 0 or field >= 32 { return false }
+  if handle_int(_sparse_seen[i]) != handle_int(who) {
+    if _sparse_index[i] != 0 { _sparse_release(_sparse_index[i]) }
+    _sparse_seen[i] = who
+    _sparse_dirty[i] = 0
+  }
+  let r:int = _sparse_index[i]
+  if r == 0 {
+    if _sparse_free == 0 and _sparse_top == COMPONENT_ROWS { sparse_collect() }
+    if _sparse_free != 0 {
+      r = _sparse_free
+      _sparse_free = _sparse_next[r]
+    } else {
+      if _sparse_top == COMPONENT_ROWS { return false }
+      _sparse_top += 1
+      r = _sparse_top
+    }
+    _sparse_index[i] = r
+    _sparse_owner[r] = who
+  }
+  let bit:int = 1 << field
+  let k:int = r * 32 + field
+  if (_sparse_bits[r] & bit) == 0 or _sparse_data[k] != value {
+    _sparse_dirty[i] = _sparse_dirty[i] | bit
+  }
+  _sparse_bits[r] = _sparse_bits[r] | bit
+  _sparse_data[k] = value
+  return true
+}
+
+fn sparse_remove(who:entity, field:int) -> bool {
+  if field < 0 or field >= 32 { return false }
+  let r:int = _sparse_find(who)
+  let bit:int = 1 << field
+  if (_sparse_bits[r] & bit) == 0 { return false }
+  let i:int = slot_of(who)
+  _sparse_dirty[i] = _sparse_dirty[i] | bit
+  _sparse_bits[r] = xor(_sparse_bits[r], bit)
+  _sparse_data[r * 32 + field] = 0
+  if _sparse_bits[r] == 0 { _sparse_release(r) }
+  return true
+}
+
+// Read and clear the mask of fields that changed since the last call.
+fn sparse_changes(who:entity) -> int {
+  let i:int = slot_of(who)
+  if i == 0 or handle_int(_sparse_seen[i]) != handle_int(who) { return 0 }
+  let bits:int = _sparse_dirty[i]
+  _sparse_dirty[i] = 0
+  return bits
+}

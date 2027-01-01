@@ -124,4 +124,6 @@ film "Pearl" 2s {
 
 This repository contains the compiler, Node host, core libraries, Studio scene renderer, timeline, examples and tests. The film tools compile and render scene code locally.
 
+See [native game builds, memory budgets and the compiler service](docs/COMPILER-LAB.md) for the Windows x64 game target, editor workflow, [benchmark results](docs/OVERHAUL-MEASUREMENTS.md) and [distribution review](docs/COMMERCIAL-REVIEW.md).
+
 Third-party components and material sources are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No open-source license has been selected for the original EIDOLON code or the film.

@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Store optional live components in generation-checked pooled rows
+
+- **What.** Add optional lib/components.eid with thirty-two numeric fields per participating entity, packed presence and change masks, deterministic row recycling, capacity declarations and save growth checks. Include benchmark scripts, results and compiler documentation.
+- **Why.** Infrequent gameplay properties should not reserve a full column per field across the world. Consumers can skip work when their inputs did not change.
+- **Proof.** An identical 2,048-field sum over 64 active entities used 983040 fewer linear bytes than reserving 32 fields per world slot. components.js: Sparse values, dirty masks, recycled dead rows, save growth, smaller-capacity rejection passed. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed. contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree.
+- **Proved by.** `test/components.js`, `test/resources.js`, `test/contact-layout.js`.
+- **What failed first.** Direct dense reads were faster at the median, so sparse storage remains optional.
+- **Not good enough yet.** The rows currently hold binary64 values and use explicit field indices. This is separate from the dense built-in engine properties.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/node.js`.
+- **New files.** `benchmarks/components.js`, `lib/components.eid`, `test/components.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Optional character data can share a smaller pool. A newly spawned object starts with fresh values.
+
 ## 2027-01-01 · Train CPU builds by replay and reuse SSA slots after last use
 
 - **What.** Add a tune request for deterministic release, scalar and checked-offset profiles with exact memory and log comparison against development execution. Invalidate choices on source, dependency or seed changes. Reuse typed local slots only after their final operand use and exclude escaping, carried and invariant values.

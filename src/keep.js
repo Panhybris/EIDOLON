@@ -85,7 +85,7 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   const s = E.peek(r); if (s.why) return s; const { head: H, body } = s, c = G.c, B = new Uint8Array(G.mem.buffer), same = H.sig === c.sig && H.max === c.max, lost = [], fresh = []; if (H.top > c.max) return { why: `it holds ${H.top - 1} objects, and this game has room for ${c.max - 1}` };
   // Check live counts before mutating the destination, including when a
   // smaller budget is selected for hot reload. Trimmed integer tails are zero.
-  for (const [name,capacity] of [['p_n',c.arrays.p_x.n],['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
+  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
     const d = H.dir.g[name];
     if (!d || !d.n) continue;
     const bytes = new Uint8Array(4);

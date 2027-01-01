@@ -24,7 +24,7 @@ function near(name, list) {
 function lev(a, b) { const r = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = r[0]; r[0] = i; for (let j = 1; j <= b.length; j++) { const q = r[j]; r[j] = Math.min(r[j] + 1, r[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return r[b.length]; }
 E.near = near;
 
-E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_', game3d: 'g3d_', nav3d: 'nav_', gameplay: 'gp_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
+E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_', game3d: 'g3d_', nav3d: 'nav_', gameplay: 'gp_', components:'sparse_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
 // every file of the game, each one once, those that others need first. A place in the text is counted on through all files, so no two places are the same
 // how many points one metre has. A film is measured in metres, a game in points. This must be known before a single line is read, because "2m" becomes points while reading
 const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : /(^|[\n;}])\s*film\b[^\n{]*\{|\bstudio_begin\s*\(/.test(src.replace(/\/\/[^\n]*/g, '')) ? 1 : 16; };
@@ -345,7 +345,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
   const limits = new Map();
   for (const [name, id, max] of [['instances','IMAX',1000000], ['particles','PMAX',1000000],
-    ['fibers','FIBERS',65535], ['memory','bytes',0x7fffffff]]) {
+    ['fibers','FIBERS',65535], ['component_rows','COMPONENT_ROWS',65000], ['memory','bytes',0x7fffffff]]) {
     const o = gameOpts[name];
     if (!o) continue;
     const n = cev(o.v);
@@ -500,7 +500,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const o of Object.values(gameOpts)) {
     if (o.n === 'size') { if (!Array.isArray(o.v)) die('Write the size like: size 480 x 270', o.t); [cfg.width, cfg.height] = o.v.map(cev); }
     else if (o.n === 'pixel') cfg.pixel = o.v === null || (o.v.k === 'bool' ? o.v.v : true); else if (o.n === 'smooth') cfg.pixel = false;
-    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter', 'instances', 'particles', 'fibers', 'memory'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre, instances, particles, fibers, memory');
+    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter', 'instances', 'particles', 'fibers', 'component_rows', 'memory'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre, instances, particles, fibers, component_rows, memory');
   }
   function keyId(k, n) { const a = { return: 'enter', control: 'ctrl' }[k.toLowerCase()] || k.toLowerCase(); const i = KEYS.indexOf(a); if (i < 0) { die(`I don't know the key "${k}"`, n, near(k, KEYS) ? `Did you mean ${near(k, KEYS)}?` : undefined); } return i; }
   function mkfn(d, kind) { return { n: d.n, d, kind, f: null, ps: null, ret: undefined, timed: false, state: 0 }; }
