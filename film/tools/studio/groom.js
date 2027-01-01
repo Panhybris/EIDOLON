@@ -329,6 +329,17 @@ function grow(g,c,bodies,r,own,{length,mess,seed},into,at) {
   }
   return long;
 }
+// The most that two ways lie apart, both begun at one place. Hair divides on the
+// head and the shoulder, so only the first 40 cm count: further down two long
+// hairs part by their length alone.
+function apart(own,lines,i,per,step) {
+  const b=3*i*per;let most=0;
+  for(let j=3;j<per&&(j-3)*step<.4;j+=3) {
+    const o=3*j,x=own[o]-own[0]-lines[b+o]+lines[b],y=own[o+1]-own[1]-lines[b+o+1]+lines[b+1],z=own[o+2]-own[2]-lines[b+o+2]+lines[b+2];
+    most=Math.max(most,x*x+y*y+z*z);
+  }
+  return Math.sqrt(most);
+}
 // The hairs of a head, a few thousand at a time. Each has its own luck, so it
 // does not matter which thread grows it.
 const BATCH=2500;
@@ -346,18 +357,24 @@ function follow(job,from,to) {
   for(let s=from;s<to;s++) {
     const rnd=random(seed*7+s*3+1),r=root(g,list[find(sums,(s+rnd())/h.count*sums[sums.length-1])],rnd),at=r.at;
     plant(h,s,r);h.part[s]=g.part;
-    grow(g,c,bodies,r,rnd,look,own,0);
+    // Beside the parting, and where the hair divides over the shoulder, the
+    // nearest leader may fall to the other side. A hair that gathers to it is
+    // drawn straight across the throat, so it only follows one that goes its way.
+    const long=grow(g,c,bodies,r,rnd,look,own,0),far=clamp(.8*long,.05,.08);
     const qx=Math.floor(at[0]/cell),qy=Math.floor(at[1]/cell),qz=Math.floor(at[2]/cell);
-    dist.fill(9);who.fill(0);
+    dist.fill(9);who.fill(0);let first=0,close0=9;
     for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++) {
       const close=job.grid.get((qx+x)*73856093^(qy+y)*19349663^(qz+z)*83492791);
       if(close)for(const i of close) {
         const l=Math.sqrt((leads[3*i]-at[0])**2+(leads[3*i+1]-at[1])**2+(leads[3*i+2]-at[2])**2);
-        if(l>=dist[2]||(who[0]===i&&dist[0]<9)||(who[1]===i&&dist[1]<9))continue;
+        if(l<close0){close0=l;first=i;}
+        if(l>=dist[2]||(who[0]===i&&dist[0]<9)||(who[1]===i&&dist[1]<9)||apart(own,lines,i,per,long/(per-1))>far)continue;
         let k=2;while(k>0&&dist[k-1]>l){dist[k]=dist[k-1];who[k]=who[k-1];k--;}
         dist[k]=l;who[k]=i;
       }
     }
+    // With none that goes its way it keeps its own, and swings with the nearest.
+    if(dist[0]===9)who[0]=first;
     let all=0;
     for(let k=0;k<3;k++){const w=dist[k]<9?1/(1e-6+dist[k]**2):0;h.near[3*s+k]=who[k];h.share[3*s+k]=w;all+=w;}
     for(let k=0;k<3;k++)h.share[3*s+k]=all?h.share[3*s+k]/all:k?0:1;

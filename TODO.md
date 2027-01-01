@@ -323,7 +323,8 @@ Done when one head under 2 ms in a game.
 - [~] **P3.4** Strand shadows.
 - [ ] **P3.5** Simpler hair far away.
 - [~] **P3.6** Fur, feathers, beard, eyebrows, lashes.
-- [ ] **P3.7** No stray hairs across the throat and the front of the shirt.
+- [x] **P3.7** No stray hairs across the throat and the front of the shirt. Done 2027-01-01.
+- [ ] **P3.8** Small locks inside each big one, so that long hair does not hang like a curtain. Very messy hair (`mess` 3) keeps clear of the throat.
 
 ### P4 Skin and eyes
 
