@@ -42,6 +42,7 @@ assert.throws(()=>E.verify.record(code,{...recipe,ticks:1000000}),/limit/);
 assert.throws(()=>E.verify.record('let name:text="secret"',{...recipe,fields:[{name:'name'}]}),/numeric/);
 const studio=require('../film/tools/studio/build');
 const shot=studio.compile(path.join(__dirname,'../examples/first_light.eid'));
+assert.equal(Object.hasOwn(JSON.parse(JSON.stringify(shot.objects[0].owner)),'declaration'),false,'source locations must stay out of film data');
 const ball=studio.inspect(shot,0,1.0);
 assert.match(ball.declaration.line,/10/);
 assert.equal(ball.declaration.kind,'ball');

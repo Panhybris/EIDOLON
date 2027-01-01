@@ -64,7 +64,7 @@ df704fb1bac6 film/tools/sequence.js
 ca9e97622e1d film/tools/studio/air.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-b2b302510e62 film/tools/studio/build.js
+cf739eca3a09 film/tools/studio/build.js
 78dee8327e7d film/tools/studio/clouds.js
 e27e7ca2a17c film/tools/studio/drops.js
 5e00f2d84e1d film/tools/studio/dust.js
@@ -176,7 +176,7 @@ c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
 0f4cbd1fe3e1 test/timeline.js
-eddf4578111d test/trace.js
+75473b84e4e0 test/trace.js
 a7f62aa0b103 test/unicode.js
 77896b73a402 test/units.js
 7cba1a18e009 test/wake.js

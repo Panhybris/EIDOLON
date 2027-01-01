@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Keep film source locations out of saved scene data
+
+- **What.** Keep the object and key source locations available to the inspector as non-enumerable properties. Assert that source positions stay out of JSON.
+- **Why.** The unit test found equivalent films differing solely because a declaration moved from line four to line five.
+- **Proof.** trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed. units.js: Units: 400 random formulas give the SI answer, 400 wrong mixes refused, films and book answers passed.
+- **Proved by.** `test/trace.js`, `test/units.js`.
+- **Files.** `film/tools/studio/build.js`, `test/trace.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Adding a line above a sphere no longer changes the film data and you can still find the sphere in the script.
+
 ## 2027-01-01 · Run the project guide examples and publish the upgrade steps
 
 - **What.** Test README and project guide snippets alongside the handbook and link the before and after probe records.

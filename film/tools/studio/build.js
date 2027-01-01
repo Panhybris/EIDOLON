@@ -36,7 +36,9 @@ function compile(file,params=new Map(),options={}) {
   let declaration;
   let current,paint=[.65,.65,.65,.4,0,0,0],labelStart=0;
   function add(matrix,parts,shape) {
-    const owner=current={matrix,keys:[],shape,declaration};
+    const owner=current={matrix,keys:[],shape};
+    // Keep source locations available to inspect() without changing serialized scenes.
+    Object.defineProperties(owner,{declaration:{value:declaration},keySources:{value:[]}});
     for (let i=0;i<parts.length;i++) scene.objects.push({owner,child:i>0,paint,...parts[i]});
     lit={kind:1,object:scene.objects.at(-parts.length)};
   }
@@ -368,7 +370,7 @@ function compile(file,params=new Map(),options={}) {
         case 'key':
           if(last().water)throw Error('Tide controls the water motion');
           if (last().body) throw Error('Cannot keyframe a simulated body');
-          range(v[7],.0001,1e4,'Scale'); key(current.keys,v);(current.keySources??=[]).push(declaration);break;
+          range(v[7],.0001,1e4,'Scale'); key(current.keys,v);current.keySources.push(declaration);break;
         case 'body':
           if(last().buoy)throw Error('Use either a buoy or a rigid body');
           if (!last().shape || current.keys.length || current.body) throw Error('Use body once on an unkeyed box or ball');
