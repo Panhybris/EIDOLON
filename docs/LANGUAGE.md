@@ -24,10 +24,10 @@ On 8899030, storing (4,5,6) on a second actor changed the previous actor’s (1,
 | Operation | Ordinary example | Edge case |
 |---|---|---|
 | Division returns num | `5 / 2` gives 2.5 | `1 / 0` is positive infinity and `0 / 0` is NaN. |
-| User remainder uses floor division | `5 % 3` gives 2 | `-5 % 3` gives 1. A zero divisor produces NaN. Internal library integer remainder uses signed Wasm remainder. |
+| Runtime remainder uses floor division | `5 % 3` gives 2 | `-5 % 3` gives 1. A zero divisor produces NaN. For compatibility the constant evaluator still gives −2 for `const K = -5 % 3`. Internal library integer remainder uses signed Wasm remainder. |
 | Convert num to int | `int(-3.9)` gives −3 | NaN becomes 0. Values outside range including infinities saturate at −2147483648 or 2147483647. |
 | Checked read on a two-element int array | After `a[0]=23`, `a[0]` gives 23 | `a[-1]` reports the invalid position and reads a shared spare slot for this array, initially 0. |
 | Checked write | `a[1]=7` changes the second element | `a[10]=77` reports the error and leaves both real elements intact. A later invalid read such as `a[4]` can see 77. Never use that slot as storage. |
 | Non-finite num | `2.0 == 2.0` is true | NaN is unequal to itself. Host decimal parsing and JSON reject non-finite numbers. |
 
-Bounds messages are deduplicated by source line at runtime. Internal library arrays are trusted. The spare-slot behaviour is recorded for compatibility. Tests use an independent BigInt oracle for products. No external code or dependencies were added.
+Bounds messages are deduplicated by source line at runtime. Internal library arrays are trusted. The spare-slot behaviour is recorded for compatibility. Tests use an independent BigInt oracle for products. [Verification and delivery notes](DELIVERY.md) describe the checks, supported targets and remaining limits.

@@ -197,7 +197,7 @@ f842aa565698 test/human_bio.js
 e3ee37fd7708 test/improvements.js
 248171617354 test/kernel.js
 72d4a400c65c test/improvements.js
-9d4c34e732d2 test/integers.js
+36d224704c4c test/integers.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 91c3dd686974 test/loop-codegen.js
