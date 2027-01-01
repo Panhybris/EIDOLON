@@ -228,7 +228,7 @@ const AWAY=new Float64Array(3),DOWN=new Float64Array(3),OVER=new Float64Array(3)
 // every hair: how long it is, how steeply it leaves the skin, how high it lies.
 const CUTS={
   // Short at the sides, longer on top, combed over from a part on the left.
-  short:{count:95000,per:14,clumps:1100,swing:[9,3.2,.35,5,1,0],
+  short:{count:95000,per:14,clumps:1100,swing:[9,3.2,.58,5,1,0],
     way(x,y,z,v,o) {
       const ahead=smooth(.15,.65,z),top=smooth(.46,.74,y+.05*v.long1+.20*ahead),back=smooth(.02,-.50,z),front=smooth(.10,.66,z),left=smooth(.30,.40,x);
       lay(AWAY,.0995,-.7960,.5970,x,y,z);
@@ -248,18 +248,21 @@ const CUTS={
         rise:top*mix(mix(.014,.008,back),.030,front)*(1-.6*left)*(1+.45*v.lock2),hold:mix(5,2.1,top)};
     }},
   // Long, parted near the middle, falling behind the shoulders.
-  long:{count:100000,per:32,clumps:1500,swing:[11,.30,.14,1.6,1.2,1],body:true,
+  long:{count:100000,per:32,clumps:1500,swing:[11,.30,.26,1.6,1.2,1],body:true,
     way(x,y,z,v,o) {
-      // From the part outward and back, then down. Behind the crown, down at once.
-      const side=x>.12?1:-1,top=smooth(.30,.80,y)*(1-.8*smooth(.05,-.55,z)),front=smooth(.25,.80,z);
+      // From the part outward and back, then down. Behind the crown it falls
+      // away from the whorl on every side.
+      const side=x>.12?1:-1,behind=smooth(-.12,-.42,z),top=smooth(.30,.80,y),front=smooth(.25,.80,z);
       lay(OVER,side,.05,-.30-.55*front,x,y,z);
-      lay(DOWN,side*.12,-1,-.10-.25*front,x,y,z);
-      const t=.16*(v.long1+v.lock1);
-      lay(o,top*OVER[0]+(1-top)*DOWN[0]+t*(y*DOWN[2]-z*DOWN[1]),top*OVER[1]+(1-top)*DOWN[1]+t*(z*DOWN[0]-x*DOWN[2]),top*OVER[2]+(1-top)*DOWN[2]+t*(x*DOWN[1]-y*DOWN[0]),x,y,z);
+      lay(AWAY,-.05,-.86,.50,x,y,z);
+      lay(DOWN,side*.12*(1-behind),-1,-.10-.25*front,x,y,z);
+      const a=top*(1-behind),b=top*behind,c=1-top,t=.16*(v.long1+v.lock1);
+      lay(o,a*OVER[0]+b*AWAY[0]+c*DOWN[0]+t*(y*DOWN[2]-z*DOWN[1]),a*OVER[1]+b*AWAY[1]+c*DOWN[1]+t*(z*DOWN[0]-x*DOWN[2]),a*OVER[2]+b*AWAY[2]+c*DOWN[2]+t*(x*DOWN[1]-y*DOWN[0]),x,y,z);
     },
     style(x,y,z,v) {
-      const top=smooth(.30,.80,y),front=smooth(.25,.80,z);
-      return {long:.40*(1+.07*v.long2+.05*v.lock2),lift:mix(.30,.85,top*(.35+.65*front)),rise:.006+.011*top,hold:1.5,fall:1,
+      // Close to the part it starts flat and gains height on its way.
+      const top=smooth(.30,.80,y),part=smooth(.34,.06,Math.abs(x-.12))*smooth(-.35,-.05,z);
+      return {long:.40*(1+.07*v.long2+.05*v.lock2),lift:mix(.30,.52,top)*(1-.45*part),rise:(.0055+.0055*top)*(1-.35*part),hold:1.5,fall:1,
         curl:.0042,turn:v.lock2*2.2+v.long2*2};
     }},
 };
@@ -294,7 +297,7 @@ function grow(g,c,bodies,r,own,{length,mess,seed},into,at) {
       const high=l-reach(g,vx,vy,vz),held=fall?smooth(-.05,.01,vy):1;
       // Keep along the head at this hair's own height, and go the combed way.
       // Below the ears long hair lets go of the head and hangs.
-      if(high<.03&&held>0) {
+      if(high<(fall?.05:.03)&&held>0) {
         c.way(nx,ny,nz,v,WAY);
         WAY[0]*=held;WAY[1]=mix(-1,WAY[1],held);WAY[2]*=held;
       }else{WAY[0]=0;WAY[1]=-1;WAY[2]=0;}

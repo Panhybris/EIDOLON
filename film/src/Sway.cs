@@ -166,77 +166,76 @@ public sealed class Sway {
                 V next=x[o+j]+own*h;
                 q[j]=next+(goal[j]-next)*soft[o+j];
             }
-            for(int pass=0;pass<2;pass++) {
-                // Each piece wants to lean on the one before it as it does at rest. The
-                // turn of a piece is carried on to the next, from the root to the tip.
-                var frame=Q.Identity;
-                for(int j=1;j<per-1;j++) {
-                    V was=V.Transform(goal[j]-goal[j-1],frame),now=q[j]-q[j-1];
-                    float l=was.Length()*now.Length();
-                    if(l<1e-12f) continue;
-                    frame=Q.Normalize(Q.Normalize(new Q(V.Cross(was,now)/l,1+Math.Max(V.Dot(was,now)/l,-.999f)))*frame);
-                    V miss=(q[j]+V.Transform(goal[j+1]-goal[j],frame)-q[j+1])*bend;
-                    if(j>1){q[j+1]+=miss*.5f;q[j]-=miss*.5f;}else q[j+1]+=miss;
+            // Each piece wants to lean on the one before it as it does at rest. The
+            // turn of a piece is carried on to the next, from the root to the tip.
+            var frame=Q.Identity;
+            for(int j=1;j<per-1;j++) {
+                V was=V.Transform(goal[j]-goal[j-1],frame),now=q[j]-q[j-1];
+                float l=was.Length()*now.Length();
+                if(l<1e-12f) continue;
+                frame=Q.Normalize(Q.Normalize(new Q(V.Cross(was,now)/l,1+Math.Max(V.Dot(was,now)/l,-.999f)))*frame);
+                V miss=(q[j]+V.Transform(goal[j+1]-goal[j],frame)-q[j+1])*bend;
+                if(j>1){q[j+1]+=miss*.5f;q[j]-=miss*.5f;}else q[j+1]+=miss;
+            }
+            for(int j=2;j<per;j++) {
+                // Hair lies on the head, the neck and the shoulders, and holds on to them a little.
+                // A point far from every body need not ask until it may have come near.
+                float moved=solids.Count>0?V.Distance(q[j],x[o+j]):0;
+                if(solids.Count>0&&clear[o+j]-moved-gone>.012f) continue;
+                float gap=9;
+                foreach(var b in solids) {
+                    V s=V.Transform(q[j],b.back);
+                    float away=b.Feel(s,out V way),deep=b.room[o+j]-away;
+                    gap=Math.Min(gap,away>8?.03f:away);
+                    if(deep<=0) continue;
+                    // Out again gently, so that the rest of the hair can follow.
+                    deep=Math.Min(deep,.0015f+gone);
+                    s+=way*deep;
+                    V on=V.Transform(s,b.m),slip=on-x[o+j]-(on-V.Transform(s,b.was)),up=V.Normalize(V.TransformNormal(way,b.m));
+                    slip-=up*V.Dot(slip,up);
+                    float l=slip.Length(),most=.45f*deep;
+                    q[j]=on-(l<=most?slip:slip*(most/l));
                 }
+                if(solids.Count>0) {clear[o+j]=gap-moved+gone;continue;}
+                // Never into the head, and not flatter on it than half as high as the cut.
+                V r=V.Transform(q[j],back)-middle;float d=r.Length();
+                if(d<.16f) {
+                    V own=rest[o+j]-middle;
+                    float least=Reach(r)+MathF.Max(.0006f,.5f*MathF.Min(.03f,own.Length()-Reach(own)));
+                    if(d<least) q[j]=V.Transform(middle+r*(least/d),m);
+                }
+            }
+            // The lengths, all at once: first down the chain, then back up.
+            for(int turn=0;turn<3;turn++) {
+                float diag=0,last=0;
                 for(int j=2;j<per;j++) {
-                    // Hair lies on the head, the neck and the shoulders, and holds on to them a little.
-                    // A point far from every body need not ask until it may have come near.
-                    float moved=solids.Count>0?V.Distance(q[j],x[o+j]):0;
-                    if(solids.Count>0&&clear[o+j]-moved-gone>.012f) continue;
-                    float gap=9;
-                    foreach(var b in solids) {
-                        V s=V.Transform(q[j],b.back);
-                        float away=b.Feel(s,out V way),deep=b.room[o+j]-away;
-                        gap=Math.Min(gap,away>8?.03f:away);
-                        if(deep<=0) continue;
-                        // Out again gently, so that the rest of the hair can follow.
-                        deep=Math.Min(deep,.0015f+gone);
-                        s+=way*deep;
-                        V on=V.Transform(s,b.m),slip=on-x[o+j]-(on-V.Transform(s,b.was)),up=V.Normalize(V.TransformNormal(way,b.m));
-                        slip-=up*V.Dot(slip,up);
-                        float l=slip.Length(),most=.45f*deep;
-                        q[j]=on-(l<=most?slip:slip*(most/l));
-                    }
-                    if(solids.Count>0) {clear[o+j]=gap-moved+gone;continue;}
-                    // Never into the head, and not flatter on it than half as high as the cut.
-                    V r=V.Transform(q[j],back)-middle;float d=r.Length();
-                    if(d<.16f) {
-                        V own=rest[o+j]-middle;
-                        float least=Reach(r)+MathF.Max(.0006f,.5f*MathF.Min(.03f,own.Length()-Reach(own)));
-                        if(d<least) q[j]=V.Transform(middle+r*(least/d),m);
-                    }
+                    V s=q[j]-q[j-1];float l=s.Length();
+                    n[j]=l>1e-9f?s/l:V.UnitY;
+                    float miss=l-far[o+j];
+                    if(j==2){diag=1.0001f;last=c[j]=miss/diag;continue;}
+                    float off=-V.Dot(n[j-1],n[j]);
+                    u[j-1]=off/diag;diag=2.0001f-off*u[j-1];
+                    last=c[j]=(miss-off*last)/diag;
                 }
-                // The lengths, all at once: first down the chain, then back up.
-                for(int turn=0;turn<2;turn++) {
-                    float diag=0,last=0;
-                    for(int j=2;j<per;j++) {
-                        V s=q[j]-q[j-1];float l=s.Length();
-                        n[j]=l>1e-9f?s/l:V.UnitY;
-                        float miss=l-far[o+j];
-                        if(j==2){diag=1.0001f;last=c[j]=miss/diag;continue;}
-                        float off=-V.Dot(n[j-1],n[j]);
-                        u[j-1]=off/diag;diag=2.0001f-off*u[j-1];
-                        last=c[j]=(miss-off*last)/diag;
-                    }
-                    for(int j=per-2;j>=2;j--) c[j]-=u[j]*c[j+1];
-                    for(int j=2;j<per;j++) {
-                        V move=n[j]*c[j]-(j+1<per?n[j+1]*c[j+1]:V.Zero);float l=move.Length(),most=.5f*far[o+j];
-                        q[j]-=l>most?move*(most/l):move;
-                    }
+                for(int j=per-2;j>=2;j--) c[j]-=u[j]*c[j+1];
+                for(int j=2;j<per;j++) {
+                    V move=n[j]*c[j]-(j+1<per?n[j+1]*c[j+1]:V.Zero);float l=move.Length(),most=.5f*far[o+j];
+                    q[j]-=l>most?move*(most/l):move;
                 }
             }
             // A violent moment can leave a piece too long or too short. Set it right
             // from the root outward, and let that not count as speed.
             bool rough=false;V shift=V.Zero;
             for(int j=2;j<per;j++) {
-                q[j]+=shift;
+                q[j]+=shift;n[j]=shift;
                 V s=q[j]-q[j-1];float l=s.Length(),e=l/far[o+j];
                 if(e>.99f&&e<1.01f) continue;
-                rough=true;V to=q[j-1]+(l>1e-9f?s*(far[o+j]/l):-V.UnitY*far[o+j]);
-                shift+=to-q[j];q[j]=to;
+                if(e<.6f||e>1.6f) rough=true;
+                V to=q[j-1]+(l>1e-9f?s*(far[o+j]/l):-V.UnitY*far[o+j]);
+                shift+=to-q[j];q[j]=to;n[j]=shift;
             }
             for(int j=0;j<per;j++) {
-                V own=(q[j]-x[o+j])/h;if(rough)own*=.6f;float l=own.Length(),most=rough?1.5f:6;
+                V own=(q[j]-(j<2?V.Zero:n[j])-x[o+j])/h;if(rough)own*=.6f;float l=own.Length(),most=rough?1.5f:6;
                 pulled[o+j]=l>most?own*(most/l):own;
                 clear[o+j]-=gone+V.Distance(q[j],x[o+j]);
                 p[o+j]=q[j];after[o+j]=q[j]-goal[j];
