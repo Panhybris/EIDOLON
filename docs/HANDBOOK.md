@@ -91,6 +91,8 @@ For a bigger reflection, increase the area light's width or height. To show curv
 | `paint(#d9f7fc,0.06)` then `glass(1.52,0.25)` | Smooth glass with color specified over 25 cm of travel. Use a closed mesh and enough bounces. Lamps and the sun shine through it and gather behind it. [See the pool](../examples/pool.eid) |
 | `iridescence(410,1.77)` | A 410 nm thin layer with an angle-dependent color response |
 | `facet(0,0,0, 1,0,0, 0,1,0)` | A triangle with three distinct, non-collinear points |
+| `outline(0.1,0)` then `plate(0,0,0,0.004,0.0005)` | Cut a flat part from sheet. Give the points of its edge in the part's own X and Z. A third value from 1 up starts a hole. The last value of `plate` is the polished bevel |
+| `linear(0.88,0.61,0.25,0.2,1,0,0)` then `machined("turned",0.0012,0.075)` | Metal with tool marks. `turned` runs in circles around the part, `brushed` runs along its X, `spotted` overlaps small discs. Then the groove pitch in metres and its steepness. [See the watch](../examples/watch.eid) |
 
 Each of the specialized surface treatments replaces the previous one. The plain, wool, skin, steel and leather presets support the older wear controls. Keep the samples high when evaluating bright reflections and defocus. A higher number of pixels alone does not remove noise. Use `--raw` when you want to inspect noise before coverage reconstruction and denoising. Display mapping and bloom still apply. For linear values use the [plate workflow](ECLIPSE.md#linear-output).
 

@@ -429,6 +429,49 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
   s.alpha=clamp(sqrt(sq(s.alpha)+variance),.0025,1.);
   s.diffuse=clamp(s.diffuse,vec3(0),vec3(1));
 }
+// A cutting tool leaves fine grooves. Light spreads across them and stays
+// narrow along them. Each ray meets one spot of the groove, so many rays draw
+// both the lines you can see and the long highlight of those you cannot. The
+// steepness is the root mean square slope.
+float groove(vec2 p,uint salt){
+  vec2 c=floor(p),t=p-c;float u=t.x*t.x*(3.-2.*t.x);
+  uint h=uint(int(c.x))*3583u+uint(int(c.y))*1597u+salt*7699u;
+  float low=mix(r01(h),r01(h+3583u),u),high=mix(r01(h+1597u),r01(h+5180u),u);
+  return (high-low)*13.42*t.y*(1.-t.y);
+}
+float grooves(float along,float across,float pitch,uint salt,float wide){
+  vec2 p=vec2(along/90.,across)/pitch;
+  return .62*groove(p,salt)+.50*groove(p/2.9,salt+1u)+wide*(.42*groove(p/vec2(5.,9.),salt+2u)+.34*groove(p/vec2(9.,31.),salt+3u));
+}
+void machinedMetal(Inst obj,uint id,vec3 pos,mat3 m,vec3 d,float before,inout Surface s){
+  float scale=max(length(m[0]),.0001),pitch=1e-5*pow(10.,2.*(obj.tint-1.)),steep=float(obj.seed)*.00001-1.;
+  vec3 n=normalize(s.n*m),gradient=vec3(0);
+  // Only the face that lay under the tool is grooved. Edges are polished.
+  float face=smoothstep(.90,.985,abs(n.y));
+  if(before<0.){s.alpha=min(1.,sqrt(sq(s.alpha)+.5*sq(steep)*face));return;}
+  if(obj.finish.w==18.){
+    float r=max(1e-6,length(pos.xz)),turn=atan(pos.z,pos.x);
+    vec3 out_=vec3(pos.x,0.,pos.z)/r;
+    gradient=out_*face*grooves(turn*r*.12,r,pitch,id*13u,1.)
+            +vec3(0,.45*(1.-face),0)*grooves(turn*r*.12,pos.y,pitch,id*13u+5u,1.);
+  }else if(obj.finish.w==19.){
+    gradient.z=face*grooves(pos.x,pos.z,pitch,id*13u,.3);
+    s.alpha*=mix(.45,1.,face);
+  }else{
+    // Overlapping round spots, pressed row after row. The last one on top wins.
+    float radius=28.*pitch,step_=1.28*radius;
+    vec2 cell=floor(pos.xz/step_),best=vec2(0);float rho=-1.;
+    for(int k=0;k<9;k++){
+      vec2 c=cell+vec2(k%3-1,k/3-1),off=pos.xz-(c+.5)*step_;
+      if(dot(off,off)<radius*radius){rho=length(off);best=off;}
+    }
+    if(rho>0.)gradient=vec3(best.x,0.,best.y)/max(rho,1e-6)*face*grooves(0.,rho,pitch,id*13u,1.);
+  }
+  vec3 slope=m*gradient*steep/scale;
+  slope-=s.n*dot(slope,s.n);
+  vec3 bent=normalize(s.n-slope);
+  if(dot(bent,d)<-.002&&dot(bent,s.g)>.5)s.n=bent;
+}
 // Multi-material PBR glTF texture sampler (obj.kind == 4)
 vec4 sampleRgbaBilinear(U32Buf buf, uint w, uint h, uint off, vec2 uv) {
   vec2 st = fract(uv) * vec2(w, h) - 0.5;
@@ -603,7 +646,9 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   }else if(obj.finish.w==17.){
     // Wet asphalt with spatially-varying mirror puddles (handled in livePath)
     s.sheet=1.;
-  }else if(obj.finish.w>=7.&&obj.finish.z==0.)
+  }else if(obj.finish.w>=18.)
+    machinedMetal(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
+  else if(obj.finish.w>=7.&&obj.finish.z==0.)
     detailMaterial(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,int(obj.finish.w),uint(i),footprintDistance,s);
   else if(bounce==0&&F.wet>0.&&obj.finish.z==0.)
     patina(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,obj.finish.w,s);
