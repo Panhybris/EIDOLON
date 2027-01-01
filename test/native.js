@@ -26,7 +26,9 @@ try {
   }));
   const built=build(file,'simulate','--O3');
   assert.equal(built.profile,'O3');
-  for(const [n,k] of [[0,4],[1,1],[9,17],[32769,384]]) {
+  assert.equal(built.nativeLoops,2);
+  assert.equal(built.repeatedLoops,1);
+  for(const [n,k] of [[0,4],[1,1],[9,17],[32,0],[64,1],[65,3],[32769,384]]) {
     const r=run(exe,String(n),String(k));
     assert.equal(r.status,0,r.stderr);
     assert.equal(Number(r.stdout),ref.x.simulate(n,k));
@@ -35,6 +37,30 @@ try {
     assert.notEqual(run(exe,...args).status,0);
   assert.match(run(exe,'32770','3').stderr,/needs n/);
   const local=path.join(dir,'check.eid');
+  const program=`array p:num[37] array q:num[41]
+    fn check(n:int, factor:num) -> num {
+      for i in 0..37 { p[i]=i * 0.25 }
+      for i in 2..n {
+        let old=p[i]
+        p[i]=sqrt(abs(q[i]+old)) * factor
+        q[i]=(-old) + p[i]/3.0
+        p[i]+=q[i]
+      }
+      for i in 1..36 { q[i]+=q[i-1] }
+      let sum=0.0
+      for i in 0..37 { sum+=p[i]+q[i] }
+      return sum
+    }`;
+  fs.writeFileSync(local,program);
+  assert.equal(build(local,'check','--O3').nativeLoops,1);
+  const original=E.compileKernel(program,['check'],{optimize:false});
+  for(const n of [-1,0,1,2,3,8,36,37,40]) {
+    const r=run(exe,String(n),'-1.375');
+    assert.equal(r.status,0,r.stderr);
+    assert.equal(Number(r.stdout),E.instantiateKernel(original).x.check(n,-1.375));
+    if(n>37) assert.match(r.stderr,/position 37/);
+    else assert.equal(r.stderr,'');
+  }
   fs.writeFileSync(local,'fn f(x:num,k:int) -> num budget 3 { let y = x for i in 0..k { y = y * 0.5 } return y }');
   build(local,'f','--O0');
   assert.equal(Number(run(exe,'4.5','2').stdout),1.125);

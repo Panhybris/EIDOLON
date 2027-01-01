@@ -45,15 +45,15 @@ node test/native.js
 
 The example initializes 32,769 damped oscillators, advances 384 times, computes the Euclidean norms and sums them in index order. The expected output on the tested Windows x64 machine is `158792.89422104627`. A program takes the function arguments in declaration order. Pass signed decimal 32-bit integers, 0 or 1 for booleans and floating-point values for numbers. The executable prints a scalar result, or nothing for a void function. Argument errors, failed contracts and traps exit unsuccessfully. An out-of-range array access reports its source location on standard error once per line and uses the compiler's existing sentinel slot.
 
-`native` builds scalar WebAssembly, lowers it ahead of time with wasm2c and compiles the result, runtime and command-line driver with Zig's Clang and linker. No interpreter, Node process, browser or separate Wasm file is required at runtime. The executable retains Wasm linear memory, call-depth protection and bounds checks. Only Windows x64 was exercised. Rebuild for the intended host. The generated native program has a single scalar entry. It cannot run the engine, graphics, arbitrary files, worker loops or host libraries.
+`native` lowers control flow and checked fallbacks through wasm2c. Eligible double loops also compile directly to C from the typed loop representation. Zig's Clang and linker compile the combined program, runtime and driver. No interpreter, Node process, browser or separate Wasm file is required at runtime. The executable retains Wasm linear memory, call-depth protection and bounds checks. Only Windows x64 was exercised. Rebuild for the intended host.
 
 | Native flag | Behavior |
 | --- | --- |
 | `--O0` | EIDOLON reference lowering and compiler optimization level 0 |
-| `--O1` | Scalar EIDOLON optimizations and Clang level 1 |
-| `--O2` | Default scalar EIDOLON optimizations and Clang level 2 |
-| `--O3` | Scalar EIDOLON optimizations and Clang level 3 |
-| `--Os`, `--Oz` | Scalar EIDOLON optimizations with increasing Clang emphasis on size |
+| `--O1` | EIDOLON loop optimizations and Clang level 1 |
+| `--O2` | Default EIDOLON optimizations and Clang level 2 |
+| `--O3` | EIDOLON loop optimizations and Clang level 3 |
+| `--Os`, `--Oz` | EIDOLON optimizations with increasing Clang emphasis on size |
 | `--libm` | Explicitly allow platform library rounding for imported exp, ln, pow and atan2 |
 
 The driver disables fast math and floating-point contraction at all levels. Built-in literal squares use multiplication at optimized levels. Remaining platform math imports require `--libm`. An unoptimized square can therefore require this option. WebAssembly hosted in Node uses its original Math functions. Numeric agreement does not imply preservation of NaN payload bits. The watchdog for long while loops uses the host clock in Node and the C runtime clock in native builds. Use a function budget when a repeatable work limit matters.
@@ -78,4 +78,6 @@ The compiler tracks writes per binding. For a nonnegative, immutable integer cou
 
 The vector pass accepts small straight-line loops with disjoint FP64 array elements at the exact induction variable. It lifts the already lowered scalar operations into two-lane WebAssembly instructions. Repeated reads can reuse the latest value in a vector local until the next store. Operations keep their order within each element. A final unpaired element runs the original loop. Shifted indices, escaping scalar writes, calls, control flow, budgeted loops, shared workers and unsupported instructions prevent this transformation. For other cases, the existing scalar optimizations remain available.
 
-The `stats.optimizations` fields count sites in generated code. `vectorized` counts packed loops, `forwarded` counts reused array values, `squares` counts literal square substitutions and `hoisted` counts checks moved by scalar loop versioning. The counts do not measure how often a path runs.
+The WebAssembly and native backends share a small single-assignment representation. It records binary64 inputs, constants, arithmetic and final stores for each element. For an independent, repeated update with both loops starting at zero and a fixed inner limit, WebAssembly can keep a group of elements in registers across all time steps. The original loop handles the remainder. `--scalar` disables the packed and tiled WebAssembly paths. The executable uses a separate guarded native helper per eligible loop. It passes disjoint arrays to Clang and falls back when the range is invalid. The helper is limited to four invariant parameters and 128 sites per module. Use `--O0` to disable these optimizations.
+
+The `stats.optimizations` fields count sites in generated code. `vectorized` counts packed loops, `tiled` counts repeated updates moved into registers, `forwarded` counts reused array values, `squares` counts literal square substitutions and `hoisted` counts checks moved by scalar loop versioning. The native build result gives the number of helpers in `nativeLoops`. The counts do not measure how often a path runs. See the [second comparison](NATIVE-RESULTS.md).

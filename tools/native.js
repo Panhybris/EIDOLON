@@ -15,7 +15,7 @@ function tool(file, args, cwd) {
 
 // Emit only numeric literals, compiler-generated identifiers, and encoded
 // bytes. Source filenames and diagnostics must never be treated as C syntax.
-function header(c, generated) {
+function kernelEntry(c, generated) {
   const name = generated.match(/^(?:u32|f64|void) (w2c_eid_\w+)\(w2c_eid\*/m)?.[1];
   if (!name) throw Error('Unrecognized wasm2c header. Use WABT 1.0.39.');
   const {params,result} = c.entries[0];
@@ -26,11 +26,15 @@ function header(c, generated) {
     num:'printf("%.17g\\n", ' + call + ')',
     void:call
   };
+  return '#define PARAMS ' + params.length + '\n#define RUN ' + values[result];
+}
+
+function header(E, c, main) {
   const literal = s => '"' + Array.from(Buffer.from(s), b => '\\' + b.toString(8).padStart(3,'0')).join('') + '"';
   return [
-    '#define PARAMS ' + params.length,
     '#define INSTANTIATE wasm2c_eid_instantiate(&module' + (c.imports.length ? ', &env' : '') + ')',
-    '#define RUN ' + values[result],
+    require('./native-loops')(c, E.wasm.O),
+    main,
     'static const char *contracts[] = {',
     ...c.contracts.map(d => literal((d.file || 'kernel') + ':' + d.line + ': ' + d.message) + ','),
     'NULL };',
@@ -50,11 +54,18 @@ exports.build = function(E, src, options, args) {
   if (profiles.length > 1 || flags.some(f => !profiles.includes(f) && f !== '--libm'))
     throw Error('Invalid or conflicting native options');
   const profile = (profiles[0] || '--O2').slice(2);
-  const c = E.compileKernel(src, [entry], {...options, simd:false, optimize:profile !== 'O0'});
-  new WebAssembly.Module(c.wasm);
+  const c = E.compileKernel(src, [entry], {...options, simd:false, nativeLoops:true, optimize:profile !== 'O0'});
   const libm = c.imports.filter(n => ['exp','log','pow','atan2'].includes(n));
   if (libm.length && !flags.includes('--libm'))
     throw Error('Add --libm to allow platform rounding for ' + libm.join(', '));
+  const result = exports.link(E,c,output,profile,kernelEntry);
+  return {entry,libm,...result,ms:performance.now()-began};
+};
+
+// Shared by the command line and the in-process native benchmark.
+exports.link = function(E,c,output,profile,entry) {
+  const windows = process.platform === 'win32';
+  new WebAssembly.Module(c.wasm);
   if (!process.env.WABT_ROOT) throw Error('Set WABT_ROOT to an unpacked WABT 1.0.39 distribution.');
   const wabt = path.resolve(process.env.WABT_ROOT);
   const wasm2c = path.join(wabt,'bin',windows?'wasm2c.exe':'wasm2c');
@@ -68,7 +79,7 @@ exports.build = function(E, src, options, args) {
     fs.writeFileSync(path.join(dir,'module.wasm'),c.wasm);
     tool(wasm2c,['module.wasm','--module-name=eid','-o','module.c'],dir);
     const generated = fs.readFileSync(path.join(dir,'module.h'),'utf8');
-    fs.writeFileSync(path.join(dir,'entry.h'),header(c,generated));
+    fs.writeFileSync(path.join(dir,'entry.h'),header(E,c,entry(c,generated)));
     const cc = ['cc','-std=gnu11','-'+profile,'-fno-fast-math','-ffp-contract=off','-fno-strict-aliasing',
       '-fno-math-errno','-DWASM_RT_USE_MMAP=0','-I.', '-I'+path.join(wabt,'include'), '-I'+runtime,
       'module.c',path.join(__dirname,'kernel-main.c'),path.join(runtime,'wasm-rt-impl.c'),
@@ -76,7 +87,8 @@ exports.build = function(E, src, options, args) {
     tool(zig,cc,dir);
     // Only publish once the compiler and linker have succeeded.
     fs.renameSync(path.join(dir,bin),dest);
-    return {entry,profile,libm,wabtVersion,zigVersion,bytes:fs.statSync(dest).size,ms:performance.now()-began,
+    return {profile,wabtVersion,zigVersion,bytes:fs.statSync(dest).size,nativeLoops:c.nativeLoops?.length || 0,
+      repeatedLoops:c.nativeLoops?.filter(b=>b.repeated).length || 0,
       wasmBytes:c.wasm.length,platform:process.platform,arch:process.arch,warnings:c.warnings};
   } finally {
     for (const f of fs.readdirSync(dir,{withFileTypes:true})) {

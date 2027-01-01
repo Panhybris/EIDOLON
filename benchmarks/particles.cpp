@@ -16,8 +16,29 @@ void reset(int n) {
 }
 
 void advance(int n, int turns, double damping, double gain) {
+    int start = 0;
+#ifdef TILED
+    // Same 32-element time blocking as the compiler, as a second control.
+    for (; start + 32 <= n; start += 32) {
+        double x[32], v[32];
+        for (int i = 0; i < 32; ++i) {
+            x[i] = displacement[start+i];
+            v[i] = velocity[start+i];
+        }
+        for (int frame = 0; frame < turns; ++frame) {
+            for (int i = 0; i < 32; ++i) {
+                v[i] = v[i] * damping - x[i] * gain;
+                x[i] += v[i] * 0.125;
+            }
+        }
+        for (int i = 0; i < 32; ++i) {
+            displacement[start+i] = x[i];
+            velocity[start+i] = v[i];
+        }
+    }
+#endif
     for (int frame = 0; frame < turns; ++frame) {
-        for (int i = 0; i < n; ++i) {
+        for (int i = start; i < n; ++i) {
             velocity[i] = velocity[i] * damping - displacement[i] * gain;
             displacement[i] += velocity[i] * 0.125;
         }

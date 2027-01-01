@@ -7,11 +7,11 @@
 #include "module.h"
 #include "wasm-rt-exceptions.h"
 #include "wasm-rt-impl.h"
-#include "entry.h"
 
 struct w2c_env { clock_t began; };
 static struct w2c_env env;
 static w2c_eid module;
+#include "entry.h"
 
 static void bad_argument(void) {
     fputs("Invalid numerical argument\n", stderr);

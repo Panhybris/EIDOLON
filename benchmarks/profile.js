@@ -93,7 +93,9 @@ function main() {
   const args = process.argv.slice(2);
   if (args[0] === '--sample') return console.log(JSON.stringify(sample(args[1],args[2])));
   const value = flag => args.includes(flag) ? args[args.indexOf(flag)+1] : undefined;
-  const runs = Number(value('--runs') || 7), base = value('--base'), exe = value('--native');
+  const runs = Number(value('--runs') || 7), base = value('--base');
+  const programs = {native:value('--native'), tiledCpp:value('--tiled-cpp'),
+    aot:value('--aot'), previousAot:value('--previous-aot')};
   assert.ok(Number.isInteger(runs) && runs >= 1);
   const root = path.join(__dirname,'..'), modes = [];
   if (base) modes.push('baseline');
@@ -101,17 +103,17 @@ function main() {
   if (args.includes('--scalar')) modes.push('scalar');
   modes.push('default');
   if (args.includes('--kernel')) modes.push('kernel');
-  if (exe) modes.push('native');
+  for (const [mode,file] of Object.entries(programs)) if (file) modes.push(mode);
   const results = Object.fromEntries(modes.map(name=>[name,[]]));
   const checksums = reference().map(checksum);
   const exec = (file, argv) => execFileSync(file, argv, { encoding:'utf8', windowsHide:true }).trim();
   for (let i=0;i<runs;i++) {
     for (const mode of modes) {
-      if (mode === 'native') {
-        const rows = exec(path.resolve(exe),[]).split(/\r?\n/).map(s=>s.split(' ').map(Number));
+      if (programs[mode]) {
+        const rows = exec(path.resolve(programs[mode]),[]).split(/\r?\n/).map(s=>s.split(' ').map(Number));
         assert.equal(rows.length,3);
         for (const row of rows) assert.deepEqual(row.slice(2),checksums);
-        results.native.push({timings:{advance:median(rows.map(r=>r[0])),measure:median(rows.map(r=>r[1]))},
+        results[mode].push({timings:{advance:median(rows.map(r=>r[0])),measure:median(rows.map(r=>r[1]))},
           samples:rows.map(r=>r.slice(0,2)),checksums});
       } else {
         const row = JSON.parse(exec(process.execPath,[__filename,'--sample',mode==='baseline'?base:root,mode]));

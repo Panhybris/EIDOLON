@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Keep independent array updates in registers across time steps
+
+- **What.** A single-assignment binary64 loop representation now feeds packed WebAssembly and guarded Clang helpers. Added benchmarks/native.c, the tiled C++ control, samples and docs/NATIVE-RESULTS.md.
+- **Why.** The previous native path checked linear memory for each operation. Independent updates need only one range proof and can reuse data across steps.
+- **Proof.** loop-codegen.js: 10/10 loop code generation groups passed. kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed.
+- **Proved by.** `test/loop-codegen.js`, `test/kernel.js`, `test/native.js`.
+- **What failed first.** Forcing Clang interleaving gave inconsistent gains. Blocking across time helped both backends.
+- **Not good enough yet.** Only small independent double loops qualify. Full-program SSA and general loop movement remain open.
+- **Files.** `benchmarks/profile.js`, `src/compiler.js`, `src/wasm.js`, `test/loop-codegen.js`, `test/native.js`, `tools/native.js`.
+- **New files.** `benchmarks/native.js`, `tools/native-loops.js`.
+- **Begun on the list.** C2.3, C2.4.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The native particle update now takes about the same time as hand-tuned C++ on the test computer.
+
 ## 2027-01-01 · Build standalone numerical executables and measure the tradeoffs
 
 - **What.** Add native command-line builds with WABT and Zig, the small C driver in tools/kernel-main.c, explicit math and optimization options, a startup benchmark, generated loop tests, and reproducible measurements in docs/NUMERICAL-RESULTS.md. Standard check and build accept scalar and reference modes.

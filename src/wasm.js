@@ -26,78 +26,98 @@ const packedOps = new Map([
   [O.fabs,236], [O.fneg,237], [O.fsqrt,239],
   [O.fadd,240], [O.fsub,241], [O.fmul,242], [O.fdiv,243]
 ]);
-// Lift the typed, straight-line scalar code before flattening. The frontend
-// identifies exactly which setup and memory references are for array[i].
-// Everything else must be a lane-local assignment, invariant or pure FP op.
-// In particular no calls, branches, other addresses or writes to outer locals.
-function packDoubles(code, f, plan, index) {
+// Recover a straight-line block of binary64 values from the typed stack
+// instructions. Every value has one definition. Temporaries and array[i]
+// refer to the latest definition, so stores can be delayed to the end.
+// No other memory, calls, control flow, or writes to enclosing locals.
+function doubleBlock(code, f, plan) {
   const { setup, addresses, first } = plan;
-  const packed = new Map(), current = new Map(), out = [], splat = [0xfd, 20];
-  const offset = [index, O.i32(3), O.shl];
-  const next = f.ps.length + f.locals.length;
   const arrays = [...new Set(addresses.values())].sort((a,b) => a.addr - b.addr);
-  if (arrays.some((a,i) => i && arrays[i-1].addr + arrays[i-1].len * 8 > a.addr)) return null;
-  let stores = 0, locals = 0, forwarded = 0;
-  // All reads and writes in this block target the same pair of indices.
-  // Only allocate a vector local when a later read reuses the value.
-  function remember(a) {
-    const save = [];
-    out.push(save);
-    current.set(a, { save });
+  if (!arrays.length || arrays.some((a,i) => i && arrays[i-1].addr + arrays[i-1].len * 8 > a.addr)) return null;
+  const values = [], stack = [], locals = new Map(), current = new Map(), outputs = new Map();
+  const inputs = [], parameters = [];
+  let forwarded = 0;
+  function push(value) {
+    stack.push(values.length);
+    values.push(value);
+    return true;
   }
   function visit(c) {
     if (setup.has(c)) return true;
     if (packedOps.has(c)) {
-      out.push(0xfd, ...uleb(packedOps.get(c)));
-      return true;
+      const n = c >= O.fadd ? 2 : 1;
+      return stack.length >= n && push({ op:c, args:stack.splice(-n) });
     }
     if (!Array.isArray(c)) return false;
     const a = addresses.get(c[0]);
     if (a) {
-      const store = c.length === 3, access = c.at(-1);
+      const store = c.length === 3, access = c.at(-1), array = arrays.indexOf(a);
       if (access?.[0] !== (store ? 0x39 : 0x2b) || (!store && c.length !== 2)) return false;
-      if (!store && current.has(a)) {
-        const last = current.get(a);
-        if (last.slot === undefined) {
-          last.slot = next + locals++;
-          last.save.push(O.tee(last.slot));
-        }
-        out.push(O.get(last.slot));
-        forwarded++;
-        return true;
-      }
-      out.push(offset);
       if (store) {
-        if (!visit(c[1])) return false;
-        remember(a);
-        stores++;
+        const depth = stack.length;
+        if (!visit(c[1]) || stack.length !== depth + 1) return false;
+        current.set(array, stack.pop());
+        outputs.set(array, current.get(array));
+      } else if (current.has(array)) {
+        stack.push(current.get(array));
+        forwarded++;
+      } else {
+        inputs[array] = values.length;
+        current.set(array, values.length);
+        push({ array });
       }
-      out.push(0xfd, store ? 11 : 0, 3, ...uleb(a.addr));
-      if (!store) remember(a);
       return true;
     }
-    if (c[0] === 0x44 && c.length === 9) {
-      out.push(c, splat);
-      return true;
-    }
-    // Restrict recognition to single-byte local indices. Larger indices
-    // and every unknown opcode decline the complete transformation.
+    if (c[0] === 0x44 && c.length === 9) return push({ constant:c });
     if ((c[0] === 0x20 || c[0] === 0x21) && c.length === 2) {
       const i = c[1], type = i < f.ps.length ? f.ps[i] : f.locals[i-f.ps.length];
       if (type !== F64) return false;
       if (c[0] === 0x21) {
-        if (i < first) return false;
-        if (!packed.has(i)) packed.set(i, next + locals++);
-        out.push(O.set(packed.get(i)));
-      } else if (i < first) out.push(c, splat);
-      else if (packed.has(i)) out.push(O.get(packed.get(i)));
+        if (i < first || !stack.length) return false;
+        locals.set(i, stack.pop());
+      } else if (i < first) {
+        if (!parameters.includes(i)) parameters.push(i);
+        push({ param:parameters.indexOf(i) });
+      } else if (locals.has(i)) stack.push(locals.get(i));
       else return false;
       return true;
     }
     return c.every(visit);
   }
-  if (!visit(code) || !stores) return null;
-  return { code: out, locals, forwarded };
+  if (!visit(code) || stack.length || !outputs.size || values.length > 128) return null;
+  return { values, parameters, inputs, outputs:[...outputs], offsets:arrays.map(a=>a.addr),
+    length:plan.length, forwarded };
+}
+
+// Emit one or more independent pairs. With several time steps, loads and
+// stores surround the time loop. Copy all new values before replacing any
+// input, including for swaps or when one result feeds several arrays.
+function packDoubles(block, index, tmp, pairs = 1) {
+  const { values, parameters, inputs, outputs, offsets } = block;
+  const load = [], step = [], store = [], carry = [];
+  const slot = () => tmp(0x7b); // v128
+  const constants = values.map(v => {
+    if (!v.constant && v.param === undefined) return;
+    const id = slot();
+    load.push(v.constant || O.get(parameters[v.param]), 0xfd, 20, O.set(id));
+    return id;
+  });
+  const offset = [index, O.i32(3), O.shl];
+  for (let j = 0; j < pairs; j++) {
+    const addr = a => uleb(offsets[a] + j * 16);
+    const ids = values.map((v,i) => constants[i] ?? slot());
+    values.forEach((v,i) => {
+      if (v.array !== undefined) load.push(offset, 0xfd, 0, 3, addr(v.array), O.set(ids[i]));
+      if (v.op) step.push(v.args.map(k=>O.get(ids[k])), 0xfd, uleb(packedOps.get(v.op)), O.set(ids[i]));
+    });
+    for (const [a,k] of outputs) {
+      const input = inputs[a];
+      if (input !== undefined && pairs > 1) carry.push([ids[input],ids[k]]);
+      store.push(offset, O.get(ids[k]), 0xfd, 11, 3, addr(a));
+    }
+  }
+  return { load, step, store, carry:[carry.map(([,src])=>O.get(src)),
+    carry.reverse().map(([dest])=>O.set(dest))] };
 }
 function flatten(code) {
   const out = [], st = [];
@@ -142,5 +162,5 @@ class Module {
     return new Uint8Array(out);
   }
 }
-E.wasm = { I32, F64, O, Module, uleb, simd, packDoubles };
+E.wasm = { I32, F64, O, Module, uleb, simd, doubleBlock, packDoubles };
 })(globalThis.EID ??= {});

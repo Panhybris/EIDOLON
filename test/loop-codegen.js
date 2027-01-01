@@ -125,6 +125,64 @@ test('signed zero, non-finite inputs, division, square roots and overflow agree'
   for (const name of ['inputs','results']) assert.deepEqual(data(fast,name),data(slow,name));
 });
 
+test('independent repeated updates keep states in registers and preserve the checked tail', () => {
+  const src = `array p:num[35] array q:num[33] array r:num[35]
+    fn work(n:int, turns:int, factor:num) {
+      for k in 0..turns {
+        for i in 0..n {
+          let old = p[i]
+          p[i] = q[i] * factor + r[i]
+          q[i] = old - p[i] * 0.125
+          p[i] += q[i]
+        }
+      }
+    }`;
+  const pair = [false,true].map(optimize=>E.instantiateKernel(E.compileKernel(src,['work'],{optimize})));
+  assert.equal(pair[1].c.stats.optimizations.tiled,1);
+  assert.equal(pair[0].c.stats.optimizations.tiled,0);
+  const data = (m,k) => new Float64Array(m.mem.buffer,m.c.arrays[k].a,m.c.arrays[k].n+1);
+  for (const m of pair) for (const k of ['p','q','r']) {
+    const a=data(m,k);
+    for (let i=0;i<a.length;i++) a[i]=Math.sin(i+k.charCodeAt(0));
+    a.set([Infinity,-Infinity,-0,NaN]);
+  }
+  for (const [n,t] of [[35,0],[35,-1],[-1,4],[0,2],[5,4],[16,8],[33,7],[32,1],[20,12],[35,3]]) {
+    for (const m of pair) m.x.work(n,t,0.875);
+    for (const k of ['p','q','r']) assert.deepEqual(data(pair[0],k),data(pair[1],k),k+'/'+n+'/'+t);
+    assert.deepEqual(pair[0].log,pair[1].log);
+  }
+  assert.match(pair[1].log[0],/position 33/);
+});
+
+test('time steps preserve simultaneous swaps and copies into write-only arrays', () => {
+  const src = `array p:num[32] array q:num[32] array r:num[32]
+    fn work() {
+      for i in 0..32 { p[i] = i * 0.125 q[i] = i * 0.75 }
+      for t in 0..11 { for i in 0..32 { let x=p[i] p[i]=q[i] q[i]=x r[i]=x } }
+    }`;
+  const m=E.instantiateKernel(E.compileKernel(src,['work']));
+  assert.equal(m.c.stats.optimizations.tiled,1);
+  m.x.work();
+  for (const [k,v] of [['p',0.75],['q',0.125],['r',0.125]]) {
+    assert.deepEqual(new Float64Array(m.mem.buffer,m.c.arrays[k].a,32),
+      Float64Array.from({length:32},(_,i)=>v*i));
+  }
+});
+
+test('changing ranges, loop-carried dependencies, calls and budgets block interchange', () => {
+  for (const [bound,body,budget=''] of [
+    ['t','p[i] += 1.0'], ['next(n)','p[i] += 1.0'], ['n','p[i] += t * 1.0'],
+    ['n','p[i] = p[i+1]'], ['n','p[i] += 1.0 n -= 1'], ['n','p[i] += 1.0','budget 4'],
+    ['n','total += p[i]'], ['n','p[i] = next(i) * 0.5']
+  ]) {
+    const src = `array p:num[35] fn next(n:int) -> int { return n+1 }
+      fn f(n:int,steps:int) ${budget} { let total=0.0
+        for t in 0..steps { for i in 0..${bound} { ${body} } }
+      }`;
+    assert.equal(E.compileKernel(src,['f']).stats.optimizations.tiled,0,body);
+  }
+});
+
 let passed = 0;
 for (const [name,fn] of cases) {
   try { fn(); passed++; console.log('ok',name); }

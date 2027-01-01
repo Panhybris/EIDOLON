@@ -131,7 +131,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -200,6 +200,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]),
     together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32])
   };
+  // One private AOT dispatch slot, reserved before assigning function IDs.
+  const nativeLoops = opt.nativeLoops && opt.optimize !== false && /\bfor\b/.test(src) ? [] : null;
+  if (nativeLoops) imp.lanes = M.import('lanes', [I32,I32,I32,I32,F64,F64,F64,F64], []);
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -588,7 +591,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const optimize = opt.optimize !== false;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
   const bounds = Object.create(null), optimizations = {
-    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0
+    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0, tiled: 0
   };
   function checkedIndex(proven) {
     const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
@@ -1198,9 +1201,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         z = z.t === 'num' && T === 'int' && z.lit === undefined ? R('int', [[z.parts, O.fceil, O.toI]], z.pre) : z;
         const known = T === 'int' && !F.lib && !by && fixedLocal(x);
         const first = known && range(x.a), last = known && range(x.z);
+        const parent = F.repeat;
+        // Check the binding before the induction variable can shadow it.
+        const invariant = parent?.child === x && z.t === 'int' && !z.pre.length &&
+          (x.z.k === 'num' || (x.z.k === 'id' && x.z.n !== parent.counter && lookup(x.z.n)?.t === 'int'));
         const v = declare(x.n, T, null, x), vr = v.ref();
         if (first && last) v.range = [first[0], Math.max(first[0], last[1] - 1)];
-        emit(vr.store(conv(a, T, x.a, 'A range')));
+        const initial = [vr.store(conv(a, T, x.a, 'A range'))];
+        emit(initial);
         const zr = hold(conv(z, T, x.z, 'A range')), br = by ? hold(conv(by, T, x.by, 'A range')) : T === 'int' ? int(1) : num(1);
         const Lo = label(), Br = label(), Co = label(); F.loops.push({ brk: () => ({ br: Br }), cont: () => ({ br: Co }) });
         // Specialize a small, fixed outer loop before compiling any dependent
@@ -1232,11 +1240,16 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
             !(x.b.length === 1 && byteWrite(x.b[0], x.n))) {
           F.versioning = v.proof = { length: Infinity, checks: new Set(), nested: false };
         }
-        if (opt.simd && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
+        if ((opt.simd || nativeLoops) && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
             !F.limit && simpleBlock(x.b, 24)) {
           v.lanes = { first:F.nl, setup:new Set(), addresses:new Map(), length:Infinity };
         }
+        const zeroStart = first && x.a.k === 'num' && x.a.v === 0;
+        const repeat = (opt.simd || nativeLoops) && zeroStart && !expand && !F.share && !F.timed && !F.limit &&
+          x.b.length === 1 && x.b[0].k === 'for' && { child:x.b[0], counter:x.n, turns:zr.parts, vr };
+        F.repeat = repeat;
         const step = { blk: 'block', L: Co, body: [charge(), nested(x.b)] };
+        F.repeat = parent;
         F.versioning = outer;
         if (v.proof?.nested && outer) outer.nested = true;
         const loop = { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [
@@ -1247,8 +1260,16 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           optimizations.unrolled++;
           emit({ blk: 'block', L: Br, body: Array.from({ length: count }, (_, n) => [vr.store(int(first[0] + n)), step]) });
         } else {
-          const packed = v.lanes && vectorPrefix(v, zr, step.body);
+          const block = v.lanes && E.wasm.doubleBlock(step.body, F.f, v.lanes);
+          const canTile = invariant && zeroStart && block && block.values.length <= 24 && block.offsets.length <= 4;
+          const packed = block && (nativeLoops ? nativePrefix(v, zr, block, canTile && parent, z) : vectorPrefix(v, zr, block));
+          if (repeat?.prefix) emit(repeat.prefix);
           if (packed) {
+            if (canTile && !nativeLoops) {
+              const cursor = tmp(I32);
+              parent.prefix = tilePrefix(block, cursor, z.parts, parent.turns);
+              initial[0] = vr.store(R('int', [O.get(cursor)]));
+            }
             if (outer) outer.nested = true;
             emit(packed, loop);
           } else if (v.proof?.checks.size && !v.proof.nested) {
@@ -1384,23 +1405,57 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     body(program);
     return true;
   }
-  function vectorPrefix(v, z, body) {
-    const plan = v.lanes;
-    if (!plan.addresses.size) return null;
+  // AOT fallback is the ordinary checked loop. Only the guard proves that
+  // the generated C helper may access every array directly for [i, end).
+  function nativePrefix(v, z, block, parent, bound) {
+    if (block.parameters.length > 4 || block.offsets.some(n=>n%8) || nativeLoops.length >= 128) return null;
+    const r = v.ref(), i = r.load().parts, id = nativeLoops.push(block)-1;
+    const params = Array.from({length:4},(_,j)=>j < block.parameters.length ? O.get(block.parameters[j]) : O.f64(0));
+    if (parent) {
+      block.repeated = true;
+      parent.prefix = [bound.parts, O.i32(block.length), O.leu, parent.turns, O.i32(0), O.gt, O.and,
+        { iff:1, a:[O.i32(id), O.i32(0), bound.parts, parent.turns, params, O.call(imp.lanes),
+          parent.vr.store(R('int', parent.turns))] }];
+      return [];
+    }
+    return [z.parts, O.i32(block.length), O.leu, i, z.parts, O.lt, O.and, { iff:1, a:[
+      O.i32(id), i, z.parts, O.i32(1), params, O.call(imp.lanes), r.store(z)
+    ] }];
+  }
+  // Only for a perfect nest with invariant bounds and a fully independent
+  // double block. Run all time steps for each tile in registers. The old
+  // loop starts at cursor for the remainder, or zero if either guard fails.
+  function tilePrefix(block, cursor, end, turns) {
+    const pairs = block.offsets.length <= 2 ? 5 : 3, width = pairs * 2, t = tmp(I32);
+    const p = E.wasm.packDoubles(block, O.get(cursor), tmp, pairs);
+    const L = label(), done = label(), T = label(), last = label();
+    optimizations.tiled++;
+    return [O.i32(0), O.set(cursor),
+      end, O.i32(block.length), O.leu, turns, O.i32(1), O.gt, O.and, { iff:1, a:[
+        { blk:'block', L:done, body:[{ blk:'loop', L, body:[
+          O.get(cursor), end, O.i32(width), O.sub, O.gt, { br:done, cond:true },
+          p.load, turns, O.set(t),
+          { blk:'block', L:last, body:[{ blk:'loop', L:T, body:[
+            p.step, O.get(t), O.i32(1), O.sub, O.tee(t), O.eqz, { br:last, cond:true },
+            p.carry, { br:T }
+          ] }] },
+          p.store, O.get(cursor), O.i32(width), O.add, O.set(cursor), { br:L }
+        ] }] }
+      ] }];
+  }
+  function vectorPrefix(v, z, block) {
     const r = v.ref(), i = r.load().parts;
-    const packed = E.wasm.packDoubles(body, F.f, plan, i);
-    if (!packed) return null;
-    for (let j = 0; j < packed.locals; j++) tmp(0x7b); // v128
+    const packed = E.wasm.packDoubles(block, i, tmp);
     optimizations.vectorized++;
-    optimizations.forwarded += packed.forwarded;
+    optimizations.forwarded += block.forwarded;
     // Unsigned comparison rejects negative limits. The start is nonnegative,
     // so i < z-1 proves i and i+1 in range, with a representable next i.
     // The original loop runs from the first unprocessed element.
     const L = label(), done = label();
-    return [z.parts, O.i32(plan.length), O.leu, { iff: 1, a: [
+    return [z.parts, O.i32(block.length), O.leu, { iff: 1, a: [
       { blk:'block', L:done, body:[{ blk:'loop', L, body:[
         i, z.parts, O.i32(1), O.sub, O.ge, { br:done, cond:true },
-        packed.code, r.store(R('int', [[i, O.i32(2), O.add]])), { br:L }
+        packed.load, packed.step, packed.store, r.store(R('int', [[i, O.i32(2), O.add]])), { br:L }
       ] }] }
     ] }];
   }
@@ -1658,6 +1713,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const wasm = M.build();
     return {
       wasm, entries, effects, contracts, warnings, pages:M.pages, names:M.funcs.map(f=>f.name),
+      ...(nativeLoops && { nativeLoops }),
       imports:M.imports.map(i=>i.name), files:files.map(f=>({name:f.name || '',base:f.base})),
       sourceFiles:contracts.length ? Object.fromEntries(files.map(f=>[f.name || '',f.src])) : {},
       arrays:Object.fromEntries([...arrays].map(([n,a])=>[n,{t:a.t,a:a.addr,n:a.len}])),
@@ -1815,6 +1871,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // External instances have their own memory and cannot be cloned into workers.
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   return {
+    ...(nativeLoops && { nativeLoops }),
     standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
