@@ -64,7 +64,7 @@ df704fb1bac6 film/tools/sequence.js
 ca9e97622e1d film/tools/studio/air.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-235141944b77 film/tools/studio/build.js
+b2b302510e62 film/tools/studio/build.js
 78dee8327e7d film/tools/studio/clouds.js
 e27e7ca2a17c film/tools/studio/drops.js
 5e00f2d84e1d film/tools/studio/dust.js
@@ -123,14 +123,15 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-792c893ce35d src/compiler.js
+e1720b70acea src/compiler.js
+114ea3444a2f src/debug.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 65a9c54b0b24 src/keep.js
-7d6a9bb7754d src/node.js
-3713e8828e36 src/parser.js
+f06004f91870 src/node.js
+10644c77ab57 src/parser.js
 fd839e815909 src/solid.js
-be02bdabff8d src/standard.js
+8c7846912ce2 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
 ce13e94a54e6 src/wasm.js
@@ -170,6 +171,7 @@ c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
 0f4cbd1fe3e1 test/timeline.js
+eddf4578111d test/trace.js
 77896b73a402 test/units.js
 7cba1a18e009 test/wake.js
 b9c4dfbc7bc0 test/weather.js
@@ -182,7 +184,7 @@ bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-888d8e642f26 tools/eid.js
+0df1f6820b89 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js

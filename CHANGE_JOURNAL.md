@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Explain a write, a film pose or a replay difference
+
+- **What.** Add optional numeric assignment tracing and bounded Node replay comparisons. Track live instance declarations and transforms. Inspect static and keyed studio geometry using the packet interpolator.
+- **Why.** The human clock was changing from two helpers without a way to identify either writer.
+- **Proof.** trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed.
+- **Proved by.** `test/trace.js`.
+- **Files.** `film/tools/studio/build.js`, `src/compiler.js`, `src/node.js`, `src/parser.js`, `src/standard.js`, `tools/eid.js`.
+- **New files.** `src/debug.js`, `test/trace.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The human demo shows when the clock changed, which line changed it and how the actor moved.
+
 ## 2027-01-01 · Schedule updates and isolate saved random streams
 
 - **What.** Add stage plans, writer checks, ordered key buffering, explicit time conversions, presentation snapshots and saved streams. Give gaze a separate phase from the physiology clock.

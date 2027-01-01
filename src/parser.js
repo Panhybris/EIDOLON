@@ -387,7 +387,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
       if (!assignish && COMMANDS[t.v] && !(is('(', 1) && !peek(1).sp)) { next(); return command(t); }
     }
     const l = post(), o = peek();
-    if (o.t === 'op' && ['=', '+=', '-=', '*=', '/='].includes(o.v)) { next(); const v = expr(); return N('set', o, { l, op: o.v, v }); }
+    if (o.t === 'op' && ['=', '+=', '-=', '*=', '/='].includes(o.v)) { next(); const v = expr(); return N('set', o, { l, op: o.v, v, end:T[p-1].e }); }
     if (is('->')) { next(); return tween(t, l, null); }
     if ((l.k === 'id' || l.k === 'get') && (o.t === 'num' || o.t === 'color' || (o.t === 'id' && o.v === 'from') || is('-'))) { eat('from'); const from = add(); need('->', 'in this animation, like: x 0 -> 100 over 2s'); return tween(t, l, from); }
     if (l.k === 'call' || l.k === 'method' || l.k === 'spawn') return N('do', t, { v: l });

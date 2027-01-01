@@ -624,6 +624,7 @@ E.standardEnv = (game, opt) => {
       try {
         const args = values.map((v,i) => params[i] === 'text' ? E.textAt(game,v) : v);
         host.line = E.where?.(game.c,line) || line;
+        game.observe?.(name,line,args);
         const value = run(host,...args);
         return result === 'text' ? E.storeText(game,value) : value;
       } catch (e) {

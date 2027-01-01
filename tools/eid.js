@@ -42,6 +42,11 @@ const help = `EIDOLON
   test                            Run compiler and verification regressions
   test FILE.eid [--filter TEXT] [--seed N] [--trials N]
   fuzz [SEED] [VALID] [BROKEN]    Generate and reduce failing programs
+  trace FILE.eid FIELD STEPS [ACTOR] [OBJECT]  Inspect recent numeric writes
+  pose FILE.eid INDEX SECONDS     Inspect a film object, source and pose
+  record FILE.eid RECIPE.json     Write a local numeric replay to stdout
+  playback FILE.eid REPLAY.json   Check a pinned replay
+  divergence LEFT.json RIGHT.json Find the first changed tick and field
   replay FILE.json [INDEX]        Run a recorded failure
   check|build|run|test DIR         Use the installed Blood tools for a package.blood directory
   blood [ARGS...]                 Forward arguments to the installed Blood CLI (BLOOD_BIN or PATH)`;
@@ -51,6 +56,21 @@ function launch(program, argv, cwd = process.cwd()) {
   process.exitCode = r.status ?? 1;
 }
 function main() {
+  if(['trace','pose','record','playback','divergence'].includes(cmd)) {
+    const [file,value,count,actor,object]=args,print=v=>console.log(JSON.stringify(v,null,2));
+    const read=p=>fs.readFileSync(p,'utf8'),json=p=>JSON.parse(read(p));
+    if(cmd==='divergence')return print(E.verify.firstDivergence(json(file),json(value)));
+    if(cmd==='pose'){
+      const studio=require('../film/tools/studio/build');
+      return print(studio.inspect(studio.compile(file),+value,+count));
+    }
+    const options={folder:path.dirname(path.resolve(file))};
+    if(cmd!=='trace')return print(E.verify[cmd](read(file),json(value),options));
+    if(!Number.isInteger(+count)||+count<0||+count>10000)throw Error('Trace 0..10000 steps');
+    const game=E.run(read(file),{...options,trace:{field:value,actor:actor===undefined?undefined:+actor,object:object===undefined?undefined:+object}});
+    try{game.step(+count);return print({writes:game.history(),object:game.objectAt(+count)});}
+    finally{game.game.team?.stop();}
+  }
   if (['manifest','compat','upgrade'].includes(cmd)) {
     const project=require('./project');
     if(cmd==='upgrade')return console.log(project.upgrade(E,...args));

@@ -114,7 +114,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [opt.trace?.field, JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -144,6 +144,14 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
 function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n');
   const M = new Module(), t0 = performance.now();
   const imp = { sin_: 0, exp: M.import('exp', [F64], [F64]), ln: M.import('log', [F64], [F64]), pow: M.import('pow', [F64, F64], [F64]), atan2: M.import('atan2', [F64, F64], [F64]), print: M.import('print', [I32], []), busy: M.import('busy', [I32], []), past: M.import('past', [I32, I32, I32], []), save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]), together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32]) };
+  const traceSites=[];
+  if(opt.trace){
+    imp.trace=M.import('trace_write',[I32,I32,F64,F64],[]);
+    imp.context=M.import('trace_context',[I32],[]);
+  }
+  function context(stage,event) {
+    if(opt.trace) emit(O.i32(traceSites.push({stage,event})-1),O.call(imp.context));
+  }
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -553,7 +561,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (Array.isArray(item.b)) writes(item.b, new Map((item.ps || []).map(p => [p.n, p])));
     }
   }
-  const optimize = opt.optimize !== false;
+  const optimize = opt.optimize !== false && !opt.trace;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
   const bounds = Object.create(null), optimizations = { paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0 };
   function checkedIndex(proven) {
@@ -582,7 +590,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // ================================================================ names
   function propRef(raw, p) { // raw: stable index expr
     const sz = Math.log2(elSize(p.t)); const a = [raw.parts, O.i32(sz), O.shl], whose = raw.whose || 'other';
-    return { t: p.t, pre: raw.pre, load: () => { touch('r', '.' + p.n, whose); return loadAt(p.t, a, p.addr); }, store: e => { touch('w', '.' + p.n, whose); return storeAt(p.t, a, p.addr, e); } };
+    return { field:p.n, actor:raw.parts, t: p.t, pre: raw.pre, load: () => { touch('r', '.' + p.n, whose); return loadAt(p.t, a, p.addr); }, store: e => { touch('w', '.' + p.n, whose); return storeAt(p.t, a, p.addr, e); } };
   }
   const PSEUDO = { pos: ['x', 'y'], vel: ['vx', 'vy'], size: ['w', 'h'] };
   function pairRef(raw, ns) { const a = ns.map(n => propRef(raw, props.get(n))); return { t: 'vec', pre: raw.pre, load: () => R('vec', a.map(r => r.load().parts[0])), store: e => [e.pre, e.parts.map((p, i) => a[i].store(R('num', [p])))] }; }
@@ -687,7 +695,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       const es = elSize(a.t); let ad; if (i.lit !== undefined && F.lib) ad = O.i32(i.lit * es);
       else { const l = tmp(I32), sh = Math.log2(es); i.pre = [i.pre, i.parts, Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(l)]; ad = O.get(l); }
       const base = a.addr + fold * es, whose = ownPlace(x.i);
-      return { t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
+      return { field:a.n, actor:opt.trace && [4,8].includes(es) ? [ad,O.i32(Math.log2(es)),O.shru,O.i32(fold),O.add] : null, t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
     }
     return null;
   }
@@ -1505,7 +1513,19 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (r.g?.lib && !F.lib && ['dt', 'time'].includes(r.g.n)) die(`"${r.g.n}" is controlled by the engine`, x.l);
     if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add"); else if (!F.lib) { const p = dim(x.l), q = Q.known(dim(x.v)); if (p?.hard && q?.hard && !q.loose && !Q.plain(q)) die(`This would turn ${Q.name(p)} into something else`, x, 'Put the result in a new variable'); }
     const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
-    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); } emit(r.store(e));
+    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); }
+    if (opt.trace && (r.g?.n||r.field)===opt.trace.field && ['num','int','bool'].includes(r.t)) {
+      if(F.share)die('Tracing a shared write needs a serial loop',x);
+      const base=files.find(f=>f.name===x.file)?.base||0;
+      const site=traceSites.push({file:x.lib?'lib/'+x.lib+'.eid':x.file||'',line:x.line,
+        s:(x.l.o?.s??x.l.s)-base,e:(x.end??x.e)-base})-1;
+      // Evaluate a potentially writing RHS once, then observe the slot
+      // immediately before this store, using the already evaluated index.
+      const value=tmp(wt(r.t)), cast=r.t==='num'?[]:O.toF;
+      emit(flat(e),O.set(value),O.i32(site),r.actor||O.i32(0),flat(r.load()),cast,O.get(value),cast,O.call(imp.trace));
+      e=R(r.t,[O.get(value)]);
+    }
+    emit(r.store(e));
   }
   // which place of a list a line in a shared loop uses: place i, or places i * 8 to i * 8 + 7, belong to one turn of the loop and to no other
   function ownPlace(ix) {
@@ -1689,7 +1709,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     else if (it.k === 'on' && it.ev === 'click') { emit(globalRef(globals.get('mouse_pressed')).load().parts, { iff: 1, a: sub(() => run(it.b, name + ' click', it)) }); }
   }
   // functions in a "return" inside always blocks must not skip other handlers: wrap each in its own function
-  function isolated(k, it, i) { const f = mkv(`${k ? k.n + ' ' : ''}${it.k} ${it.ev || ''}#${i}`, k ? [I32] : []); into(f, { kind: k, self: k ? 0 : null }, () => ticker(it, k ? k.n : 'game')); return f; }
+  function isolated(k, it, i) { const f = mkv(`${k ? k.n + ' ' : ''}${it.k} ${it.ev || ''}#${i}`, k ? [I32] : []); into(f, { kind: k, self: k ? 0 : null }, () => {
+      context('simulation',[it.ev||it.k,...(it.keys||[])].join(' '));
+      ticker(it,k?k.n:'game');
+    }); return f; }
   const hasReturn = b => JSON.stringify(b, (kk, v) => kk === 'c' ? undefined : v).includes('"k":"return"');
 
   for (const k of kinds.values()) {
@@ -1715,7 +1738,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     into(k.tick, {}, () => { loopKind(k, () => {
       setp('age', binE('+', getp('age'), globalRef(globals.get('dt')).load(), k.d));
       for (const it of k.items) if (it.k === 'control') { const o = it.o, f = (n, d) => o[n] ? conv(ex(o[n]), 'num', o[n], `"${n}"`) : num(d); emit(callLib(it.m === 'platformer' ? 'platformer_control' : it.m === 'topdown' ? 'topdown_control' : die('control is platformer or topdown', it), it.m === 'platformer' ? [R('int', selfRaw().parts), f('speed', 110), f('jump', 40)] : [R('int', selfRaw().parts), f('speed', 100)]).pre0); }
-      T.forEach((it, i) => { if (hasReturn(it.b)) { const f = isolated(k, it, i); emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
+      T.forEach((it, i) => { if (opt.trace || hasReturn(it.b)) { const f = isolated(k, it, i); emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
     }); });
     into(k.drawF, { kind: k, self: 0, inDraw: true }, () => {
       for (const it of k.items) if (it.k === 'chain' && it.o.behind) drawChain(it);
@@ -1772,6 +1795,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const stages=['input','simulation','animation','physics','presentation'];
   for(const name of Object.keys(opt.schedule||{}))if(!stages.includes(name))die('Unknown stage '+name,null);
   function stage(name) {
+    context(name,name);
     const plan=opt.schedule?.[name];
     if(!plan)return;
     if(!Array.isArray(plan.tasks)||new Set(plan.tasks).size!==plan.tasks.length)die('Expected distinct tasks for '+name,null);
@@ -1780,6 +1804,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if(!f || f.d.lib || f.timed || f.d.ps.length)die('Expected a non-waiting zero-argument task '+n,f?.d);
       const task=need(f);
       if(task.ret!=='void')die('A scheduled task must return no value',f.d);
+      context(name,n);
       emit(O.call(task.f.i));
     }
   }
@@ -1867,11 +1892,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const effects = checkEffects();
   checkStages();
   // External instances have their own memory and cannot be cloned into workers.
-  const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
+  const shared = !!(!opt.trace && shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   if (opt.saveSchema) E.validateSchema(opt.saveSchema,{g:G,p:PP,a:A});
   return {
     saveSchema: opt.saveSchema && structuredClone(opt.saveSchema),
-    streams:Object.keys(streams), stages, edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
+    traceSites:opt.trace?traceSites:undefined,streams:Object.keys(streams), stages, edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
