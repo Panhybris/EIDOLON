@@ -91,14 +91,14 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     vec2 spot=nearestTwo(q/.0042,26u);
     ivec3 cell=ivec3(floor(q/.0042));
     float there=step(r01(hash(uint(cell.x)*92821u^uint(cell.y)*68917u^uint(cell.z)*28657u)),.55*obj.surface.z);
-    melanin+=there*.55*smoothstep(.26,.12,spot.x+.06*(tone[4]+tone[2]-.5))*(.4+z.flush+z.oily);
+    melanin+=there*.55*(1.-smoothstep(.12,.26,spot.x+.06*(tone[4]+tone[2]-.5)))*(.4+z.flush+z.oily);
   }
   vec3 loss=skinLoss(melanin,blood)+z.socket*vec3(.08,.12,.05);
   loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2),z.lips);
   loss=mix(loss,vec3(.42,1.25,1.15),.8*z.wet);
   if(z.beard*obj.tint>.02){
     // Shaved hair shows through as a grey shadow, and close up as dark points.
-    float point=smoothstep(.30,.10,nearestTwo(q/.00115,28u).x);
+    float point=1.-smoothstep(.10,.30,nearestTwo(q/.00115,28u).x);
     loss+=z.beard*obj.tint*(vec3(.15,.085,.03)*(1.+.5*patches)+.42*point);
   }
   loss=mix(loss,mix(vec3(.17,.56,.60),vec3(.16,.24,.36),edge),nail);
@@ -193,7 +193,7 @@ void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout S
   still[0]=normalize(r[1]-r[0]);still[2]=normalize(cross(still[0],r[2]-r[0]));still[1]=cross(still[2],still[0]);
   now[0]=normalize(m*(b.p-a.p));now[2]=normalize(cross(now[0],m*(c.p-a.p)));now[1]=cross(now[2],now[0]);
   mat3 back=now*transpose(still);
-  float far=length(q.xy),dome=q.z>0.?smoothstep(.0061,.0051,far):0.;
+  float far=length(q.xy),dome=q.z>0.?1.-smoothstep(.0051,.0061,far):0.;
   float middle=sqrt(EYE_BALL*EYE_BALL-EYE_RIM*EYE_RIM)-sqrt(EYE_DOME*EYE_DOME-EYE_RIM*EYE_RIM);
   vec3 n=s.n*back;
   if(dome>0.)n=normalize(mix(n,normalize(q-vec3(0,0,middle)),dome));
@@ -228,9 +228,9 @@ void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout S
       if(k==2)ridge=pow(1.-abs(2.*f-1.),3.);
     }
     float ring=.30+.07*(softNoise(vec3(turn*4.,2.),47u)-.5);
-    float crypt=smoothstep(.34,.12,nearestTwo(vec3(bent*7.,x*3.2),48u).x)*smoothstep(ring-.04,ring+.05,x)*smoothstep(.85,.6,x);
-    vec3 iris=obj.surface.rgb*(.30+1.15*fibre+.45*ridge*smoothstep(.95,.5,x));
-    iris=mix(iris,iris*vec3(1.55,1.02,.55),.75*smoothstep(ring+.16,ring-.10,x));
+    float crypt=(1.-smoothstep(.12,.34,nearestTwo(vec3(bent*7.,x*3.2),48u).x))*smoothstep(ring-.04,ring+.05,x)*(1.-smoothstep(.6,.85,x));
+    vec3 iris=obj.surface.rgb*(.30+1.15*fibre+.45*ridge*(1.-smoothstep(.5,.95,x)));
+    iris=mix(iris,iris*vec3(1.55,1.02,.55),.75*(1.-smoothstep(ring-.10,ring+.16,x)));
     iris*=1.+.35*exp(-sq((x-ring)/.05));
     iris*=1.-.55*crypt;
     iris*=mix(1.,.30,smoothstep(.72,1.,x))*smoothstep(-.02,.06,x);

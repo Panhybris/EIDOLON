@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Soft edges in skin, cloth, iris and ship wake are safe on every graphics card
+
+- **What.** 12 falls of smoothstep had the larger number first. Each one is now 1 minus the same fall with the smaller number first, which gives the same value. test/shaders.js reads all 122 soft edges and refuses a swapped one.
+- **Why.** With swapped numbers the shader language promises nothing. One graphics card draws it, the next may not, and no compiler warns. CRAFT.md already had this rule, but nobody had looked at our own code.
+- **Proof.** The test names the old places when the old shaders are put back. Six of eight kinds of the main kernel compile with glslang here; the two with round hair need a newer compiler. Skills: shader-programming, test-evidence. shaders.js: Shaders: 122 soft edges in 15 files, and none of them is swapped.
+- **Proved by.** `test/shaders.js`.
+- **Not good enough yet.** No picture was made, because this computer has no graphics card. Look once at skin, cloth, iris and the wake of a ship.
+- **Files.** `film/shaders/cloth.glsl`, `film/shaders/skin.glsl`, `film/shaders/studio.comp`.
+- **New files.** `test/shaders.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Skin spots, cloth, the iris of the eye and the foam behind a ship now look the same on every graphics card. They no longer depend on luck.
+
 ## 2027-01-01 · Falling things no longer go through thin sheets in films
 
 - **What.** forces.body makes every body of a film. A body that can move always follows its path, also when it starts at rest. build.js, the contact meter and test/forces.js use this one function.

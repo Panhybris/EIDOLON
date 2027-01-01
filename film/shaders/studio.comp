@@ -1065,8 +1065,8 @@ float liveFoamAt(vec3 wp, float baseWaveY) {
     if (lp.y < -hlen * 0.65 && lp.y > -hlen - maxLen && spd > 0.4) {
       float back = -lp.y - hlen * 0.65;
       float spread = beam * 0.46 + back * (L.wakeMeta[w].y > 0.5 ? 0.16 : 0.32);
-      float arm = smoothstep(0.65 + back * 0.04, 0.0, abs(abs(lp.x) - spread)) * 0.85;
-      float wash = smoothstep(beam * 0.52 + back * 0.07, 0.0, abs(lp.x)) * (1.0 - smoothstep(3.0, maxLen * 0.85, back));
+      float arm = (1.0 - smoothstep(0.0, 0.65 + back * 0.04, abs(abs(lp.x) - spread))) * 0.85;
+      float wash = (1.0 - smoothstep(0.0, beam * 0.52 + back * 0.07, abs(lp.x))) * (1.0 - smoothstep(3.0, maxLen * 0.85, back));
       float fn = 0.45 + 0.65 * liveNoise2(wp.xz * 1.5 + vec2(0.0, t * 0.85));
       float fadeBack = 1.0 - smoothstep(maxLen * 0.35, maxLen, back);
       foamAmt = max(foamAmt, max(arm, wash) * fadeBack * clamp(spd * 0.22, 0.0, 1.0) * fn * 0.88);
