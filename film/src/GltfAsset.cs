@@ -60,7 +60,23 @@ public sealed class PbrPart {
     public bool hasRest; // the model says where each point lies at rest, such as in an eye
 }
 
+/// A garment: the net of points that is worked out, and how the drawn points hang on it.
+public sealed class Net {
+    public int part;
+    public PbrPart points;        // places and weights of the net in the model's own pose
+    public int[] tri;
+    public Vector2[] flat;        // for each corner of a triangle, its place in the flat pattern
+    public Fabric[] fabric;       // for each triangle
+    public float[] hold;
+    public float[] bind, share;   // three points of the net, their shares and the height above it
+}
+
 public sealed partial class GltfAsset {
+    public List<Net> nets = [];
+    /// The whole body, only to be felt by clothes. It is never drawn.
+    public PbrPart under;
+    public V[] underCore;
+    public int[] underTri;
     public List<PbrPart> parts = [];
     public List<GltfSkin> skins = [];
     public List<GltfNode> nodes = [];
@@ -676,8 +692,33 @@ public sealed partial class GltfAsset {
                     }
                     part.table = big;
                 }
+                if (body && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("cloth", out var ce)) {
+                    V[] Places(string k) { var a = ReadAcc(ce.GetProperty(k).GetInt32(), out _); return Enumerable.Range(0, a.Length / 3).Select(o => new V(a[3*o], a[3*o+1], a[3*o+2])).ToArray(); }
+                    float[] Numbers(string k) => ReadAcc(ce.GetProperty(k).GetInt32(), out _);
+                    var net = new Net { part = asset.parts.Count, tri = ReadIdx(ce.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray(), hold = Numbers("hold"),
+                        bind = ReadAcc(attrs.GetProperty("_BIND").GetInt32(), out _), share = ReadAcc(attrs.GetProperty("_SHARE").GetInt32(), out _) };
+                    var at = Places("points");
+                    net.points = new PbrPart { skinned = true, skinIndex = nodeSkin, nodeIndex = i, restPos = at, restNorm = new V[at.Length],
+                        joints0 = Numbers("joints").Select(x => (ushort)x).ToArray(), weights0 = Numbers("weights") };
+                    var fl = Numbers("flat"); net.flat = Enumerable.Range(0, fl.Length / 2).Select(o => new Vector2(fl[2*o], fl[2*o+1])).ToArray();
+                    net.fabric = new Fabric[net.tri.Length / 3]; int done = 0;
+                    foreach (var fe in ce.GetProperty("fabric").EnumerateArray()) {
+                        var fab = new Fabric(FltOf(fe,"weight"), FltOf(fe,"warp"), FltOf(fe,"weft"), FltOf(fe,"shear"), FltOf(fe,"bend"), FltOf(fe,"rub"), FltOf(fe,"lift"));
+                        for (int c = IntOf(fe, "count", 0); c > 0; c--) net.fabric[done++] = fab;
+                    }
+                    if (done != net.fabric.Length || net.flat.Length != net.tri.Length) throw new InvalidDataException(path + " has a garment whose pattern does not fit its net");
+                    asset.nets.Add(net);
+                }
                 asset.parts.Add(part);
             }
+        }
+        if (body && root.TryGetProperty("extras", out var ux) && ux.ValueKind == JsonValueKind.Object && ux.TryGetProperty("under", out var ue)) {
+            V[] Places(string k) { var a = ReadAcc(ue.GetProperty(k).GetInt32(), out _); return Enumerable.Range(0, a.Length / 3).Select(o => new V(a[3*o], a[3*o+1], a[3*o+2])).ToArray(); }
+            var at = Places("points");
+            asset.under = new PbrPart { skinned = true, skinIndex = 0, restPos = at, restNorm = new V[at.Length], mesh = new Mesh(),
+                joints0 = ReadAcc(ue.GetProperty("joints").GetInt32(), out _).Select(x => (ushort)x).ToArray(), weights0 = ReadAcc(ue.GetProperty("weights").GetInt32(), out _) };
+            asset.underCore = Places("core");
+            asset.underTri = ReadIdx(ue.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray();
         }
         if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
         // A person without a body under the clothes still says how tall they stand.

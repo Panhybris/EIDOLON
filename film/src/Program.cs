@@ -11,5 +11,6 @@ switch(args[0]){
     case "packet": ScenePacket.Run(Opt,Has); break;
     case "live": LiveHost.Run(Opt,Has); break;
     case "motion": MotionFilm.Run(Opt); break;
+    case "drape": Dress.Drape(Opt); break;
     default: throw new ArgumentException("Expected packet, motion or live");
 }
