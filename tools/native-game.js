@@ -51,7 +51,7 @@ module.exports=function(E,c,header,title) {
   const keep=current.map(k=>c.globals[k]).filter(Boolean).map(d=>[d.a,d.t==='num'?8:4]);
   const keys=c.arrays.keys;
   keep.push([keys.a,keys.n*4]);
-  const data=Buffer.from(JSON.stringify({version:1,title,calls,letters:c.letters,keys:keys.a,
+  const data=Buffer.from(JSON.stringify({version:1,title,calls,letters:c.letters,textLayout:c.textLayout,keys:keys.a,
     codes:mirrorKeys(null,null,E),full:c.globals.full_said.a,start:c.stateStart,end:c.stateEnd,keep,
     files:c.files.map(x=>x.name),contracts:c.contracts,bytes:c.pages*65536}),'utf8');
   code.push('API const char *game_info(void) {',

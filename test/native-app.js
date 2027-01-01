@@ -56,6 +56,20 @@ try {
   compare(other,4,['[ready]'],'');
   assert.match(run(exe,[]).stderr,/finite decimal/);
   assert.match(run(exe,['--','a','b']).stderr,/Index 2/);
+  // Positions, trimming and splitting count characters, never bytes of UTF-8.
+  const world=`on start {
+      let s=argument(0)
+      log "{char_count(s)} [{trim(s)}]"
+      for i in 0..char_count(s) { log substring(s,i,i+1) }
+      log substring(s,-3,-1)
+      let dot="·"
+      let every=""
+      log "{part_count(s,dot)} {part_at(s,dot,1)} {part_count(s,every)} {part_at(s,every,4)}"
+      log "Ακρόπολη — 📦"
+    }`;
+  const w=build(world,'--O0');
+  assert.equal(w.status,0,w.stderr);
+  compare(world,0,['\u3000é·Ωδ—📦·x\u00a0'],'');
   const binary=fs.readFileSync(exe);
   for (const [source,why] of [
     ['on start { log json_object() }',/json_object/],

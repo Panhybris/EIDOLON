@@ -33,7 +33,7 @@ sealed unsafe partial class NativeGame : IDisposable {
     record Import(string op,string[] args);
     record Contract(string file,int line,string message);
     record Info(int version,string title,Import[] calls,string[] letters,int keys,int[] codes,int full,
-        int start,int end,int[][] keep,string[] files,Contract[] contracts,int bytes);
+        int start,int end,int[][] keep,string[] files,Contract[] contracts,int bytes,int textLayout=1);
     readonly Info info;
     public string Title => info.title;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -94,6 +94,7 @@ sealed unsafe partial class NativeGame : IDisposable {
         if (slot.bytes!=null && bytes.SequenceEqual(slot.bytes)) return slot.text;
         string s;
         if (bytes.IndexOfAnyInRange((byte)128,byte.MaxValue)<0) s=Encoding.ASCII.GetString(bytes);
+        else if (info.textLayout==2) s=Encoding.UTF8.GetString(bytes);
         else {
             var b=new StringBuilder(bytes.Length);
             foreach (byte ch in bytes) {

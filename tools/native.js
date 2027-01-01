@@ -39,9 +39,7 @@ function appEntry(c) {
     '#define HEAP_CAP ' + heap.n,
     '#define HEAP_P ' + c.globals.heap_p.a,
     '#define TABLE ' + tab.a,
-    '#define FULL ' + c.globals.full_said.a,
-    'static u32 letters[128] = {' + c.letters.map(ch=>ch.codePointAt(0)).join(',') + '};',
-    'static u32 letter_count = ' + c.letters.length + ';'
+    '#define FULL ' + c.globals.full_said.a
   ].join('\n');
 }
 

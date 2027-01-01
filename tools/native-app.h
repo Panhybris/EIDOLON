@@ -68,16 +68,25 @@ static u32 intern(Text s) {
     fail("Text storage is full");
 }
 
-static u32 codepoint(u8 k) {
-    return k<128 ? k : k-128<letter_count ? letters[k-128] : '?';
+// Text is stored as UTF-8, and positions count whole characters.
+static int follows(u8 k) { return (k&192)==128; }
+static u32 chars(Text s) {
+    u32 n = 0;
+    for (u32 j=0; j<s.n; ++j) n += !follows(s.p[j]);
+    return n;
 }
-
-static u8 encode(u32 cp) {
-    if (cp<128) return (u8)cp;
-    for (u32 i=0; i<letter_count; ++i) if (letters[i]==cp) return i+128;
-    if (letter_count==128) fail("More than 128 distinct non-ASCII characters in one program");
-    letters[letter_count] = cp;
-    return 128 + letter_count++;
+static u32 offset(Text s, u32 want) { // byte where character `want` begins
+    u32 j = 0;
+    for (; j<s.n; ++j) if (!follows(s.p[j]) && !want--) break;
+    return j;
+}
+static u32 codepoint(const u8 *s, const u8 *end) {
+    u32 c = *s++;
+    if (c<128) return c;
+    int tail = c<224 ? 1 : c<240 ? 2 : 3;
+    c &= 63 >> tail;
+    while (tail-- && s<end) c = (c<<6) | (*s++&63);
+    return c;
 }
 
 static void *allocate(size_t bytes) {
@@ -120,8 +129,6 @@ static u32 import_text(const char *raw, int n) {
     raw = normalized;
 #endif
     const u8 *s = (const u8 *)raw;
-    u8 *bytes = allocate(n);
-    u32 count = 0;
     for (int i=0; i<n;) {
         u32 c = s[i++];
         if (c>=128) {
@@ -135,10 +142,8 @@ static u32 import_text(const char *raw, int n) {
             if ((tail==2 && c<2048) || (tail==3 && c<65536) ||
                 (c>=0xd800 && c<=0xdfff) || c>0x10ffff) fail("Invalid UTF-8");
         }
-        bytes[count++] = encode(c);
     }
-    u32 p = intern((Text){bytes,count});
-    free(bytes);
+    u32 p = intern((Text){(u8 *)s,n});
 #ifdef _WIN32
     free(normalized);
 #endif
@@ -147,14 +152,7 @@ static u32 import_text(const char *raw, int n) {
 
 void w2c_env_print(struct w2c_env *ctx, u32 addr) {
     Text s = text(addr);
-    for (u32 j=0; j<s.n; ++j) {
-        u32 c = codepoint(s.p[j]);
-        if (c<128) { putchar(c); continue; }
-        if (c>=65536) putchar(240 | c>>18);
-        if (c>=2048) putchar((c<65536 ? 224 : 128) | ((c>>12)&63));
-        putchar((c<2048 ? 192 : 128) | ((c>>6)&63));
-        putchar(128 | (c&63));
-    }
+    fwrite(s.p,1,s.n,stdout);
     putchar('\n');
 }
 
@@ -185,25 +183,29 @@ u32 w2c_env_std_read_stdin(struct w2c_env *ctx, u32 line) {
     return input;
 }
 
-u32 w2c_env_std_char_count(struct w2c_env *ctx, u32 line, u32 s) { return text(s).n; }
+u32 w2c_env_std_char_count(struct w2c_env *ctx, u32 line, u32 s) { return chars(text(s)); }
 static u32 position(int32_t i, int32_t n) {
     if (i<0) return i < -n ? 0 : n+i;
     return i>n ? n : i;
 }
 u32 w2c_env_std_substring(struct w2c_env *ctx, u32 line, u32 addr, u32 a, u32 b) {
     Text s = text(addr);
-    u32 lo = position(a,s.n), hi = position(b,s.n);
+    u32 n = chars(s), lo = offset(s,position(a,n)), hi = offset(s,position(b,n));
     return intern((Text){s.p+lo,hi>lo ? hi-lo : 0});
 }
 
-static int space(u8 k) {
-    u32 c = codepoint(k);
+static int space(u32 c) {
     return (c>=9 && c<=13) || c==32 || c==160 || c==0x1680 || (c>=0x2000 && c<=0x200a) ||
            c==0x2028 || c==0x2029 || c==0x202f || c==0x205f || c==0x3000 || c==0xfeff;
 }
 static Text trimmed(Text s) {
-    while (s.n && space(*s.p)) { ++s.p; --s.n; }
-    while (s.n && space(s.p[s.n-1])) --s.n;
+    while (s.n && space(codepoint(s.p,s.p+s.n))) { u32 k = offset(s,1); s.p += k; s.n -= k; }
+    while (s.n) {
+        u32 k = s.n-1;
+        while (k && follows(s.p[k])) --k;
+        if (!space(codepoint(s.p+k,s.p+s.n))) break;
+        s.n = k;
+    }
     return s;
 }
 u32 w2c_env_std_trim(struct w2c_env *ctx, u32 line, u32 addr) { return intern(trimmed(text(addr))); }
@@ -213,9 +215,11 @@ u32 w2c_env_std_trim(struct w2c_env *ctx, u32 line, u32 addr) { return intern(tr
 static u32 split(u32 line, u32 addr, u32 separator, int lines, int count, u32 want) {
     Text s = text(addr), sep = text(separator);
     if (!lines && !sep.n) {
-        if (count) return s.n;
-        check(line,want,s.n);
-        return intern((Text){s.p+want,1});
+        u32 n = chars(s);
+        if (count) return n;
+        check(line,want,n);
+        u32 lo = offset(s,want);
+        return intern((Text){s.p+lo,offset(s,want+1)-lo});
     }
     static u32 next_line, next_start;
     u32 start=0, index=0;

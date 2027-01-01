@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Join the compiler, native game, language, glass and playback work
+
+- **What.** The compiler and language threads had both changed the compiler, saves, editor, builder and command line. Every feature of both is kept. Named arguments work with default values and generic functions. Tracing turns the paired loops off. Editions never share a cached file. Native apps and games read the new UTF-8 text.
+- **Why.** The two threads finished on separate branches. Together, native games showed every accented letter as question marks, and a list of 4294967297 places silently became one place.
+- **Proof.** joined.js: Defaults, named and generic calls, tracing, sizes and editions work together. native-app.js: Native headless text, arguments, input, diagnostics, state, structs, enums and steps passed. save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed.
+- **Proved by.** `test/joined.js`, `test/native-app.js`, `test/save-schema.js`.
+- **Files.** `film/shaders/photons.glsl`, `film/shaders/studio.comp`, `film/src/LiveHost.cs`, `film/src/NativeGame.cs`, `film/src/Render.cs`, `lib/core.eid`, `src/compiler.js`, `src/keep.js`, `src/node.js`, `src/parser.js`, `test/native-app.js`, `tools/build-game.js`, `tools/editor.js`, `tools/eid.js`, `tools/gauntlet.js`, `tools/native-game.js`, `tools/native.js`.
+- **New files.** `test/joined.js`, `test/sunglass.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Everything Codex and Claude finished is now in one version, and Greek, accents and emoji show correctly in Windows games.
+
 ## 2027-01-01 · Compile guarded terrain filters and unroll independent destination lookups
 
 - **What.** Lower proven binary64 neighbor reads to one C pointer per array, validate each shifted interval and preserve the original fallback. Unroll ordered keyed sums eight at a time. Extend scene-work.cpp with a fully checked height filter, rotate test order, report allocation frequency and check PE imports and the whole Citadel victory route.
