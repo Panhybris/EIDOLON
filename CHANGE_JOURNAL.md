@@ -437,6 +437,17 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Codex.
 - **For the owner.** A mistaken range or text comparison now points to the exact operator before the game runs.
+## 2027-01-01 · Smooth native skeletal playback and glTF cubic tracks
+
+- **What.** Sample translation, rotation, scale and morph channels. Share local poses at distance, interpolate before skinning, keep each actor's weights and fade separate and use reusable buffers.
+- **Why.** A 32 ms skip and held crowd samples froze normal playback. Cubic tangents were read as values.
+- **Proof.** The live Vulkan character and material smoke tests also passed. motion.js: Passed channel, quaternion, morph isolation and playback checks.
+- **Proved by.** `test/motion.js`.
+- **Files.** `film/src/GltfAsset.cs`, `film/src/LiveHost.cs`.
+- **New files.** `film/src/ClipPlayer.cs`, `test/motion.js`, `test/motion/Program.cs`, `test/motion/motion.csproj`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Moving characters now have a fresh pose between distant samples.
 
 ## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
 

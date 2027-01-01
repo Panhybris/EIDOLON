@@ -17,7 +17,7 @@ public sealed class GltfSkin {
 public sealed class GltfChannel {
     public int node;
     public int path; // 0=translation, 1=rotation, 2=scale
-    public bool step;
+    public bool step, cubic;
     public float[] times = [];
     public float[] values = [];
 }
@@ -58,7 +58,7 @@ public sealed class PbrPart {
     public float[] morphWeights;
 }
 
-public sealed class GltfAsset {
+public sealed partial class GltfAsset {
     public List<PbrPart> parts = [];
     public List<GltfSkin> skins = [];
     public List<GltfNode> nodes = [];
@@ -72,121 +72,6 @@ public sealed class GltfAsset {
         if (!string.IsNullOrEmpty(clipName) && anims.TryGetValue(clipName, out var c) && c.duration > 1e-4f) return c.duration;
         foreach (var v in anims.Values) if (v.duration > 1e-4f) return v.duration;
         return 1.6f;
-    }
-
-    // Zero-allocation pose evaluator with optional crossfade blending from previous clip (prevT/prevR/prevS).
-    public void EvaluatePose(int skinIdx, string clipName, float time, bool loop, Matrix4x4[] outJoints, Matrix4x4[] scratchLocal, Matrix4x4[] scratchWorld, V[] scratchT, Q[] scratchR, V[] scratchS, V[] blendFromT = null, Q[] blendFromR = null, V[] blendFromS = null, float blendAlpha = 1f) {
-        if ((uint)skinIdx >= (uint)skins.Count) return;
-        int nn = nodes.Count;
-        for (int i = 0; i < nn; i++) {
-            scratchT[i] = nodes[i].t;
-            scratchR[i] = nodes[i].r;
-            scratchS[i] = nodes[i].s;
-        }
-        // Support upper/lower body layered clips via "lower+upper" (e.g. "walk+aim")
-        GltfAnim clip = null, upperClip = null;
-        if (!string.IsNullOrEmpty(clipName)) {
-            int plus = clipName.IndexOf('+');
-            if (plus > 0 && plus < clipName.Length - 1) {
-                anims.TryGetValue(clipName[..plus], out clip);
-                anims.TryGetValue(clipName[(plus + 1)..], out upperClip);
-            } else {
-                anims.TryGetValue(clipName, out clip);
-            }
-        }
-        if (clip == null && anims.Count > 0) clip = anims.Values.First();
-        static bool IsUpperNode(string nm) =>
-            nm.Contains("Spine", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Chest", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Neck", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Head", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Shoulder", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Arm", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("ForeArm", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Hand", StringComparison.OrdinalIgnoreCase) ||
-            nm.Contains("Clavicle", StringComparison.OrdinalIgnoreCase);
-        void SampleClip(GltfAnim c, bool upperOnly, bool lowerOnly) {
-            if (c == null || c.duration <= 1e-5f) return;
-            float t = loop ? (time % c.duration + c.duration) % c.duration : Math.Clamp(time, 0f, c.duration);
-            foreach (var ch in c.channels) {
-                var ts = ch.times;
-                int cnt = ts.Length;
-                if (cnt == 0 || (uint)ch.node >= (uint)nn) continue;
-                bool isUp = IsUpperNode(nodes[ch.node].name);
-                if (upperOnly && !isUp) continue;
-                if (lowerOnly && isUp) continue;
-                int i0 = 0, i1 = 0; float f = 0f;
-                if (t <= ts[0]) { i0 = i1 = 0; }
-                else if (t >= ts[cnt - 1]) { i0 = i1 = cnt - 1; }
-                else {
-                    int lo = 0, hi = cnt - 1;
-                    while (hi - lo > 1) { int mid = (lo + hi) >> 1; if (ts[mid] <= t) lo = mid; else hi = mid; }
-                    i0 = lo; i1 = hi;
-                    f = ch.step ? 0f : (t - ts[i0]) / MathF.Max(1e-6f, ts[i1] - ts[i0]);
-                }
-                var vals = ch.values;
-                if (ch.path == 0) {
-                    var a = new V(vals[i0*3], vals[i0*3+1], vals[i0*3+2]);
-                    var b = new V(vals[i1*3], vals[i1*3+1], vals[i1*3+2]);
-                    scratchT[ch.node] = V.Lerp(a, b, f);
-                } else if (ch.path == 1) {
-                    var a = new Q(vals[i0*4], vals[i0*4+1], vals[i0*4+2], vals[i0*4+3]);
-                    var b = new Q(vals[i1*4], vals[i1*4+1], vals[i1*4+2], vals[i1*4+3]);
-                    if (Q.Dot(a, b) < 0f) b = new Q(-b.X, -b.Y, -b.Z, -b.W);
-                    scratchR[ch.node] = Q.Normalize(Q.Slerp(a, b, f));
-                } else if (ch.path == 2) {
-                    var a = new V(vals[i0*3], vals[i0*3+1], vals[i0*3+2]);
-                    var b = new V(vals[i1*3], vals[i1*3+1], vals[i1*3+2]);
-                    scratchS[ch.node] = V.Lerp(a, b, f);
-                } else if (ch.path == 3 && cnt > 0) {
-                    int nW = vals.Length / cnt;
-                    foreach (var p in parts) {
-                        if (p.nodeIndex == ch.node && p.morphWeights != null) {
-                            int mc = Math.Min(nW, p.morphWeights.Length);
-                            for (int m = 0; m < mc; m++) {
-                                float wa = vals[i0 * nW + m];
-                                float wb = vals[i1 * nW + m];
-                                p.morphWeights[m] = wa + (wb - wa) * f;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (upperClip != null) {
-            SampleClip(clip, false, true);
-            SampleClip(upperClip, true, false);
-        } else {
-            SampleClip(clip, false, false);
-        }
-        // Smooth TRS crossfade when switching animation clips
-        if (blendFromT != null && blendFromR != null && blendFromS != null && blendAlpha < 0.999f) {
-            float a = Math.Clamp(blendAlpha, 0f, 1f);
-            float sm = a * a * (3f - 2f * a); // smoothstep ease
-            for (int i = 0; i < nn; i++) {
-                scratchT[i] = V.Lerp(blendFromT[i], scratchT[i], sm);
-                var qr0 = blendFromR[i]; var qr1 = scratchR[i];
-                if (Q.Dot(qr0, qr1) < 0f) qr1 = new Q(-qr1.X, -qr1.Y, -qr1.Z, -qr1.W);
-                scratchR[i] = Q.Normalize(Q.Slerp(qr0, qr1, sm));
-                scratchS[i] = V.Lerp(blendFromS[i], scratchS[i], sm);
-            }
-        }
-        for (int i = 0; i < nn; i++) {
-            scratchLocal[i] = Matrix4x4.CreateScale(scratchS[i])
-                            * Matrix4x4.CreateFromQuaternion(scratchR[i])
-                            * Matrix4x4.CreateTranslation(scratchT[i]);
-        }
-        // Resolve node world transforms (topological parent-before-child fallback loop)
-        for (int i = 0; i < nn; i++) {
-            var m = scratchLocal[i];
-            for (int p = nodes[i].parent; p >= 0; p = nodes[p].parent) m *= scratchLocal[p];
-            scratchWorld[i] = m;
-        }
-        var sk = skins[skinIdx];
-        for (int j = 0; j < sk.joints.Length; j++) {
-            int ni = sk.joints[j];
-            outJoints[j] = sk.invBind[j] * ((uint)ni < (uint)nn ? scratchWorld[ni] : Matrix4x4.Identity);
-        }
     }
 
     // Zero-allocation analytic 2-bone Foot/Ground Pitch Adaptation (keeps knees bent and feet planted on rolling decks).
@@ -232,9 +117,11 @@ public sealed class GltfAsset {
         var j0 = part.joints0;
         var w0 = part.weights0;
         int nJ = jointMats.Length;
-        var dqReal = new Q[nJ];
-        var dqDual = new Q[nJ];
-        var jointFlex = new float[nJ];
+        var work = SkinArena.For(nJ);
+        var dqReal = work.Real;
+        var dqDual = work.Dual;
+        var jointFlex = work.Flex;
+        bool scaled = false;
         GltfSkin sk = (uint)part.skinIndex < (uint)skins.Count ? skins[part.skinIndex] : null;
         bool[] musFlags = sk?.isMuscleJoint;
         if (sk != null && musFlags == null) {
@@ -246,7 +133,10 @@ public sealed class GltfAsset {
             sk.isMuscleJoint = musFlags = flags;
         }
         for (int j = 0; j < nJ; j++) {
-            MatrixToDualQuat(in jointMats[j], out dqReal[j], out dqDual[j]);
+            // DQ represents rigid transforms only. Keep scale animation and inverse-transpose normals.
+            ref readonly var matrix = ref jointMats[j];
+            if (HasScale(matrix)) scaled = true;
+            MatrixToDualQuat(in matrix, out dqReal[j], out dqDual[j]);
             if (musFlags != null && j < musFlags.Length && musFlags[j]) {
                 float angle = 2f * MathF.Acos(Math.Clamp(MathF.Abs(dqReal[j].W), 0f, 1f));
                 jointFlex[j] = Math.Clamp((angle - 0.15f) / 1.85f, 0f, 1f);
@@ -254,6 +144,8 @@ public sealed class GltfAsset {
                 jointFlex[j] = 0f;
             }
         }
+        if (scaled) for (int j = 0; j < nJ; ++j)
+            work.Normal[j] = Matrix4x4.Invert(jointMats[j], out var inv) ? Matrix4x4.Transpose(inv) : Matrix4x4.Identity;
         void SkinRange(int start, int end) {
             for (int i = start; i < end; i++) {
                 int o = i * 4;
@@ -265,6 +157,21 @@ public sealed class GltfAsset {
                         if (mPos[mt] != null) p += mPos[mt][i] * mw;
                         if (mNorm != null && mNorm[mt] != null) n += mNorm[mt][i] * mw;
                     }
+                }
+                if (scaled) {
+                    V pos = default, norm = default;
+                    float sum = 0;
+                    for (int k = o; k < o+4; k++) {
+                        int j = j0[k];
+                        float w = w0[k];
+                        if (w <= 0 || j >= nJ) continue;
+                        pos += w * V.Transform(p, jointMats[j]);
+                        norm += w * V.TransformNormal(n, work.Normal[j]);
+                        sum += w;
+                    }
+                    dst[i].p = ((sum > 0 ? pos / sum : p) - off) * sc;
+                    dst[i].n = Mesh.Pack(norm.LengthSquared() > 1e-12f ? norm : n);
+                    continue;
                 }
                 float rx = 0f, ry = 0f, rz = 0f, rw = 0f;
                 float dx = 0f, dy = 0f, dz = 0f, dw = 0f;
@@ -584,6 +491,8 @@ public sealed class GltfAsset {
                 var a = se.EnumerateArray().Select(q => q.GetSingle()).ToArray();
                 gn.s = new V(a[0], a[1], a[2]);
             }
+            if (ne.TryGetProperty("matrix", out _) && !Matrix4x4.Decompose(gn.restLocal, out gn.s, out gn.r, out gn.t))
+                throw new InvalidDataException("Node matrix cannot be decomposed");
             asset.nodes.Add(gn);
         }
         // Parse glTF skins
@@ -625,9 +534,14 @@ public sealed class GltfAsset {
                     if (pathCode < 0) continue;
                     var times = ReadAcc(sp.GetProperty("input").GetInt32(), out _);
                     var vals = ReadAcc(sp.GetProperty("output").GetInt32(), out _);
-                    bool step = sp.TryGetProperty("interpolation", out var ie) && ie.GetString() == "STEP";
+                    string mode = sp.TryGetProperty("interpolation", out var ie) ? ie.GetString() : "LINEAR";
+                    if (mode is not ("LINEAR" or "STEP" or "CUBICSPLINE"))
+                        throw new InvalidDataException("Unknown animation interpolation: " + mode);
+                    var ch = new GltfChannel { node = nd.GetInt32(), path = pathCode, step = mode == "STEP",
+                        cubic = mode == "CUBICSPLINE", times = times, values = vals };
+                    ValidateChannel(ch);
                     if (times.Length > 0 && times[^1] > anim.duration) anim.duration = times[^1];
-                    anim.channels.Add(new GltfChannel { node = nd.GetInt32(), path = pathCode, step = step, times = times, values = vals });
+                    anim.channels.Add(ch);
                 }
             }
             asset.anims[anim.name] = anim;
@@ -683,7 +597,7 @@ public sealed class GltfAsset {
                         part.morphPos = new V[tc][];
                         part.morphNorm = new V[tc][];
                         part.morphWeights = new float[tc];
-                        if (meshes[mi].TryGetProperty("weights", out var dwEl) && dwEl.ValueKind == JsonValueKind.Array) {
+                        if ((nodes[i].TryGetProperty("weights", out var dwEl) || meshes[mi].TryGetProperty("weights", out dwEl)) && dwEl.ValueKind == JsonValueKind.Array) {
                             int wi = 0;
                             foreach (var wv in dwEl.EnumerateArray()) { if (wi < tc) part.morphWeights[wi++] = wv.GetSingle(); }
                         }

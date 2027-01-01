@@ -1,0 +1,10 @@
+'use strict';
+const {spawnSync}=require('node:child_process');
+const root=require('node:path').resolve(__dirname,'..');
+const opt={cwd:root,windowsHide:true,env:{...process.env,DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_CLI_USE_MSBUILD_SERVER:'0'}};
+const ver=spawnSync('dotnet',['--version'],{...opt,encoding:'utf8'});
+if(ver.error)throw ver.error;
+const sdk=ver.stdout.trim().startsWith('10.')?['-p:EidolonNet=net10.0']:[];
+const r=spawnSync('dotnet',['run','--project','test/motion','-c','Release',...sdk,'--',...process.argv.slice(2)],{...opt,stdio:'inherit'});
+if(r.error)throw r.error;
+process.exitCode=r.status??1;
