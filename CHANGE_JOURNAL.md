@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Plan a low-level mode
+
+- **What.** A low-level mode gets files of its own. Ordinary films and games stay as they are. docs/LOW-LEVEL-PLAN.md has seven steps, and the work can stop after any of them.
+- **Why.** The owner asked whether EIDOLON can become a systems language. Films and games should stay simple and safe.
+- **Proof.** documentation.js: 15 executable documentation blocks and 217 host signatures passed.
+- **Proved by.** `test/documentation.js`.
+- **By.** Claude.
+- **For the owner.** There is a plan for a low-level mode. Nothing in EIDOLON works differently yet.
+
 ## 2027-01-01 · Join people, clothes and human motion with native games, glass and the faster sea
 
 - **What.** Bring Claude's people, hair and draped clothes, Codex's human motion and the faster sea together with the published native games and glass work. The human movement commands now read the shared frame command, so they work in live games and in recorded takes.
