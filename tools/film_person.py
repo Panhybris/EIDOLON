@@ -451,7 +451,10 @@ def person(source,sex,out,whole=True,size=.8,renderer=None):
     extras=dict(standing=float(p[:,2].max()),lids=edges); poses=None
     if whole:
         import film_shoes as S, film_pose as P
-        extras.update(under=body[2],sole=S.SOLE); poses=lambda s,doc:P.stand(s,doc,joints)
+        extras.update(under=body[2],sole=S.SOLE); 
+        # How far hips, thighs and the clothes on them reach to the side, for the arms.
+        x=gl(p[np.unique(q[np.isin(area,(1,18,19,23,24))])]); hs=np.arange(.60,1.12,.01); reach=np.array([np.abs(x[np.abs(x[:,1]-h)<.008][:,0]).max() for h in hs])+.011
+        poses=lambda s,doc:P.stand(s,doc,joints,(hs,reach),5. if sex=='male' else 9.)
     if out is None: return parts,joints,extras,d
     Glb().write(out,parts,joints,extras,poses)
     print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])

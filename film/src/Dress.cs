@@ -110,8 +110,11 @@ public sealed class Dress {
         var own=new V[m];
         Parallel.For(0,m,i=>{
             int a=o+(int)net.bind[3*i],b=o+(int)net.bind[3*i+1],c=o+(int)net.bind[3*i+2];float u=net.share[4*i],v=net.share[4*i+1],w=net.share[4*i+2];
-            V q=V.Normalize(normal[a]*u+normal[b]*v+normal[c]*w);
-            to[i].p=V.Transform(x[a]*u+x[b]*v+x[c]*w+q*(net.share[4*i+3]*scale),back);own[i]=V.TransformNormal(q,back);
+            V q=V.Normalize(normal[a]*u+normal[b]*v+normal[c]*w),p=x[a]*u+x[b]*v+x[c]*w;
+            // Between the points of the net the cloth is curved, not flat (Boubekeur and
+            // Alexa, "Phong tessellation", 2008).
+            if(a!=b) p-=(normal[a]*(u*V.Dot(p-x[a],normal[a]))+normal[b]*(v*V.Dot(p-x[b],normal[b]))+normal[c]*(w*V.Dot(p-x[c],normal[c])))*.75f;
+            to[i].p=V.Transform(p+q*(net.share[4*i+3]*scale),back);own[i]=V.TransformNormal(q,back);
         });
         // The folded edges have their own shape.
         var edge=new V[m];
