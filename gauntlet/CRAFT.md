@@ -149,6 +149,8 @@ Deep figures:
 
 Installed on 1 January 2027 as `handpicked-skills`, chosen by the owner. Every subject of the prompt has a row. Load the one that fits the job, then hold the thing against it line by line.
 
+A few skills named in the prompt come from other packs of the owner: `deep-research`, `find-bugs`, `implementation-brief`, `security-review`, `skill-creator`, `systematic-debugging`, `true-memory-verify`, `simplify` and `humanizer`. Look for them by name, not under `handpicked-skills`.
+
 | The job | Load |
 | --- | --- |
 | Looks of characters | Hair: `scenario-maya-groom`, `blender-hair-grooming`. Skin, eyes, metal, glass: `scenario-maya-lookdev`, `blender-pbr-materials`. Clothes: `3d-cloth-material`, `blender-clothing`. Shape: `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa` |
