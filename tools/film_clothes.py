@@ -42,7 +42,7 @@ def within(p,q):
 class Garment:
     """Pieces of cloth. size: how far apart the points of the net are, in centimetres."""
     def __init__(s,name,size,fabric,thick,hem,colour):
-        s.name=name; s.size=size; s.fabric=fabric; s.thick=thick; s.hem=hem; s.colour=colour
+        s.split=3; s.name=name; s.size=size; s.fabric=fabric; s.thick=thick; s.hem=hem; s.colour=colour
         s.cut={}; s.sewn={}; s.flat=[]; s.at=[]; s.tri=[]; s.start=[0]; s.hold=[]; s.edges=[]; s.seam=[]; s.fabrics=[]; s.names=[]; s.labels=[]
     def piece(s,name,edges,place,hold=0,fabric=None,free=()):
         """edges: names and lines, once around against the clock. The same name on two
@@ -92,7 +92,7 @@ class Garment:
     def marks(s,q):
         """For every drawn point: how worn the cloth is, and whether it is ribbed."""
         n=len(q); worn=np.zeros(n); rib=np.zeros(n); owner=np.zeros(len(s.net),int); names=s.names; count=np.cumsum([0]+[c for c,_ in s.fabrics])
-        first=np.searchsorted(s.start,np.arange(s.start[-1]),'right')-1; piece=np.concatenate([first]+[s.extra]); k=np.array([names[i]=='band' for i in piece]); rib[k]=1
+        piece=np.concatenate(s.owner); k=np.array([names[i]=='band' for i in piece]); rib[k]=1
         if s.name=='Jeans':
             y=q[:,1]; front=q[:,2]>np.interp(y,[.1,.46,.9],[-.03,0.,.01]); blob=lambda h,r:np.exp(-((y-h)/r)**2)
             worn=np.where(front,.75*blob(.66,.13)+.55*blob(.48,.07),.60*blob(.84,.09)+.35*blob(.46,.06)); mid=np.abs(np.abs(q[:,0])-np.interp(y,[.1,.46,.8],[.16,.13,.10])); worn*=np.exp(-(mid/.055)**2)
@@ -100,12 +100,15 @@ class Garment:
     def skin(s):
         """What is drawn: the outer side and every free edge folded inward. Each
         point hangs on three points of the net, and lies a little above or below it."""
-        bind=[np.stack([s.point]*3,1)]; share=[np.tile([1.,0,0],(len(s.point),1))]; lift=[np.full(len(s.point),s.thick/2)]; rest=[s.rest]; seam=[np.concatenate(s.seam)]; tri=[np.concatenate(s.tri)]; inner=[np.zeros(len(s.point))]; n=len(s.point); s.extra=np.zeros(0,int)
+        bind=[]; share=[]; lift=[]; rest=[]; seam=[]; tri=[]; inner=[]; n=0; s.owner=[]; m_=s.split; cells_=[(i,j) for j in range(m_+1) for i in range(m_+1-j)]; at_={c:k for k,c in enumerate(cells_)}
+        small=[v for j in range(m_) for i in range(m_-j) for v in ([(i,j),(i+1,j),(i,j+1)],[(i+1,j),(i+1,j+1),(i,j+1)]) if sum(v[1])<=m_ and max(map(sum,v))<=m_]; small=np.array([[at_[tuple(c)] for c in v] for v in small]); uv=np.array(cells_,float)/m_; uv=np.c_[1-uv.sum(1),uv]
         for k,(flat,edges) in enumerate(zip(s.flat,s.labels)):
-            base=s.start[k]; t=s.tri[k]-base; q=flat
+            # The drawn cloth is finer than the net: every triangle is cut into small ones.
+            base=s.start[k]; t=s.tri[k]-base; q=flat; full=np.repeat(t,len(uv),0); w=np.tile(uv,(len(t),1)); place=(q[full]*w[:,:,None]).sum(1); key,first,back=np.unique(np.round(place/2e-6).astype(np.int64),axis=0,return_index=True,return_inverse=True); back=back.ravel()
+            bind.append(s.point[full[first]+base]); share.append(w[first]); lift.append(np.full(len(first),s.thick/2)); rest.append((s.rest[base+full[first]]*w[first][:,:,None]).sum(1)); seam.append((s.seam[k][full[first]]*w[first][:,:,None]).sum(1)); inner.append(np.zeros(len(first))); tri.append(back[(np.arange(len(t))[:,None,None]*len(uv)+small[None]).reshape(-1,3)]+n); n+=len(first); s.owner.append(np.full(len(first),k))
             for label,i in edges.items():
                 # Whole length of the edge, and the way into the cloth from it.
-                e=q[i]; way=np.gradient(e,axis=0); m=unit(np.stack([-way[:,1],way[:,0]],1)); centre=q.mean(0)
+                e=q[i]; e=np.r_[(e[:-1,None]+(e[1:]-e[:-1])[:,None]*(np.arange(m_)/m_)[None,:,None]).reshape(-1,2),e[-1:]]; offset=s.rest[base+i[0]]-q[i[0]]; way=np.gradient(e,axis=0); m=unit(np.stack([-way[:,1],way[:,0]],1)); centre=q.mean(0)
                 if ((centre-e)*m).sum()<0: m=-m
                 rows=[]; fold=s.hem[1]
                 for deep,up in [(0.,s.thick/2),(-.35*fold,.2*s.thick-.35*fold),(-.25*fold,-.8*fold),(.0004,-fold),(.35*s.hem[0],-fold),(s.hem[0],-fold),(s.hem[0]+.0006,-.5*s.thick)]:
@@ -113,9 +116,9 @@ class Garment:
                     for j,v in enumerate(o):
                         a=tt[:,0]; u1=tt[:,1]-a; u2=tt[:,2]-a; d=v-a; D=u1[:,0]*u2[:,1]-u1[:,1]*u2[:,0]; b=(d[:,0]*u2[:,1]-d[:,1]*u2[:,0])/D; c=(u1[:,0]*d[:,1]-u1[:,1]*d[:,0])/D
                         g=np.argmax(np.minimum(np.minimum(b,c),1-b-c)); out[j]=g; w[j]=np.clip([1-b[g]-c[g],b[g],c[g]],0,1)
-                    w/=w.sum(1,keepdims=True); rows.append(np.arange(len(o))+n); n+=len(o); s.extra=np.r_[s.extra,np.full(len(o),k)]
-                    bind.append(s.point[t[out]+base]); share.append(w); lift.append(np.full(len(o),up)); rest.append(s.rest[base+i]+m*abs(deep)); inner.append(np.full(len(o),1. if up<0 else 0))
-                    d=s.seam[k][i].copy(); d[:,0]=abs(deep); seam.append(d)
+                    w/=w.sum(1,keepdims=True); rows.append(np.arange(len(o))+n); n+=len(o); s.owner.append(np.full(len(o),k))
+                    bind.append(s.point[t[out]+base]); share.append(w); lift.append(np.full(len(o),up)); rest.append(e+offset+m*abs(deep)); inner.append(np.full(len(o),1. if up<0 else 0))
+                    d=np.stack([np.full(len(o),abs(deep)),(s.seam[k][t[out],1]*w).sum(1)],1); seam.append(d)
                 for a,b in zip(rows[:-1],rows[1:]):
                     f=np.concatenate([np.stack([a[:-1],b[:-1],b[1:]],1),np.stack([a[:-1],b[1:],a[1:]],1)]); tri.append(f)
         # The folded edge must face outward: take the turn of the piece it belongs to.

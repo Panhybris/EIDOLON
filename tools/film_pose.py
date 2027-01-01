@@ -26,9 +26,19 @@ def smooth(x): x=min(1,max(0,x)); return x*x*x*(10+x*(6*x-15))
 
 class Body:
     """The joints in film axes, with places in metres."""
-    def __init__(s,joints):
+    def __init__(s,joints,flank=None,carry=5.):
+        """flank: heights and how far hips and clothes reach to the side there. carry: how
+        far the forearms lean outward from the elbow, more for wide hips."""
         from film_person import gl
+        s.flank=flank; s.carry=carry
         s.names=[j[0] for j in joints]; s.up={j[0]:j[1] for j in joints}; s.at={n:gl(x) for n,_,x in joints}
+    def where(s,n,world,move):
+        """The place of a joint when its parents stand like this."""
+        chain=[n]
+        while s.up[chain[-1]]: chain.append(s.up[chain[-1]])
+        p=s.at[chain[-1]]+move; R=world.get(chain[-1],np.eye(3))
+        for a,b in zip(chain[::-1][:-1],chain[::-1][1:]): p=p+R@(s.at[b]-s.at[a]); R=world.get(b,R)
+        return p
     def write(s,world,move):
         """Turns in the room for some joints; the others keep to their parents."""
         out={}; R={}
@@ -64,26 +74,46 @@ def pose(b,lean,drift,breath=0.):
     for s,k in (('L',1),('R',-1)):
         # Arms hang a little forward and off the body, elbows soft, palms to the thighs.
         sh,el,wr=(at[n+s] for n in ('UpperArm_','Forearm_','Hand_')); d0=unit(el-sh); own=unit(wr-el); C=W['Chest']
-        out=5.2+1.3*free[s]; d=unit(np.array([k*math.sin(math.radians(out)),-math.cos(math.radians(out)),-.045+.02*free[s]])); hinge0=unit(np.cross(d0,own)); hinge=unit(np.array([-1.,-.0,-k*.30])); hinge*=np.sign(hinge@hinge0) or 1
-        U=frame(d,hinge)@frame(d0,hinge0).T; W['UpperArm_'+s]=U; flex=17+4*free[s]; fore=turn(hinge-d*(hinge@d),flex)@d
-        if fore[2]<d[2]: fore=turn(hinge-d*(hinge@d),-flex)@d
+        hinge0=unit(np.cross(d0,own)); hinge=unit(np.array([-1.,-.0,-k*.16])); hinge*=np.sign(hinge@hinge0) or 1; flex=17+4*free[s]; from_=b.where('UpperArm_'+s,W,move)
+        def hang(out):
+            d=unit(np.array([k*math.sin(math.radians(out)),-math.cos(math.radians(out)),-.045+.02*free[s]])); fore=turn(hinge-d*(hinge@d),flex)@d
+            if fore[2]<d[2]: fore=turn(hinge-d*(hinge@d),-flex)@d
+            return d,unit(fore+np.array([k*math.tan(math.radians(b.carry)),0,0]))
+        def room(out):
+            """How far the arm stays clear of hips and clothes."""
+            if b.flank is None: return 1.
+            d,fore=hang(out); e=from_+d*np.linalg.norm(el-sh); l=np.linalg.norm(wr-el); least=1.
+            for t,r in ((.15,.040),(.45,.037),(.75,.028),(1.,.024),(1.25,.021),(1.5,.018)):
+                p=e+fore*l*t; side_=(hip+move)[0]-(p[1]-hip[1]-move[1])*math.sin(math.radians(roll))+k*np.interp(p[1],*b.flank); least=min(least,(p[0]-side_)*k-r)
+            return least
+        lo_,hi_=4.2+1.2*free[s],17.
+        if room(lo_)<0:
+            for _ in range(24):
+                m=(lo_+hi_)/2
+                if room(m)<0: lo_=m
+                else: hi_=m
+        d,fore=hang(lo_); U=frame(d,hinge)@frame(d0,hinge0).T; W['UpperArm_'+s]=U
         E=frame(fore,hinge)@frame(own,hinge0).T; W['Forearm_'+s]=E
         # Turn the palm to the thigh: the line across the knuckles should run forward.
         across=unit(at['Index1_'+s]-at['Little1_'+s]); now=E@across; now=unit(now-fore*(now@fore)); want=unit(np.array([-k*.30,0,1.])); want=unit(want-fore*(want@fore)); ang=math.degrees(math.atan2(np.cross(now,want)@fore,now@want)); ang=max(-70,min(70,ang))
         W['ForearmTwist_'+s]=turn(fore,.55*ang)@E; hand=turn(fore,ang)@E; palm0=None
         W['Hand_'+s]=turn(hand@across,0)@hand
         mid=unit(at['Middle1_'+s]-wr); P=np.cross(across,mid); tips=sum(at[x+'3_'+s]-at[x+'1_'+s] for x in ('Index','Middle','Ring','Little')); P=unit(P); P=P*(1 if P@unit(tips)>0 else -1)
-        for x,curl in dict(Index=(9,15,8),Middle=(13,19,10),Ring=(16,21,11),Little=(17,22,12),Thumb=(3,9,12)).items():
+        mid1=unit(mid-P*(mid@P))
+        for x,curl in dict(Index=(15,6,4),Middle=(18,8,5),Ring=(20,10,6),Little=(21,11,7),Thumb=(4,8,9)).items():
             R=W['Hand_'+s]
             if x=='Thumb':
                 # The thumb rests beside the first finger.
-                t1=unit(at['Thumb2_'+s]-at['Thumb1_'+s]); R=R@turn(np.cross(t1,unit(mid+.25*P-.15*across)),19)
+                t1=unit(at['Thumb2_'+s]-at['Thumb1_'+s]); R=R@turn(np.cross(t1,unit(mid+.25*P-.15*across)),25)
+            else:
+                # Fingers at rest lie nearly side by side.
+                l1=unit(at[x+'2_'+s]-at[x+'1_'+s]); l1=unit(l1-P*(l1@P)); R=R@turn(P,.62*math.degrees(math.atan2(np.cross(l1,mid1)@P,l1@mid1)))
             d1=unit(at[x+'2_'+s]-at[x+'1_'+s]); axis=np.cross(d1,P); axis=unit(axis) if np.linalg.norm(axis)>1e-3 else across
             for j,deg in enumerate(curl,1): R=R@turn(axis,deg*1.); W[x+'%d_'%j+s]=R
     return b.write(W,move)
-def stand(glb,doc,joints,seconds=16,hertz=12):
+def stand(glb,doc,joints,flank=None,carry=5.,seconds=16,hertz=12):
     """Adds the clip: a slow change of the standing leg, and a sway that never stops."""
-    b=Body(joints); n=seconds*hertz; times=np.arange(n+1)/hertz; rows={k:[] for k in b.names}; moves=[]
+    b=Body(joints,flank,carry); n=seconds*hertz; times=np.arange(n+1)/hertz; rows={k:[] for k in b.names}; moves=[]
     for t in times:
         u=t/seconds; lean=-.92+1.75*(smooth((t-6.2)/1.9)-smooth((t-13.4)/1.9))+.05*math.sin(2*math.pi*3*u+1); w=2*math.pi*u
         drift=(.0035*math.sin(2*w+.4)+.002*math.sin(5*w+1.1),.0045*math.sin(3*w+2)+.0022*math.sin(7*w)); q,m=pose(b,lean,drift)
