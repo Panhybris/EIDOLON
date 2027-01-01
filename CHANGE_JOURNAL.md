@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Say that the anime and cartoon skills are their own plugin
+
+- **What.** The 18 anime and cartoon skills are now their own plugin, anime-cartoon-skills 1.0.0, beside handpicked-skills 2.0.0 with its 95. The owner asked for a different name. A separate plugin means nothing is uploaded twice and no skill appears two times. The drawing skill for Blender carries a copy of the one helper file it took from its sister skill, so it works in the new plugin alone. docs/SKILLS.md names both plugins.
+- **Why.** The owner asked to name the new plugin differently. Agents read docs/SKILLS.md to know where the skills are, so it must name both plugins.
+- **By.** Claude.
+- **For the owner.** The skills page now says your skills are in two plugins: the 95 you had, and the 18 new anime and cartoon ones under the new name.
+
 ## 2027-01-01 · Correct the count of scanner false alarms
 
 - **What.** Correction to the record before this one: of the scanner's 11 flags on the new skills, 9 were false alarms (the word curl as a variable or in a comment, a pattern match, a model set to reading mode) and 2 are real: the installer in 2d-character-sketch that downloads Rhubarb Lip Sync from its GitHub release page. That download was already known, is named in docs/SKILLS.md under rule 3, and runs only after the owner's yes.
