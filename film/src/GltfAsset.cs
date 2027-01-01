@@ -56,9 +56,28 @@ public sealed class PbrPart {
     public V[][] morphPos;
     public V[][] morphNorm;
     public float[] morphWeights;
+    public string[] morphNames;
+    public bool hasRest; // the model says where each point lies at rest, such as in an eye
+    public int weave;    // what cloth, leather or rubber it is, 0 for none
+}
+
+/// A garment: the net of points that is worked out, and how the drawn points hang on it.
+public sealed class Net {
+    public int part;
+    public PbrPart points;        // places and weights of the net in the model's own pose
+    public int[] tri;
+    public Vector2[] flat;        // for each corner of a triangle, its place in the flat pattern
+    public Fabric[] fabric;       // for each triangle
+    public float[] hold, lift;
+    public float[] bind, share;   // three points of the net, their shares and the height above it
 }
 
 public sealed partial class GltfAsset {
+    public List<Net> nets = [];
+    /// The whole body, only to be felt by clothes. It is never drawn.
+    public PbrPart under;
+    public V[] underCore;
+    public int[] underTri;
     public List<PbrPart> parts = [];
     public List<GltfSkin> skins = [];
     public List<GltfNode> nodes = [];
@@ -299,7 +318,7 @@ public sealed partial class GltfAsset {
         return tab;
     }
 
-    public static GltfAsset Load(string path, float targetHeight = 0f) {
+    public static GltfAsset Load(string path, float targetHeight = 0f, bool body = false) {
         if (!File.Exists(path)) throw new FileNotFoundException("Asset not found: " + path);
         string ext = Path.GetExtension(path).ToLowerInvariant();
         string baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
@@ -624,6 +643,7 @@ public sealed partial class GltfAsset {
                     var me = materials[mt];
                     part.name = me.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
                     part.flesh = part.name.Contains("skin", StringComparison.OrdinalIgnoreCase);
+                    if (me.TryGetProperty("extras", out var wv) && wv.ValueKind == JsonValueKind.Object) part.weave = IntOf(wv, "weave", 0);
                     if (me.TryGetProperty("pbrMetallicRoughness", out var pbr)) {
                         if (pbr.TryGetProperty("baseColorFactor", out var cf)) {
                             var c = cf.EnumerateArray().Select(x => x.GetSingle()).ToArray();
@@ -651,10 +671,65 @@ public sealed partial class GltfAsset {
                 part.tw = alb?.w ?? 1;
                 part.th = alb?.h ?? 1;
                 part.table = PackPbrTable(uvs, alb, orm, nrm, emi);
+                if (meshes[mi].TryGetProperty("extras", out var exEl) && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("targetNames", out var tnames))
+                    part.morphNames = tnames.EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
+                part.hasRest = attrs.TryGetProperty("_REST", out _);
+                if (body && (part.flesh || part.hasRest)) {
+                    // Where each point lies at rest, and which kind of skin it is, so that
+                    // pores and colour stay on the skin while the body moves.
+                    float[] Extra(string k, out int per) { per = 0; return attrs.TryGetProperty(k, out var el) ? ReadAcc(el.GetInt32(), out per) : null; }
+                    var still = Extra("_REST", out _);
+                    var kinds = new[] { Extra("_REGION0", out int p0), Extra("_REGION1", out int p1) };
+                    int at = part.table.Length;
+                    var big = new uint[at + n * 5];
+                    part.table.CopyTo(big, 0);
+                    big[14] |= 16; big[15] = (uint)at;
+                    for (int k = 0; k < n; k++) {
+                        for (int c = 0; c < 3; c++) big[at + k * 5 + c] = BitConverter.SingleToUInt32Bits(still != null ? still[k * 3 + c] : posArr[k * 3 + c]);
+                        for (int b = 0; b < 2; b++) {
+                            int per = b == 0 ? p0 : p1; uint word = 0;
+                            for (int c = 0; c < per && c < 4; c++) word |= (uint)Math.Clamp((int)MathF.Round(kinds[b][k * per + c] * 255f), 0, 255) << 8 * c;
+                            big[at + k * 5 + 3 + b] = word;
+                        }
+                    }
+                    part.table = big;
+                }
+                if (body && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("cloth", out var ce)) {
+                    V[] Places(string k) { var a = ReadAcc(ce.GetProperty(k).GetInt32(), out _); return Enumerable.Range(0, a.Length / 3).Select(o => new V(a[3*o], a[3*o+1], a[3*o+2])).ToArray(); }
+                    float[] Numbers(string k) => ReadAcc(ce.GetProperty(k).GetInt32(), out _);
+                    var net = new Net { part = asset.parts.Count, tri = ReadIdx(ce.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray(), hold = Numbers("hold"), lift = ce.TryGetProperty("lift", out _) ? Numbers("lift") : null,
+                        bind = ReadAcc(attrs.GetProperty("_BIND").GetInt32(), out _), share = ReadAcc(attrs.GetProperty("_SHARE").GetInt32(), out _) };
+                    var at = Places("points");
+                    net.points = new PbrPart { skinned = true, skinIndex = nodeSkin, nodeIndex = i, restPos = at, restNorm = new V[at.Length],
+                        joints0 = Numbers("joints").Select(x => (ushort)x).ToArray(), weights0 = Numbers("weights") };
+                    var fl = Numbers("flat"); net.flat = Enumerable.Range(0, fl.Length / 2).Select(o => new Vector2(fl[2*o], fl[2*o+1])).ToArray();
+                    net.fabric = new Fabric[net.tri.Length / 3]; int done = 0;
+                    foreach (var fe in ce.GetProperty("fabric").EnumerateArray()) {
+                        var fab = new Fabric(FltOf(fe,"weight"), FltOf(fe,"warp"), FltOf(fe,"weft"), FltOf(fe,"shear"), FltOf(fe,"bend"), FltOf(fe,"rub"), FltOf(fe,"lift"));
+                        for (int c = IntOf(fe, "count", 0); c > 0; c--) net.fabric[done++] = fab;
+                    }
+                    if (done != net.fabric.Length || net.flat.Length != net.tri.Length) throw new InvalidDataException(path + " has a garment whose pattern does not fit its net");
+                    asset.nets.Add(net);
+                }
                 asset.parts.Add(part);
             }
         }
+        if (body && root.TryGetProperty("extras", out var ux) && ux.ValueKind == JsonValueKind.Object && ux.TryGetProperty("under", out var ue)) {
+            V[] Places(string k) { var a = ReadAcc(ue.GetProperty(k).GetInt32(), out _); return Enumerable.Range(0, a.Length / 3).Select(o => new V(a[3*o], a[3*o+1], a[3*o+2])).ToArray(); }
+            var at = Places("points");
+            asset.under = new PbrPart { skinned = true, skinIndex = 0, restPos = at, restNorm = new V[at.Length], mesh = new Mesh(),
+                joints0 = ReadAcc(ue.GetProperty("joints").GetInt32(), out _).Select(x => (ushort)x).ToArray(), weights0 = ReadAcc(ue.GetProperty("weights").GetInt32(), out _) };
+            asset.underCore = Places("core");
+            asset.underTri = ReadIdx(ue.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray();
+        }
         if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
+        // A person without a body under the clothes still says how tall they stand.
+        if (body && root.TryGetProperty("extras", out var rx) && rx.ValueKind == JsonValueKind.Object && rx.TryGetProperty("standing", out var st)) {
+            // Shoes lift them off the ground.
+            float sole = FltOf(rx, "sole");
+            asset.boundsMin = new V(0, -sole, 0);
+            asset.boundsMax = new V(0, st.GetSingle() - sole, 0);
+        }
         float h0 = asset.boundsMax.Y - asset.boundsMin.Y;
         float s0 = targetHeight > 0 && h0 > 1e-5f ? targetHeight / h0 : 1f;
         var mid = new V((asset.boundsMin.X + asset.boundsMax.X) * 0.5f, asset.boundsMin.Y, (asset.boundsMin.Z + asset.boundsMax.Z) * 0.5f);

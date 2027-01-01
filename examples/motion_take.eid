@@ -1,0 +1,70 @@
+// A 15-second continuous take. All distances in metres, all cues in seconds.
+use "human"
+
+let player: int = 0
+let cue: num = 0.0
+let prev_speed: num = 0.0
+
+fn ramp(t: num, a: num, b: num) -> num {
+  let u = clamp((t-a)/(b-a), 0.0, 1.0)
+  return u*u*(3.0-2.0*u)
+}
+
+// Integral of ramp. No teleport at the change of direction or end of the run.
+fn path_at(t: num, a: num, b: num) -> num {
+  let u = clamp((t-a)/(b-a), 0.0, 1.0)
+  return max(0.0, t-b) + (b-a)*u*u*u*(1.0-0.5*u)
+}
+
+on start {
+  player = human_create(1.78, 76.0, 0.16, 0.67, 32.0, 0.0, 358)
+  live_begin(960, 720, "EIDOLON | Intermission", 1)
+  live_sky(-0.4, 0.6, 0.4, 1.25, 0.31, 1.05, "")
+  live_ocean(-20.0, -1.0, 0.0, 0.0, 0.0, 0.0)
+  live_mesh_preset(1, "human", 1.78, 0.0, 0.0)
+  live_mesh_preset(2, "box", 1.0, 1.0, 1.0)
+  live_mesh_preset(3, "cyl", 0.038, 0.14, 24.0)
+  live_material(1, "865934", 0.57, 0.0, 0.0, 0.0, "wood", "", "")
+  live_material(2, "34495b", 0.72, 0.0, 0.0, 0.0, "plaster", "", "")
+  live_material(3, "61cce1", 0.09, 0.0, 0.0, 0.0, "glass", "", "")
+  live_instance(1, 1, 1, 0.0, 0.0, 3.0, 0.0, 180.0, 0.0, 1.0, 1.0, 1.0)
+  live_instance(2, 3, 3, 0.39, 1.04, 0.42, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_instance(3, 2, 2, 0.0, -0.1, 4.0, 0.0, 0.0, 0.0, 18.0, 0.2, 24.0)
+  live_instance(4, 2, 1, 0.0, 0.207, -0.44, 0.0, 0.0, 0.0, 0.54, 0.414, 0.46)
+  live_instance(5, 2, 1, 0.54, 0.485, 0.42, 0.0, 0.0, 0.0, 0.44, 0.97, 0.35)
+}
+
+always {
+  let dt = live_dt()
+  let t = cue
+  let walk = ramp(t,0.12,0.79) - ramp(t,2.21,2.90)
+  let run = ramp(t,10.45,11.38) - ramp(t,13.21,14.24)
+  let z = 1.30*(2.10 - path_at(t,0.12,0.79) + path_at(t,2.21,2.90)) + 3.37*(path_at(t,10.45,11.38) - path_at(t,13.21,14.24))
+  let yaw = 180.0*(1.0-ramp(t,3.09,4.58))
+  let speed = 1.30*walk + 3.37*run
+  let reach = ramp(t,4.58,5.34) - ramp(t,7.02,7.65)
+  let grip = ramp(t,5.31,5.56) - ramp(t,6.83,7.03)
+  let lift = ramp(t,5.56,6.08) - ramp(t,6.34,6.83)
+  let gx = 0.39-0.17*lift
+  let gy = 1.04+0.275*lift
+  let gz = 0.42-0.09*lift
+  let watch = ramp(t,4.09,4.6) - ramp(t,7.0,7.65)
+  let turn = ramp(t,2.9,3.23) - ramp(t,3.67,4.46)
+  let seat = ramp(t,7.43,7.89)-ramp(t,9.3,9.87)
+  let trip = ramp(t,12.12,12.26) - ramp(t,12.34,12.95)
+  human_drive(player,dt,speed,(speed-prev_speed)/dt,0.13+0.38*run+0.35*trip+0.14*grip,0.53*watch-0.58*turn-0.26*seat,-0.43*watch-0.26*seat-0.32*trip,0.16+0.31*lift-0.81*trip,0.28,0.25)
+  live_move(1,0.0,0.0,z,0.0,yaw,0.0,1.0,1.0,1.0)
+  live_move(2,gx,gy,gz,0.0,0.0,0.0,1.0,1.0,1.0)
+  live_contact(1,"glass",gx,gy,gz,reach,grip,0.36,0.038)
+  live_human(1, player)
+  if t < 2.9 { live_anim(1,"walk",t,true) }
+  else if t < 4.6 { live_anim(1,"pivot",t,true) }
+  else if t >= 7.72 and t < 9.32 { live_anim(1,"sit",t,true) }
+  else if t >= 12.12 and t < 12.56 { live_anim(1,"stumble",t,true) }
+  else if t >= 10.45 { live_anim(1,"run",t,true) }
+  else { live_anim(1,"idle",t,true) }
+  live_camera(2.95,1.23,z+1.62,0.0,0.92-0.27*seat,z,48.0,0.0,3.4)
+  live_frame()
+  prev_speed = speed
+  cue += dt
+}

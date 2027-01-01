@@ -15,21 +15,21 @@ on start {
   live_material(2, "3a4554", 0.78, 0.0, 0.0, 0.0, "plaster", "", "")
   live_instance(1, 2, 2, 0.0, -0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
   live_instance(2, 1, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
-  live_camera(0.85, 1.55, 2.8, 0.0, 1.15, 0.0, 44.0, 0.0, 2.9)
+  live_camera(1.38, 1.21, 3.65, 0.0, 0.91, 0.0, 49.0, 0.0, 3.9)
 }
 
 always {
   let dt = live_dt()
   demo_t += dt
-  human_physio_step(hero_id, dt, 0.18)
+  human_drive(hero_id, dt, 0.0, 0.0, 0.18, 0.16, -0.02, 0.35, 0.25, 0.5)
+  live_human(2, hero_id)
   let sx = human_sway_x(hero_id)
   let sz = human_sway_z(hero_id)
   let br = human_breath(hero_id)
   let xc = human_xcom(sx, 0.0, 0.92, 9.81)
   let mos = human_stability_margin(xc, -0.12, 0.12)
 
-  // Non-frozen quiet standing: subtle coupled sway & chest breath expansion
-  live_move(2, sx, 0.0, sz, br * 1.4, sin(demo_t * 0.22) * 5.0, sx * 45.0, 1.0 + br * 0.015, 1.0, 1.0 + br * 0.025)
+  live_anim(2, "idle", demo_t, true)
   live_hud_rect(18.0, 18.0, 290.0, 96.0, "08111a", 0.80, 8.0)
   live_hud_text("BIOLOGICAL HUMAN (PHASES 1-2)", 30.0, 28.0, 13.0, "72efdd", 1.0, 0)
   live_hud_text("Mass={human_total_mass(hero_id):1}kg  BSA={human_bsa(hero_id):2}m2", 30.0, 50.0, 12.0, "f8fafc", 1.0, 0)
