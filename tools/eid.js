@@ -184,7 +184,7 @@ function main() {
     const data = args[0].endsWith('.cjs') ? require('./package-node')(E,c) : c.wasm;
     fs.writeFileSync(args[0], data);
   }
-  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats }, null, 2));
+  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats, memory: c.memory }, null, 2));
 }
 try { main(); } catch (e) {
   console.error(e.line !== undefined ? E.show(e, e.text || '') : e.message);

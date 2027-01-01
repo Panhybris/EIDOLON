@@ -1,0 +1,15 @@
+game "Drop test" { size 960 x 540 metre 32 }
+object Slab { shape box 950 x 16 fixed }
+object Crate { shape box 19 x 19 material iron bounce 0.1 }
+object Shot { shape circle 9 material iron bounce 0.7 }
+on start {
+  spawn Slab at (480,520)
+  for row in 0..10 {
+    for column in 0..18 {
+      let px = 240 + 21 * column + row % 2
+      let py = 490 - 22 * row
+      if (column + row) % 7 == 0 { spawn Shot at (px,py) }
+      else { spawn Crate at (px,py) }
+    }
+  }
+}

@@ -298,7 +298,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const uniq = new Map();
   const claim = (n, d, what) => { if (!d.lib) { if (uniq.has(n)) die(`"${n}" is already used as ${uniq.get(n)}`, d.nt || d); uniq.set(n, what + (files.length > 1 ? ` in ${d.file || 'the main file'}` : '')); } };
   // memory
-  let mem = 64; const alloc = (bytes, al = 8) => { mem = (mem + al - 1) & ~(al - 1); const a = mem; mem += bytes; return a; };
+  let mem = 64;
+  const alloc = (bytes, al = 8) => {
+    const a = Math.ceil(mem / al) * al;
+    if (!Number.isSafeInteger(bytes) || bytes < 0 || a + bytes > 0x7ffe0000)
+      die('This layout exceeds the signed address space', null);
+    mem = a + bytes;
+    return a;
+  };
   const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
   const isEnum = t => typeof t === 'string' && t.startsWith('enum:');
   const enumNameOf = t => t.slice(5);
@@ -310,7 +317,17 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const addProp = (n, t, base, extra) => { const p = { n, t, base, addr: alloc(elSize(t) * MAX), ...extra }; props.set(n, p); layoutSig.push(n + t); return p; };
 
   { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
-  for (const d of ast) if (d.k === 'const') consts.set(d.n, cev(d.v));
+  const limits = new Map();
+  for (const [name, id, max] of [['instances','IMAX',1000000], ['particles','PMAX',1000000],
+    ['fibers','FIBERS',65535], ['memory','bytes',0x7fffffff]]) {
+    const o = gameOpts[name];
+    if (!o) continue;
+    const n = cev(o.v);
+    if (!Number.isSafeInteger(n) || n < 1 || n > max) die(name + ' must be a whole number from 1 to ' + max, o.t);
+    limits.set(id, n + (id === 'FIBERS' ? 1 : 0));
+  }
+  const constant = d => d.lib && limits.has(d.n) ? limits.get(d.n) : cev(d.v);
+  for (const d of ast) if (d.k === 'const') consts.set(d.n, constant(d));
   for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
   const stateStart = mem = (mem + 4095) & ~4095;
   for (const d of ast) if (d.k === 'enum') {
@@ -333,8 +350,12 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   for (const d of ast) switch (d.k) {
     case 'enum': case 'struct': break;
-    case 'const': consts.set(d.n, cev(d.v)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
+    case 'const': consts.set(d.n, constant(d)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
     case 'array': claim(d.n, d, 'an array');
+    if (!d.lib && !opt.kernel) {
+      const count = cev(d.z);
+      if (!Number.isSafeInteger(count) || count < 1 || count > 0x7fffffff) die('Invalid array size for "' + d.n + '"', d);
+    }
     if (opt.kernel) {
       const count = cev(d.z);
       if (!Number.isSafeInteger(count) || count < 1 || mem + 8 + elSize(d.ty)*(count+1) > 0x7fffffff)
@@ -400,7 +421,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const o of Object.values(gameOpts)) {
     if (o.n === 'size') { if (!Array.isArray(o.v)) die('Write the size like: size 480 x 270', o.t); [cfg.width, cfg.height] = o.v.map(cev); }
     else if (o.n === 'pixel') cfg.pixel = o.v === null || (o.v.k === 'bool' ? o.v.v : true); else if (o.n === 'smooth') cfg.pixel = false;
-    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre');
+    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter', 'instances', 'particles', 'fibers', 'memory'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre, instances, particles, fibers, memory');
   }
   function keyId(k, n) { const a = { return: 'enter', control: 'ctrl' }[k.toLowerCase()] || k.toLowerCase(); const i = KEYS.indexOf(a); if (i < 0) { die(`I don't know the key "${k}"`, n, near(k, KEYS) ? `Did you mean ${near(k, KEYS)}?` : undefined); } return i; }
   function mkfn(d, kind) { return { n: d.n, d, kind, f: null, ps: null, ret: undefined, timed: false, state: 0 }; }
@@ -1873,7 +1894,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     M.pages = Math.ceil(mem / 65536);
     const wasm = M.build();
     return {
-      wasm, entries, effects, contracts, warnings, pages:M.pages, names:M.funcs.map(f=>f.name),
+      wasm, entries, effects, contracts, warnings, pages:M.pages, names:M.funcs.map(f=>f.name), memory:memoryPlan(mem),
       ...(nativeLoops && { nativeLoops }),
       imports:M.imports.map(i=>i.name), files:files.map(f=>({name:f.name || '',base:f.base})),
       sourceFiles:contracts.length ? Object.fromEntries(files.map(f=>[f.name || '',f.src])) : {},
@@ -2026,14 +2047,34 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const [f, i] of species) if (E.chem.ACID[f]) poke('sp_def', i, E.chem.ACID[f]);
   clips.forEach((c, i) => { poke('clip_def', i * 4, c.fps); poke('clip_def', i * 4 + 1, c.f.length); poke('clip_def', i * 4 + 2, c.once ? 1 : 0); c.f.forEach((f, j) => poke('clip_frames', i * 16 + j, f)); if (c.f.length > 16) die('A clip can have up to 16 frames', null); });
   const idNames = m => { const r = []; for (const [n, v] of m) r[v.id] = n; return Array.from(r, v => v ?? ''); };
+  function memoryPlan(end) {
+    const reservedBytes = M.pages * 65536, budgetBytes = limits.get('bytes') ?? null;
+    if (budgetBytes !== null && reservedBytes > budgetBytes)
+      die('Linear memory budget exceeded. Need ' + reservedBytes + ' bytes, allowed ' + budgetBytes, gameOpts.memory.t);
+    const regions = [];
+    for (const [kind, items] of [['array', arrays], ['property', props], ['global', globals]]) {
+      for (const [name, v] of items) {
+        if (v.addr === undefined) continue;
+        const elements = kind === 'array' ? v.len : kind === 'property' ? MAX : 1;
+        regions.push({ name, kind, type:v.t, offset:v.addr, elements,
+          bytes:elSize(v.t) * (elements + (kind === 'array' ? 1 : 0)),
+          lifetime:v.addr < stateStart ? 'temporary' : 'persistent' });
+      }
+    }
+    regions.sort((a,b)=>a.offset-b.offset);
+    return { scope:'linear memory', reservedBytes, budgetBytes, committedBytes:null, peakBytes:null,
+      temporaryBytes:stateStart, persistentBytes:end-stateStart, staticBytes:mem-end, slackBytes:reservedBytes-mem,
+      regions };
+  }
   const total = mem; M.pages = Math.ceil((total + 65536) / 65536); M.data = mark;
+  const memory = memoryPlan(stateEnd);
   checkShared();
   const effects = checkEffects();
   // External instances have their own memory and cannot be cloned into workers.
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   return {
     ...(nativeLoops && { nativeLoops }),
-    hostServices:[...hostServices],
+    hostServices:[...hostServices], memory,
     standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>

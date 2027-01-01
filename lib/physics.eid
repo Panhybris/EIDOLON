@@ -4,6 +4,10 @@
 
 
 const CMAX = MAX * 4
+// Two points per contact. Each stores the two anchors, separation, inverse
+// masses, peak impulse, approach speed and two accumulated impulses.
+const CONTACT_FIELDS = 11
+const CONTACT_PAIR = CONTACT_FIELDS * 2
 const GMAX = MAX * 8
 const CELLS = 16384
 
@@ -38,7 +42,7 @@ array c_re: num[CMAX]
 array c_skip: int[CMAX]
 array c_new: int[CMAX]
 // per contact point, side by side: ax ay bx by sep mass_n mass_t peak speed jn jt
-array tmp_q: num[CMAX * 32]
+array tmp_q: num[CMAX * CONTACT_PAIR]
 // per body while solving: vx vy spin invm invi dx dy da
 array tmp_b: num[MAX * 8]
 // kept between ticks (two halves swapped each tick)
@@ -438,11 +442,11 @@ fn try_pair(p: int, q: int) {
     let ray = py - ea.y
     let rbx = px - eb.x
     let rby = py - eb.y
-    tmp_q[(z) * 16 + 0] = rax
-    tmp_q[(z) * 16 + 1] = ray
-    tmp_q[(z) * 16 + 2] = rbx
-    tmp_q[(z) * 16 + 3] = rby
-    tmp_q[(z) * 16 + 4] = s - ((rbx - rax) * m_nx + (rby - ray) * m_ny)
+    tmp_q[(z) * CONTACT_FIELDS + 0] = rax
+    tmp_q[(z) * CONTACT_FIELDS + 1] = ray
+    tmp_q[(z) * CONTACT_FIELDS + 2] = rbx
+    tmp_q[(z) * CONTACT_FIELDS + 3] = rby
+    tmp_q[(z) * CONTACT_FIELDS + 4] = s - ((rbx - rax) * m_nx + (rby - ray) * m_ny)
     let im = ea.invm + eb.invm
     let ca = rax * m_ny - ray * m_nx
     let cb = rbx * m_ny - rby * m_nx
@@ -450,9 +454,9 @@ fn try_pair(p: int, q: int) {
     let ta = rax * m_nx + ray * m_ny
     let tb = rbx * m_nx + rby * m_ny
     let kt = im + ea.invi * ta * ta + eb.invi * tb * tb
-    tmp_q[(z) * 16 + 5] = if kn > 0 then 1 / kn else 0
-    tmp_q[(z) * 16 + 6] = if kt > 0 then 1 / kt else 0
-    tmp_q[(z) * 16 + 7] = 0
+    tmp_q[(z) * CONTACT_FIELDS + 5] = if kn > 0 then 1 / kn else 0
+    tmp_q[(z) * CONTACT_FIELDS + 6] = if kt > 0 then 1 / kt else 0
+    tmp_q[(z) * CONTACT_FIELDS + 7] = 0
     let dvx = eb.vx - eb.spin * rby - ea.vx + ea.spin * ray
     let dvy = eb.vy + eb.spin * rbx - ea.vy - ea.spin * rax
     // how fast they will meet: what they do now, plus what gravity adds over the gap that is left (v2 = v0 2 + 2 g s)
@@ -461,13 +465,13 @@ fn try_pair(p: int, q: int) {
       let g = world_gravity * m_ny * ((if eb.invm > 0 then eb.weight else 0) - (if ea.invm > 0 then ea.weight else 0))
       meet = -sqrt(max(0, meet * meet - 2 * g * s))
     }
-    tmp_q[(z) * 16 + 8] = meet
+    tmp_q[(z) * CONTACT_FIELDS + 8] = meet
     let w = (half + c) * 2 + i
     k_id[w] = id
-    tmp_q[z * 16 + 9] = 0
-    tmp_q[z * 16 + 10] = 0
+    tmp_q[z * CONTACT_FIELDS + 9] = 0
+    tmp_q[z * CONTACT_FIELDS + 10] = 0
     if s <= 0 { k_touch[k] = 1 }
-    if old >= 0 { for j in 0..2 { if k_id[old * 2 + j] == id { tmp_q[z * 16 + 9] = k_jn[old * 2 + j]  tmp_q[z * 16 + 10] = k_jt[old * 2 + j]  if s < 1 and k_touch[old] == 1 { k_touch[k] = 1 } } } }
+    if old >= 0 { for j in 0..2 { if k_id[old * 2 + j] == id { tmp_q[z * CONTACT_FIELDS + 9] = k_jn[old * 2 + j]  tmp_q[z * CONTACT_FIELDS + 10] = k_jt[old * 2 + j]  if s < 1 and k_touch[old] == 1 { k_touch[k] = 1 } } } }
   }
 }
 
@@ -706,7 +710,7 @@ fn contact_warm(c: int) {
     let nx = c_nx[c]
     let ny = c_ny[c]
     for i in 0..c_n[c] {
-      let z = c * 32 + i * 16
+      let z = c * CONTACT_PAIR + i * CONTACT_FIELDS
       let jn = tmp_q[z + 9]
       let jt = tmp_q[z + 10]
       let jx = nx * jn - ny * jt
@@ -753,7 +757,7 @@ fn contact_solve(c: int, bias_on: int, invh, rate_d, ms_d, is_d, rate_s, ms_s, i
     let still = ma == 0 or mb == 0
     let n = c_n[c]
     for i in 0..n {
-      let z = c * 32 + i * 16
+      let z = c * CONTACT_PAIR + i * CONTACT_FIELDS
       let rax = tmp_q[z]
       let ray = tmp_q[z + 1]
       let rbx = tmp_q[z + 2]
@@ -829,7 +833,7 @@ fn restitution() {
       let nx = c_nx[c]
       let ny = c_ny[c]
       for i in 0..c_n[c] {
-        let z = c * 32 + i * 16
+        let z = c * CONTACT_PAIR + i * CONTACT_FIELDS
         if tmp_q[z + 8] < -bounce_speed and tmp_q[z + 7] > 0 {
           let vn = (tmp_b[b] - tmp_b[b + 2] * tmp_q[z + 3] - tmp_b[a] + tmp_b[a + 2] * tmp_q[z + 1]) * nx + (tmp_b[b + 1] + tmp_b[b + 2] * tmp_q[z + 2] - tmp_b[a + 1] - tmp_b[a + 2] * tmp_q[z]) * ny
           let old = tmp_q[z + 9]
@@ -1042,14 +1046,14 @@ fn physics_step() {
   restitution()
   if bd_n > 0 { bodies_after() }
   for n in 0..body_n { let i = tmp_bodies[n]  let e = at_slot(i)  e.vx = tmp_b[i * 8]  e.vy = tmp_b[i * 8 + 1]  e.spin = tmp_b[i * 8 + 2] }
-  for c in 0..c_count { for i in 0..c_n[c] { let w = (half + c) * 2 + i  let z = c * 32 + i * 16  k_jn[w] = tmp_q[z + 9]  k_jt[w] = tmp_q[z + 10] } }
+  for c in 0..c_count { for i in 0..c_n[c] { let w = (half + c) * 2 + i  let z = c * CONTACT_PAIR + i * CONTACT_FIELDS  k_jn[w] = tmp_q[z + 9]  k_jt[w] = tmp_q[z + 10] } }
   // things without a body still move
   for i in 1..top_slot { let e = at_slot(i)  if e.alive == 1 and e.body == 0 { e.x += e.vx * dt  e.y += e.vy * dt  e.angle += e.spin * dt } }
   sleeping()
   // who is standing on what
   for c in 0..c_count {
     if c_ny[c] > 0.6 or c_ny[c] < -0.6 {
-      if at_slot(c_a[c]).sensor + at_slot(c_b[c]).sensor == 0 and (tmp_q[(c * 2) * 16 + 7] > 0 or tmp_q[(c * 2 + 1) * 16 + 7] > 0 or c_skip[c] == 1) {
+      if at_slot(c_a[c]).sensor + at_slot(c_b[c]).sensor == 0 and (tmp_q[(c * 2) * CONTACT_FIELDS + 7] > 0 or tmp_q[(c * 2 + 1) * CONTACT_FIELDS + 7] > 0 or c_skip[c] == 1) {
         if c_ny[c] > 0 { at_slot(c_a[c]).grounded = 1 } else { at_slot(c_b[c]).grounded = 1 }
       }
     }
@@ -1057,16 +1061,16 @@ fn physics_step() {
   // tell objects what they hit
   for c in 0..c_count {
     let z = c * 2
-    let touch = k_touch[half + c] == 1 or tmp_q[(z) * 16 + 7] > 0 or (c_n[c] == 2 and tmp_q[(z + 1) * 16 + 7] > 0)
+    let touch = k_touch[half + c] == 1 or tmp_q[(z) * CONTACT_FIELDS + 7] > 0 or (c_n[c] == 2 and tmp_q[(z + 1) * CONTACT_FIELDS + 7] > 0)
     if touch and k_touch[half + c] + c_new[c] > 0 {
       k_touch[half + c] = 1
       if c_new[c] == 1 {
         let a = c_a[c]
         let b = c_b[c]
         if at_slot(a).alive == 1 and at_slot(b).alive == 1 {
-          hit_speed = max(0, -min(tmp_q[(z) * 16 + 8], if c_n[c] == 2 then tmp_q[(z + 1) * 16 + 8] else 0))
-          hit_x = at_slot(a).x + tmp_q[(z) * 16 + 0]
-          hit_y = at_slot(a).y + tmp_q[(z) * 16 + 1]
+          hit_speed = max(0, -min(tmp_q[(z) * CONTACT_FIELDS + 8], if c_n[c] == 2 then tmp_q[(z + 1) * CONTACT_FIELDS + 8] else 0))
+          hit_x = at_slot(a).x + tmp_q[(z) * CONTACT_FIELDS + 0]
+          hit_y = at_slot(a).y + tmp_q[(z) * CONTACT_FIELDS + 1]
           hit_nx = c_nx[c]
           hit_ny = c_ny[c]
           if world_hear > 0 and hit_speed > 0.5 * PPM { ring(a, hit_speed)  ring(b, hit_speed) }

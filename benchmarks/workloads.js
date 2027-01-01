@@ -71,8 +71,8 @@ function profile(src,scene=false) {
   const live=scene ? require('../tools/play').createLiveState() : undefined;
   const saved=E.shot, standard=E.standardEnv;
   let copies=0,bytes=0,snapshotMs=0,hostMs=0,hostCalls=0;
-  E.shot=g=>{
-    const t=now(),v=saved(g);
+  E.shot=(...args)=>{
+    const t=now(),v=saved(...args);
     snapshotMs+=now()-t; bytes+=v.bytes; copies++;
     return v;
   };

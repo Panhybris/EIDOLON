@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Pack contacts, budget game buffers and pool replay memory
+
+- **What.** All physics, body and science readers use the 11-field contact layout. Set game instances, particles, fibers and memory in bytes. Builds list each region. Public snapshots remain owned and private replay uses an arena, sparse under an explicit budget. Added contact-yard, contact-pairs and overhaul benchmarks.
+- **Why.** The old two-point record left ten doubles unused. Checkpoints made thousands of array copies even when the hot input set stayed fixed.
+- **Proof.** contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed.
+- **Proved by.** `test/contact-layout.js`, `test/resources.js`.
+- **What failed first.** Sparse checkpoints reduced bytes but regressed Citadel tail time. Limit them to budgeted games. The tighter contact layout showed no consistent timing benefit.
+- **Not good enough yet.** Physical commitment and peak residency require runtime measurements. The compiler marks them unknown.
+- **Files.** `benchmarks/workloads.js`, `lib/body.eid`, `lib/core.eid`, `lib/physics.eid`, `lib/science.eid`, `src/compiler.js`, `src/keep.js`, `tools/eid.js`, `tools/native.js`.
+- **New files.** `benchmarks/contact-pairs.js`, `benchmarks/contact-yard.eid`, `benchmarks/overhaul.js`, `test/contact-layout.js`, `test/resources.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Games can use less memory and reject builds that exceed their chosen limit.
+
 ## 2027-01-01 · Measure complete ticks and verify both workloads independently
 
 - **What.** Recorded Windows samples in benchmarks/results/workloads-win64.json and lab-win64.json. docs/SPEED-LAB.md covers the compiler controls, snapshot and host costs, rendered control and negative results. Added independent JavaScript calculations to the main test command.

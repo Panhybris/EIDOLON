@@ -374,9 +374,9 @@ let fib_hi: int = 0
 let fib_hint: int = 0
 
 fn fiber_alloc(parent: int) -> int {
-  let s = fib_hint
+  let s = min(fib_hint, FIBERS - 1)
   while s < FIBERS - 1 and fib_act[s] == 1 { s += 1 }
-  fib_hint = s + 1
+  fib_hint = min(s + 1, FIBERS - 1)
   if s >= fib_hi { fib_hi = s + 1 }
   fib_gen[s] += 1
   fib_pc[s] = 0

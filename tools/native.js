@@ -84,7 +84,7 @@ exports.build = function(E, src, options, args) {
   if (!app && libm.length && !flags.includes('--libm'))
     throw Error('Add --libm to allow platform rounding for ' + libm.join(', '));
   const result = exports.link(E,c,output,profile,app ? appEntry : kernelEntry);
-  return {entry,libm,standard:c.standard,...result,ms:performance.now()-began};
+  return {entry,libm,standard:c.standard,...result,memory:c.memory,ms:performance.now()-began};
 };
 
 // Shared by the command line and the in-process native benchmark.

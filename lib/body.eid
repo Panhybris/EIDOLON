@@ -990,7 +990,7 @@ fn bone_broken(c: int, p: int) -> bool { return bd_broken[c * PARTS + p] == 1 }
 fn bodies_after() {
   for c in 0..bd_n { for s in 0..2 { bd_foot[c * 2 + s] = 0 } }
   for i in 0..c_count {
-    let push = max(tmp_q[i * 32 + 7], tmp_q[i * 32 + 16 + 7])
+    let push = max(tmp_q[i * CONTACT_PAIR + 7], tmp_q[i * CONTACT_PAIR + CONTACT_FIELDS + 7])
     if push > 0 {
       let ra = at_slot(c_a[i]).rig
       let rb = at_slot(c_b[i]).rig
@@ -998,7 +998,7 @@ fn bodies_after() {
         for c in 0..bd_n {
           if ra == c + 1 or rb == c + 1 {
             for s in 0..2 { let k = slot_of(part(c, 5 + s * 3))  if c_a[i] == k or c_b[i] == k { bd_foot[c * 2 + s] = 1 } }
-            for p in 0..PARTS { let k = slot_of(part(c, p))  if c_a[i] == k or c_b[i] == k { bone_hit(c, p, (tmp_q[i * 32 + 7] + tmp_q[i * 32 + 16 + 7]) / PPM) } }
+            for p in 0..PARTS { let k = slot_of(part(c, p))  if c_a[i] == k or c_b[i] == k { bone_hit(c, p, (tmp_q[i * CONTACT_PAIR + 7] + tmp_q[i * CONTACT_PAIR + CONTACT_FIELDS + 7]) / PPM) } }
           }
         }
       }
