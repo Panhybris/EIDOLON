@@ -1,0 +1,30 @@
+// Read one item and quantity per line. Report the accepted orders each tick.
+let accepted:int = 0
+let rejected:int = 0
+let units = 0.0
+let ticks:int = 0
+
+fn receive(row:text) {
+  if part_count(row,",") != 2 { rejected += 1 return }
+  let item = trim(part_at(row,",",0))
+  let qty = trim(part_at(row,",",1))
+  if item == "" or not is_number(qty) { rejected += 1 return }
+  let amount = parse_number(qty)
+  if amount <= 0 { rejected += 1 return }
+  accepted += 1
+  units += amount
+  log "{item} x {amount:2}"
+}
+
+on start {
+  let name = if arg_count() > 0 then argument(0) else "Orders"
+  log name
+  let data = read_stdin()
+  for i in 0..line_count(data) { receive(line_at(data, i)) }
+  log "Accepted {accepted:0}, rejected {rejected:0}"
+}
+
+always {
+  ticks += 1
+  log "Tick {ticks:0} | units {units:2}"
+}

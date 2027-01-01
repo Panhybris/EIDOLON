@@ -25,6 +25,7 @@ const help = `EIDOLON
   --scalar or --O0                 For check, build or kernel, disable SIMD or all optional optimizations
   kernel FILE.eid OUTPUT.wasm FN... [--scalar|--O0]  Export numerical functions
   native FILE.eid OUTPUT.exe FN [--O2] [--libm]      Build a numerical executable
+  native FILE.eid OUTPUT.exe --app [--O2]            Build a headless command-line app
   play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
   build-game FILE.eid OUT_DIR      Package a standalone desktop 3D Vulkan game folder (--web|--exe)
   edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor

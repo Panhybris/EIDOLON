@@ -459,7 +459,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const stack = []; let shares = 0;
   // what a function reads and writes outside itself. Needed to know whether several cores may run it at the same time
   const touch = (how, n, whose) => { const f = F.fx ||= newFx(); (f[how].get(n) || f[how].set(n, new Set()).get(n)).add(whose); }, newFx = () => ({ r: new Map(), w: new Map(), calls: [], services: new Set(), bad: null });
-  const service = name => (F.fx ||= newFx()).services.add(name);
+  const hostServices = new Set();
+  const service = name => { hostServices.add(name); (F.fx ||= newFx()).services.add(name); };
   // Effects are host services. Local state changes are checked separately by
   // checkShared. Walk the completed call graph so recursion works in any order.
   function checkEffects() {
@@ -1872,6 +1873,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   return {
     ...(nativeLoops && { nativeLoops }),
+    hostServices:[...hostServices],
     standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>

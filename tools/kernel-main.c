@@ -69,20 +69,32 @@ f64 w2c_env_log(struct w2c_env *ctx, f64 x) { return log(x); }
 f64 w2c_env_pow(struct w2c_env *ctx, f64 x, f64 y) { return pow(x, y); }
 f64 w2c_env_atan2(struct w2c_env *ctx, f64 y, f64 x) { return atan2(y, x); }
 
+#ifdef NATIVE_APP
+#include "native-app.h"
+#endif
+
 int main(int argc, char **argv) {
+#ifdef NATIVE_APP
+    app_options(argc, argv);
+#else
     if (argc != PARAMS + 1) {
         fprintf(stderr, "Expected %d numerical arguments\n", PARAMS);
         return 2;
     }
+#endif
     wasm_rt_init();
     wasm_rt_trap_t trap = wasm_rt_impl_try();
     if (trap) {
-        fprintf(stderr, "Kernel trap: %s\n", wasm_rt_strerror(trap));
+        fprintf(stderr, "Native trap: %s\n", wasm_rt_strerror(trap));
         return 1;
     }
     INSTANTIATE;
     env.began = clock();
+#ifdef NATIVE_APP
+    app_run();
+#else
     RUN;
+#endif
     wasm2c_eid_free(&module);
     wasm_rt_free();
     free(reported);

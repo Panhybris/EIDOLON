@@ -1,6 +1,6 @@
 # Numerical modules and native executables
 
-Use `kernel` when you want to call numerical functions directly, and `native` for a command-line executable that takes numbers. Existing applications keep their game, film and storage services through `build`. The [measurement report](NUMERICAL-RESULTS.md) separates startup, compiler time and numerical work.
+Use `kernel` to call numerical functions directly. Use `native` to build either a numerical function or a [headless application](#headless-applications) as a standalone executable. Existing applications keep their game, film and storage services through `build`. The [measurement report](NUMERICAL-RESULTS.md) separates startup, compiler time and numerical work.
 
 ## Try a calculation
 
@@ -58,7 +58,23 @@ The example initializes 32,769 damped oscillators, advances 384 times, computes 
 
 The driver disables fast math and floating-point contraction at all levels. Built-in literal squares use multiplication at optimized levels. Remaining platform math imports require `--libm`. An unoptimized square can therefore require this option. WebAssembly hosted in Node uses its original Math functions. Numeric agreement does not imply preservation of NaN payload bits. The watchdog for long while loops uses the host clock in Node and the C runtime clock in native builds. Use a function budget when a repeatable work limit matters.
 
-## Supported code and ABI
+## Headless applications
+
+The [orders example](../examples/orders.eid) reads one item and quantity per line, rejects malformed orders and prints a summary. Run it from PowerShell after setting up the same tools as for a numerical build.
+
+```powershell
+node tools/eid.js native examples/orders.eid orders.exe --app --O2
+"Coffee,2.50`nTea,4`nInvalid" | .\orders.exe --stdin --steps 2 -- "Friday orders"
+node test/native-app.js
+```
+
+The executable initializes once and runs the requested number of simulation steps, defaulting to zero. This example reports two accepted orders, one rejection and 6.50 units on each tick. Pass `--stdin` to supply UTF-8 input. Without it, `read_stdin()` returns empty text. Arguments after `--` are data. The program can also use structs, enums, globals, arrays, functions, contracts, log interpolation and the regular simulation code. The unshared host executes `together` serially. Choosing `--app` includes the platform math library for the regular engine imports. The build summary lists them.
+
+The supported standard operations are `arg_count`, `argument`, `read_stdin`, `char_count`, `substring`, `trim`, `line_count`, `line_at`, `part_count`, `part_at`, `is_number` and `parse_number`. Input uses the engine's text heap and 128 distinct non-ASCII character limit. On Windows the host normalizes external text to NFC. Use NFC input on other platforms. Only Windows x64 has been tested.
+
+The host runs without a window or renderer. Unsupported standard operations, persistent saves, asset loading and foreign modules are rejected during compilation. The standalone host has fixed object and text capacity. It reports capacity failures and has no recovery snapshots, automatic growth or garbage collection. Use `eid run` or `eid build FILE.eid OUTPUT.cjs` for the full Node host.
+
+## Supported kernel code and ABI
 
 Kernel files contain constants, scalar arrays, functions and local file imports. Functions require scalar parameter types. Results are scalar or void. Use local variables, arithmetic, comparisons, conditions, counted loops, while loops, recursion, assertions, integer parameter ranges and loop budgets. Numeric built-ins include abs, sqrt, floor, ceil, round, fract, min, max, sq, cube, sign, clamp, mix, int, num, exp, ln, pow and atan2. Engine state, implicit libraries, text, asynchronous operations, foreign declarations and game blocks are rejected. Calls share the ordinary compiler's type and physical-unit rules.
 

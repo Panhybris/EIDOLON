@@ -1,0 +1,74 @@
+'use strict';
+const fs = require('node:fs'), path = require('node:path');
+const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
+const E = require('../src/node');
+const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'eid-app-'));
+const exe = path.join(dir,process.platform==='win32'?'test.exe':'test');
+const file = path.join(dir,'sample.eid');
+function run(bin,args,input='') {
+  const r=spawnSync(bin,args,{input,encoding:'utf8',windowsHide:true,timeout:600000});
+  if (r.error) throw r.error;
+  return r;
+}
+function build(src,flag='--O2') {
+  fs.writeFileSync(file,src);
+  return run(process.execPath,[path.join(__dirname,'../tools/eid.js'),'native',file,exe,'--app',flag]);
+}
+function compare(src,steps,args,stdin) {
+  const r=run(exe,['--steps',String(steps),'--stdin','--',...args],stdin);
+  assert.equal(r.status,0,r.stderr);
+  const ref=E.run(src,{args,stdin});
+  try { ref.step(steps); } finally { ref.game.team?.stop(); }
+  assert.equal(r.stdout.replaceAll('\r\n','\n'),ref.log.map(s=>s+'\n').join(''));
+  assert.equal(r.stderr,'');
+}
+try {
+  const src=fs.readFileSync(path.join(__dirname,'../examples/orders.eid'),'utf8');
+  const app=build(src);
+  assert.equal(app.status,0,app.stderr);
+  assert.equal(JSON.parse(app.stdout).entry,'--app');
+  compare(src,0,[],'');
+  compare(src,3,['Café 📦'],'  Coffee, 2.5\r\nCrème,4\rδοκιμή,1e1\n\nBad,-1\nNo qty\na,Infinity\na,0x10\n');
+  compare(src,2,['--steps'],'a,1\nb,+.25\n,1\nx,2,3\n');
+  if (process.platform==='win32') compare(src,1,['Cafe\u0301'],'te\u0301,2');
+  for(const args of [['--steps'],['--steps','-1'],['--steps','4x'],['--read','f=x']])
+    assert.notEqual(run(exe,args).status,0);
+  assert.match(run(exe,['--stdin'],'a'.repeat(270000)).stderr,/storage|large/);
+  const other=`enum Stage { Ready, Running }
+    struct Order { value:num, state:Stage = Stage.Ready }
+    let item:Order=Order { value:2.5 }
+    array a:num[35]
+    on start {
+      log "Ready ✓"
+      if arg_count() > 0 { log substring(argument(0),1,-1) }
+      if arg_count() > 1 { log argument(2) }
+      if arg_count() == 0 { log parse_number("bad") }
+      item.state = Stage.Running
+      together for i in 0..35 { a[i] = i * 0.125 }
+    }
+    always {
+      if item.state == Stage.Running { item.value += a[17] }
+      log "value {item.value:3}"
+    }`;
+  const r=build(other,'--O0');
+  assert.equal(r.status,0,r.stderr);
+  compare(other,4,['[ready]'],'');
+  assert.match(run(exe,[]).stderr,/finite decimal/);
+  assert.match(run(exe,['--','a','b']).stderr,/Index 2/);
+  const binary=fs.readFileSync(exe);
+  for (const [source,why] of [
+    ['on start { log json_object() }',/json_object/],
+    ['on start { save "x" }',/storage|save/],
+    ['on start { log read_text("disk") }',/read_text/]
+  ]) {
+    const bad=build(source);
+    assert.notEqual(bad.status,0);
+    assert.match(bad.stderr,why);
+    assert.deepEqual(fs.readFileSync(exe),binary);
+  }
+} finally {
+  for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir,f));
+  fs.rmdirSync(dir);
+}
+console.log('Native headless text, arguments, input, diagnostics, state, structs, enums and steps passed.');

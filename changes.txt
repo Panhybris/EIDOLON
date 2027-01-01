@@ -23,6 +23,7 @@ ae1279932ece examples/faultline.eid
 eaf173321b09 examples/human_bio_demo.eid
 9194133a3aef examples/kinetic.eid
 e224233e2fc3 examples/lab.eid
+de75bb5084b5 examples/orders.eid
 7991e26056fd examples/paper_boat.eid
 f463a74f7889 examples/pool.eid
 b39ec724ccb5 examples/report.eid
@@ -128,7 +129,7 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-c6569ec20eb3 src/compiler.js
+a8aa4086c2ee src/compiler.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 21d42adce220 src/keep.js
@@ -165,6 +166,7 @@ e3ee37fd7708 test/improvements.js
 2bff51545813 test/live_tools.js
 91c3dd686974 test/loop-codegen.js
 ff8857efd96a test/materials.js
+87d029a16999 test/native-app.js
 506c56950525 test/native.js
 7e78933cbf26 test/particles.js
 45bcc2328741 test/round.js
@@ -184,12 +186,12 @@ bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-6f3fd0fae411 tools/eid.js
+7b6e0522e6d6 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js
 0296e902c15d tools/native-loops.js
-1aceb002413c tools/native.js
+6eab1ebb5c21 tools/native.js
 3362575f94e1 tools/package-node.js
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js

@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Build standalone headless applications with native --app
+
+- **What.** A native command-line host runs the normal init and step exports. tools/native-app.h handles text, arguments, stdin and serial together. Added examples/orders.eid, diagnostics, usage in docs/NUMERICAL.md and executable parity tests.
+- **Why.** The previous native entry accepted only numerical functions. Applications need persistent state and a way to receive and present text.
+- **Proof.** native-app.js: Native headless text, arguments, input, diagnostics, state, structs, enums and steps passed. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed.
+- **Proved by.** `test/native-app.js`, `test/native.js`.
+- **Not good enough yet.** Fixed capacity and text heap, no automatic growth, snapshots, graphics, external modules or file services. Windows x64 tested.
+- **Files.** `src/compiler.js`, `tools/eid.js`, `tools/native.js`.
+- **New files.** `examples/orders.eid`, `test/native-app.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A program can now read orders and print a report as a standalone Windows application.
+
 ## 2027-01-01 · Keep independent array updates in registers across time steps
 
 - **What.** A single-assignment binary64 loop representation now feeds packed WebAssembly and guarded Clang helpers. Added benchmarks/native.c, the tiled C++ control, samples and docs/NATIVE-RESULTS.md.

@@ -1,5 +1,5 @@
 'use strict';
-// AOT for scalar-entry kernels. wasm2c owns Wasm lowering and Zig supplies
+// AOT for numerical entries and headless applications. Zig supplies
 // Clang, the platform C library and linker. No shell, tool installs or JIT.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,17 +29,34 @@ function kernelEntry(c, generated) {
   return '#define PARAMS ' + params.length + '\n#define RUN ' + values[result];
 }
 
+const supported = new Set(('arg_count argument read_stdin char_count substring trim ' +
+  'line_count line_at part_count part_at is_number parse_number').split(' '));
+function appEntry(c) {
+  const {str_heap:heap, str_tab:tab} = c.arrays;
+  return [
+    '#define NATIVE_APP 1',
+    '#define HEAP ' + heap.a,
+    '#define HEAP_CAP ' + heap.n,
+    '#define HEAP_P ' + c.globals.heap_p.a,
+    '#define TABLE ' + tab.a,
+    '#define FULL ' + c.globals.full_said.a,
+    'static u32 letters[128] = {' + c.letters.map(ch=>ch.codePointAt(0)).join(',') + '};',
+    'static u32 letter_count = ' + c.letters.length + ';'
+  ].join('\n');
+}
+
 function header(E, c, main) {
+  const source = c.standard ? 'app' : 'kernel';
   const literal = s => '"' + Array.from(Buffer.from(s), b => '\\' + b.toString(8).padStart(3,'0')).join('') + '"';
   return [
     '#define INSTANTIATE wasm2c_eid_instantiate(&module' + (c.imports.length ? ', &env' : '') + ')',
     require('./native-loops')(c, E.wasm.O),
     main,
     'static const char *contracts[] = {',
-    ...c.contracts.map(d => literal((d.file || 'kernel') + ':' + d.line + ': ' + d.message) + ','),
+    ...c.contracts.map(d => literal((d.file || source) + ':' + d.line + ': ' + d.message) + ','),
     'NULL };',
     'static const char *files[] = {',
-    ...c.files.map(f => literal(f.name || 'kernel') + ','),
+    ...c.files.map(f => literal(f.name || source) + ','),
     'NULL };'
   ].join('\n');
 }
@@ -49,17 +66,25 @@ exports.build = function(E, src, options, args) {
   const [output, entry, ...flags] = args;
   const windows = process.platform === 'win32';
   if (!output || !entry || windows && !/\.exe$/i.test(output))
-    throw Error('Use native INPUT.eid OUTPUT.exe FUNCTION [--O0|--O1|--O2|--O3|--Os|--Oz] [--libm]');
+    throw Error('Use native INPUT.eid OUTPUT.exe FUNCTION|--app [--O0|--O1|--O2|--O3|--Os|--Oz] [--libm]');
   const profiles = flags.filter(f => /^--O[0123sz]$/.test(f));
   if (profiles.length > 1 || flags.some(f => !profiles.includes(f) && f !== '--libm'))
     throw Error('Invalid or conflicting native options');
   const profile = (profiles[0] || '--O2').slice(2);
-  const c = E.compileKernel(src, [entry], {...options, simd:false, nativeLoops:true, optimize:profile !== 'O0'});
+  const app = entry === '--app';
+  const opt = {...options, shared:false, simd:false, nativeLoops:true, optimize:profile !== 'O0'};
+  const c = app ? E.compile(src,E.LIBS,opt) : E.compileKernel(src,[entry],opt);
+  if (app) {
+    const unsupported = [...c.standard.filter(n=>!supported.has(n)),
+      ...c.hostServices.filter(n=>n==='storage' || n==='assets'), ...c.blood, ...c.externals.map(e=>e.name)];
+    if (unsupported.length) throw Error('Native apps do not support ' + unsupported.join(', '));
+    c.imports = WebAssembly.Module.imports(new WebAssembly.Module(c.wasm)).map(i=>i.name);
+  }
   const libm = c.imports.filter(n => ['exp','log','pow','atan2'].includes(n));
-  if (libm.length && !flags.includes('--libm'))
+  if (!app && libm.length && !flags.includes('--libm'))
     throw Error('Add --libm to allow platform rounding for ' + libm.join(', '));
-  const result = exports.link(E,c,output,profile,kernelEntry);
-  return {entry,libm,...result,ms:performance.now()-began};
+  const result = exports.link(E,c,output,profile,app ? appEntry : kernelEntry);
+  return {entry,libm,standard:c.standard,...result,ms:performance.now()-began};
 };
 
 // Shared by the command line and the in-process native benchmark.
@@ -84,6 +109,7 @@ exports.link = function(E,c,output,profile,entry) {
       '-fno-math-errno','-DWASM_RT_USE_MMAP=0','-I.', '-I'+path.join(wabt,'include'), '-I'+runtime,
       'module.c',path.join(__dirname,'kernel-main.c'),path.join(runtime,'wasm-rt-impl.c'),
       path.join(runtime,'wasm-rt-mem-impl.c'),path.join(runtime,'wasm-rt-exceptions-impl.c'),'-o',bin];
+    if (windows && c.standard) cc.push('-lshell32','-lnormaliz');
     tool(zig,cc,dir);
     // Only publish once the compiler and linker have succeeded.
     fs.renameSync(path.join(dir,bin),dest);
