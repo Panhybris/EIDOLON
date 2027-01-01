@@ -20,7 +20,9 @@ const localCandidates=[
 const localGlslang=localCandidates.find(p=>fs.existsSync(p));
 const compiler=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:localGlslang)||'glslc';
 const isGlslang=/glslang/i.test(path.basename(compiler));
-for(const [shader,from=shader,...extra] of [['studio'],['post'],['glass','studio','-DGLASS'],['clouds','studio','-DGLASS','-DCLOUDS'],['photons','studio','-DGLASS','-DPHOTONS'],
+for(const [shader,from=shader,...extra] of [['studio'],['live','studio','-DLIVE'],['post'],['glass','studio','-DGLASS'],['clouds','studio','-DGLASS','-DCLOUDS'],['photons','studio','-DGLASS','-DPHOTONS'],
+  ['people','studio','-DGLASS','-DPEOPLE'],['people_round','studio','-DGLASS','-DPEOPLE','-DROUND'],
+  ['people_clouds','studio','-DGLASS','-DCLOUDS','-DPEOPLE'],['people_round_clouds','studio','-DGLASS','-DCLOUDS','-DPEOPLE','-DROUND'],
   ['smart'],['studio-smart','studio','-DSMART'],['glass-smart','studio','-DSMART','-DGLASS']]){
   const base='film/shaders/'+from,out='film/shaders/'+shader+'.spv';
   const args=isGlslang

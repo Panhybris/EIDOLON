@@ -378,7 +378,7 @@ public static class ScenePacket {
         var fadeTracks=new List<(int kind,int index,float[] level)>();
         var beams=new List<(int light,float heading,float rate,float pitch,float width)>();
         V mist=new(-1);float rain=0,chop=0,foam=0;
-        Dust dust=null;Heaps heaps=null;
+        Dust dust=null;Heaps heaps=null;Folk folk=null;
         float rotation=0,gain=0;
         var bindings=new List<(Thing item,int slot)>();
         if(stream.Length!=motionEnd){
@@ -458,6 +458,10 @@ public static class ScenePacket {
                 }
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
+            if(tag==Folk.Tag){
+                folk=Folk.Read(rdr,stream,objects,frames);
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
             if(tag==0x31455645){
                 // Weather: levels over time, turning beams, mist, rain, rough sea.
                 int tracks=Count(0,4096);
@@ -485,6 +489,10 @@ public static class ScenePacket {
                 float finish=F(),glass=F(),coat=F();
                 Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
                       glass>=1 && glass<=3 && (finish==13?coat>=.001f&&coat<=100:finish==14?coat>=0&&coat<=2000:coat>=1&&coat<=3),"invalid layered surface");
+                // The general surface trailer describes the placeholder that was
+                // present while building the scene. The actor has its own skin,
+                // iris and strand finishes. Never replace those with the last prop.
+                if(folk?.things.Contains(o)==true)continue;
                 o.finish.W=finish;
                 if(finish>=5 && finish<=6){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
                 if(finish is 13 or 14 or 16){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
@@ -529,7 +537,7 @@ public static class ScenePacket {
                         slot-=64;o.seed=0x40000000u;
                     }
                     Check(slot<=levels,"invalid material slot");
-                    if(slot==0)continue;
+                    if(slot==0||folk?.things.Contains(o)==true)continue;
                     Check(o.finish.W is <=4 or 7 or 8 or 10 or 11 or 12 or 15 && !seas.ContainsKey(o),"invalid material target");
                     bindings.Add((o,slot-1));
                 }
@@ -585,7 +593,7 @@ public static class ScenePacket {
             r.F.fog=density;
             r.F.fogCol=new V(.048f,.088f,.148f);
         }
-        Upload(r,objects.Where(o=>!seas.ContainsKey(o)&&!deforms.ContainsKey(o)).ToList());
+        Upload(r,objects.Where(o=>!seas.ContainsKey(o)&&!deforms.ContainsKey(o)&&folk?.things.Contains(o)!=true).ToList());
         if(horizon!=null){
             r.SetHorizon(horizon);
             r.F.boxB=new V(rotation,gain,chop>0?2:1);
@@ -691,6 +699,22 @@ public static class ScenePacket {
             var list=deforms.Values.ToArray();
             r.UpdateWater=t=>{before?.Invoke(t);float at=t*fps;foreach(var df in list)df.Update(r,at);};
         }
+        if(folk!=null){
+            var before=r.UpdateWater;
+            folk.Upload(r);
+            var spots=objects.Select((o,i)=>(o,i)).Where(k=>folk.things.Contains(k.o)).ToDictionary(k=>k.o,k=>k.i);
+            var known=new Dictionary<(int,int),Matrix4x4>();
+            folk.place=(f,t)=>{
+                f=Math.Clamp(f,0,frames-1);int j=spots[t];
+                if(!known.TryGetValue((f,j),out var m)){
+                    stream.Position=start+stride*f+4*9+4L*12*j;
+                    known[(f,j)]=m=new Matrix4x4(F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),1);
+                }
+                return m;
+            };
+            r.UpdateWater=t=>{before?.Invoke(t);folk.Update(r,Math.Clamp(t*fps,0,frames-1));};
+            if(has("hair")){Console.WriteLine("hair "+folk.Measure(selected,opt("hair","")));return;}
+        }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
         (Shot shot,Matrix4x4[] poses) At(int frame) {
             if(cache.TryGetValue(frame,out var existing)) return existing;
@@ -706,7 +730,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && folk==null && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;

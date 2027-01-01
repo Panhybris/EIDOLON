@@ -58,5 +58,7 @@ static partial class Checks {
     }
     static void Main(string[] args) {
         Channels();
+        Humans();
+        if(args.Length>0) FilmTake(args[0]);
     }
 }

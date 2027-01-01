@@ -1,7 +1,17 @@
 #version 460
 #extension GL_GOOGLE_include_directive : enable
+#ifdef ROUND
+#extension GL_NV_linear_swept_spheres : require
+#endif
 #include "common.glsl"
 #include "matter.glsl"
+// One source, two kinds of program: films, and the live view of games (LIVE).
+// A graphics driver prepares half a program in far less time than all of it.
+#ifdef LIVE
+#define GAME true
+#else
+#define GAME false
+#endif
 // EID1 carries rigid transforms, time-sampled water and layered materials.
 // Isolate this kernel from the much larger character and volume pipeline.
 layout(local_size_x=8,local_size_y=8) in;
@@ -16,6 +26,15 @@ layout(push_constant) uniform P { int slice,slices,y0,share; };
 #else
 layout(push_constant) uniform P { int s0,sn,y0,total; };
 #define FULL total
+#endif
+#ifdef PEOPLE
+// Hair and skin are fine. Rays that leave them may start much closer.
+float nearest=.00017;
+#define NEAREST nearest
+#define NEAREST_LIT (nearest+.00002)
+#else
+#define NEAREST .00017
+#define NEAREST_LIT .00019
 #endif
 uint pixel, sampleID;
 const vec3 Y=vec3(.2126,.7152,.0722);
@@ -71,7 +90,13 @@ vec3 unpackN(uint e) {
   if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
   return normalize(v);
 }
-struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; vec4 broken; vec3 facet; };
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; vec4 broken; vec3 facet;
+#ifdef PEOPLE
+  // A strand: middle of the fibre, its radius, pigment and two roughnesses.
+  // Flesh: how deep light goes, 0 for anything that is not skin.
+  bool strand; vec3 axis,pigment; float radius,h,roughAlong,roughAround,scales,flesh;
+#endif
+};
 // How a surface reflects: exact clear material, metal, or a colour already
 // worked out for this view.
 const int CLEAR=0,METAL=1,FIXED=2;
@@ -552,15 +577,29 @@ bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3
   colour=mix(colour/12.92,pow((colour+.055)/1.055,vec3(2.4)),greaterThan(colour,vec3(.04045)));
   return any_;
 }
+#ifdef PEOPLE
+#include "hair.glsl"
+#include "skin.glsl"
+#include "cloth.glsl"
+#endif
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
-  float maxDist = F.set_==4 ? 900. : 300.;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,.00017,d,maxDist);
+  float maxDist = GAME ? 900. : 300.;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,NEAREST,d,maxDist);
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
   int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
   int j=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)*3;
   Inst obj=inst[i];
+#ifdef PEOPLE
+  s.strand=false;s.flesh=0.;
+  if(obj.kind==5){
+    s.t=rayQueryGetIntersectionTEXT(q,true);
+    s.p=o+d*s.t;
+    strandSurface(obj,j/3,d,rayQueryGetIntersectionObjectToWorldEXT(q,true),s);
+    return true;
+  }
+#endif
   VBuf verts=VBuf(obj.vtx); IBuf ix=IBuf(obj.idx);
   Vtx a=verts.v[ix.i[j]],b=verts.v[ix.i[j+1]],c=verts.v[ix.i[j+2]];
   vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
@@ -600,7 +639,16 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     s.broken=w.v[ix.i[j]]*(1.-uv.x-uv.y)+w.v[ix.i[j+1]]*uv.x+w.v[ix.i[j+2]]*uv.y;
   }
   s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
-  if(F.set_==4)s.skin=obj.finish.w==2.?1.:0.;
+  if(GAME)s.skin=obj.finish.w==2.?1.:0.;
+#ifdef PEOPLE
+  if(obj.kind==4&&obj.finish.w==2.)
+    skinSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,bounce,s);
+  else if(obj.kind==4&&obj.finish.w==18.)
+    eyeSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,s);
+  else if(obj.kind==4&&obj.finish.w==20.)
+    clothSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,bounce,s);
+  else
+#endif
   if(obj.kind==4){
     applyGltfPbr(obj, a, b, c, ix.i[j], ix.i[j+1], ix.i[j+2], uv, m, d, bounce, s);
   }else if(obj.finish.w==13.){
@@ -633,7 +681,7 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     detailMaterial(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,int(obj.finish.w),uint(i),footprintDistance,s);
   else if(bounce==0&&F.wet>0.&&obj.finish.z==0.)
     patina(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,obj.finish.w,s);
-  if(F.set_==4 && L.lensOpt.w>0.5) s.fibreAxis.x = min(uv.x, min(uv.y, 1.0 - uv.x - uv.y));
+  if(GAME && L.lensOpt.w>0.5) s.fibreAxis.x = min(uv.x, min(uv.y, 1.0 - uv.x - uv.y));
   if((obj.seed&0x80000000u)!=0u&&footprintDistance>=0.&&obj.finish.z==0.)
     microSurface(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
   return true;
@@ -644,7 +692,7 @@ bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
 float dustHit(vec3 o,vec3 d,float far,uint seed);
 bool clearRay(vec3 p,vec3 l,float distance){
   rayQueryEXT q;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,.00019,l,max(.0002,distance-.0005));
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,NEAREST_LIT,l,max(.0002,distance-.0005));
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)return false;
   if(F.dust!=uvec2(0)&&dustHit(p,l,distance,hash(pixel^hash(sampleID*8191u+floatBitsToUint(l.x+p.z)+floatBitsToUint(p.x))))>=0.)return false;
@@ -909,9 +957,7 @@ vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
   vec3 cap=vec3(vec2(cos(a),sin(a))*sqrt(max(0.,1.-z*z)),z);
   return normalize(frame*((V+cap)*vec3(alpha,alpha,1.)));
 }
-// A latitude-longitude upper hemisphere lights all rays in scene-linear
-// space. Clamp the zenith, wrap longitude, and fade to the base colour
-// below the horizon where a sky-only photograph has no ground.
+#ifdef LIVE
 // Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
 // p is always a whole-number cell, so the project's integer hash applies.
 float liveHash2(vec2 p) {
@@ -1264,8 +1310,14 @@ vec3 livePath(vec3 o, vec3 d, ivec2 px, out vec4 geo, out vec4 guide) {
   guide = vec4(max(vec3(0.06), s.diffuse + f0 * (1.0 - rough)), rough);
   return lit;
 }
+#endif
+// A latitude-longitude upper hemisphere lights all rays in scene-linear
+// space. Clamp the zenith, wrap longitude, and fade to the base colour
+// below the horizon where a sky-only photograph has no ground.
 vec3 environment(vec3 d){
-  if(F.set_==4 && L.prevUp.w < 0.5) return liveSky(d, true);
+#ifdef LIVE
+  if(L.prevUp.w < 0.5) return liveSky(d, true);
+#endif
   if(F.boxB.z<.5)return F.skyLow;
   float x=fract(.5+F.boxB.x+atan(d.x,-d.z)/TAU)*2048.-.5;
   float y=clamp(acos(clamp(d.y,0.,1.))*(1024./PI)-.5,0.,511.);
@@ -1303,6 +1355,29 @@ vec3 sunFace(vec3 o,vec3 d){
 #ifdef SMART
 float steps=0.; // how far the rays of this pixel went, which is what they cost
 #endif
+#ifdef PEOPLE
+#include "people.glsl"
+#endif
+#ifndef LIVE
+// What the eye sees gets light from every lamp. Later bounces pick one. Each
+// use is written once: a driver copies the whole lamp code to every caller.
+ivec2 lampsFor(int k,uint dim){
+  if(k==0||F.nLamps==0)return ivec2(0,F.nLamps);
+  int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
+  return ivec2(j,j+1);
+}
+// Keep one lucky bounce from burning a dot into a night exposure.
+vec3 calm(vec3 add){return add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));}
+#ifdef PEOPLE
+// The first strand that a ray meets: which way it runs across the picture,
+// as a doubled angle so that both ends count the same, 1, and how far it is.
+vec4 firstStrand;
+vec2 strandWay(vec3 along,vec3 d){
+  float ahead=dot(along,F.fwd)/dot(d,F.fwd);
+  vec2 q=vec2(dot(along,F.right)-dot(d,F.right)*ahead,dot(d,F.up)*ahead-dot(along,F.up));
+  return vec2(q.x*q.x-q.y*q.y,2.*q.x*q.y)/max(.02,length(q));
+}
+#endif
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1321,12 +1396,29 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   vec3 extinction=vec3(0);
   vec3 primaryRd=d, primaryO=o;
   float primaryDist=900.;
-  for(int k=0;k<F.bounces;k++){
+#ifdef PEOPLE
+  // Light runs on between strands and through skin much longer than between
+  // walls. Each such step allows one more, up to a limit.
+  int most=F.bounces,fine=0;nearest=.00017;
+  bool leaving=false;Surface out_;
+  walkSeed=hash(pixel^hash(sampleID*26699u+77u));
+#define MOST most
+#else
+#define MOST F.bounces
+#endif
+  for(int k=0;k<MOST;k++){
 #ifdef SMART
     steps++;
 #endif
     Surface s;
+#ifdef PEOPLE
+    // Light that wandered under the skin comes out here, in no new ray.
+    bool solid=true,comesOut=leaving;leaving=false;
+    if(comesOut)s=out_;
+    else solid=intersect(o,d,k,specular?travel:-1.,s);
+#else
     bool solid=intersect(o,d,k,specular?travel:-1.,s);
+#endif
     if(F.nSplat>0){
       float at;vec3 colour;
       if(splatHit(o,d,.0005,solid?s.t:300.,uint(k)*31u+7u,at,colour)){
@@ -1343,11 +1435,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         Cloud c=CBuf(F.dust).c;
         if(k==0&&solid){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.diffuse+s.f0*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));}
         o+=d*at;T*=c.tint;travel+=at;
-        if(k==0)for(int j=0;j<F.nLamps;j++)Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+uint(j)));
-        else if(F.nLamps>0){
-          int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
-          Lr+=T*dustLit(o,-d,c.lean,j,sequence(dim+26u))*float(F.nLamps);
-        }
+        ivec2 lit=lampsFor(k,dim);
+        for(int j=lit.x;j<lit.y;j++)
+          Lr+=T*dustLit(o,-d,c.lean,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
         d=dustTurn(d,c.lean,sequence(dim+29u));
         specular=clear=false;found=-1.;
 #ifdef GLASS
@@ -1357,7 +1447,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       }
     }
 #ifdef CLOUDS
-    {
+    if(F.clouds!=uvec2(0)){
       Heap h=HeapBuf(F.clouds).h;uint seed=hash(pixel^hash(sampleID*8191u+uint(k)*6151u+11u));
       float at=medium<=1.?heapHit(h,o,d,solid?s.t:1e6,1.,max(1.,travel*F.lens/float(F.W)),seed):-1.;
       if(at>=0.){
@@ -1382,70 +1472,59 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #else
       if(clear)sky+=T*sunFace(o,d);
 #endif
-      if(F.set_==4 && k==0){
-        geo=vec4(0,0,0,900.);
-        guide=vec4(1,1,1,-1);
-      }
       return sky;
     }
     travel+=s.t;
     if(k==0) primaryDist=s.t;
-    // Live ocean micro-ripple detail, Beer deep tint & dynamic Kelvin/hull foam (F.set_ == 4)
-    if(F.set_==4 && s.water){
-      float dFade = 1.0 - smoothstep(18.0, 190.0, s.t);
-      if(dFade > 0.01){
-        vec2 wp = s.p.xz;
-        float t = L.ocean.w;
-        float r0 = liveFbm2(wp * 0.62 + vec2(t * 0.48, -t * 0.31));
-        float rx = liveFbm2((wp + vec2(0.18, 0.0)) * 0.62 + vec2(t * 0.48, -t * 0.31));
-        float rz = liveFbm2((wp + vec2(0.0, 0.18)) * 0.62 + vec2(t * 0.48, -t * 0.31));
-        float f0 = liveNoise2(wp * 2.15 - vec2(t * 0.72, t * 0.42));
-        float fx = liveNoise2((wp + vec2(0.07, 0.0)) * 2.15 - vec2(t * 0.72, t * 0.42));
-        float fz = liveNoise2((wp + vec2(0.0, 0.07)) * 2.15 - vec2(t * 0.72, t * 0.42));
-        vec3 ripple = vec3(((r0 - rx) * 1.15 + (f0 - fx) * 0.42) * dFade, 0.0, ((r0 - rz) * 1.15 + (f0 - fz) * 0.42) * dFade);
-        vec3 wn = normalize(s.n + ripple * 0.45);
-        if(dot(wn, d) < -0.005) s.n = wn;
+#ifdef PEOPLE
+    nearest=.00017;
+    if(s.strand||comesOut){
+      vec3 v=-d;
+      Fibre f;
+      if(s.strand)f=fibreAt(s.fibreAxis,s.h,v,s.pigment,s.roughAlong,s.roughAround,s.scales);
+      uint dim=4u+uint(k)*40u;
+      // Many strands share a pixel, so what one pixel sees is their average
+      // over the whole width of a strand.
+      bool many=k==0&&s.strand&&s.t*F.lens/float(F.W)>2.*s.radius;
+      if(k==0){
+        geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.strand?vec3(.5):strandTone(f)),.6);
+        if(s.strand)firstStrand=vec4(strandWay(s.fibreAxis,d),1.,s.t);
       }
-      // Deep ocean color + wave crest SSS
-      float crest = clamp((s.p.y - L.ocean.x) * 1.25 + 0.35, 0.0, 1.0);
-      vec3 deepCol = mix(vec3(0.006, 0.032, 0.068), vec3(0.015, 0.115, 0.145), crest * 0.8);
-      s.diffuse = deepCol;
-      s.alpha = mix(0.006, 0.022, smoothstep(60.0, 420.0, s.t));
-      // Dynamic Kelvin V-wakes & hull-contact whitewater foam
-      float foamAmt = smoothstep(0.62, 0.94, (s.p.y - L.ocean.x) * 0.85 + liveNoise2(s.p.xz * 0.45 + L.ocean.w * 0.25) * 0.35) * 0.22 * L.ocean.z;
-      for(int w = 0; w < 4; w++){
-        if(L.wakeMeta[w].w < 0.5) continue;
-        vec2 rel = s.p.xz - L.wakes[w].xy;
-        float cy = cos(L.wakes[w].z), sy = sin(L.wakes[w].z);
-        vec2 lp = vec2(rel.x * cy - rel.y * sy, rel.x * sy + rel.y * cy);
-        float beam = L.wakeMeta[w].x, hlen = L.wakeMeta[w].z * 0.5, spd = L.wakes[w].w;
-        // Hull waterline whitewater collar (eliminates razor-sharp hull-water seam!)
-        float dxH = abs(lp.x) - beam * 0.52;
-        float dzH = abs(lp.y) - hlen;
-        float hullDist = length(max(vec2(dxH, dzH), 0.0)) + min(max(dxH, dzH), 0.0);
-        if(hullDist > -0.6 && hullDist < 1.8){
-          float fn = 0.55 + 0.55 * liveNoise2(s.p.xz * 1.9 + vec2(L.ocean.w * 0.6, 0.0));
-          float collar = (1.0 - smoothstep(-0.2, 1.45, abs(hullDist))) * clamp(0.45 + spd * 0.08, 0.35, 1.0);
-          foamAmt = max(foamAmt, collar * fn * 0.85);
+      nearest=.00001;
+      ivec2 lit=lampsFor(k,dim);
+      for(int j=lit.x;j<lit.y;j++){
+        vec3 add=T*fineLit(s,f,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
+        Lr+=k==0?add:calm(add);
+      }
+      if(fine++<24)most++;
+      if(F.nGlow>0){
+        // Most of the grain starts where the eye meets hair, and where light
+        // comes out of the skin. Look at the lights four times from there.
+        int looks=k==0||k==1&&comesOut?4:1;vec3 glow=vec3(0);
+        for(int j=0;j<looks;j++){
+          uint at=j==0?dim+32u:dim+32u+uint(2*j);
+          vec2 xi=sequence(at);xi.x=(xi.x+float(j))/float(looks);
+          glow+=fineGlow(s,f,k+1>=most,many,xi,sequence(at+1u));
         }
-        // Kelvin V-wake + turbulent prop wash behind vessel
-        if(lp.y < -hlen * 0.7 && lp.y > -hlen - (L.wakeMeta[w].y > 0.5 ? 64.0 : 34.0) && spd > 0.4){
-          float back = -lp.y - hlen * 0.7;
-          float maxLen = L.wakeMeta[w].y > 0.5 ? 64.0 : 34.0;
-          float spread = beam * 0.48 + back * (L.wakeMeta[w].y > 0.5 ? 0.16 : 0.34);
-          float arm = smoothstep(0.65 + back * 0.04, 0.0, abs(abs(lp.x) - spread)) * 0.85;
-          float wash = smoothstep(beam * 0.55 + back * 0.08, 0.0, abs(lp.x)) * (1.0 - smoothstep(4.0, maxLen * 0.85, back));
-          float fn = 0.45 + 0.65 * liveNoise2(s.p.xz * 1.45 + vec2(0.0, L.ocean.w * 0.9));
-          foamAmt = max(foamAmt, max(arm, wash) * (1.0 - smoothstep(maxLen * 0.35, maxLen, back)) * clamp(spd * 0.25, 0.0, 1.0) * fn);
-        }
+        Lr+=T*glow/float(looks);
       }
-      if(foamAmt > 0.01){
-        foamAmt = clamp(foamAmt, 0.0, 0.92);
-        s.diffuse = mix(s.diffuse, vec3(0.76, 0.82, 0.88), foamAmt);
-        s.alpha = mix(s.alpha, 0.38, foamAmt);
-        if(foamAmt > 0.45) s.water = false;
+      vec3 l=fineTurn(s,f,sequence(dim+28u),sequence(dim+29u));
+      float chance;
+      vec3 share=fineShare(s,f,l,chance);
+      if(!(chance>1e-7))break;
+      T*=share/chance;
+      if(k>4){
+        float stay=clamp(peak(T),.03,1.);
+        if(sequence(dim+30u).x>stay)break;
+        T/=stay;
       }
+      o=fineStart(s,l);d=l;found=chance;specular=clear=false;
+#ifdef GLASS
+      caught=true;
+#endif
+      continue;
     }
+#endif
     if(medium>1.)T*=exp(-s.t*extinction);
     vec3 v=-d;
     float nv=max(.0001,sat(dot(s.n,v)));
@@ -1472,45 +1551,41 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     }
     uint dim=4u+uint(k)*40u;
     o=s.p+s.g*.00032;
-    // Live directional sunlight + crisp hardware ray-traced soft shadows
-    if(F.set_==4 && L.sunDir.w > 0.01){
-      vec3 sd = normalize(L.sunDir.xyz);
-      float nl = dot(s.n, sd);
-      if(nl > 0.0){
-        vec2 sj = sequence(dim + 31u);
-        vec3 sray = normalize(sd + basis(sd, vec3(cos(sj.y*TAU), sin(sj.y*TAU), 0.0)) * (0.016 * sqrt(sj.x)));
-        if(clearRay(o, sray, 420.0)){
-          vec3 h = normalize(sray + v);
-          float nh = sat(dot(s.n, h)), vh = sat(dot(v, h));
-          vec3 Fh = reflectance(s, vh);
-          vec3 brdf = (1.0 - Fh) * (s.diffuse / PI) + Fh * distribution(max(0.0002, sq(s.alpha)), nh, nv, nl);
-          Lr += T * brdf * L.sunCol.rgb * (nl * L.sunDir.w * 2.8);
-        }
-      }
-    }
+#ifdef PEOPLE
+    // Only the shine of skin leaves where the light came in. The rest walks.
+    vec3 body=s.diffuse;
+    if(s.flesh!=0.){s.diffuse=vec3(0);nearest=.00001;o=s.p+s.g*.00002;}
+#else
+#define body s.diffuse
+#endif
 #ifdef GLASS
     if(F.shots!=uvec2(0)&&s.eta<=0.)Lr+=T*landed(s,v,nv,travel);
     if(F.shots!=uvec2(0)&&caught&&s.eta>0.){
       // This light has been counted where it landed.
     }else
 #endif
-    if(k==0){
-      for(int j=0;j<F.nLamps;j++)
-        Lr+=illuminate(s,v,o,nv,j,sequence(dim+uint(j)));
-    } else if(F.nLamps>0){
-      int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
-      vec3 add=T*illuminate(s,v,o,nv,j,sequence(dim+26u))*float(F.nLamps);
-      // Keep one lucky bounce from burning a dot into a night exposure.
-      Lr+=add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));
+    {
+      ivec2 lit=lampsFor(k,dim);
+      for(int j=lit.x;j<lit.y;j++){
+        vec3 add=T*illuminate(s,v,o,nv,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
+        Lr+=k==0?add:calm(add);
+      }
     }
     float ws=max(.001,peak(kept))*(1.-coat);
-    float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
+    float wd=peak(body*(1.-kept))*(1.-coat);
     float sum=ws+wd+coat;
     if(F.nGlow>0&&s.eta<=0.){
-      vec3 add=T*glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1==F.bounces,sequence(dim+32u),sequence(dim+33u));
-      Lr+=add;
+      vec3 add=glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1>=MOST,sequence(dim+32u),sequence(dim+33u));
+#ifdef PEOPLE
+      if(k==0){
+        for(uint j=1u;j<4u;j++)
+          add+=glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),false,sequence(dim+32u+2u*j),sequence(dim+33u+2u*j));
+        add*=.25;
+      }
+#endif
+      Lr+=T*add;
     }
-    if(k+1==F.bounces)break;
+    if(k+1>=MOST)break;
     if(s.eta>0.){
       // Isolated closed dielectric in air. Choose a ray with the exact
       // unpolarized Fresnel probability, including total internal reflection.
@@ -1574,6 +1649,18 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #endif
       found=(top?coat:ws)/sum*reflectionDensity(alpha,sat(dot(s.n,h)),nv);
     } else {
+#ifdef PEOPLE
+      if(s.flesh!=0.){
+        T*=(1.-kept)*(1.-coat)*sum/wd;
+        out_=s;out_.t=0.;
+        // Light in an eye comes back from the iris or the white, near by.
+        if(s.flesh<0.){T*=body;out_.n=s.axis;}
+        else if(!wander(body,s.flesh,r,T,out_))break;
+        leaving=true;
+        if(fine++<24)most++;
+        continue;
+      }
+#endif
       float a=TAU*r.x;
       d=basis(s.n,vec3(vec2(cos(a),sin(a))*sqrt(r.y),sqrt(1.-r.y)));
       float under=dot(d,s.g);
@@ -1596,6 +1683,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 }
 // Homogeneous camera-path extinction with an analytic integral for
 // single scattering from each soft point light. Only enabled on request.
+#endif
 vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
   float depth=min(distance,100.);
   float trans=exp(-F.fog*depth);
@@ -1635,17 +1723,22 @@ void main(){
   if(share<0)s0-=share;
   float half_=0.;
 #endif
-  if(F.set_==4&&L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
+#ifdef LIVE
+  if(L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
+#endif
   vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
+#ifdef PEOPLE
+  vec4 hair=vec4(0),way=vec4(0);
+#endif
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
     vec2 jitter=sequence(0u);
-    if(F.set_==4){
-      uint hj = uint(F.frame % 16) + 1u;
-      jitter = vec2(liveHalton(hj, 2u), liveHalton(hj, 3u));
-    } else {
-      jitter=.5+sign(jitter-.5)*(1.-sqrt(max(vec2(0),1.-2.*abs(jitter-.5))))*.89;
-    }
+#ifdef LIVE
+    uint hj = uint(F.frame % 16) + 1u;
+    jitter = vec2(liveHalton(hj, 2u), liveHalton(hj, 3u));
+#else
+    jitter=.5+sign(jitter-.5)*(1.-sqrt(max(vec2(0),1.-2.*abs(jitter-.5))))*.89;
+#endif
     vec2 uv=(vec2(px)+jitter-.5*vec2(F.W,F.H))*F.lens/float(F.W);
     vec3 d=F.fwd+uv.x*F.right-uv.y*F.up,o=F.cam;
     if(F.aperture>0.){
@@ -1665,60 +1758,69 @@ void main(){
     }
     vec4 g,al;
     vec3 rd = normalize(d);
-    vec3 c = F.set_==4 ? livePath(o,rd,px,g,al) : path(o,rd,g,al);
-    if(F.set_==4){
-      // Seamless aerial perspective matching sky horizon color + analytic volumetric searchlights
-      float fogK = L.sunCol.w;
-      if(fogK > 0.00001 && g.w < 890.0){
-        float tr = exp(-fogK * g.w);
-        vec3 hazeCol = liveSky(normalize(vec3(rd.x, max(0.0, rd.y), rd.z)), false);
-        c = c * tr + hazeCol * (1.0 - tr);
+#ifdef LIVE
+    vec3 c = livePath(o,rd,px,g,al);
+    // Seamless aerial perspective matching sky horizon color + analytic volumetric searchlights
+    float fogK = L.sunCol.w;
+    if(fogK > 0.00001 && g.w < 890.0){
+      float tr = exp(-fogK * g.w);
+      vec3 hazeCol = liveSky(normalize(vec3(rd.x, max(0.0, rd.y), rd.z)), false);
+      c = c * tr + hazeCol * (1.0 - tr);
+    }
+    for(int sl=0; sl<4; sl++){
+      if(L.spotCols[sl].w <= 0.001) continue;
+      vec3 sOrig = L.spots[sl].xyz, sDir = normalize(L.spotDirs[sl].xyz);
+      float sRange = L.spots[sl].w, cosHalf = L.spotDirs[sl].w;
+      float tc = clamp(dot(sOrig - o, rd), 0.0, min(g.w, sRange * 1.4));
+      vec3 pt = o + rd * tc;
+      vec3 vp = pt - sOrig;
+      float along = dot(vp, sDir);
+      if(along > 1.0 && along < sRange){
+        float cosA = dot(normalize(vp), sDir);
+        float beam = smoothstep(cosHalf - 0.04, cosHalf + 0.08, cosA) * (1.0 - smoothstep(sRange * 0.45, sRange, along));
+        c += L.spotCols[sl].rgb * (beam * L.spotCols[sl].w * 0.28);
       }
-      for(int sl=0; sl<4; sl++){
-        if(L.spotCols[sl].w <= 0.001) continue;
-        vec3 sOrig = L.spots[sl].xyz, sDir = normalize(L.spotDirs[sl].xyz);
-        float sRange = L.spots[sl].w, cosHalf = L.spotDirs[sl].w;
-        float tc = clamp(dot(sOrig - o, rd), 0.0, min(g.w, sRange * 1.4));
-        vec3 pt = o + rd * tc;
-        vec3 vp = pt - sOrig;
-        float along = dot(vp, sDir);
-        if(along > 1.0 && along < sRange){
-          float cosA = dot(normalize(vp), sDir);
-          float beam = smoothstep(cosHalf - 0.04, cosHalf + 0.08, cosA) * (1.0 - smoothstep(sRange * 0.45, sRange, along));
-          c += L.spotCols[sl].rgb * (beam * L.spotCols[sl].w * 0.28);
-        }
-      }
-      // Analytic GPU VFX particles (sea spray, gun smoke, sparks, fireballs, muzzle flashes)
-      int pc = min(L.partMeta.x, 64);
-      for(int pi=0; pi<pc; pi++){
-        vec4 pp = L.partPos[pi];
-        vec3 vp = pp.xyz - o;
-        float tHit = dot(vp, rd);
-        if(tHit > 0.15 && tHit < g.w){
-          float d2 = dot(vp, vp) - tHit * tHit;
-          float r2 = pp.w * pp.w;
-          if(d2 < r2){
-            float u = 1.0 - d2 / max(1e-5, r2);
-            float billow = 0.72 + 0.28 * liveNoise2((o + rd * tHit).xy * 2.5 + float(pi) * 3.1);
-            float w = u * u * billow;
-            vec4 pcol = L.partCol[pi];
-            if(pcol.w < 0.0){
-              c += pcol.rgb * (w * -pcol.w); // additive fire/spark/muzzle
-            } else {
-              c = mix(c, pcol.rgb * (0.55 + 0.45 * max(0.0, L.sunDir.y)), clamp(w * pcol.w, 0.0, 0.85)); // alpha spray/smoke
-            }
+    }
+    // Analytic GPU VFX particles (sea spray, gun smoke, sparks, fireballs, muzzle flashes)
+    int pc = min(L.partMeta.x, 64);
+    for(int pi=0; pi<pc; pi++){
+      vec4 pp = L.partPos[pi];
+      vec3 vp = pp.xyz - o;
+      float tHit = dot(vp, rd);
+      if(tHit > 0.15 && tHit < g.w){
+        float d2 = dot(vp, vp) - tHit * tHit;
+        float r2 = pp.w * pp.w;
+        if(d2 < r2){
+          float u = 1.0 - d2 / max(1e-5, r2);
+          float billow = 0.72 + 0.28 * liveNoise2((o + rd * tHit).xy * 2.5 + float(pi) * 3.1);
+          float w = u * u * billow;
+          vec4 pcol = L.partCol[pi];
+          if(pcol.w < 0.0){
+            c += pcol.rgb * (w * -pcol.w); // additive fire/spark/muzzle
+          } else {
+            c = mix(c, pcol.rgb * (0.55 + 0.45 * max(0.0, L.sunDir.y)), clamp(w * pcol.w, 0.0, 0.85)); // alpha spray/smoke
           }
         }
       }
-    } else {
-      if(F.fog>0.)c=air(c,o,rd,g.w);
-      if(F.rain>0.)c=rainfall(c,o,rd,g.w);
     }
+#else
+#ifdef PEOPLE
+    firstStrand=vec4(0);
+#endif
+    vec3 c=path(o,rd,g,al);
+    if(F.fog>0.)c=air(c,o,rd,g.w);
+    if(F.rain>0.)c=rainfall(c,o,rd,g.w);
+#endif
     if(any(isnan(c))||any(isinf(c)))c=vec3(0);
     // Last guard against a single runaway sample. High enough to leave any
     // light source in view, the sun and its glints too, untouched.
     c*=min(1.,200000./max(.0001,peak(abs(c))));
-    sum+=vec4(c,sq(dot(Y,c)));geo+=g;guide+=al;
+    sum+=vec4(c,sq(dot(Y,c)));
+#ifdef PEOPLE
+    // Hair is kept apart from what is behind it. Each is cleaned in its own way.
+    if(firstStrand.z>0.){hair+=vec4(c,sq(dot(Y,c)));way+=firstStrand;continue;}
+#endif
+    geo+=g;guide+=al;
 #ifdef SMART
     if(int(sampleID)<share/2)half_+=dot(Y,c);
 #endif
@@ -1729,6 +1831,11 @@ void main(){
   if(share>0)pyr[id].xy=vec2(half_,steps)+(slice==0?vec2(0):pyr[id].xy);
   if(share>0&&slice==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
 #else
+#ifdef PEOPLE
+  int rest=F.W*F.H+id;
+  if(s0==0){prevAcc[id]=hair;prevAcc[rest]=way;}
+  else {prevAcc[id]+=hair;prevAcc[rest]+=way;}
+#endif
   if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
 #endif
   else {acc[id]+=sum;aux[id]+=geo;aux2[id]+=guide;}

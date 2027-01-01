@@ -291,6 +291,8 @@ const studio = {
   glaze:'num num num', surface:'text', linear:'num num num num num num num',
   grade:'num num num num num', detail:'num', atmosphere:'num num', horizon:'text num num', day:'num num num num', starburst:'num num',
   nave:'int', fencer:'text num num text text', clash:'text text int int',
+  fur:'int num num num num int', pigment:'num num',
+  actor:'text num num num num num', act:'text num num', joint:'text num num num num', face:'text num num', skin:'num num num num num', eyes:'text num', look:'num num num num num', alive:'num', breeze:'num num num', groom:'text num num num num num int',
   begin:'int int int int', sky:'text num num int int', lamp:'num num num num num num num',
   camera:'num num num num num num num num num num', lens:'num num num num num num num num num num num',
   paint:'text num num num num',
@@ -354,7 +356,8 @@ const shot={
   tide:'depth gravity',buoy:'length beam responseSeconds',float:'drag',spray:'amount windX windZ',masonry:'x y z width height depth brickLength brickHeight material',
   fade:'second level target',beam:'headingDeg degreesPerSecond pitchDeg widthDeg',mist:'color',rain:'amount',dust:'amount',clouds:'cover base wind headingDeg seed',
   cloth:'x y z width height nx nz density stiffness bend windX windZ pin',soft:'x y z radius detail density youngs poisson damping',
-  wake:'spanMetres resolution depthMetres damping',
+  wake:'spanMetres resolution depthMetres damping',fur:'strands length widthMillimetres lean mess seed',pigment:'melanin red',
+  actor:'file x y z height headingDeg',act:'clip startSeconds speed',joint:'name second pitchDeg yawDeg rollDeg',face:'shape second weight',skin:'melanin blood oil freckles depth',eyes:'irisHex pupilMillimetres',look:'second x y z hurry',alive:'amount',breeze:'metresPerSecond headingDeg gusts',groom:'cut melanin red beardMillimetres length mess seed',
   chop:'sharpness foam',afloat:'clearance',splat:'file x y z rotateX rotateY rotateZ scale',crag:'x y z radius seed',bolt:'x y z x2 y2 z2 width seed',
   sound:'kind second length hertz gain pan',
   glass:'indexOfRefraction tintDistance',dispersion:'abbeNumber',iridescence:'nanometres indexOfRefraction',
@@ -385,6 +388,7 @@ const timeline={
 };
 const trailing = {
   studio_tide:[20,9.81],studio_buoy:[.075],studio_float:[1],studio_spray:[1,0,0],studio_masonry:['brick'],
+  studio_fur:[.06,.4,.25,42],studio_pigment:[0],studio_actor:[0,0,0,1.75,0],studio_act:[0,1],studio_joint:[0,0,0],studio_skin:[0,.35,0,1],studio_eyes:[3.4],studio_look:[1],studio_alive:[1],studio_breeze:[0,.6],studio_groom:[.6,.1,0,1,1,7],
   studio_fade:[''],studio_beam:[0,0,5],studio_chop:[1,.5],studio_afloat:[0],studio_sound:[0,1,0],
   studio_glass:[1.52,1],studio_dispersion:[64.17],studio_iridescence:[1.36],
   studio_knock:[370,.12,.32],
@@ -496,6 +500,7 @@ defLive('live_instance', 'int int int num num num num num num num num num', 'voi
   (h, id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz) => {
     const ls = liveState(h);
     syncMeshBox(ls, id, meshId, px, py, pz, rx, ry, rz, sx, sy, sz);
+    ls.profiles?.delete(id);
     ls.cmds.push(['inst', id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz]);
   });
 defLive('live_move', 'int num num num num num num num num num', 'void', 'film',
@@ -547,6 +552,25 @@ defLive('live_frame', '', 'void', 'film', h => liveState(h).cmds.push(['frame'])
 // Skeletal animation, GPU VFX particles, anchored HUD & raycast query
 defLive('live_anim', 'int text num bool', 'void', 'film', (h, instId, clip, t, loop) =>
   liveState(h).cmds.push(['anim', instId, clip, t, loop ? 1 : 0]));
+// Anatomical profile, per-tick physiology, reach target, support frame and external impulse.
+defLive('live_human','int int','void','film',(h,instance,id)=>{
+  const ls=liveState(h), {c,mem}=h.game;
+  const used=c.arrays.hm_used;
+  if(!used || id<0 || id>=used.n || !new Int32Array(mem.buffer,used.a,used.n)[id])
+    throw Error('Call human_create and human_drive before live_human');
+  const values=(name,n)=>new Float64Array(mem.buffer,c.arrays[name].a+8*n*id,n);
+  const profiles=ls.profiles??=new Map();
+  if(profiles.get(instance)!==id){
+    ls.cmds.push(['profile',instance,...values('hm_seg_l',13),...values('hm_seg_m',13),...values('hm_seg_i',13)]);
+    profiles.set(instance,id);
+  }
+  ls.cmds.push(['biology',instance,...values('hm_output',16)]);
+});
+for (const [command,signature] of [
+  ['contact','int text num num num num num num num'],
+  ['support','int num num num num num num'],
+  ['impulse','int num num num']
+]) defLive('live_'+command,signature,'void','film',(h,...args)=>liveState(h).cmds.push([command,...args]));
 defLive('live_particle', 'int num num num num num num num num', 'void', 'film',
   (h, kind, x, y, z, vx, vy, vz, size, life) =>
     liveState(h).cmds.push(['particle', kind | 0, x, y, z, vx, vy, vz, size, life]));
@@ -596,6 +620,7 @@ E.standardEnv = (game, opt) => {
   let previous, separator, pieces;
   const documents = new Map(), tables = new Map();
   const host = {
+    game,
     live: opt.live,
     film: opt.film, args: opt.args || [], stdin: opt.stdin ?? '', files: opt.files || new Map(),
     outputs: opt.outputs, written: opt.written || new Set(),

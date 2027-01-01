@@ -85,7 +85,9 @@ async function main(){
     assert(draw('solidbig',32,4,'--smart').rays<32,'A big picture without glass should use smart rays');
     assert.equal(draw('glassbig',32,4,'--smart').rays,32,'Glass with few rays a moment should not use smart rays');
     assert.equal(draw('cloudbig',32,1,'--smart').rays,32,'A film with clouds should not use smart rays');
-    console.log('Smart rays: 13 checks passed.');
+    process.env.EIDOLON_PEOPLE='1';
+    assert.equal(draw('solidpeople',32,4,'--smart').rays,32,'A film with people should not use smart rays');
+    console.log('Smart rays: 14 checks passed.');
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

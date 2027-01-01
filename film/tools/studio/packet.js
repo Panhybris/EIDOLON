@@ -191,6 +191,7 @@ function write(file, scene, world, steps, review, afloat=[], wakeCtx=null) {
       send(etaFrames);
       for(const w of wetObjs){uint(w.idx);send(w.track);}
     }
+    for(const part of require('./folk').pack(scene))send(part);
     const {fades=[],beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
     if(fades.length||beams.length||scene.mist||scene.rain||rough){
       uint(0x31455645,fades.length);

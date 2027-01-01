@@ -19,6 +19,7 @@ function foley(file,scene,first=0,end=scene.frames){
     }
   }
   function noise(){return 2*rand()-1;}
+  if(scene.footfalls?.length)require('./footfalls')(scene,event);
   // An impact excites three damped modes. Travel time and pan are relative
   // to the camera at contact. Distances are in metres, delays in seconds.
   for(const [t,x,y,z,hz,tau,gain] of scene.knocks??[]){
@@ -58,7 +59,7 @@ function foley(file,scene,first=0,end=scene.frames){
     }
   }
   // Fixed sections let a trimmed shot start with exactly the same noise field.
-  if(!ocean&&!scene.knocks?.length&&!scene.sounds?.length)for(let block=Math.max(0,Math.floor(first/scene.fps)-1);block<Math.ceil(end/scene.fps);block++){
+  if(!ocean&&!scene.knocks?.length&&!scene.sounds?.length&&!scene.footfalls?.length)for(let block=Math.max(0,Math.floor(first/scene.fps)-1);block<Math.ceil(end/scene.fps);block++){
     const rnd=random(34197+block);
     for(const pan of [-.9,.9]){
       let low=0,high=0,prev=0;
@@ -179,7 +180,7 @@ function foley(file,scene,first=0,end=scene.frames){
       event(time+.04+rand()*.28,.027,pan+noise()*.3,t=>.014*Math.sin(2*Math.PI*h*t)*Math.exp(-230*t));
     }
   }
-  if(chapel){
+  if(chapel||scene.footfalls?.length){
     // Independent early reflections. A damped, orthogonal feedback matrix
     // disperses the late field without moving the onsets of dry transients.
     const ring=[1741,2399,2801,3181,3469,3821,4073,4337].map(n=>new Float32Array(n));

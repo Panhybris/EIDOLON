@@ -42,10 +42,15 @@ public unsafe partial class Gpu {
         float pr = .5f; var qci = new VkDeviceQueueCreateInfo { sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, queueFamilyIndex = family, queueCount = 1, pQueuePriorities = &pr };
         var frq = new VkPhysicalDeviceRayQueryFeaturesKHR { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR, rayQuery = 1 };
         var fas = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, accelerationStructure = 1, pNext = &frq };
+        // Round strands traced by the card itself, for hair. Only RTX 50 cards and later have this.
+        uint xn = 0; vkEnumerateDeviceExtensionProperties(phys, null, &xn, null); var all = new VkExtensionProperties[xn];
+        fixed (VkExtensionProperties* e = all) { vkEnumerateDeviceExtensionProperties(phys, null, &xn, e); for (int k = 0; k < xn; k++) roundStrands |= Marshal.PtrToStringAnsi((nint)e[k].extensionName) == "VK_NV_ray_tracing_linear_swept_spheres"; }
+        if (Environment.GetEnvironmentVariable("EIDOLON_FLAT_HAIR") == "1") roundStrands = false;
+        var fss = new StrandFeatures { sType = 1000429008, strands = 1 }; if (roundStrands) frq.pNext = &fss;
         var f12 = new VkPhysicalDeviceVulkan12Features { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, bufferDeviceAddress = 1, scalarBlockLayout = 1, pNext = &fas };
         var f2 = new VkPhysicalDeviceFeatures2 { sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, pNext = &f12 }; f2.features.shaderInt64 = 1;
-        var exts = stackalloc byte*[4]; exts[0] = S("VK_KHR_ray_query"); exts[1] = S("VK_KHR_acceleration_structure"); exts[2] = S("VK_KHR_deferred_host_operations"); exts[3] = S("VK_KHR_swapchain");
-        uint devExtCount = enablePresent && OperatingSystem.IsWindows() ? 4u : 3u;
+        var exts = stackalloc byte*[5]; exts[0] = S("VK_KHR_ray_query"); exts[1] = S("VK_KHR_acceleration_structure"); exts[2] = S("VK_KHR_deferred_host_operations");
+        uint devExtCount = 3; if (enablePresent && OperatingSystem.IsWindows()) exts[devExtCount++] = S("VK_KHR_swapchain"); if (roundStrands) exts[devExtCount++] = S("VK_NV_ray_tracing_linear_swept_spheres");
         var dci = new VkDeviceCreateInfo { sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, pNext = &f2, queueCreateInfoCount = 1, pQueueCreateInfos = &qci, enabledExtensionCount = devExtCount, ppEnabledExtensionNames = exts };
         nint dv; Ck(vkCreateDevice(phys, &dci, null, &dv), "open the graphics card"); dev = dv; nint qu; vkGetDeviceQueue(dev, family, 0, &qu); queue = qu; fixed (VkPhysicalDeviceMemoryProperties* m = &memProps) vkGetPhysicalDeviceMemoryProperties(phys, m);
         var pci = new VkCommandPoolCreateInfo { sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, flags = 2, queueFamilyIndex = family }; ulong po; Ck(vkCreateCommandPool(dev, &pci, null, &po), "make a command pool"); pool = po;
@@ -89,7 +94,9 @@ public unsafe partial class Gpu {
     public void Bind(Accel a) { ulong h = a.h; var x = new VkWriteDescriptorSetAccelerationStructureKHR { sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR, accelerationStructureCount = 1, pAccelerationStructures = &h }; var w = new VkWriteDescriptorSet { sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, pNext = &x, dstSet = descSet, descriptorCount = 1, descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR }; vkUpdateDescriptorSets(dev, 1, &w, 0, null); }
     public Pipe Shader(string spv) {
         var code = File.ReadAllBytes(spv); fixed (byte* p = code) { var mi = new VkShaderModuleCreateInfo { sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, codeSize = (nuint)code.Length, pCode = (uint*)p }; ulong m; Ck(vkCreateShaderModule(dev, &mi, null, &m), "load " + spv);
-            var ci = new VkComputePipelineCreateInfo { sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, layout = layout }; ci.stage = new() { sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, stage = VK_SHADER_STAGE_COMPUTE_BIT, module = m, pName = S("main") }; ulong h; Ck(vkCreateComputePipelines(dev, 0, 1, &ci, null, &h), "compile " + spv); return new Pipe { h = h }; }
+            var ci = new VkComputePipelineCreateInfo { sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, layout = layout }; ci.stage = new() { sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, stage = VK_SHADER_STAGE_COMPUTE_BIT, module = m, pName = S("main") }; ulong h; var t = System.Diagnostics.Stopwatch.StartNew(); Ck(vkCreateComputePipelines(dev, 0, 1, &ci, null, &h), "compile " + spv);
+            if (Environment.GetEnvironmentVariable("EIDOLON_TIMES") != null) Console.Error.WriteLine($"{Path.GetFileName(spv)} ready in {t.Elapsed.TotalSeconds:0.0} s");
+            return new Pipe { h = h }; }
     }
     public void Dispatch<T>(Pipe p, T push, int x, int y, int z = 1) where T : unmanaged { ulong s = descSet; vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.h); vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &s, 0, null); vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, (uint)sizeof(T), &push); vkCmdDispatch(cmd, (uint)x, (uint)y, (uint)z); }
     public void Fill(Buf b, uint v) => vkCmdFillBuffer(cmd, b.h, 0, b.size, v);
@@ -130,6 +137,22 @@ public unsafe partial class Gpu {
         uint n = (uint)most; var sz = new VkAccelerationStructureBuildSizesInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR }; var a = old;
         if (a == null) { vkGetAccelerationStructureBuildSizesKHR(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b, &n, &sz); a = new Accel(); a.h = MakeAS(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sz.accelerationStructureSize, out a.buf, out a.addr); a.scratch = Make(sz.buildScratchSize + scratchAlign); }
         b.dstAccelerationStructure = a.h; b.scratchData.deviceAddress = a.scratch.addr + scratchAlign - 1 & ~(scratchAlign - 1); var r = new VkAccelerationStructureBuildRangeInfoKHR { primitiveCount = (uint)Math.Max(1, nt) }; var pr = &r; vkCmdBuildAccelerationStructuresKHR(cmd, 1, &b, &pr); Barrier(); return a;
+    }
+    /// The card draws strands as round cones by itself when this is true.
+    public readonly bool roundStrands;
+    [StructLayout(LayoutKind.Sequential)] struct StrandFeatures { public uint sType; public void* pNext; public uint spheres, strands; }
+    [StructLayout(LayoutKind.Sequential)] struct StrandData {
+        public uint sType; public void* pNext; public uint pointFormat; public ulong points, pointStride; public uint radiusFormat; public ulong radii, radiusStride;
+        public uint indexType; public ulong index, indexStride; public uint indexing, caps;
+    }
+    /// Strands as round cones: each point is x, y, z and radius, and each index joins a point to the next. Call between Begin and End.
+    public Accel StrandBlas(Buf points, Buf index, int segments, Accel old = null) {
+        var d = new StrandData { sType = 1000429009, pointFormat = VK_FORMAT_R32G32B32_SFLOAT, points = points.addr, pointStride = 16, radiusFormat = 100, radii = points.addr + 12, radiusStride = 16, indexType = VK_INDEX_TYPE_UINT32, index = index.addr, indexStride = 4, indexing = 1, caps = 1 };
+        var g = new VkAccelerationStructureGeometryKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, pNext = &d, geometryType = 1000429005, flags = VK_GEOMETRY_OPAQUE_BIT_KHR };
+        var b = new VkAccelerationStructureBuildGeometryInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR, type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, geometryCount = 1, pGeometries = &g };
+        uint n = (uint)segments; var sz = new VkAccelerationStructureBuildSizesInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR }; var a = old;
+        if (a == null) { vkGetAccelerationStructureBuildSizesKHR(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b, &n, &sz); a = new Accel(); a.h = MakeAS(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sz.accelerationStructureSize, out a.buf, out a.addr); a.scratch = Make(sz.buildScratchSize + scratchAlign); }
+        b.dstAccelerationStructure = a.h; b.scratchData.deviceAddress = a.scratch.addr + scratchAlign - 1 & ~(scratchAlign - 1); var r = new VkAccelerationStructureBuildRangeInfoKHR { primitiveCount = n }; var pr = &r; vkCmdBuildAccelerationStructuresKHR(cmd, 1, &b, &pr); Barrier(); return a;
     }
     /// The top level: 64 bytes per instance (3x4 matrix, custom index | mask, flags, address). Call between Begin and End.
     public Accel Tlas(Buf instances, int count, Accel old = null) {
