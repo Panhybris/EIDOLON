@@ -1,0 +1,449 @@
+// EIDOLON Playable 3D Vertical Slice: Citadel Sanctum
+// Demonstrates g3d_ (swept capsule, moving platform, spring-arm camera, trauma shake, hit-stop),
+// nav_ (octile A*, BFS regions, 2-height LOS perception, hysteresis FSM), gp_ (combat abilities,
+// i-frames, inventory, BFS soft-lock check, screen stack), Vulkan RT, spatial audio & save/load.
+//
+// Controls: WASD move | Shift sprint | Space jump | J/LMB slash | K/RMB dash | E interact
+//           Q/Left/Right orbit camera | P/Esc pause | F5 save | F9 load | Enter restart
+
+const LAYER_WORLD = 1
+const LAYER_WALL = 2
+const LAYER_PLAT = 4
+const LAYER_DOOR = 16
+const MASK_SOLID = 23 // LAYER_WORLD + LAYER_WALL + LAYER_PLAT + LAYER_DOOR
+
+const ITEM_KEY = 1
+const ABIL_SLASH = 0
+const ABIL_DASH = 1
+
+let p_char: int = 0
+let p_actor: int = 0
+let plat_box: int = -1
+let gate_box: int = -1
+let gate_obs: int = -1
+let key_taken: int = 0
+let gate_open: int = 0
+let won: int = 0
+let lost: int = 0
+let kills: int = 0
+let sim_t: num = 0.0
+let alert_n: int = 0
+let cam_yaw_cmd: num = 0.0
+let atk_flash: num = 0.0
+let hit_cd_p: num = 0.0
+let g_repath_t: num = 0.0
+let hud_cached_hp: num = -1.0
+let hud_msg: text = "FIND THE GOLDEN SANCTUM KEY"
+let has_ckpt: int = 0
+let p_x_pub: num = 0.0
+let p_y_pub: num = 0.0
+let p_z_pub: num = 0.0
+let p_hp_pub: num = 100.0
+
+// 3 patrolling guards
+array g_nav: int[3]
+array g_act: int[3]
+array g_wp: int[3]
+array g_pat_ax: num[3]
+array g_pat_az: num[3]
+array g_pat_bx: num[3]
+array g_pat_bz: num[3]
+array g_atk_cd: num[3]
+array g_hit_t: num[3]
+
+fn add_wall(inst_id: int, mat_id: int, cx: num, cy: num, cz: num, hx: num, hy: num, hz: num, layer: int) -> int {
+  let b = g3d_add_box(cx, cy, cz, hx, hy, hz, layer, 1)
+  nav_bake_box(cx, cy, cz, hx, hy, hz, 0.45)
+  let mesh_id = 100 + inst_id
+  live_mesh_preset(mesh_id, "box", hx * 2.0, hy * 2.0, hz * 2.0)
+  live_instance(inst_id, mesh_id, mat_id, cx, cy, cz, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  return b
+}
+
+on start {
+  g3d_reset()
+  nav_init(-16.0, -18.0, 1.0, 32, 36)
+  gp_reset()
+
+  // Verify quest graph has no soft-lock before gameplay begins
+  gp_room_reset()
+  gp_room_add(0, 0)       // Courtyard
+  gp_room_add(1, 1)       // West Key Alcove (grants key bit 1)
+  gp_room_add(2, 0)       // Inner Sanctum
+  gp_room_add(3, 0)       // Extraction Beacon
+  gp_room_edge(0, 1, 0)
+  gp_room_edge(1, 0, 0)
+  gp_room_edge(0, 2, 1)   // Gate requires key bit 1
+  gp_room_edge(2, 0, 1)
+  gp_room_edge(2, 3, 0)
+  assert gp_quest_reachable(0, 3)
+
+  gp_screen_push(1) // Start directly in Play screen
+
+  // Abilities: 0=Slash, 1=Dodge Dash
+  gp_abil_def(ABIL_SLASH, 0.42, 18.0, 0.06, 0.14, 0.22, 42.0, 2.55, 7.5)
+  gp_abil_def(ABIL_DASH, 0.65, 22.0, 0.0, 0.22, 0.10, 0.0, 0.0, 0.0)
+
+  // Live Vulkan RT setup
+  live_begin(1280, 720, "EIDOLON — Citadel Sanctum", 1)
+  live_sky(0.55, 0.42, 0.72, 1.45, 0.16, 1.25, "")
+  live_ocean(-40.0, -1.0, 0.0, 0.0, 0.0, 0.0)
+  audio_bus_volume("music", 0.35)
+  audio_bus_volume("sfx", 0.85)
+  audio_music(0, 0.25)
+
+  // Materials
+  live_material(1, "7d7567", 0.88, 0.0, 0.0, 0.0, "plaster", "", "")   // Courtyard stone floor
+  live_material(2, "9e927f", 0.84, 0.0, 0.0, 0.0, "plaster", "", "")   // Ruins walls & pillars
+  live_material(3, "d9a441", 0.26, 0.92, 0.2, 0.0, "gold", "", "")     // Golden key & gate trim
+  live_material(4, "1ee6cf", 0.18, 0.1, 0.4, 2.2, "", "", "")          // Sanctum extraction beacon
+  live_material(5, "2b5f8c", 0.62, 0.05, 0.1, 0.0, "wool", "", "")     // Player tunic
+  live_material(6, "8a2f2b", 0.68, 0.12, 0.0, 0.0, "wool", "", "")     // Guard armor
+  live_material(7, "4a5058", 0.52, 0.45, 0.0, 0.0, "steel", "", "")    // Moving stone-iron bridge
+  live_material(8, "c87f24", 0.35, 0.80, 0.1, 0.0, "gold", "", "")     // Locked gate
+
+  // Ground floor collider & mesh (top surface at y = 0.0)
+  let _fl = g3d_add_box(0.0, -0.25, 0.0, 14.0, 0.25, 16.0, LAYER_WORLD, 1)
+  live_mesh_preset(1, "box", 28.0, 0.5, 32.0)
+  live_instance(1, 1, 1, 0.0, -0.25, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+
+  // Perimeter walls
+  let _wn = add_wall(2, 2, 0.0, 1.9, -15.5, 14.0, 1.9, 0.45, LAYER_WALL)
+  let _ws = add_wall(3, 2, 0.0, 1.9,  15.5, 14.0, 1.9, 0.45, LAYER_WALL)
+  let _ww = add_wall(4, 2, -13.5, 1.9, 0.0, 0.45, 1.9, 15.5, LAYER_WALL)
+  let _we = add_wall(5, 2,  13.5, 1.9, 0.0, 0.45, 1.9, 15.5, LAYER_WALL)
+
+  // Dividing sanctum wall at z = -5.0 with doorway opening x in [-2.0, 2.0]
+  let _swl = add_wall(6, 2, -7.75, 2.0, -5.0, 5.75, 2.0, 0.45, LAYER_WALL)
+  let _swr = add_wall(7, 2,  7.75, 2.0, -5.0, 5.75, 2.0, 0.45, LAYER_WALL)
+
+  // Courtyard cover pillars framing sightline to key, bridge & gate
+  let _p1 = add_wall(8, 2, -4.5, 1.7, 2.0, 0.85, 1.7, 0.85, LAYER_WALL)
+  let _p2 = add_wall(9, 2,  4.5, 1.7, 2.0, 0.85, 1.7, 0.85, LAYER_WALL)
+
+  // Locked Sanctum Gate (blocks doorway until unlocked with Sanctum Key)
+  gate_box = g3d_add_box(0.0, 1.85, -5.0, 2.05, 1.85, 0.25, LAYER_DOOR, 1)
+  gate_obs = nav_bake_box(0.0, 1.85, -5.0, 2.05, 1.85, 0.25, 0.2)
+  live_mesh_preset(10, "box", 4.1, 3.7, 0.5)
+  live_instance(10, 10, 8, 0.0, 1.85, -5.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+
+  nav_build_regions()
+
+  // Moving bridge platform on the east flank
+  plat_box = g3d_add_box(8.8, 0.40, 4.0, 1.9, 0.20, 1.9, LAYER_PLAT, 1)
+  live_mesh_preset(11, "box", 3.8, 0.4, 3.8)
+  live_instance(11, 11, 7, 8.8, 0.40, 4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+
+  // Golden Sanctum Key collectible at (-6.0, 0.85, 6.0)
+  live_mesh_preset(12, "sphere", 0.36, 0.36, 0.36)
+  live_instance(12, 12, 3, -6.0, 0.95, 6.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_light(0, -6.0, 1.9, 6.0, 0.55, 1.0, 0.78, 0.25, 0.0, -1.0, 0.0, 0.0)
+
+  // Glowing Sanctum Extraction Beacon at (0.0, 1.0, -10.5)
+  live_mesh_preset(13, "cylinder", 0.65, 2.0, 0.65)
+  live_instance(13, 13, 4, 0.0, 1.0, -10.5, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_light(1, 0.0, 2.6, -10.5, 0.75, 0.15, 1.0, 0.90, 0.0, -1.0, 0.0, 0.0)
+
+  // Player character & mesh
+  p_char = g3d_char_spawn(0.0, 0.0, 9.2, 0.36, 1.78)
+  g3d_char_config(p_char, 5.4, 8.5, 7.6, 20.0, 0.48)
+  p_actor = gp_actor_spawn(100.0, 100.0, 15.0)
+  live_mesh_preset(20, "human", 1.78, 0.0, 0.0)
+  live_instance(20, 20, 5, 0.0, 0.0, 9.2, 0.0, 180.0, 0.0, 1.0, 1.0, 1.0)
+  live_mesh_preset(21, "sphere", 0.22, 0.22, 0.22)
+  live_instance(21, 21, 4, 0.0, -10.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  live_hide(21, true)
+
+  // 3 Patrolling Guards
+  live_mesh_preset(30, "human", 1.80, 0.0, 0.0)
+  g_pat_ax[0] = -6.5  g_pat_az[0] = 2.8   g_pat_bx[0] = -6.5  g_pat_bz[0] = -2.2
+  g_pat_ax[1] =  6.5  g_pat_az[1] = 2.8   g_pat_bx[1] =  2.2  g_pat_bz[1] = -2.2
+  g_pat_ax[2] = -2.5  g_pat_az[2] = -8.5  g_pat_bx[2] =  2.5  g_pat_bz[2] = -8.5
+  for i in 0..3 {
+    g_nav[i] = nav_agent_spawn(g_pat_ax[i], 0.0, g_pat_az[i], 0.0, 11.5, 0.35, 6.5)
+    g_act[i] = gp_actor_spawn(75.0, 60.0, 10.0)
+    g_wp[i] = 1
+    g_atk_cd[i] = 0.0
+    g_hit_t[i] = 0.0
+    live_instance(30 + i, 30, 6, g_pat_ax[i], 0.0, g_pat_az[i], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+  }
+
+  g3d_cam_init(0.0, 1.45, 9.2, 5.4, 0.16, 0.0)
+  live_camera_lens(0.0, 0.16, 0.0005, 0.02)
+}
+
+always {
+  let rdt = min(live_dt(), 0.05)
+  if rdt <= 0.0 { rdt = 1.0 / 60.0 }
+
+  // Atomic save/load checkpoints
+  if live_key_pressed(116) {
+    save "citadel_ckpt"
+    has_ckpt = 1
+    hud_msg = "CHECKPOINT SAVED"
+  }
+  if live_key_pressed(120) and has_ckpt == 1 {
+    load "citadel_ckpt"
+    hud_msg = "CHECKPOINT LOADED"
+  }
+
+  // Pause toggle (P=80, Esc=27)
+  if live_key_pressed(80) or live_key_pressed(27) {
+    if gp_screen_top() == 1 { gp_screen_push(2) }
+    else if gp_screen_top() == 2 { gp_screen_pop() }
+  }
+
+  // Restart from Win/Lose on Enter (13)
+  if (won == 1 or lost == 1) and live_key_pressed(13) {
+    p_actor = gp_actor_spawn(100.0, 100.0, 15.0)
+    g3d_char_set_pos(p_char, 0.0, 0.0, 9.2)
+    g3d_char_set_vel(p_char, 0.0, 0.0, 0.0)
+    key_taken = 0
+    gate_open = 0
+    won = 0
+    lost = 0
+    kills = 0
+    g3d_set_box_active(gate_box, true)
+    nav_set_obs_active(gate_obs, true)
+    live_hide(10, false)
+    live_hide(12, false)
+    gp_screen_push(1)
+    hud_msg = "FIND THE GOLDEN SANCTUM KEY"
+  }
+
+  let scr = gp_screen_top()
+  let sdt = if scr == 1 then g3d_feel_step(rdt) else 0.0
+
+  if scr == 1 and won == 0 and lost == 0 {
+    sim_t += sdt
+
+    // Move east flank platform smoothly and carry player if standing on it
+    let pz_plat = 2.0 + sin(sim_t * 0.9) * 3.0
+    g3d_move_platform(plat_box, 8.8, 0.40, pz_plat)
+    live_move(11, 8.8, 0.40, pz_plat, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+
+    // Keyboard input (W=87 A=65 S=83 D=68, Shift=16, Space=32, J=74, K=75, E=69)
+    let mx = 0.0
+    let mz = 0.0
+    if live_key_down(65) { mx -= 1.0 }
+    if live_key_down(68) { mx += 1.0 }
+    if live_key_down(87) { mz -= 1.0 }
+    if live_key_down(83) { mz += 1.0 }
+    let sprint = live_key_down(16)
+    let jump = live_key_pressed(32)
+    let interact = live_key_pressed(69)
+
+    // Combat actions: Slash (J=74 or LMB=0), Dodge Dash (K=75 or RMB=1)
+    if live_key_pressed(74) or live_mouse_pressed(0) {
+      gp_abil_buffer(p_actor, ABIL_SLASH)
+    }
+    if live_key_pressed(75) or live_mouse_pressed(1) {
+      gp_abil_buffer(p_actor, ABIL_DASH)
+    }
+
+    let prev_slot = gp_actor_slot(p_actor)
+    gp_actor_step(p_actor, sdt)
+    let cur_slot = gp_actor_slot(p_actor)
+    if cur_slot == ABIL_DASH and prev_slot != ABIL_DASH {
+      let yaw_r = g3d_char_yaw(p_char) * 0.01745329
+      g3d_char_impulse(p_char, sin(yaw_r) * 11.5, 0.0, cos(yaw_r) * 11.5)
+      gp_actor_set_iframes(p_actor, 0.28)
+      audio_play_3d(4, g3d_char_x(p_char), 1.0, g3d_char_z(p_char), 0.55, 0.08)
+    }
+
+    // Apply player knockback from guard hits
+    let kbx = gp_actor_take_kbx(p_actor)
+    let kbz = gp_actor_take_kbz(p_actor)
+    if abs(kbx) > 0.01 or abs(kbz) > 0.01 {
+      g3d_char_impulse(p_char, kbx, 1.5, kbz)
+    }
+
+    g3d_char_step(p_char, mx, mz, sprint, false, jump, sdt, MASK_SOLID)
+    let px = g3d_char_x(p_char)
+    let py = g3d_char_y(p_char)
+    let pz = g3d_char_z(p_char)
+    let pyaw = g3d_char_yaw(p_char)
+    p_x_pub = px
+    p_y_pub = py
+    p_z_pub = pz
+    live_move(20, px, py, pz, 0.0, pyaw, 0.0, 1.0, 1.0, 1.0)
+    if abs(mx) + abs(mz) > 0.1 {
+      live_anim(20, if sprint then "run" else "walk", sim_t * (if sprint then 1.5 else 1.0), true)
+    } else {
+      live_anim(20, "idle", sim_t, true)
+    }
+
+    // Active slash hitbox check against guards
+    if gp_actor_active_abil(p_actor) == ABIL_SLASH {
+      atk_flash = 0.12
+      let fx = sin(pyaw * 0.01745329)
+      let fz = cos(pyaw * 0.01745329)
+      live_move(21, px + fx * 1.35, py + 1.15, pz + fz * 1.35, 0.0, 0.0, 0.0, 1.2, 0.4, 1.2)
+      live_hide(21, false)
+      for i in 0..3 {
+        if gp_actor_dead(g_act[i]) { continue }
+        let gx = nav_agent_x(g_nav[i])
+        let gz = nav_agent_z(g_nav[i])
+        let dx = gx - px
+        let dz = gz - pz
+        let d = sqrt(dx * dx + dz * dz)
+        if d <= 2.65 {
+          let dealt = gp_apply_hit(p_actor, g_act[i], 42.0, (dx / max(0.1, d)) * 7.5, (dz / max(0.1, d)) * 7.5, 0.45)
+          if dealt > 0.0 {
+            gp_actor_mark_hit_done(p_actor)
+            g3d_feel_hitstop(0.055, 0.05)
+            g3d_feel_trauma(0.42)
+            audio_play_3d(2, gx, 1.1, gz, 0.90, 0.06)
+            live_particle(1, gx, 1.15, gz, dx * 2.0, 2.5, dz * 2.0, 0.25, 0.45)
+            if gp_actor_dead(g_act[i]) {
+              kills += 1
+              nav_agent_set_state(g_nav[i], 6, 0.0)
+              live_hide(30 + i, true)
+              g3d_feel_trauma(0.68)
+              audio_play_3d(5, gx, 1.0, gz, 0.85, 0.05)
+            } else {
+              nav_agent_set_state(g_nav[i], 5, 0.45)
+            }
+          }
+        }
+      }
+    } else if atk_flash > 0.0 {
+      atk_flash -= rdt
+      if atk_flash <= 0.0 { live_hide(21, true) }
+    }
+
+    // Key pickup (auto or E within 1.8m)
+    if key_taken == 0 {
+      let kd = sqrt((px + 6.0) * (px + 6.0) + (pz - 6.0) * (pz - 6.0))
+      if kd < 1.85 or (kd < 2.8 and interact) {
+        key_taken = 1
+        gp_inv_add(ITEM_KEY, 1)
+        live_hide(12, true)
+        audio_play_3d(10, -6.0, 1.2, 6.0, 0.85, 0.02)
+        hud_msg = "SANCTUM KEY ACQUIRED — UNLOCK THE NORTH GATE"
+      } else {
+        live_move(12, -6.0, 0.95 + sin(sim_t * 2.8) * 0.12, 6.0, 0.0, sim_t * 90.0, 0.0, 1.0, 1.0, 1.0)
+      }
+    }
+
+    // Unlock Sanctum Gate when carrying key near doorway
+    if gate_open == 0 and gp_inv_has(ITEM_KEY, 1) {
+      let gd = sqrt(px * px + (pz + 5.0) * (pz + 5.0))
+      if gd < 2.6 or (gd < 3.6 and interact) {
+        gate_open = 1
+        g3d_set_box_active(gate_box, false)
+        nav_set_obs_active(gate_obs, false)
+        live_hide(10, true)
+        audio_play_3d(6, 0.0, 1.5, -5.0, 0.75, 0.04)
+        g3d_feel_trauma(0.28)
+        hud_msg = "GATE OPEN — REACH THE BEACON"
+      }
+    }
+
+    // Reach extraction beacon -> Win
+    if gate_open == 1 {
+      let bd = sqrt(px * px + (pz + 10.5) * (pz + 10.5))
+      if bd < 1.9 {
+        won = 1
+        gp_screen_push(3)
+        audio_play_3d(10, 0.0, 1.5, -10.5, 0.95, 0.0)
+        hud_msg = "CITADEL SANCTUM CLEARED — PRESS ENTER TO REPLAY"
+      }
+    }
+
+    // Guard AI: Perception -> Hysteresis FSM -> A* path/steering -> Melee attack
+    alert_n = 0
+    g_repath_t += sdt
+    let noise = if sprint then 1.35 else if abs(mx) + abs(mz) > 0.1 then 0.8 else 0.15
+    for i in 0..3 {
+      if gp_actor_dead(g_act[i]) { continue }
+      gp_actor_step(g_act[i], sdt)
+      if g_atk_cd[i] > 0.0 { g_atk_cd[i] -= sdt }
+      let gx = nav_agent_x(g_nav[i])
+      let gz = nav_agent_z(g_nav[i])
+      let dx = px - gx
+      let dz = pz - gz
+      let dist = sqrt(dx * dx + dz * dz)
+      let _see = nav_agent_perceive(g_nav[i], px, py, pz, noise, sdt)
+      let st = nav_agent_fsm(g_nav[i], dist, sdt)
+      let goal_x = g_pat_bx[i]
+      let goal_z = g_pat_bz[i]
+      let spd = 2.0
+      if st == 0 {
+        goal_x = if g_wp[i] == 1 then g_pat_bx[i] else g_pat_ax[i]
+        goal_z = if g_wp[i] == 1 then g_pat_bz[i] else g_pat_az[i]
+        if sqrt((goal_x - gx) * (goal_x - gx) + (goal_z - gz) * (goal_z - gz)) < 0.7 {
+          g_wp[i] = 1 - g_wp[i]
+        }
+      } else if st == 1 or st == 3 {
+        alert_n += 1
+        goal_x = nav_agent_lkx(g_nav[i])
+        goal_z = nav_agent_lkz(g_nav[i])
+        spd = 2.6
+      } else if st == 2 {
+        alert_n += 1
+        goal_x = px
+        goal_z = pz
+        spd = 3.6
+      } else if st == 4 {
+        alert_n += 1
+        spd = 0.0
+        if g_atk_cd[i] <= 0.0 {
+          g_atk_cd[i] = 1.15
+          let d_p = gp_apply_hit(g_act[i], p_actor, 16.0, (dx / max(0.1, dist)) * 5.0, (dz / max(0.1, dist)) * 5.0, 0.16)
+          if d_p > 0.0 {
+            g3d_feel_trauma(0.35)
+            audio_play_3d(3, px, 1.0, pz, 0.85, 0.05)
+            audio_duck("music", -9.0, 0.35)
+          }
+        }
+      }
+      if spd > 0.1 {
+        let wp_x = goal_x
+        let wp_z = goal_z
+        if nav_find_path(gx, gz, goal_x, goal_z, 256) >= 2 {
+          wp_x = nav_path_x(1)
+          wp_z = nav_path_z(1)
+        }
+        nav_agent_steer(g_nav[i], wp_x, wp_z, spd, sdt)
+      }
+      live_move(30 + i, nav_agent_x(g_nav[i]), 0.0, nav_agent_z(g_nav[i]), 0.0, nav_agent_yaw_deg(g_nav[i]), 0.0, 1.0, 1.0, 1.0)
+      live_anim(30 + i, if spd > 3.0 then "run" else if spd > 0.1 then "walk" else "idle", sim_t + i * 0.7, true)
+    }
+
+    p_hp_pub = gp_actor_hp(p_actor)
+    if gp_actor_dead(p_actor) {
+      lost = 1
+      gp_screen_push(4)
+      hud_msg = "DEFEATED — PRESS ENTER TO RETRY"
+    }
+  }
+
+  // Camera orbit (Q=81 / Left=37 / Right=39 + raw mouse) & exponential spring-arm follow
+  let dyaw = live_mouse_dx() * 0.003
+  if live_key_down(81) or live_key_down(37) { dyaw -= 1.8 * rdt }
+  if live_key_down(39) { dyaw += 1.8 * rdt }
+  g3d_cam_update(g3d_char_x(p_char), g3d_char_y(p_char) + 1.55, g3d_char_z(p_char),
+                 g3d_char_vx(p_char), g3d_char_vz(p_char), dyaw, 0.0, 8.5, rdt, LAYER_WALL | LAYER_DOOR)
+  live_camera(g3d_cam_x(), g3d_cam_y(), g3d_cam_z(), g3d_cam_lx(), g3d_cam_ly(), g3d_cam_lz(), 56.0, 0.0, 8.0)
+  audio_listener(g3d_cam_x(), g3d_cam_y(), g3d_cam_z(), g3d_cam_lx() - g3d_cam_x(), 0.0, g3d_cam_lz() - g3d_cam_z())
+
+  // Event-driven HUD composite
+  if gp_hud_dirty() or abs(gp_actor_hp(p_actor) - hud_cached_hp) > 0.5 {
+    hud_cached_hp = gp_actor_hp(p_actor)
+    gp_hud_clear_dirty()
+  }
+  live_hud_rect(18.0, 18.0, 270.0, 82.0, "09111a", 0.78, 8.0)
+  live_hud_text("CITADEL SANCTUM", 30.0, 26.0, 13.0, "f8fafc", 0.95, 0)
+  live_hud_bar(30.0, 50.0, 220.0, 10.0, gp_actor_hp(p_actor) / gp_actor_max_hp(p_actor), "ef4444", "1e293b")
+  live_hud_bar(30.0, 66.0, 220.0, 8.0, gp_actor_stamina(p_actor) / gp_actor_max_stamina(p_actor), "38bdf8", "1e293b")
+  live_hud_text("KEY {key_taken}/1   KO {kills}/3   FPS {live_fps():0}", 30.0, 80.0, 11.0, "72efdd", 0.92, 0)
+  live_hud_rect(360.0, 18.0, 560.0, 34.0, "09111a", 0.72, 8.0)
+  live_hud_text(hud_msg, 640.0, 27.0, 12.0, "fde68a", 0.96, 1)
+  if scr == 2 {
+    live_hud_rect(490.0, 290.0, 300.0, 120.0, "09111a", 0.90, 10.0)
+    live_hud_text("PAUSED", 640.0, 326.0, 22.0, "f8fafc", 1.0, 1)
+    live_hud_text("PRESS P OR ESC TO RESUME", 640.0, 366.0, 12.0, "94a3b8", 0.95, 1)
+  }
+  live_frame()
+}

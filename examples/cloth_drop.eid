@@ -1,0 +1,31 @@
+// XPBD burgundy wool cloth draping over a polished steel sphere beside a
+// bouncing volumetric Stable Neo-Hookean teal rubber ball.
+on start {
+  studio_begin(1280, 720, 24, 42)
+  studio_sky("1e2636", 1.95, 0.06, 64, 4)
+  studio_grade(1.18, 1.08, 0.02, 0.14, 0.02)
+
+  // Key softbox + cool rim light
+  studio_area(2.8, 3.8, 3.2, 0.0, 0.5, 0.0, 2.8, 2.4, 82, 74, 64)
+  studio_area(-3.2, 2.4, -2.5, 0.0, 0.6, 0.0, 2.0, 1.8, 28, 38, 56)
+
+  // Matte stone floor
+  studio_paint("4d5159", 0.78, 0.0, 0.0, 0.0)
+  studio_box(0.0, -0.05, 0.0, 18.0, 0.1, 18.0, 0.0)
+
+  // Polished steel sphere that the cloth drapes over
+  studio_linear(0.95, 0.95, 0.95, 0.08, 1.0, 0.0, 0.0)
+  studio_surface("silver")
+  studio_ball(-0.55, 0.45, 0.0, 0.45)
+
+  // Burgundy wool cloth (XPBD with SI axial compliance + shear + bend)
+  studio_paint("7e2230", 0.88, 0.0, 0.0, 0.0)
+  studio_surface("wool")
+  studio_cloth(-0.55, 1.32, 0.0, 1.65, 1.65, 18, 18, 0.28, 900.0, 16.0, 0.0, 0.0, "free")
+
+  // Teal volumetric Stable Neo-Hookean soft rubber ball
+  studio_paint("1b8c92", 0.32, 0.0, 0.35, 0.0)
+  studio_soft(0.82, 1.25, 0.05, 0.34, 4, 1100.0, 75000.0, 0.47, 0.14)
+
+  studio_camera(0.0, 0.15, 1.45, 3.65, 0.05, 0.58, 0.0, 40.0, 3.65, 0.0)
+}

@@ -1,0 +1,300 @@
+// EIDOLON Combat, Abilities, Inventory, Quest Reachability & UI Screen Stack (opt-in `gp_`).
+// Data-driven ability timings, input buffering, i-frames, armor mitigation, BFS key-gated
+// soft-lock validation, and event-driven HUD dirty flags.
+
+const GP_MAX_ACTOR = 32
+const GP_MAX_ABIL = 4
+const GP_MAX_ITEM = 32
+const GP_MAX_ROOM = 16
+const GP_MAX_EDGE = 64
+const GP_MAX_KEYMASK = 64
+const GP_MAX_STACK = 8
+
+// Actors & combat stats
+array gp_hp: num[GP_MAX_ACTOR]
+array gp_mhp: num[GP_MAX_ACTOR]
+array gp_st: num[GP_MAX_ACTOR]
+array gp_mst: num[GP_MAX_ACTOR]
+array gp_arm: num[GP_MAX_ACTOR]
+array gp_iframe: num[GP_MAX_ACTOR]
+array gp_stag: num[GP_MAX_ACTOR]
+array gp_dead: int[GP_MAX_ACTOR]
+array gp_act_slot: int[GP_MAX_ACTOR]
+array gp_act_t: num[GP_MAX_ACTOR]
+array gp_buf_slot: int[GP_MAX_ACTOR]
+array gp_buf_t: num[GP_MAX_ACTOR]
+array gp_hit_done: int[GP_MAX_ACTOR]
+array gp_kbx: num[GP_MAX_ACTOR]
+array gp_kbz: num[GP_MAX_ACTOR]
+array gp_cd: num[GP_MAX_ACTOR * GP_MAX_ABIL]
+let gp_acount: int = 0
+
+// Ability definitions
+array gp_ab_cd: num[GP_MAX_ABIL]
+array gp_ab_cost: num[GP_MAX_ABIL]
+array gp_ab_su: num[GP_MAX_ABIL]
+array gp_ab_ac: num[GP_MAX_ABIL]
+array gp_ab_rc: num[GP_MAX_ABIL]
+array gp_ab_dmg: num[GP_MAX_ABIL]
+array gp_ab_rng: num[GP_MAX_ABIL]
+array gp_ab_kb: num[GP_MAX_ABIL]
+
+// Inventory
+array gp_inv: int[GP_MAX_ITEM]
+
+// Room / key reachability graph (catches soft-locks such as a key behind its own door)
+array gp_room_grant: int[GP_MAX_ROOM]
+array gp_e_from: int[GP_MAX_EDGE]
+array gp_e_to: int[GP_MAX_EDGE]
+array gp_e_need: int[GP_MAX_EDGE]
+let gp_rcount: int = 0
+let gp_ecount: int = 0
+array gp_vis: int[GP_MAX_ROOM * GP_MAX_KEYMASK]
+array gp_qr: int[GP_MAX_ROOM * GP_MAX_KEYMASK]
+array gp_qk: int[GP_MAX_ROOM * GP_MAX_KEYMASK]
+
+// Screen stack (0=Title, 1=Play, 2=Pause, 3=Win, 4=Lose) & event-driven HUD dirty flag
+array gp_scr: int[GP_MAX_STACK]
+let gp_scr_sp: int = 0
+let gp_dirty: int = 1
+let gp_dmg_ev: num = 0.0
+
+fn gp_reset() {
+  gp_acount = 0
+  gp_rcount = 0
+  gp_ecount = 0
+  gp_scr_sp = 0
+  gp_dirty = 1
+  gp_dmg_ev = 0.0
+  for i in 0..GP_MAX_ITEM { gp_inv[i] = 0 }
+}
+
+fn gp_actor_spawn(max_hp: num, max_stamina: num, armor: num) -> int {
+  if gp_acount >= GP_MAX_ACTOR { return GP_MAX_ACTOR - 1 }
+  let id = gp_acount
+  gp_acount += 1
+  gp_mhp[id] = max(1.0, max_hp)
+  gp_hp[id] = gp_mhp[id]
+  gp_mst[id] = max(1.0, max_stamina)
+  gp_st[id] = gp_mst[id]
+  gp_arm[id] = max(0.0, armor)
+  gp_iframe[id] = 0.0
+  gp_stag[id] = 0.0
+  gp_dead[id] = 0
+  gp_act_slot[id] = -1
+  gp_act_t[id] = 0.0
+  gp_buf_slot[id] = -1
+  gp_buf_t[id] = 0.0
+  gp_hit_done[id] = 0
+  gp_kbx[id] = 0.0
+  gp_kbz[id] = 0.0
+  for k in 0..GP_MAX_ABIL { gp_cd[id * GP_MAX_ABIL + k] = 0.0 }
+  gp_dirty = 1
+  return id
+}
+
+fn gp_abil_def(slot: int, cooldown: num, cost: num, startup: num, active: num, recovery: num, dmg: num, rng: num, kb: num) {
+  let k = clamp(slot, 0, GP_MAX_ABIL - 1)
+  gp_ab_cd[k] = max(0.0, cooldown)
+  gp_ab_cost[k] = max(0.0, cost)
+  gp_ab_su[k] = max(0.0, startup)
+  gp_ab_ac[k] = max(0.0, active)
+  gp_ab_rc[k] = max(0.0, recovery)
+  gp_ab_dmg[k] = max(0.0, dmg)
+  gp_ab_rng[k] = max(0.0, rng)
+  gp_ab_kb[k] = max(0.0, kb)
+}
+
+fn gp_abil_buffer(actor: int, slot: int) {
+  let i = clamp(actor, 0, GP_MAX_ACTOR - 1)
+  if gp_dead[i] == 1 { return }
+  gp_buf_slot[i] = clamp(slot, 0, GP_MAX_ABIL - 1)
+  gp_buf_t[i] = 0.16
+}
+
+fn gp_actor_step(actor: int, dt: num) {
+  let i = clamp(actor, 0, GP_MAX_ACTOR - 1)
+  if gp_dead[i] == 1 or dt <= 0.0 { return }
+  if gp_iframe[i] > 0.0 { gp_iframe[i] = max(0.0, gp_iframe[i] - dt) }
+  if gp_stag[i] > 0.0 { gp_stag[i] = max(0.0, gp_stag[i] - dt) }
+  let base = i * GP_MAX_ABIL
+  for k in 0..GP_MAX_ABIL {
+    if gp_cd[base + k] > 0.0 { gp_cd[base + k] = max(0.0, gp_cd[base + k] - dt) }
+  }
+  if gp_act_slot[i] >= 0 {
+    gp_act_t[i] += dt
+    let k = gp_act_slot[i]
+    let total = gp_ab_su[k] + gp_ab_ac[k] + gp_ab_rc[k]
+    if gp_act_t[i] >= total {
+      gp_act_slot[i] = -1
+      gp_act_t[i] = 0.0
+      gp_hit_done[i] = 0
+    }
+  } else if gp_stag[i] <= 0.0 {
+    let prev = gp_st[i]
+    gp_st[i] = min(gp_mst[i], gp_st[i] + 24.0 * dt)
+    if abs(gp_st[i] - prev) > 0.1 { gp_dirty = 1 }
+  }
+
+  // Trigger buffered ability as soon as idle, off cooldown & affordable
+  if gp_buf_slot[i] >= 0 {
+    gp_buf_t[i] -= dt
+    let k = gp_buf_slot[i]
+    if gp_act_slot[i] < 0 and gp_stag[i] <= 0.0 and gp_cd[base + k] <= 0.0 and gp_st[i] >= gp_ab_cost[k] {
+      gp_st[i] -= gp_ab_cost[k]
+      gp_cd[base + k] = gp_ab_cd[k]
+      gp_act_slot[i] = k
+      gp_act_t[i] = 0.0
+      gp_hit_done[i] = 0
+      gp_buf_slot[i] = -1
+      gp_buf_t[i] = 0.0
+      gp_dirty = 1
+    } else if gp_buf_t[i] <= 0.0 {
+      gp_buf_slot[i] = -1
+    }
+  }
+}
+
+fn gp_actor_set_iframes(actor: int, dur: num) {
+  let i = clamp(actor, 0, GP_MAX_ACTOR - 1)
+  gp_iframe[i] = max(gp_iframe[i], dur)
+}
+
+fn gp_actor_active_abil(actor: int) -> int {
+  let i = clamp(actor, 0, GP_MAX_ACTOR - 1)
+  let k = gp_act_slot[i]
+  if k < 0 or gp_hit_done[i] == 1 { return -1 }
+  let t = gp_act_t[i]
+  if t >= gp_ab_su[k] and t <= gp_ab_su[k] + gp_ab_ac[k] { return k }
+  return -1
+}
+
+fn gp_actor_mark_hit_done(actor: int) {
+  gp_hit_done[clamp(actor, 0, GP_MAX_ACTOR - 1)] = 1
+}
+
+fn gp_apply_hit(attacker: int, target: int, raw_dmg: num, kx: num, kz: num, stagger_dur: num) -> num {
+  let ti = clamp(target, 0, GP_MAX_ACTOR - 1)
+  if gp_dead[ti] == 1 or gp_iframe[ti] > 0.0 or raw_dmg <= 0.0 { return 0.0 }
+  let dmg = raw_dmg * (100.0 / (100.0 + gp_arm[ti]))
+  gp_hp[ti] = max(0.0, gp_hp[ti] - dmg)
+  gp_kbx[ti] = kx
+  gp_kbz[ti] = kz
+  if stagger_dur > 0.0 {
+    gp_stag[ti] = max(gp_stag[ti], stagger_dur)
+    gp_act_slot[ti] = -1
+  }
+  if gp_hp[ti] <= 0.0 { gp_dead[ti] = 1 }
+  gp_dmg_ev = dmg
+  gp_dirty = 1
+  return dmg
+}
+
+fn gp_actor_hp(actor: int) -> num { return gp_hp[clamp(actor, 0, GP_MAX_ACTOR - 1)] }
+fn gp_actor_max_hp(actor: int) -> num { return gp_mhp[clamp(actor, 0, GP_MAX_ACTOR - 1)] }
+fn gp_actor_stamina(actor: int) -> num { return gp_st[clamp(actor, 0, GP_MAX_ACTOR - 1)] }
+fn gp_actor_max_stamina(actor: int) -> num { return gp_mst[clamp(actor, 0, GP_MAX_ACTOR - 1)] }
+fn gp_actor_dead(actor: int) -> bool { return gp_dead[clamp(actor, 0, GP_MAX_ACTOR - 1)] == 1 }
+fn gp_actor_staggered(actor: int) -> bool { return gp_stag[clamp(actor, 0, GP_MAX_ACTOR - 1)] > 0.0 }
+fn gp_actor_iframes(actor: int) -> bool { return gp_iframe[clamp(actor, 0, GP_MAX_ACTOR - 1)] > 0.0 }
+fn gp_actor_slot(actor: int) -> int { return gp_act_slot[clamp(actor, 0, GP_MAX_ACTOR - 1)] }
+fn gp_actor_take_kbx(actor: int) -> num { let i = clamp(actor, 0, GP_MAX_ACTOR - 1)  let v = gp_kbx[i]  gp_kbx[i] = 0.0  return v }
+fn gp_actor_take_kbz(actor: int) -> num { let i = clamp(actor, 0, GP_MAX_ACTOR - 1)  let v = gp_kbz[i]  gp_kbz[i] = 0.0  return v }
+
+// Inventory
+fn gp_inv_add(item_id: int, count: int) {
+  let i = clamp(item_id, 0, GP_MAX_ITEM - 1)
+  gp_inv[i] = max(0, gp_inv[i] + count)
+  gp_dirty = 1
+}
+
+fn gp_inv_has(item_id: int, count: int) -> bool {
+  return gp_inv[clamp(item_id, 0, GP_MAX_ITEM - 1)] >= count
+}
+
+fn gp_inv_use(item_id: int, count: int) -> bool {
+  let i = clamp(item_id, 0, GP_MAX_ITEM - 1)
+  if gp_inv[i] < count { return false }
+  gp_inv[i] -= count
+  gp_dirty = 1
+  return true
+}
+
+// Room/key graph reachability validator (BFS over (room, key_mask))
+fn gp_room_reset() {
+  gp_rcount = 0
+  gp_ecount = 0
+  for i in 0..GP_MAX_ROOM { gp_room_grant[i] = 0 }
+}
+
+fn gp_room_add(room_id: int, grants_key_bit: int) {
+  let r = clamp(room_id, 0, GP_MAX_ROOM - 1)
+  gp_room_grant[r] = grants_key_bit & 63
+  if r + 1 > gp_rcount { gp_rcount = r + 1 }
+}
+
+fn gp_room_edge(from_r: int, to_r: int, needs_key_mask: int) {
+  if gp_ecount >= GP_MAX_EDGE { return }
+  gp_e_from[gp_ecount] = clamp(from_r, 0, GP_MAX_ROOM - 1)
+  gp_e_to[gp_ecount] = clamp(to_r, 0, GP_MAX_ROOM - 1)
+  gp_e_need[gp_ecount] = needs_key_mask & 63
+  gp_ecount += 1
+}
+
+fn gp_quest_reachable(start_r: int, goal_r: int) -> bool {
+  let total = GP_MAX_ROOM * GP_MAX_KEYMASK
+  for i in 0..total { gp_vis[i] = 0 }
+  let sr = clamp(start_r, 0, GP_MAX_ROOM - 1)
+  let gr = clamp(goal_r, 0, GP_MAX_ROOM - 1)
+  let sk = gp_room_grant[sr]
+  let head = 0
+  let tail = 0
+  gp_qr[0] = sr
+  gp_qk[0] = sk
+  tail = 1
+  gp_vis[sr * GP_MAX_KEYMASK + sk] = 1
+  while head < tail {
+    let r = gp_qr[head]
+    let k = gp_qk[head]
+    head += 1
+    if r == gr { return true }
+    for e in 0..gp_ecount {
+      if gp_e_from[e] != r { continue }
+      let need = gp_e_need[e]
+      if (k & need) != need { continue }
+      let nr = gp_e_to[e]
+      let nk = (k | gp_room_grant[nr]) & 63
+      let st = nr * GP_MAX_KEYMASK + nk
+      if gp_vis[st] == 0 {
+        gp_vis[st] = 1
+        gp_qr[tail] = nr
+        gp_qk[tail] = nk
+        tail += 1
+      }
+    }
+  }
+  return false
+}
+
+// Screen stack & event-driven HUD dirty flag
+fn gp_screen_push(screen_id: int) {
+  if gp_scr_sp >= GP_MAX_STACK { return }
+  gp_scr[gp_scr_sp] = screen_id
+  gp_scr_sp += 1
+  gp_dirty = 1
+}
+
+fn gp_screen_pop() {
+  if gp_scr_sp > 1 {
+    gp_scr_sp -= 1
+    gp_dirty = 1
+  }
+}
+
+fn gp_screen_top() -> int {
+  if gp_scr_sp <= 0 { return 0 }
+  return gp_scr[gp_scr_sp - 1]
+}
+
+fn gp_hud_dirty() -> bool { return gp_dirty == 1 }
+fn gp_hud_clear_dirty() { gp_dirty = 0 }

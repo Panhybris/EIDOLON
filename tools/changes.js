@@ -5,6 +5,7 @@
 // neither forget a file nor claim a test that did not pass.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
+const todo=require('./todo');
 const JOURNAL='CHANGE_JOURNAL.md',MARKS='changes.txt',PAGE='docs/CHANGES.html';
 const usage=`eid changes                      What changed last, and what is not recorded yet
 eid changes about TEXT           Every change to a file, function or subject, with what failed
@@ -13,9 +14,11 @@ eid changes add                  Record the files changed since the last entry
   --run "test/NAME.js [--gpu]"   Proof. The tool runs it and refuses if it fails (repeatable)
   --proof "..."                  Proof no program can give, such as a picture
   [--undo "..."] [--by NAME] [--tried "what did not work"] [--open "what is still wrong"]
+  [--done L1.6] [--begun L1.6]   Tick a box in TODO.md, or mark it half done (repeatable)
   [--renamed old=new]            Old code then gets a hint and can be repaired (repeatable)
 eid changes add --failed "..." --title "..." --why "..."   Remember a try that did not work
 eid changes add --decision "..." --title "..." --why "..." Remember a choice, no files needed
+eid changes todo [TEXT]          The checklist of everything still to build
 eid changes check                Fail if a changed file is not recorded
 eid changes prove [TEXT]         Run the recorded proofs again and name those that no longer hold
 eid changes fix FILE.eid         Replace names that were renamed since the file was written
@@ -39,7 +42,7 @@ function files(root,skip=skipped(root)){
       if(e.isDirectory()){
         if(SKIP.has(e.name)||skip.includes(at)||e.name.startsWith('.')||['.git',JOURNAL].some(f=>fs.existsSync(path.join(full,f))))continue;
         walk(full,at);
-      }else if(e.isFile()&&KINDS.test(e.name)&&at!==PAGE&&fs.statSync(full).size<2e6)list.push(at);
+      }else if(e.isFile()&&KINDS.test(e.name)&&at!==PAGE&&at!==todo.PAGE&&fs.statSync(full).size<2e6)list.push(at);
     }
   };
   walk(root,'');return list.sort();
@@ -105,9 +108,9 @@ function test(root,line){
   const failed=(r.stderr??'').split('\n').find(l=>/Error/.test(l));
   return {ok:r.status===0,said:r.status===0?tail(r.stdout):(failed?.trim().slice(0,200)||tail(r.stderr)||'exit '+r.status),s:Math.round((Date.now()-t)/1000)};
 }
-const LIST=new Set(['run','renamed']);
+const LIST=new Set(['run','renamed','done','begun']);
 function options(args,allowed){
-  const o={run:[],renamed:[]};
+  const o={run:[],renamed:[],done:[],begun:[]};
   for(let i=0;i<args.length;i++){
     const k=args[i].replace(/^--/,'');
     if(!args[i].startsWith('--')||!allowed.includes(k))throw Error(`Unknown option ${args[i]}\n\n${usage}`);
@@ -118,7 +121,7 @@ function options(args,allowed){
   return o;
 }
 function add(root,args){
-  const o=options(args,['title','what','why','owner','run','proof','undo','by','tried','open','renamed','failed','decision']);
+  const o=options(args,['title','what','why','owner','run','proof','undo','by','tried','open','renamed','failed','decision','done','begun']);
   const {list,now}=changed(root),kind=o.failed?'failed':o.decision?'decision':'change';
   const need=kind==='change'?['title','what','why','owner']:['title','why'];
   const missing=need.filter(k=>!o[k]);
@@ -126,6 +129,10 @@ function add(root,args){
   if(kind==='change'&&!o.run.length&&!o.proof)throw Error('Every change needs proof. Give --run "test/NAME.js", or --proof if only a person can judge it');
   if(kind==='change'&&!list.length)throw Error('No file changed since the last entry. Use --decision or --failed to remember something else');
   for(const r of o.renamed)if(!/^[a-z_]\w*=[a-z_]\w*$/i.test(r))throw Error('Write a rename as old_name=new_name');
+  // The one line the owner reads. A name or a word is not a sentence.
+  if(o.owner&&o.owner.split(/\s+/).length<4)throw Error('--owner is the sentence the owner reads. Say in plain words what is better now');
+  if((o.done.length||o.begun.length)&&kind!=='change')throw Error('Only a proven change can tick a box');
+  todo.known(root,[...o.done,...o.begun]);
   const seen=[];
   for(const line of o.run){
     const r=test(root,line);
@@ -145,6 +152,7 @@ function add(root,args){
     +line('What failed first',o.tried)+line('Not good enough yet',o.open)
     +line('Renamed',o.renamed.map(r=>'`'+r.replace('=','` to `')+'`').join(', '))
     +['changed','new','removed'].map(h=>line({changed:'Files',new:'New files',removed:'Removed files'}[h],some(names(h)))).join('')
+    +line('Done on the list',o.done.join(', '))+line('Begun on the list',o.begun.join(', '))
     +line('Undo',o.undo??(kind==='change'&&git?'Revert the commit':''))
     +line('By',o.by)+line('For the owner',o.owner);
   const file=path.join(root,JOURNAL),text=fs.readFileSync(file,'utf8'),nl=text.includes('\r\n')?'\r\n':'\n';
@@ -152,6 +160,7 @@ function add(root,args){
   save(file,at<0?text.trimEnd()+nl+nl+body:text.slice(0,at)+body+text.slice(at));
   // A failed try or a decision does not vouch for files that changed meanwhile.
   if(kind==='change')remember(root,now);
+  todo.tick(root,o.done,o.begun,save);
   page(root);
   console.log(`Recorded "${o.title}"${shown.length?` with ${shown.length} file${shown.length>1?'s':''}`:''}. ${PAGE} is up to date.`);
 }
@@ -238,11 +247,23 @@ function fix(file){
   fs.copyFileSync(file,file+'.before');save(file,out);
   console.log(`${count} old name${count>1?'s':''} replaced in ${file}. The file as it was is ${file}.before`);
 }
+const STYLE=`:root{color-scheme:light dark;--ink:light-dark(#1c2321,#e6ebe8);--soft:light-dark(#5a6662,#9aa8a3);--line:light-dark(#d5dcd9,#33403b);--back:light-dark(#f7f9f8,#141a18);--good:light-dark(#0b6b4a,#6fd3a8);--warn:light-dark(#94480a,#f0a868)}
+*{box-sizing:border-box}body{margin:0;background:var(--back);color:var(--ink);font:17px/1.55 system-ui,sans-serif}
+main{max-width:46rem;margin:auto;padding:2.5rem 1.25rem 6rem}h1{font-size:2rem;line-height:1.15;margin:0 0 .4rem}.lead,.none{color:var(--soft);margin:0 0 1.5rem}
+input{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--soft);border-radius:6px;padding:.65rem .8rem}
+input:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--good);outline-offset:2px}
+h2{font-size:1rem;color:var(--soft);font-weight:600;margin:2.75rem 0 0;padding-bottom:.5rem;border-bottom:1px solid var(--line)}
+article{padding:1.4rem 0;border-bottom:1px solid var(--line)}h3{font-size:1.2rem;line-height:1.3;margin:0 0 .3rem;text-wrap:balance}.own{margin:0 0 .4rem}
+.tag{margin:0;font-size:.875rem;color:var(--soft)}.tested,.checked{color:var(--good)}.dropped,.open{color:var(--warn)}
+.pics{display:flex;gap:.6rem;margin:.9rem 0 .3rem;flex-wrap:wrap}.pics a{flex:1 1 12rem;max-width:24rem}img{width:100%;border-radius:4px;display:block}
+summary{cursor:pointer;color:var(--soft);padding:.5rem 0;width:max-content}dl{margin:.4rem 0 0}dt{font-weight:600;margin-top:.8rem}dd{margin:.1rem 0 0;overflow-wrap:anywhere}code{font:.88em ui-monospace,Consolas,monospace}
+[hidden]{display:none}
+`;
+const rich=s=>safe(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/(^|\s)\*([^*]+)\*/g,'$1<em>$2</em>');
 const safe=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 function page(root){
   const list=read(root),up='../',name=root===HOME?'EIDOLON':path.basename(root);
   const pictures=e=>[...new Set([...e.text.matchAll(/[\w./-]+\.(?:jpg|png|webp)/g)].map(m=>m[0]))].filter(p=>!p.includes('..')&&fs.existsSync(path.join(root,p))).slice(0,3);
-  const rich=s=>safe(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/(^|\s)\*([^*]+)\*/g,'$1<em>$2</em>');
   const state=e=>proofs(e).length?['tested','Proven by a test']:e.get('tried and dropped')&&!e.get('proof')?['dropped','Tried, did not work']:e.fields.some(f=>/^(proof|check)/.test(f.name))?['checked','Checked']:['open','No proof written'];
   const row=e=>{
     const [c,label]=state(e),pics=pictures(e);
@@ -255,18 +276,7 @@ function page(root){
   save(path.join(root,PAGE),`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(name)} changes</title>
 <style>
-:root{color-scheme:light dark;--ink:light-dark(#1c2321,#e6ebe8);--soft:light-dark(#5a6662,#9aa8a3);--line:light-dark(#d5dcd9,#33403b);--back:light-dark(#f7f9f8,#141a18);--good:light-dark(#0b6b4a,#6fd3a8);--warn:light-dark(#94480a,#f0a868)}
-*{box-sizing:border-box}body{margin:0;background:var(--back);color:var(--ink);font:17px/1.55 system-ui,sans-serif}
-main{max-width:46rem;margin:auto;padding:2.5rem 1.25rem 6rem}h1{font-size:2rem;line-height:1.15;margin:0 0 .4rem}.lead,.none{color:var(--soft);margin:0 0 1.5rem}
-input{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--soft);border-radius:6px;padding:.65rem .8rem}
-input:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--good);outline-offset:2px}
-h2{font-size:1rem;color:var(--soft);font-weight:600;margin:2.75rem 0 0;padding-bottom:.5rem;border-bottom:1px solid var(--line)}
-article{padding:1.4rem 0;border-bottom:1px solid var(--line)}h3{font-size:1.2rem;line-height:1.3;margin:0 0 .3rem;text-wrap:balance}.own{margin:0 0 .4rem}
-.tag{margin:0;font-size:.875rem;color:var(--soft)}.tested,.checked{color:var(--good)}.dropped,.open{color:var(--warn)}
-.pics{display:flex;gap:.6rem;margin:.9rem 0 .3rem;flex-wrap:wrap}.pics a{flex:1 1 12rem;max-width:24rem}img{width:100%;border-radius:4px;display:block}
-summary{cursor:pointer;color:var(--soft);padding:.5rem 0;width:max-content}dl{margin:.4rem 0 0}dt{font-weight:600;margin-top:.8rem}dd{margin:.1rem 0 0;overflow-wrap:anywhere}code{font:.88em ui-monospace,Consolas,monospace}
-[hidden]{display:none}
-</style>
+${STYLE}</style>
 <main><h1>What changed in ${safe(name)}</h1><p class="lead">${list.length} changes, newest first. This page is made from the change journal by <code>eid changes</code>.</p>
 <input type="search" id="q" aria-label="Search the changes" placeholder="Search, for example skin, clouds or speed">
 <p class="none" id="none" hidden>No change mentions that.</p>
@@ -280,6 +290,7 @@ for(const s of document.querySelectorAll('section'))s.hidden=![...s.querySelecto
 document.getElementById('none').hidden=n>0});
 </script></html>
 `);
+  if(todo.has(root))todo.page(root,{safe,rich,style:STYLE,save});
   return list.length;
 }
 function main(args){
@@ -300,6 +311,7 @@ function main(args){
   if(cmd==='about')return about(root,rest.join(' '));
   if(cmd==='add')return add(root,rest);
   if(cmd==='prove')return prove(root,rest.join(' '));
+  if(cmd==='todo'){if(!todo.has(root))throw Error('There is no TODO.md here');return todo.show(root,rest.join(' '));}
   if(cmd==='page')return console.log(`${page(root)} changes written to ${PAGE}`);
   if(cmd==='check'){
     const {list}=changed(root);

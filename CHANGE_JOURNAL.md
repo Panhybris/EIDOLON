@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
+
+- **What.** TODO.md holds 433 techniques in groups, each with what done means. `eid changes todo` shows and searches them, `--done` and `--begun` tick boxes, and docs/TODO.html is the page. --owner now needs a sentence. AGENTS.md asks every agent for its own branch and for licences that allow selling.
+- **Why.** The owner asked for one checklist of all techniques, works with several assistants at the same time, and wants to earn money with EIDOLON.
+- **Proof.** changes.js: Change record: 56 answers passed.
+- **Proved by.** `test/changes.js`.
+- **What failed first.** A plain list of ideas. The owner asked for boxes that can be ticked.
+- **Files.** `test/changes.js`, `tools/changes.js`.
+- **New files.** `tools/todo.js`.
+- **Done on the list.** T5.2.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** There is now one checklist of everything EIDOLON still needs, and a box can only be ticked when a test has proven it.
+
 ## 2026-12-31 · The change record also searches the commits
 
 - **What.** `eid changes about NAME` now looks in the commit history when no entry mentions the name.
@@ -12,6 +26,68 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Claude.
 - **For the owner.** Asking about something old now finds when it was added.
+## 2027-01-01 · Add real-time 3D engine libs, fix live_raycast, and ship Citadel Sanctum slice
+
+- **What.** Added opt-in ONCALL libraries lib/game3d.eid (3D AABB world, moving-platform carry, substepped swept capsule controller, 1-exp(-rate*dt) spring-arm camera, trauma-squared shake, overlapping-safe real-time hit-stop), lib/nav3d.eid (octile A* with no-corner-cutting and Dijkstra mode, BFS region rejection, LOS smoothing, 2-height raycast perception + hearing, hysteresis FSM, priority-truncated steering, stuck detector), and lib/gameplay.eid (combat abilities, input buffer, i-frames, armor mitigation, inventory, BFS room/key soft-lock validator, event-driven screen stack); wired them in src/compiler.js and src/node.js; fixed live_raycast AABB sync in src/standard.js and tools/play.js (turning test/game_lang.js into a real hit/miss/hide proof); built playable 3D vertical slice examples/citadel_slice.eid, gauntlet/ENGINE_MATRIX.md, and test/engine3d.js. Verified test/engine3d.js --gpu (10/10, A*==Dijkstra 50/50, 30 vs 144 Hz x=9.66/9.68, scripted win + F5/F9 save/load), steady RTX 5050 bench 1280x720 1 spp (avg=7.58ms, p95=8.74ms, p99=9.62ms, min=6.38ms), test/game_lang.js, test/crowd_and_hints.js, and eid test (20/20).
+- **Why.** Turns EIDOLON from a live scene runner into a playable 3D game engine with real collision, navigation, AI, combat, soft-lock checking, and a complete playable vertical slice.
+- **Proof.** engine3d.js: Engine3D: 8 checks passed.
+- **Proved by.** `test/engine3d.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/standard.js`, `test/game_lang.js`, `tools/play.js`.
+- **New files.** `examples/citadel_slice.eid`, `lib/game3d.eid`, `lib/gameplay.eid`, `lib/nav3d.eid`, `test/engine3d.js`.
+- **Undo.** Revert the commit.
+- **By.** Antigravity.
+- **For the owner.** Games can now have a 3D world you can walk through, enemies that find their way and fight, and there is a first playable level.
+
+## 2027-01-01 · Remove calm-water weave and square wake ringing
+
+- **What.** Deleted the superseded smallWave function and 16-train calm-water branch in film/shaders/studio.comp so calm water (!rough) routes through breeze() with lost=0 and calm wind scaling while keeping choppy seas unchanged; upgraded film/tools/studio/wake.js to 3x3 sub-cell anti-aliased sphere stamping, a 9-point isotropic pressure gradient, and interior velocity-only viscosity; replaced bilinear WakeField.Sample in film/src/ScenePacket.cs with C1 Catmull-Rom bicubic sampling and analytical gradients; raised splash_wake.eid to 320 sea / 160 wake and added a radial isotropy assertion in test/wake.js. Verified build-studio.js, test/wake.js --gpu (11/11, isotropy diag/axis=1.0008, discrete volume exact, 81.8% damping), test/clouds.js (7/7), gauntlet (96.8, 20/21 pass), and re-rendered gauntlet/pictures/2027-01-01-water-wake.jpg plus flotsam.eid frame 48.
+- **Why.** Calm-water scenes without studio_chop fell back into the old crossing straight-train smallWave weave, and hard-edged draft stamping plus 5-point dispersion and C0 bilinear normals created square waffle ringing inside the splash crater.
+- **Proof.** wake.js: Wake: 10 answers passed.
+- **Proved by.** `test/wake.js`.
+- **Files.** `examples/splash_wake.eid`, `film/shaders/studio.comp`, `film/src/ScenePacket.cs`, `film/tools/studio/wake.js`, `test/wake.js`.
+- **Undo.** Revert the commit.
+- **By.** Antigravity.
+- **For the owner.** Calm water no longer shows a woven pattern, and ripples are round instead of square.
+
+## 2027-01-01 · Water pushed back by bodies and surface wetness
+
+- **What.** Added film/tools/studio/wake.js implementing a linearized staggered Arakawa-C shallow-water wake solver with CFL substepping, quadratic absorbing sponge borders, exact vertical submerged draft rasterization for balls and oriented boxes, smooth seamless patch blending, two-way floating water wrapper, and exponential wetness tracking. Exposed info.submergedFraction in floating.js. Wired native studio_wake into src/standard.js, build.js, packet.js (optional WAKE trailer 0x454B4157, zero bytes added when unused), and ScenePacket.cs (bilinear wake elevation + normal slope in both linear and Gerstner Sea.Update paths, plus per-shutter wet albedo darkening & gloss). Added examples/splash_wake.eid and test/wake.js.
+- **Why.** ROADMAP item 4B asked for bodies to push water back with radiated waves and track surface wetness after leaving the water.
+- **Proof.** test/wake.js --gpu (10/10): wave speed dr/dt=2.000 vs exact 1.981 m/s (0.96%), displaced volume grid=0.08964 vs draft=0.08964 vs exact 0.08980 m3, towed wake maxAsym=2.30e-15, wetness plunge=1.000 and 10s dry=0.4346 (exact 0.4346), 2-way radiation damping reduced bobbing RMS 0.0411 -> 0.0077 m (81.3%) with Archimedes eqMean=0.0022 m, GPU WAKE frame0-vs-31 meanDiff=0.0246. Non-cloud studio.spv SHA-256 unchanged (DE8845F0DA28E1A2463784DD56A2B61426EBC1B5E8A1B866B1BE4239ECD63C80). floating.js (15), soft.js --gpu (14), forces.js (126), changes.js (42), live_character_gi.js --gpu passed. Showcase: gauntlet/pictures/2027-01-01-water-wake.jpg (4 frames 1280x720 48 spp in 2.733 s). wake.js: Wake: 10 answers passed. floating.js: 15 floating answers match. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/wake.js --gpu`, `test/floating.js`, `test/improvements.js`.
+- **What failed first.** Initial spike cap of 0.6*H clipped 2.87% off the center cell during an instantaneous half-sphere plunge; raised to 1.2*H for exact discrete volume conservation.
+- **Not good enough yet.** Single uniform wetness per body (not per-texel waterline yet); shallow-water waves are linear without splash sheet/spray coupling from the wake crater itself; wake solver is not yet in the live view; subtle grid anisotropy visible inside the crater center right after a steep plunge.
+- **Files.** `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `film/tools/studio/floating.js`, `film/tools/studio/packet.js`, `src/standard.js`.
+- **New files.** `examples/splash_wake.eid`, `film/tools/studio/wake.js`, `test/wake.js`.
+- **Undo.** Revert the commit.
+- **By.** Antigravity.
+- **For the owner.** Plunging stones and bobbing crates now push real waves outward that rock neighbouring objects and darken wet surfaces. Picture: gauntlet/pictures/2027-01-01-water-wake.jpg.
+
+## 2027-01-01 · Soft bodies and cloth with XPBD
+
+- **What.** Added film/tools/studio/soft.js implementing XPBD cloth (area-weighted mass, tributary-width SI axial compliance, shear, 2-hop bending, aerodynamic wind drag, sphere/box/floor friction collisions) and volumetric Stable Neo-Hookean tetrahedral soft bodies (Macklin & Muller 2021, conforming 5-tet elliptical cube-to-sphere mesh, deviatoric + hydrostatic constraints). Wired native studio_cloth and studio_soft declarations into src/standard.js, build.js, packet.js (optional MDFM trailer 0x4D46444D, zero bytes added to non-deforming packets), and ScenePacket.cs (per-shutter normal recompute + dynamic BLAS refit). Added examples/cloth_drop.eid and test/soft.js.
+- **Why.** ROADMAP item 4 asked for physically grounded soft bodies and cloth integrated into the native studio pipeline and renderer.
+- **Proof.** test/soft.js --gpu (14/14): Hooke self-weight 4.88 mm (exact 4.91 mm), tip load 9.96 mm (exact 10.00 mm), sphere drape minR=0.4560 m (r=0.45 m, 0 penetration), wind flag strain 1.63%, zero-g momentum drift 7.23e-10 (angular 1.69e-4), rubber drop minDetF=0.726, maxVolErr=2.49%, rebound 0.594 m, substep invariance 4.88 vs 4.89 mm, GPU MDFM frame0-vs-15 meanDiff=0.0231. Non-cloud studio.spv SHA-256 unchanged (DE8845F0DA28E1A2463784DD56A2B61426EBC1B5E8A1B866B1BE4239ECD63C80). forces.js (126), floating.js (15), changes.js (42), live_character_gi.js --gpu passed. Showcase: gauntlet/pictures/2027-01-01-cloth-soft.jpg (4 frames 1280x720 64 spp rendered in 1.452 s). soft.js: Soft: 14 answers passed. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/soft.js --gpu`, `test/improvements.js`.
+- **Not good enough yet.** Cloth self-collision, soft-soft collision, two-way rigid impulse feedback, ropes and hair strands are still planned; soft bodies are not yet in the live view; low-detail (detail=4) soft ball facets show slightly on close-ups.
+- **Files.** `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `film/tools/studio/packet.js`, `src/standard.js`.
+- **New files.** `examples/cloth_drop.eid`, `film/tools/studio/soft.js`, `test/soft.js`.
+- **Undo.** Revert the commit.
+- **By.** Antigravity.
+- **For the owner.** Films can now simulate real wool cloth draping over objects and bouncy rubber soft bodies without changing any older scene. Picture: gauntlet/pictures/2027-01-01-cloth-soft.jpg.
+
+## 2027-01-01 · Finer cloud edges and much less grain
+
+- **What.** Replaced binary cloud sun shadows with unbiased ratio tracking (heapTrans / heapSunTrans, Novak 2014) with RR at tr < 0.12 and coarse shadow-ray detail (fine 26 m). Added a 5th micro-billow octave, two-scale dry-air entrainment wisps, and height-coupled rim widths (2.8..7.5 m crisp upper turrets, up to 18 m wisps) while keeping the macro-grid majorant bound strictly conservative. Changed the primary cloud denoiser guide inside #ifdef CLOUDS from water (2.0, which disabled A-trous filtering at 64+ spp) to matte (1.0) with exact view-aligned direction -d so filterStudio cleans cloud bellies with zero pinpricks. Added cumulus unbiased-mean and denoised smoothness checks to test/clouds.js.
+- **Why.** ROADMAP item 3 asked for finer cloud edges and less grain. In v1 clouds had cotton-wool static at 64 spp because they set guide.a=2 (water), hitting post.comp's water-sparkle bypass, and binary Woodcock tracking added extra sun-shadow variance.
+- **Proof.** Before/after picture gauntlet/pictures/2027-01-01-clouds-v2.jpg (top v1, bottom v2, 1280x720 64 spp). Interior cloud-belly Laplacian noise dropped from 0.03763 to 0.00699 (5.38x cleaner, 81.4% drop). Cumulus 64 spp vs 512 spp mean bias -0.28%, raw 0.1493 vs denoised 0.0462 (3.23x cleaner). studio.spv SHA-256 unchanged (DE8845F0DA28E1A2463784DD56A2B61426EBC1B5E8A1B866B1BE4239ECD63C80). Shadow depth 1/2: 0.2%/0.1%; depth 2/10/40: -1.0%/2.0%/-2.0%. air.js, dust.js, changes.js, live_character_gi.js --gpu all passed. clouds.js: Clouds: 16 answers passed. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/clouds.js --gpu`, `test/improvements.js`.
+- **What failed first.** Finite-difference billow normal (heapNormal) as the denoiser guide caused isolated dark pinpricks where stochastic normals averaged below dot(g,g)<0.55 and raised 1280x720 64 spp render time to 95.3 s due to 6 extra heapAt taps per primary ray. Replaced with -d.
+- **Not good enough yet.** Clouds are not yet in the live view; shapes are puff on puff rather than fluid-simulated; ground bounce remains an estimate; no real photo compared; thick-cloud ratio tracking raised 1280x720 64 spp render time from 44.4 s to 158.1 s on this laptop GPU.
+- **Files.** `film/shaders/clouds.glsl`, `film/shaders/studio.comp`, `test/clouds.js`.
+- **Undo.** Revert the commit.
+- **By.** Antigravity.
+- **For the owner.** Fair-weather clouds now have crisper sculpted edges and 5.4x less grain at 64 samples, with no effect on non-cloud scenes. Picture: gauntlet/pictures/2027-01-01-clouds-v2.jpg.
 
 ## 2026-12-31 · EIDOLON remembers its own changes
 

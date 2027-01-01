@@ -24,7 +24,7 @@ function near(name, list) {
 function lev(a, b) { const r = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = r[0]; r[0] = i; for (let j = 1; j <= b.length; j++) { const q = r[j]; r[j] = Math.min(r[j] + 1, r[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return r[b.length]; }
 E.near = near;
 
-E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
+E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_', game3d: 'g3d_', nav3d: 'nav_', gameplay: 'gp_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
 // every file of the game, each one once, those that others need first. A place in the text is counted on through all files, so no two places are the same
 // how many points one metre has. A film is measured in metres, a game in points. This must be known before a single line is read, because "2m" becomes points while reading
 const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : /(^|[\n;}])\s*film\b[^\n{]*\{|\bstudio_begin\s*\(/.test(src.replace(/\/\/[^\n]*/g, '')) ? 1 : 16; };

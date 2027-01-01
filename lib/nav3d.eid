@@ -1,0 +1,610 @@
+// EIDOLON 3D Navigation Grid, A* Pathfinding, Perception Blackboard & Hysteresis FSM (opt-in `nav_`).
+// Octile A* with strict no-diagonal-corner-cutting, BFS connected-region rejection, LOS smoothing,
+// cheap-to-expensive 2-height raycast perception + hearing, and priority-truncated steering.
+
+const NAV_MAX_W = 48
+const NAV_MAX_H = 48
+const NAV_MAX_CELL = NAV_MAX_W * NAV_MAX_H
+const NAV_MAX_OBS = 128
+const NAV_MAX_AGENT = 32
+const NAV_MAX_PATH = 256
+const NAV_SQRT2 = 1.4142135623730951
+
+// Navigation grid state
+let nav_ox: num = -24.0
+let nav_oz: num = -24.0
+let nav_cs: num = 1.0
+let nav_w: int = 0
+let nav_h: int = 0
+
+array nav_blk: int[NAV_MAX_CELL]
+array nav_reg: int[NAV_MAX_CELL]
+array nav_g: num[NAV_MAX_CELL]
+array nav_par: int[NAV_MAX_CELL]
+array nav_closed: int[NAV_MAX_CELL]
+array nav_heap_n: int[NAV_MAX_CELL]
+array nav_heap_f: num[NAV_MAX_CELL]
+array nav_bfs: int[NAV_MAX_CELL]
+array nav_path_cell: int[NAV_MAX_PATH]
+array nav_px: num[NAV_MAX_PATH]
+array nav_pz: num[NAV_MAX_PATH]
+let nav_plen: int = 0
+let nav_pcost: num = 0.0
+
+// 3D obstacle AABBs for exact multi-height LOS raycasts
+array nav_obx: num[NAV_MAX_OBS]
+array nav_oby: num[NAV_MAX_OBS]
+array nav_obz: num[NAV_MAX_OBS]
+array nav_ohx: num[NAV_MAX_OBS]
+array nav_ohy: num[NAV_MAX_OBS]
+array nav_ohz: num[NAV_MAX_OBS]
+array nav_oact: int[NAV_MAX_OBS]
+let nav_ocount: int = 0
+
+// NPC agent state (0=Patrol, 1=Suspicious, 2=Chase, 3=Search, 4=Attack, 5=Stagger, 6=Dead)
+array nav_ax: num[NAV_MAX_AGENT]
+array nav_ay: num[NAV_MAX_AGENT]
+array nav_az: num[NAV_MAX_AGENT]
+array nav_avx: num[NAV_MAX_AGENT]
+array nav_avz: num[NAV_MAX_AGENT]
+array nav_ayaw: num[NAV_MAX_AGENT]
+array nav_avrng: num[NAV_MAX_AGENT]
+array nav_afov: num[NAV_MAX_AGENT]
+array nav_ahrng: num[NAV_MAX_AGENT]
+array nav_aaware: num[NAV_MAX_AGENT]
+array nav_asee: int[NAV_MAX_AGENT]
+array nav_aheard: int[NAV_MAX_AGENT]
+array nav_alkx: num[NAV_MAX_AGENT]
+array nav_alkz: num[NAV_MAX_AGENT]
+array nav_aunseen: num[NAV_MAX_AGENT]
+array nav_astate: int[NAV_MAX_AGENT]
+array nav_adwell: num[NAV_MAX_AGENT]
+array nav_alast_x: num[NAV_MAX_AGENT]
+array nav_alast_z: num[NAV_MAX_AGENT]
+array nav_astall_t: num[NAV_MAX_AGENT]
+array nav_astuck: int[NAV_MAX_AGENT]
+array nav_asearch_t: num[NAV_MAX_AGENT]
+array nav_astagger_t: num[NAV_MAX_AGENT]
+array nav_atrans: int[NAV_MAX_AGENT]
+let nav_acount: int = 0
+
+fn nav_init(ox: num, oz: num, cell_size: num, w: int, h: int) {
+  nav_ox = ox
+  nav_oz = oz
+  nav_cs = max(0.25, cell_size)
+  nav_w = clamp(w, 1, NAV_MAX_W)
+  nav_h = clamp(h, 1, NAV_MAX_H)
+  nav_ocount = 0
+  nav_acount = 0
+  nav_plen = 0
+  nav_pcost = 0.0
+  let total = nav_w * nav_h
+  for i in 0..total {
+    nav_blk[i] = 0
+    nav_reg[i] = 0
+  }
+}
+
+fn nav_in_bounds(gx: int, gz: int) -> bool {
+  return gx >= 0 and gz >= 0 and gx < nav_w and gz < nav_h
+}
+
+fn nav_idx(gx: int, gz: int) -> int { return gz * nav_w + gx }
+fn nav_wx(gx: int) -> num { return nav_ox + (gx + 0.5) * nav_cs }
+fn nav_wz(gz: int) -> num { return nav_oz + (gz + 0.5) * nav_cs }
+fn nav_to_gx(wx: num) -> int { return clamp(int(floor((wx - nav_ox) / nav_cs)), 0, nav_w - 1) }
+fn nav_to_gz(wz: num) -> int { return clamp(int(floor((wz - nav_oz) / nav_cs)), 0, nav_h - 1) }
+
+fn nav_block_cell(gx: int, gz: int, blocked: bool) {
+  if not nav_in_bounds(gx, gz) { return }
+  nav_blk[nav_idx(gx, gz)] = if blocked then 1 else 0
+}
+
+// Marks overlapping nav cells (expanded by agent_radius) and registers the 3D box for LOS raycasts.
+fn nav_bake_box(cx: num, cy: num, cz: num, hx: num, hy: num, hz: num, agent_radius: num) -> int {
+  let id = -1
+  if nav_ocount < NAV_MAX_OBS {
+    id = nav_ocount
+    nav_ocount += 1
+    nav_obx[id] = cx
+    nav_oby[id] = cy
+    nav_obz[id] = cz
+    nav_ohx[id] = hx
+    nav_ohy[id] = hy
+    nav_ohz[id] = hz
+    nav_oact[id] = 1
+  }
+  let r = max(0.0, agent_radius)
+  if cy + hy > 0.35 and cy - hy < 2.2 {
+    let x0 = nav_to_gx(cx - hx - r)
+    let x1 = nav_to_gx(cx + hx + r)
+    let z0 = nav_to_gz(cz - hz - r)
+    let z1 = nav_to_gz(cz + hz + r)
+    for gz in z0..(z1 + 1) {
+      for gx in x0..(x1 + 1) {
+        nav_blk[nav_idx(gx, gz)] = 1
+      }
+    }
+  }
+  return id
+}
+
+fn nav_set_obs_active(id: int, active: bool) {
+  if id >= 0 and id < nav_ocount {
+    nav_oact[id] = if active then 1 else 0
+  }
+}
+
+// Flood-fill connected open regions so unreachable goals fail in O(1) without flooding the grid.
+fn nav_build_regions() {
+  let total = nav_w * nav_h
+  for i in 0..total { nav_reg[i] = 0 }
+  let rid = 0
+  for i in 0..total {
+    if nav_blk[i] == 1 or nav_reg[i] != 0 { continue }
+    rid += 1
+    let head = 0
+    let tail = 0
+    nav_bfs[tail] = i
+    tail += 1
+    nav_reg[i] = rid
+    while head < tail {
+      let cur = nav_bfs[head]
+      head += 1
+      let gx = cur % nav_w
+      let gz = idiv(cur, nav_w)
+      if gx > 0 {
+        let ni = cur - 1
+        if nav_blk[ni] == 0 and nav_reg[ni] == 0 { nav_reg[ni] = rid  nav_bfs[tail] = ni  tail += 1 }
+      }
+      if gx + 1 < nav_w {
+        let ni = cur + 1
+        if nav_blk[ni] == 0 and nav_reg[ni] == 0 { nav_reg[ni] = rid  nav_bfs[tail] = ni  tail += 1 }
+      }
+      if gz > 0 {
+        let ni = cur - nav_w
+        if nav_blk[ni] == 0 and nav_reg[ni] == 0 { nav_reg[ni] = rid  nav_bfs[tail] = ni  tail += 1 }
+      }
+      if gz + 1 < nav_h {
+        let ni = cur + nav_w
+        if nav_blk[ni] == 0 and nav_reg[ni] == 0 { nav_reg[ni] = rid  nav_bfs[tail] = ni  tail += 1 }
+      }
+    }
+  }
+}
+
+fn nav_region(gx: int, gz: int) -> int {
+  if not nav_in_bounds(gx, gz) { return 0 }
+  return nav_reg[nav_idx(gx, gz)]
+}
+
+fn nav_octile(ax: int, az: int, bx: int, bz: int) -> num {
+  let dx = abs(bx - ax)
+  let dz = abs(bz - az)
+  let mn = min(dx, dz)
+  let mx = max(dx, dz)
+  return mx + (NAV_SQRT2 - 1.0) * mn
+}
+
+fn nav_search_internal(sx: num, sz: num, gx: num, gz: num, max_exp: int, use_h: bool) -> int {
+  nav_plen = 0
+  nav_pcost = 0.0
+  let sxi = nav_to_gx(sx)
+  let szi = nav_to_gz(sz)
+  let gxi = nav_to_gx(gx)
+  let gzi = nav_to_gz(gz)
+  let s = nav_idx(sxi, szi)
+  let g = nav_idx(gxi, gzi)
+  if nav_blk[s] == 1 or nav_blk[g] == 1 { return 0 }
+  if nav_reg[s] != 0 and nav_reg[g] != 0 and nav_reg[s] != nav_reg[g] { return 0 }
+  if s == g {
+    nav_px[0] = gx
+    nav_pz[0] = gz
+    nav_plen = 1
+    return 1
+  }
+
+  let total = nav_w * nav_h
+  for i in 0..total {
+    nav_g[i] = 1e30
+    nav_par[i] = -1
+    nav_closed[i] = 0
+  }
+  nav_g[s] = 0.0
+  let hsz = 0
+  nav_heap_n[0] = s
+  nav_heap_f[0] = if use_h then nav_octile(sxi, szi, gxi, gzi) else 0.0
+  hsz = 1
+  let exp_cnt = 0
+  let found = false
+
+  while hsz > 0 and exp_cnt < max_exp {
+    let cur = nav_heap_n[0]
+    hsz -= 1
+    if hsz > 0 {
+      let last_n = nav_heap_n[hsz]
+      let last_f = nav_heap_f[hsz]
+      let k = 0
+      while true {
+        let l = k * 2 + 1
+        let r = l + 1
+        if l >= hsz { break }
+        let best = l
+        if r < hsz and nav_heap_f[r] < nav_heap_f[l] { best = r }
+        if nav_heap_f[best] < last_f {
+          nav_heap_n[k] = nav_heap_n[best]
+          nav_heap_f[k] = nav_heap_f[best]
+          k = best
+        } else { break }
+      }
+      nav_heap_n[k] = last_n
+      nav_heap_f[k] = last_f
+    }
+
+    if nav_closed[cur] == 1 { continue }
+    nav_closed[cur] = 1
+    exp_cnt += 1
+    if cur == g { found = true  break }
+
+    let cx = cur % nav_w
+    let cz = idiv(cur, nav_w)
+    let cg = nav_g[cur]
+    for dz in -1..2 {
+      let nz = cz + dz
+      if nz < 0 or nz >= nav_h { continue }
+      for dx in -1..2 {
+        if dx == 0 and dz == 0 { continue }
+        let nx = cx + dx
+        if nx < 0 or nx >= nav_w { continue }
+        let ni = nav_idx(nx, nz)
+        if nav_blk[ni] == 1 or nav_closed[ni] == 1 { continue }
+        // Strict NO_CORNER_CUTTING for diagonal moves
+        if dx != 0 and dz != 0 {
+          if nav_blk[nav_idx(cx + dx, cz)] == 1 or nav_blk[nav_idx(cx, cz + dz)] == 1 { continue }
+        }
+        let step_c = if dx != 0 and dz != 0 then NAV_SQRT2 else 1.0
+        let ng = cg + step_c
+        if ng < nav_g[ni] {
+          nav_g[ni] = ng
+          nav_par[ni] = cur
+          let f = ng + (if use_h then nav_octile(nx, nz, gxi, gzi) else 0.0)
+          if hsz < NAV_MAX_CELL {
+            let k = hsz
+            hsz += 1
+            while k > 0 {
+              let p = idiv(k - 1, 2)
+              if f < nav_heap_f[p] {
+                nav_heap_n[k] = nav_heap_n[p]
+                nav_heap_f[k] = nav_heap_f[p]
+                k = p
+              } else { break }
+            }
+            nav_heap_n[k] = ni
+            nav_heap_f[k] = f
+          }
+        }
+      }
+    }
+  }
+
+  if not found { return 0 }
+  nav_pcost = nav_g[g]
+  let cnt = 0
+  let cur = g
+  while cur >= 0 and cnt < NAV_MAX_PATH {
+    nav_path_cell[cnt] = cur
+    cnt += 1
+    if cur == s { break }
+    cur = nav_par[cur]
+  }
+  nav_plen = cnt
+  for i in 0..cnt {
+    let cell = nav_path_cell[cnt - 1 - i]
+    nav_px[i] = nav_wx(cell % nav_w)
+    nav_pz[i] = nav_wz(idiv(cell, nav_w))
+  }
+  return cnt
+}
+
+fn nav_find_path(sx: num, sz: num, gx: num, gz: num, max_exp: int) -> int {
+  return nav_search_internal(sx, sz, gx, gz, max_exp, true)
+}
+
+fn nav_find_path_dijkstra(sx: num, sz: num, gx: num, gz: num, max_exp: int) -> int {
+  return nav_search_internal(sx, sz, gx, gz, max_exp, false)
+}
+
+fn nav_grid_clear(ax: num, az: num, bx: num, bz: num) -> bool {
+  let d = sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az))
+  let steps = max(2, int(ceil(d / (nav_cs * 0.35))))
+  for s in 0..(steps + 1) {
+    let u = s / steps
+    let px = ax + (bx - ax) * u
+    let pz = az + (bz - az) * u
+    let gx = nav_to_gx(px)
+    let gz = nav_to_gz(pz)
+    if nav_blk[nav_idx(gx, gz)] == 1 { return false }
+  }
+  return true
+}
+
+// LOS string-pulling to collapse stair-step grid nodes into smooth waypoints.
+fn nav_path_smooth() -> int {
+  if nav_plen <= 2 { return nav_plen }
+  let out_n = 1
+  let anchor = 0
+  while anchor < nav_plen - 1 {
+    let best = anchor + 1
+    let probe = nav_plen - 1
+    while probe > anchor + 1 {
+      if nav_grid_clear(nav_px[anchor], nav_pz[anchor], nav_px[probe], nav_pz[probe]) {
+        best = probe
+        break
+      }
+      probe -= 1
+    }
+    nav_px[out_n] = nav_px[best]
+    nav_pz[out_n] = nav_pz[best]
+    out_n += 1
+    anchor = best
+  }
+  nav_plen = out_n
+  return out_n
+}
+
+fn nav_path_len() -> int { return nav_plen }
+fn nav_path_cost() -> num { return nav_pcost }
+fn nav_path_x(k: int) -> num { return nav_px[clamp(k, 0, NAV_MAX_PATH - 1)] }
+fn nav_path_z(k: int) -> num { return nav_pz[clamp(k, 0, NAV_MAX_PATH - 1)] }
+
+// Exact 3D line-of-sight query against baked obstacle boxes
+fn nav_los(ax: num, ay: num, az: num, bx: num, by: num, bz: num) -> bool {
+  let dx = bx - ax
+  let dy = by - ay
+  let dz = bz - az
+  let len = sqrt(dx * dx + dy * dy + dz * dz)
+  if len < 0.0001 { return true }
+  let rdx = dx / len
+  let rdy = dy / len
+  let rdz = dz / len
+  let ix = if abs(rdx) > 0.0000001 then 1.0 / rdx else 1e30
+  let iy = if abs(rdy) > 0.0000001 then 1.0 / rdy else 1e30
+  let iz = if abs(rdz) > 0.0000001 then 1.0 / rdz else 1e30
+  for i in 0..nav_ocount {
+    if nav_oact[i] == 0 { continue }
+    let tx1 = (nav_obx[i] - nav_ohx[i] - ax) * ix
+    let tx2 = (nav_obx[i] + nav_ohx[i] - ax) * ix
+    let ty1 = (nav_oby[i] - nav_ohy[i] - ay) * iy
+    let ty2 = (nav_oby[i] + nav_ohy[i] - ay) * iy
+    let tz1 = (nav_obz[i] - nav_ohz[i] - az) * iz
+    let tz2 = (nav_obz[i] + nav_ohz[i] - az) * iz
+    let tmin = max(min(tx1, tx2), max(min(ty1, ty2), min(tz1, tz2)))
+    let tmax = min(max(tx1, tx2), min(max(ty1, ty2), max(tz1, tz2)))
+    if tmax >= 0.0 and tmin <= tmax and tmin >= 0.0 and tmin < len {
+      return false
+    }
+  }
+  return true
+}
+
+fn nav_agent_spawn(x: num, y: num, z: num, yaw_rad: num, vision_range: num, fov_cos: num, hear_range: num) -> int {
+  if nav_acount >= NAV_MAX_AGENT { return NAV_MAX_AGENT - 1 }
+  let id = nav_acount
+  nav_acount += 1
+  nav_ax[id] = x
+  nav_ay[id] = y
+  nav_az[id] = z
+  nav_avx[id] = 0.0
+  nav_avz[id] = 0.0
+  nav_ayaw[id] = yaw_rad
+  nav_avrng[id] = max(1.0, vision_range)
+  nav_afov[id] = clamp(fov_cos, -1.0, 1.0)
+  nav_ahrng[id] = max(0.0, hear_range)
+  nav_aaware[id] = 0.0
+  nav_asee[id] = 0
+  nav_aheard[id] = 0
+  nav_alkx[id] = x
+  nav_alkz[id] = z
+  nav_aunseen[id] = 99.0
+  nav_astate[id] = 0
+  nav_adwell[id] = 1.0
+  nav_alast_x[id] = x
+  nav_alast_z[id] = z
+  nav_astall_t[id] = 0.0
+  nav_astuck[id] = 0
+  nav_asearch_t[id] = 0.0
+  nav_astagger_t[id] = 0.0
+  nav_atrans[id] = 0
+  return id
+}
+
+// Cheap-to-expensive sensor: dist^2 -> FOV cone -> 2-height (chest+head) LOS raycast + hearing
+fn nav_agent_perceive(id: int, tx: num, ty: num, tz: num, target_noise: num, dt: num) -> int {
+  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  if nav_astate[i] == 6 { return 0 }
+  let px = nav_ax[i]
+  let py = nav_ay[i] + 1.55
+  let pz = nav_az[i]
+  let dx = tx - px
+  let dz = tz - pz
+  let d2 = dx * dx + dz * dz
+  let vr = nav_avrng[i]
+  let see = 0
+  if d2 <= vr * vr {
+    let d = sqrt(max(0.0001, d2))
+    let fx = sin(nav_ayaw[i])
+    let fz = cos(nav_ayaw[i])
+    let dot_v = (dx * fx + dz * fz) / d
+    if dot_v >= nav_afov[i] or d < 1.3 {
+      if nav_los(px, py, pz, tx, ty + 1.0, tz) or nav_los(px, py, pz, tx, ty + 1.58, tz) {
+        see = 1
+      }
+    }
+  }
+  let hear = 0
+  let hr = nav_ahrng[i] * max(0.0, target_noise)
+  if hr > 0.0 and d2 <= hr * hr {
+    hear = 1
+  }
+  nav_asee[i] = see
+  nav_aheard[i] = hear
+  if see == 1 {
+    let d = sqrt(max(0.25, d2))
+    let gain = clamp(3.2 / max(0.8, d * 0.35), 0.7, 3.8)
+    nav_aaware[i] = min(1.0, nav_aaware[i] + gain * dt)
+    nav_alkx[i] = tx
+    nav_alkz[i] = tz
+    nav_aunseen[i] = 0.0
+  } else {
+    nav_aunseen[i] += dt
+    if hear == 1 {
+      nav_aaware[i] = min(1.0, max(nav_aaware[i], 0.50) + 0.35 * dt)
+      nav_alkx[i] = tx
+      nav_alkz[i] = tz
+    } else {
+      nav_aaware[i] = max(0.0, nav_aaware[i] - 0.35 * dt)
+    }
+  }
+  return see
+}
+
+// Hysteresis FSM with separate enter/exit thresholds and minimum dwell time (anti-flicker)
+fn nav_agent_fsm(id: int, dist_to_target: num, dt: num) -> int {
+  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  let st = nav_astate[i]
+  if st == 6 { return 6 }
+  nav_adwell[i] += dt
+  if st == 5 {
+    nav_astagger_t[i] -= dt
+    if nav_astagger_t[i] <= 0.0 {
+      nav_astate[i] = 2
+      nav_adwell[i] = 0.0
+      nav_atrans[i] += 1
+    }
+    return nav_astate[i]
+  }
+  if nav_adwell[i] < 0.35 { return st }
+
+  let aw = nav_aaware[i]
+  let unseen = nav_aunseen[i]
+  let nxt = st
+  if st == 0 {
+    if aw >= 0.85 { nxt = 2 }
+    else if aw >= 0.35 or nav_aheard[i] == 1 { nxt = 1 }
+  } else if st == 1 {
+    if aw >= 0.85 { nxt = 2 }
+    else if aw < 0.15 and unseen > 1.0 { nxt = 0 }
+  } else if st == 2 {
+    if dist_to_target <= 2.0 and nav_asee[i] == 1 { nxt = 4 }
+    else if unseen > 1.6 and aw < 0.70 { nxt = 3  nav_asearch_t[i] = 3.5 }
+  } else if st == 3 {
+    nav_asearch_t[i] -= dt
+    if aw >= 0.80 { nxt = 2 }
+    else if nav_asearch_t[i] <= 0.0 { nxt = 0 }
+  } else if st == 4 {
+    if dist_to_target >= 2.85 or nav_asee[i] == 0 { nxt = 2 }
+  }
+
+  if nxt != st {
+    nav_astate[i] = nxt
+    nav_adwell[i] = 0.0
+    nav_atrans[i] += 1
+  }
+  return nav_astate[i]
+}
+
+fn nav_agent_set_state(id: int, state: int, dur: num) {
+  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  if nav_astate[i] != state { nav_atrans[i] += 1 }
+  nav_astate[i] = state
+  nav_adwell[i] = 0.0
+  if state == 5 { nav_astagger_t[i] = max(0.05, dur) }
+}
+
+// Priority-truncated steering with wall collision pushout & 2s stuck detection
+fn nav_agent_steer(id: int, gx: num, gz: num, max_spd: num, dt: num) {
+  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  if nav_astate[i] == 6 or nav_astate[i] == 5 or dt <= 0.0 { return }
+  let px = nav_ax[i]
+  let pz = nav_az[i]
+  let sep_x = 0.0
+  let sep_z = 0.0
+  for j in 0..nav_acount {
+    if j == i or nav_astate[j] == 6 { continue }
+    let rx = px - nav_ax[j]
+    let rz = pz - nav_az[j]
+    let d2 = rx * rx + rz * rz
+    if d2 < 1.21 and d2 > 0.0001 {
+      let d = sqrt(d2)
+      let f = (1.1 - d) * 4.0 / d
+      sep_x += rx * f
+      sep_z += rz * f
+    }
+  }
+  let budget = max_spd
+  let sl = sqrt(sep_x * sep_x + sep_z * sep_z)
+  let fx = 0.0
+  let fz = 0.0
+  if sl > budget {
+    fx = sep_x * (budget / sl)
+    fz = sep_z * (budget / sl)
+  } else {
+    fx = sep_x
+    fz = sep_z
+    let rem = budget - sl
+    let dx = gx - px
+    let dz = gz - pz
+    let gd = sqrt(dx * dx + dz * dz)
+    if gd > 0.10 {
+      let ws = min(rem, max_spd)
+      fx += dx * (ws / gd)
+      fz += dz * (ws / gd)
+    }
+  }
+  let k = 1.0 - exp(-10.0 * dt)
+  nav_avx[i] += (fx - nav_avx[i]) * k
+  nav_avz[i] += (fz - nav_avz[i]) * k
+  let nx = px + nav_avx[i] * dt
+  let nz = pz + nav_avz[i] * dt
+  if nav_blk[nav_idx(nav_to_gx(nx), nav_to_gz(pz))] == 0 { px = nx } else { nav_avx[i] = 0.0 }
+  if nav_blk[nav_idx(nav_to_gx(px), nav_to_gz(nz))] == 0 { pz = nz } else { nav_avz[i] = 0.0 }
+  nav_ax[i] = px
+  nav_az[i] = pz
+  let spd = sqrt(nav_avx[i] * nav_avx[i] + nav_avz[i] * nav_avz[i])
+  if spd > 0.12 { nav_ayaw[i] = atan2(nav_avx[i], nav_avz[i]) }
+
+  // 2.0 s stuck detector
+  let moved = sqrt((px - nav_alast_x[i]) * (px - nav_alast_x[i]) + (pz - nav_alast_z[i]) * (pz - nav_alast_z[i]))
+  if moved >= 0.5 {
+    nav_alast_x[i] = px
+    nav_alast_z[i] = pz
+    nav_astall_t[i] = 0.0
+    nav_astuck[i] = 0
+  } else if max_spd > 0.2 {
+    nav_astall_t[i] += dt
+    if nav_astall_t[i] >= 2.0 { nav_astuck[i] = 1 }
+  }
+}
+
+fn nav_agent_set_pos(id: int, x: num, y: num, z: num) {
+  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  nav_ax[i] = x
+  nav_ay[i] = y
+  nav_az[i] = z
+  nav_alast_x[i] = x
+  nav_alast_z[i] = z
+  nav_astall_t[i] = 0.0
+  nav_astuck[i] = 0
+}
+
+fn nav_agent_x(id: int) -> num { return nav_ax[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_y(id: int) -> num { return nav_ay[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_z(id: int) -> num { return nav_az[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_yaw_deg(id: int) -> num { return nav_ayaw[clamp(id, 0, NAV_MAX_AGENT - 1)] * 57.2957795 }
+fn nav_agent_state(id: int) -> int { return nav_astate[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_awareness(id: int) -> num { return nav_aaware[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_see(id: int) -> bool { return nav_asee[clamp(id, 0, NAV_MAX_AGENT - 1)] == 1 }
+fn nav_agent_lkx(id: int) -> num { return nav_alkx[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_lkz(id: int) -> num { return nav_alkz[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_stuck(id: int) -> bool { return nav_astuck[clamp(id, 0, NAV_MAX_AGENT - 1)] == 1 }
+fn nav_agent_transitions(id: int) -> int { return nav_atrans[clamp(id, 0, NAV_MAX_AGENT - 1)] }

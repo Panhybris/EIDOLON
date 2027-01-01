@@ -53,20 +53,26 @@ float heapAt(Heap h,vec3 p,float fine){
   if(fine>=COARSE)depth=min(depth+9.,up);
   else{
     // Swirls bend the lobes, so that they do not look like balls.
-    vec3 bend=vec3(lump(m/61.),lump(m/61.+19.),lump(m/61.+37.))-.5;
-    if(fine<20.)bend+=.4*(vec3(lump(m/19.),lump(m/19.+11.),lump(m/19.+29.))-.5);
-    m+=26.*bend;
-    // Bubbles on bubbles, each size about 0.4 of the one before.
-    float lobes=42.*knob(m/128.);
-    lobes+=25.*knob(m/53.+7.);
-    lobes+=fine<20.?13.*knob(m/23.+3.):8.;
-    lobes+=fine<9.?7.*knob(m/10.+5.):4.;
-    depth+=lobes-46.;
-    // The base keeps its level, with a soft and slightly wavy rim.
+    vec3 bend=vec3(lump(m/52.),lump(m/52.+19.),lump(m/52.+37.))-.5;
+    if(fine<22.)bend+=.46*(vec3(lump(m/19.),lump(m/19.+11.),lump(m/19.+29.))-.5);
+    if(fine<8.)bend+=.20*(vec3(lump(m/7.5),lump(m/7.5+7.),lump(m/7.5+17.))-.5);
+    m+=32.*bend;
+    // 5-octave cauliflower billows (max sum = 88.0 -> 88.0 - 47 = +41.0 <= 42 majorant margin).
+    float lobes=28.*knob(m/112.);
+    lobes+=26.*knob(m/47.+7.);
+    lobes+=fine<24.?17.*knob(m/20.+3.):9.;
+    lobes+=fine<11.?11.*knob(m/9.5+5.):5.5;
+    lobes+=fine<5.?6.*knob(m/4.5+13.):3.;
+    // Two-scale dry-air entrainment wisps on frayed flanks (max carve = 14 m -> flat slab 160-61=99 >> 18).
     float wave=lump(m/71.);
-    depth=min(depth,up+12.*(wave-.4));
-    // Some edges are crisp, others fray where dry air mixes in.
-    rim=mix(9.,34.,wave*wave*wave);
+    float fray=smoothstep(.35,.88,wave);
+    float wisp=(fine<16.?(1.-knob(m/13.+21.))*9.*fray:0.)+(fine<7.?(1.-knob(m/5.8+31.))*5.*fray:0.);
+    depth+=lobes-47.-wisp;
+    // Flat condensation base with subtle wavy rim.
+    depth=min(depth,up+10.*(wave-.42));
+    // Crisp cauliflower edges on sunlit upper turrets (2.8..7.5 m), softer wispy fringes on flanks (up to 18 m).
+    float turret=smoothstep(60.,260.,up);
+    rim=mix(mix(7.5,2.8,turret),18.,fray*fray);
   }
   if(depth<=0.)return 0.;
   // Water per cubic metre grows with height above the base, as the air cools.
@@ -93,16 +99,52 @@ float heapHit(Heap h,vec3 o,vec3 d,float far,float share,float fine,uint seed){
     if(bound<=0.||left>=(leave-t)*bound){left-=bound*(leave-t);t=leave;continue;}
     t+=left/bound;
     seed=hash(seed+0x9e3779b9u);
-    if(r01(seed)*bound<h.cell*share*heapAt(h,p+way*t,fine))return t*h.cell;
+    float fAt=fine>=COARSE?COARSE:max(fine,t*h.cell*F.lens/float(F.W));
+    if(r01(seed)*bound<h.cell*share*heapAt(h,p+way*t,fAt))return t*h.cell;
     seed=hash(seed+0x9e3779b9u);
     left=-log(1.-r01(seed));
   }
   return -1.;
 }
-// Share of the sun, or of any far light, that a cloud lets through: 0 or 1.
-bool heapClear(vec3 o,vec3 l,uint seed){
-  if(F.clouds==uvec2(0))return true;
-  return heapHit(HeapBuf(F.clouds).h,o,l,1e6,1.,30.,seed)<0.;
+// Unbiased ratio tracking transmittance along a shadow ray (Novak, Selle & Jarosz 2014).
+// Cuts variance drastically compared to binary 0/1 delta tracking while staying exact.
+float heapTrans(Heap h,vec3 o,vec3 d,float far,float share,float fine,uint seed){
+  float top=h.low.y+float(h.size.y)*h.cell,t=0.,end=min(far,9e4);
+  if(abs(d.y)<1e-6)d.y=1e-6;
+  float a=(h.low.y-o.y)/d.y,b=(top-o.y)/d.y;
+  t=max(t,min(a,b));end=min(end,max(a,b));
+  if(t>=end)return 1.;
+  vec3 p=(o-h.low)/h.cell,way=mix(d,vec3(1e-7),lessThan(abs(d),vec3(1e-7))),inv=1./way;
+  t/=h.cell;end/=h.cell;
+  ivec3 n=h.size/8;float most=h.thick*share*h.cell,left=-log(1.-r01(seed)),tr=1.;
+  for(int k=0;k<4096&&t<end;k++){
+    vec3 now=p+way*(t+.002);ivec3 q=ivec3(floor(now*.125));
+    if(q.y<0||q.y>=n.y){if((q.y<0)==(way.y<0.))return tr;}
+    ivec3 w=ivec3(q.x&n.x-1,clamp(q.y,0,n.y-1),q.z&n.z-1);
+    float deep=dustByte(h.grid,w.x+n.x*(w.y+n.y*w.z))*(h.edge+h.deep)/255.-h.edge+42.;
+    vec3 wall=(vec3(q)*8.+8.*vec3(greaterThan(way,vec3(0)))-p)*inv;
+    float leave=min(end,max(t+.002,min(wall.x,min(wall.y,wall.z))));
+    float bound=deep<=0.?0.:most*smoothstep(0.,9.,deep);
+    if(bound<=0.||left>=(leave-t)*bound){left-=bound*(leave-t);t=leave;continue;}
+    t+=left/bound;
+    float fAt=fine>=COARSE?COARSE:max(fine,t*h.cell*F.lens/float(F.W));
+    float sig=h.cell*share*heapAt(h,p+way*t,fAt);
+    tr*=max(0.,1.-sig/bound);
+    if(tr<.12){
+      float qRr=max(.15,tr*8.333333);
+      seed=hash(seed+0x9e3779b9u);
+      if(r01(seed)>=qRr)return 0.;
+      tr/=qRr;
+    }
+    seed=hash(seed+0x9e3779b9u);
+    left=-log(1.-r01(seed));
+  }
+  return tr;
+}
+// Unbiased sun transmittance through the cloud layer, in [0, 1].
+float heapSunTrans(vec3 o,vec3 l,uint seed){
+  if(F.clouds==uvec2(0))return 1.;
+  return heapTrans(HeapBuf(F.clouds).h,o,l,1e6,1.,26.,seed);
 }
 // Light that leaves a cloud towards the eye. Droplets throw light forwards.
 // After three turns that no longer shows, so the walk goes on with even turns
@@ -118,7 +160,10 @@ vec3 heapLight(Heap h,vec3 o,vec3 d,float t,uint seed){
     bool near=k<3;float share=k<2?1.:1.-g,lean=near?g:0.;
     if(!near)fine=COARSE;
     seed=hash(seed+0x9e3779b9u);
-    if(peak(sun)>0.&&heapHit(h,p,l,1e6,share,max(fine,20.),seed)<0.)L+=sun*dustPhase(dot(d,l),lean);
+    if(peak(sun)>0.){
+      float tr=heapTrans(h,p,l,1e6,share,max(fine,26.),seed);
+      if(tr>0.)L+=sun*(tr*dustPhase(dot(d,l),lean));
+    }
     seed=hash(seed+0x51ed270bu);float u=r01(seed);seed=hash(seed+0x51ed270bu);
     d=dustTurn(d,lean,vec2(u,r01(seed)));
     seed=hash(seed+0x9e3779b9u);

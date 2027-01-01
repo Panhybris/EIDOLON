@@ -181,16 +181,6 @@ void microSurface(Inst obj,uint id,vec3 pos,mat3 m,vec3 d,float distanceSoFar,in
     s.f0=mix(s.f0,vec3(.021),damp);
   }
 }
-// Deep-water limit of gravity-capillary dispersion, with SI wave numbers.
-// Add slopes only where a wavelength is resolvable. Fold the remainder
-// into the microfacet variance instead of aliasing the moving glitter.
-vec2 smallWave(vec2 p,vec2 k,float steepness,float phase,float width,inout float variance){
-  float f=length(k);
-  float omega=sqrt(f*(9.81+.0000728*f*f));
-  float gain=1.-smoothstep(.85,3.10,width*f);
-  variance+=.5*sq(steepness)*(1.-sq(gain));
-  return k*(steepness*gain*cos(dot(p,k)+phase-omega*F.time)/f);
-}
 // Smooth noise in the plane: two derivatives, then the value from -1 to 1.
 vec3 plain(vec2 p,uint seed){
   vec2 cell=floor(p),t=p-cell,u=t*t*(3.-2.*t),du=6.*t*(1.-t);
@@ -320,37 +310,13 @@ void detailMaterial(vec3 pos,mat3 m,vec3 d,int material,uint instanceId,float pr
       // Break up parallel trains with a smooth, translating gust envelope.
       vec2 flow=pos.xz-vec2(.34,.06)*t;
       vec4 gust=relief(vec3(flow,1.),vec3(3.2,5.7,1.),width);
-      vec2 p=pos.xz+.008*vec2(ripples.w,capillary.w)+vec2(.019,.011)*gust.w;
-      float wind=1.65+1.34*gust.w;
+      float wind=.55+.45*gust.w;
       if(rough){
         // Slope of a breezy sea (Cox and Munk, 1954), in patches.
         vec4 patch_=relief(vec3(flow*.31,4.),vec3(3.1,4.3,1.),width);
         wind=(2.3+2.2*gust.w)*(1.+1.1*patch_.w);
       }
-      vec2 wave=vec2(0);
-      if(rough)wave=breeze(pos.xz,width,s.broken.w,wind,variance);
-      else{
-      wave+=smallWave(p,vec2(57.,-41.),.022,1.41,width,variance);
-      wave+=smallWave(p,vec2(95.,24.),.018,3.83,width,variance);
-      wave+=smallWave(p,vec2(43.,127.),.016,.87,width,variance);
-      wave+=smallWave(p,vec2(131.,-151.),.015,2.38,width,variance);
-      wave+=smallWave(p,vec2(332.,172.),.011,4.76,width,variance);
-      wave+=smallWave(p,vec2(-102.,528.),.008,1.95,width,variance);
-      wave+=smallWave(p,vec2(36.,-96.),.028,3.55,width,variance);
-      wave+=smallWave(p,vec2(-9.,-209.),.016,1.78,width,variance);
-      wave+=smallWave(p,vec2(122.,-376.),.011,.51,width,variance);
-      wave+=smallWave(p,vec2(210.,73.),.017,4.43,width,variance);
-      wave+=smallWave(p,vec2(-52.,320.),.013,5.87,width,variance);
-      wave+=smallWave(p,vec2(416.,-401.),.008,2.52,width,variance);
-      wave+=smallWave(p,vec2(114.,682.),.006,5.23,width,variance);
-      // Narrow crosswind capillaries. Their wavelengths are 5 to 9 mm.
-      // Damp each unresolved mode continuously into the variance.
-      wave+=smallWave(p,vec2(-593.,-444.),.009,.28,width,variance);
-      wave+=smallWave(p,vec2(188.,898.),.008,2.1,width,variance);
-      wave+=smallWave(p,vec2(745.,-901.),.006,5.2,width,variance);
-      }
-      gradient.xz+=rough?wave:wind*wave;
-      if(!rough)variance*=sq(wind);
+      gradient.xz+=breeze(pos.xz,width,rough?s.broken.w:0.,wind,variance);
       // A contact ray travels at most 84 mm. The host expands the wet
       // sheets' world bounds by 85 mm before each shutter sample.
       if(previousDistance==0.&&width<.014&&all(greaterThanEqual(s.p,F.keyDir))&&all(lessThanEqual(s.p,F.keyCol)))
@@ -747,12 +713,16 @@ float glitter(vec3 at,float density){
   return result;
 }
 #ifdef CLOUDS
-bool heapClear(vec3 o,vec3 l,uint seed);
+float heapSunTrans(vec3 o,vec3 l,uint seed);
 #endif
 vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   Lamp light=lamps[index];
 #ifdef CLOUDS
-  if(light.spare==3.&&!heapClear(s.p,normalize(light.p),hash(pixel^hash(sampleID*8191u+floatBitsToUint(s.p.x+3.*s.p.z)))))return vec3(0);
+  if(light.spare==3.){
+    float cTr=heapSunTrans(s.p,normalize(light.p),hash(pixel^hash(sampleID*8191u+floatBitsToUint(s.p.x+3.*s.p.z))));
+    if(cTr<=0.)return vec3(0);
+    light.c*=cTr;
+  }
 #endif
   vec3 delta=light.p-s.p;
   bool panel=light.spare==1.;
@@ -1357,8 +1327,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       Heap h=HeapBuf(F.clouds).h;uint seed=hash(pixel^hash(sampleID*8191u+uint(k)*6151u+11u));
       float at=medium<=1.?heapHit(h,o,d,solid?s.t:1e6,1.,max(1.,travel*F.lens/float(F.W)),seed):-1.;
       if(at>=0.){
-        // Mark cloud as water, so the clean-up only blurs it by about a pixel.
-        if(k==0&&total>=64){geo=vec4(-d,at);guide=vec4(1,1,1,2);}
+        // View-aligned normal + hit distance + matte guide lets filterStudio clean cloud grain with zero pinpricks.
+        if(k==0){geo=vec4(-d,at);guide=vec4(1,1,1,1);}
         return Lr+T*heapSeen(heapLight(h,o,d,at,hash(seed+3u)),d,at,h.haze);
       }
     }

@@ -71,5 +71,33 @@ async function light(){
     const got=await card(`grey${depth}`,depth,up,2,2048),want=.5/Math.PI*(up*Math.exp(-depth/up)+reference(depth,up,depth>20?12000:60000));
     tell(`light below a cloud of depth ${depth}`,got,want,.06);
   }
+  // Cumulus 64 spp unbiasedness (ratio tracking) + denoised smoothness (matte view-aligned guide).
+  {
+    const cumulus=spp=>`game "Cumulus" { size 64 x 64 }\non start {\n  studio_begin(64, 64, 1, 1)\n  studio_sky("ffffff", 20, 0.03, ${spp}, 5)\n  studio_day(34, 65, 0.06, 0.34)\n  studio_clouds(0.55, 900, 0, 0, 11)\n  studio_linear(0.5, 0.5, 0.5, 1, 0, 0, 0)\n  studio_box(0, -5, 0, 1, 0.1, 1, 0)\n  studio_camera(0, 0, 2.2, 0, 0, 32, -60, 48, 60, 0)\n}`;
+    const r64=await render(bin,cumulus(64),'cum_r64',dir,{});
+    const r512=await render(bin,cumulus(512),'cum_r512',dir,{});
+    const meanLum=im=>{let s=0,n=im.w*im.h;for(let i=0;i<n;i++)s+=.2126*im.data[4*i]+.7152*im.data[4*i+1]+.0722*im.data[4*i+2];return s/n;};
+    const m64=meanLum(r64.images[0]),m512=meanLum(r512.images[0]);
+    console.log(`cumulus 64 spp mean bias: ${(100*(m64/m512-1)).toFixed(2)}%`);
+    near(m64,m512,.03,'cumulus 64 spp unbiased mean');
+    const pRaw=await render(bin,cumulus(64),'cum_praw',dir,{picture:true,denoise:false});
+    const pDen=await render(bin,cumulus(64),'cum_pden',dir,{picture:true,denoise:true});
+    const lapStd=(im,ref)=>{
+      const {w,h,data}=im,lum=new Float64Array(w*h);
+      for(let i=0;i<w*h;i++)lum[i]=.2126*data[4*i]+.7152*data[4*i+1]+.0722*data[4*i+2];
+      const isCloud=i=>ref.data[4*i+2]>.01&&ref.data[4*i]/ref.data[4*i+2]>.72;
+      const vals=[];
+      for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+        const i=y*w+x;
+        if(!(isCloud(i)&&isCloud(i-1)&&isCloud(i+1)&&isCloud(i-w)&&isCloud(i+w)))continue;
+        vals.push(4*lum[i]-lum[i-1]-lum[i+1]-lum[i-w]-lum[i+w]);
+      }
+      const mu=vals.reduce((a,b)=>a+b,0)/vals.length;
+      return Math.sqrt(vals.reduce((a,b)=>a+(b-mu)**2,0)/vals.length);
+    };
+    const sRaw=lapStd(pRaw.images[0],r512.images[0]),sDen=lapStd(pDen.images[0],r512.images[0]);
+    console.log(`cumulus interior noise: raw=${sRaw.toFixed(4)} denoised=${sDen.toFixed(4)} (${(sRaw/sDen).toFixed(2)}x cleaner)`);
+    seen++;assert(sDen*2<=sRaw,`expected denoised cloud noise <= raw/2, got ${sDen} vs ${sRaw}`);
+  }
 }
 (process.argv.includes('--gpu')?light():Promise.resolve()).then(()=>console.log(`Clouds: ${seen} answers passed.`)).catch(e=>{console.error(e);process.exitCode=1;});

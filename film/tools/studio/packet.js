@@ -45,10 +45,16 @@ function geometry(mesh) {
 }
 // Let the bodies move first and write down where each one is at every frame.
 // Which blocks break, and into what, is known only when all is at rest.
-function live(scene,world,steps,afloat){
+function live(scene,world,steps,afloat,wakeCtx){
   const {frames,fps}=scene,walls=(scene.walls??[]).map(w=>w.standing),log=[];
   const owners=[...new Set(scene.objects.filter(o=>!o.child&&(o.owner.rb||o.owner.cell)).map(o=>o.owner))];
+  const {trackWetness}=wakeCtx?require('./wake'):{};
   for(let frame=0;frame<frames;frame++){
+    if(wakeCtx){
+      const {sim,etaFrames,bodies}=wakeCtx,off=frame*sim.N*sim.N;
+      for(let i=0;i<sim.N*sim.N;i++)etaFrames[off+i]=sim.eta[i];
+      for(const b of bodies)b.track[frame]=b.wetState.wetness;
+    }
     const now=new Map();
     for(const a of owners)
       if(a.rb){const p=a.rb.translation(),q=a.rb.rotation();now.set(a,{at:[p.x,p.y,p.z],turn:q});}
@@ -57,7 +63,22 @@ function live(scene,world,steps,afloat){
     log.push(now);
     if(frame+1<frames)for(let j=0;j<steps;j++){
       // Water forces change slowly. Refresh them 240 times a second.
-      if(afloat.length&&j%8===0){const dt=8/(steps*fps);for(const wet of afloat)wet(frame/fps+j/(steps*fps),dt);}
+      if(afloat.length&&j%8===0){
+        const dt=8/(steps*fps),t=frame/fps+j/(steps*fps);
+        if(wakeCtx){
+          const {sim,water:w0,bodies}=wakeCtx;
+          sim.clearDraft();
+          for(const b of bodies){
+            const p=b.rb.translation(),q=b.rb.rotation();
+            if(b.shape.radius)sim.stampBody({type:'ball',cx:p.x,cy:p.y,cz:p.z,r:b.shape.radius},(x,z)=>w0.height(x,z,t));
+            else if(b.shape.dims)sim.stampBody({type:'box',cx:p.x,cy:p.y,cz:p.z,hx:b.shape.dims[0]*.5,hy:b.shape.dims[1]*.5,hz:b.shape.dims[2]*.5,qx:q.x,qy:q.y,qz:q.z,qw:q.w},(x,z)=>w0.height(x,z,t));
+          }
+          sim.step(dt);
+          for(const b of bodies){const info=b.wetFn(t,dt);trackWetness(info,dt,b.wetState);}
+        }else{
+          for(const wet of afloat)wet(t,dt);
+        }
+      }
       if(walls.length)require('./breaking').stepAll(world,walls);else world.step();
     }
   }
@@ -82,9 +103,9 @@ function live(scene,world,steps,afloat){
   }
   return log;
 }
-function write(file, scene, world, steps, review, afloat=[]) {
+function write(file, scene, world, steps, review, afloat=[], wakeCtx=null) {
   if (os.endianness() !== 'LE') throw Error('EID1 needs a little-endian host');
-  const moves=world?live(scene,world,steps,afloat):null;
+  const moves=world?live(scene,world,steps,afloat,wakeCtx):null;
   const cloud=moves&&scene.walls?require('./dust').film(scene,moves):null;
   const {width,height,fps,frames,sky,exposure,bloom,spp,bounces,lights,objects,cameras} = scene;
   const meshes = new Map();
@@ -153,6 +174,23 @@ function write(file, scene, world, steps, review, afloat=[]) {
     }
     if(cloud)for(const part of cloud.parts)send(part);
     if(scene.clouds)for(const part of require('./clouds').pack({...scene.clouds,haze:scene.haze??.1}))send(part);
+    const deforms=objects.filter(o=>!o.child&&o.owner.deform);
+    if(deforms.length){
+      const streams=require('./soft').bakeFrames(scene,moves,deforms);
+      uint(0x4D46444D,deforms.length);
+      for(let i=0;i<deforms.length;i++){
+        uint(objects.indexOf(deforms[i]),deforms[i].mesh.attributes.position.count);
+        send(streams[i]);
+      }
+    }
+    if(wakeCtx){
+      const {sim,seaObj,bodies,etaFrames}=wakeCtx;
+      const wetObjs=bodies.map(b=>({idx:objects.findIndex(o=>!o.child&&o.owner===b.owner),track:b.track})).filter(w=>w.idx>=0);
+      uint(0x454B4157,objects.indexOf(seaObj),sim.N,wetObjs.length);
+      floats([sim.cx,sim.cz,sim.span]);
+      send(etaFrames);
+      for(const w of wetObjs){uint(w.idx);send(w.track);}
+    }
     const {fades=[],beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
     if(fades.length||beams.length||scene.mist||scene.rain||rough){
       uint(0x31455645,fades.length);

@@ -274,6 +274,8 @@ const studio = {
   facet:'num num num num num num num num num', wave:'num num num num', sea:'num num num num num int',
   tide:'num num', buoy:'num num num', float:'num', spray:'num num num', masonry:'num num num num num num num num text',
   fade:'num num text', beam:'num num num num', mist:'text', rain:'num', dust:'num', clouds:'num num num num int', chop:'num num', afloat:'num',
+  cloth:'num num num num num int int num num num num num text', soft:'num num num num int num num num num',
+  wake:'num int num num',
   splat:'text num num num num num num num', crag:'num num num num int', bolt:'num num num num num num num int', sound:'text num num num num num',
   glass:'num num', dispersion:'num', iridescence:'num num',
   knock:'num num num num num num num',
@@ -342,6 +344,8 @@ const shot={
   facet:'ax ay az bx by bz cx cy cz',wave:'amplitude wavelength headingDeg phaseDeg',sea:'x y z width depth divisions',
   tide:'depth gravity',buoy:'length beam responseSeconds',float:'drag',spray:'amount windX windZ',masonry:'x y z width height depth brickLength brickHeight material',
   fade:'second level target',beam:'headingDeg degreesPerSecond pitchDeg widthDeg',mist:'color',rain:'amount',dust:'amount',clouds:'cover base wind headingDeg seed',
+  cloth:'x y z width height nx nz density stiffness bend windX windZ pin',soft:'x y z radius detail density youngs poisson damping',
+  wake:'spanMetres resolution depthMetres damping',
   chop:'sharpness foam',afloat:'clearance',splat:'file x y z rotateX rotateY rotateZ scale',crag:'x y z radius seed',bolt:'x y z x2 y2 z2 width seed',
   sound:'kind second length hertz gain pan',
   glass:'indexOfRefraction tintDistance',dispersion:'abbeNumber',iridescence:'nanometres indexOfRefraction',
@@ -446,20 +450,58 @@ defLive('live_ocean', 'num num num num num num', 'void', 'film', (h, levelY, wav
   liveState(h).cmds.push(['ocean', levelY, waveH, wind, angle, foam, chop]));
 defLive('live_wake', 'int num num num num num', 'void', 'film', (h, slot, x, z, yaw, speed, beam) =>
   liveState(h).cmds.push(['wake', slot, x, z, yaw, speed, beam]));
-defLive('live_glb', 'int text num', 'void', 'film', (h, meshId, p, tall) =>
-  liveState(h).cmds.push(['glb', meshId, p, tall]));
-defLive('live_mesh_preset', 'int text num num num', 'void', 'film', (h, meshId, kind, a, b, c) =>
-  liveState(h).cmds.push(['mesh_preset', meshId, kind, a, b, c]));
+const syncMeshBox = (live, id, meshId, px, py, pz, rx, ry, rz, sx, sy, sz) => {
+  const m = live.meshes?.get(meshId);
+  if (!m) return;
+  const hx = m.hx * Math.abs(sx), hy = m.hy * Math.abs(sy), hz = m.hz * Math.abs(sz);
+  const rad = ry * (Math.PI / 180), c = Math.abs(Math.cos(rad)), s = Math.abs(Math.sin(rad));
+  const ehx = hx * c + hz * s, ehz = hx * s + hz * c;
+  const cy = py + m.oy * sy;
+  if (!live.boxMap) live.boxMap = new Map();
+  const prev = live.boxMap.get(id);
+  const box = { minX: px - ehx, maxX: px + ehx, minY: cy - hy, maxY: cy + hy, minZ: pz - ehz, maxZ: pz + ehz, meshId, sx, sy, sz, hidden: prev ? prev.hidden : false };
+  live.boxMap.set(id, box);
+  live.boxes = Array.from(live.boxMap.values());
+};
+defLive('live_glb', 'int text num', 'void', 'film', (h, meshId, p, tall) => {
+  const ls = liveState(h);
+  if (!ls.meshes) ls.meshes = new Map();
+  ls.meshes.set(meshId, { hx: 0.35, hy: Math.abs(tall) * 0.5, hz: 0.35, oy: Math.abs(tall) * 0.5 });
+  ls.cmds.push(['glb', meshId, p, tall]);
+});
+defLive('live_mesh_preset', 'int text num num num', 'void', 'film', (h, meshId, kind, a, b, c) => {
+  const ls = liveState(h);
+  if (!ls.meshes) ls.meshes = new Map();
+  const meta = kind === 'box' ? { hx: Math.abs(a) * 0.5, hy: Math.abs(b) * 0.5, hz: Math.abs(c) * 0.5, oy: 0 }
+    : kind === 'sphere' ? { hx: Math.abs(a), hy: Math.abs(a), hz: Math.abs(a), oy: 0 }
+    : kind === 'cylinder' ? { hx: Math.abs(a), hy: Math.abs(b) * 0.5, hz: Math.abs(a), oy: 0 }
+    : kind === 'human' ? { hx: 0.35, hy: Math.abs(a) * 0.5, hz: 0.35, oy: Math.abs(a) * 0.5 }
+    : { hx: 0.5, hy: 0.5, hz: 0.5, oy: 0 };
+  ls.meshes.set(meshId, meta);
+  ls.cmds.push(['mesh_preset', meshId, kind, a, b, c]);
+});
 defLive('live_material', 'int text num num num num text text text', 'void', 'film',
   (h, matId, hex, rough, metal, coat, emit, preset, albedo, normal) =>
     liveState(h).cmds.push(['mat', matId, hex, rough, metal, coat, emit, preset, albedo, normal]));
 defLive('live_instance', 'int int int num num num num num num num num num', 'void', 'film',
-  (h, id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz) =>
-    liveState(h).cmds.push(['inst', id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz]));
+  (h, id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz) => {
+    const ls = liveState(h);
+    syncMeshBox(ls, id, meshId, px, py, pz, rx, ry, rz, sx, sy, sz);
+    ls.cmds.push(['inst', id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz]);
+  });
 defLive('live_move', 'int num num num num num num num num num', 'void', 'film',
-  (h, id, px, py, pz, rx, ry, rz, sx, sy, sz) =>
-    liveState(h).cmds.push(['move', id, px, py, pz, rx, ry, rz, sx, sy, sz]));
-defLive('live_hide', 'int bool', 'void', 'film', (h, id, hidden) => liveState(h).cmds.push(['hide', id, hidden ? 1 : 0]));
+  (h, id, px, py, pz, rx, ry, rz, sx, sy, sz) => {
+    const ls = liveState(h);
+    const prev = ls.boxMap?.get(id);
+    if (prev) syncMeshBox(ls, id, prev.meshId, px, py, pz, rx, ry, rz, sx, sy, sz);
+    ls.cmds.push(['move', id, px, py, pz, rx, ry, rz, sx, sy, sz]);
+  });
+defLive('live_hide', 'int bool', 'void', 'film', (h, id, hidden) => {
+  const ls = liveState(h);
+  const prev = ls.boxMap?.get(id);
+  if (prev) { prev.hidden = !!hidden; ls.boxes = Array.from(ls.boxMap.values()); }
+  ls.cmds.push(['hide', id, hidden ? 1 : 0]);
+});
 defLive('live_camera', 'num num num num num num num num num', 'void', 'film',
   (h, px, py, pz, lx, ly, lz, fov, ap, focus) =>
     liveState(h).cmds.push(['cam', px, py, pz, lx, ly, lz, fov, ap, focus]));

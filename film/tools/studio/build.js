@@ -161,11 +161,30 @@ function compile(file,params=new Map(),options={}) {
           range(x,.02,.95,'Cover');range(y,200,5000,'Base');range(z,0,50,'Wind');range(a,-360,360,'Heading');
           if(scene.haze===undefined)throw Error('Use clouds after studio_day');
           scene.clouds={cover:x,base:y,wind:z,heading:a,seed:v[4]};break;
+        case 'cloth':{
+          range(a,.05,100,'Width');range(b,.05,100,'Height');range(c,1,80,'Subdivisions X');range(d,1,80,'Subdivisions Z');
+          range(v[7],.001,100,'Density');range(v[8],1,1e7,'Stiffness');range(v[9],0,1e5,'Bending');
+          range(v[10],-60,60,'Wind X');range(v[11],-60,60,'Wind Z');
+          if(!['free','top','corners','left'].includes(v[12]))throw Error('Pin must be free, top, corners, or left');
+          const sim=require('./soft').createCloth({x,y,z,width:a,height:b,nx:c,nz:d,density:v[7],stiffness:v[8],bend:v[9],windX:v[10],windZ:v[11],pin:v[12]});
+          add(pose(0,0,0),[{mesh:sim.mesh}]);current.deform=sim;break;
+        }
+        case 'soft':{
+          range(a,.02,50,'Radius');range(b,2,6,'Detail');range(c,1,50000,'Density');
+          range(d,100,1e9,'Young modulus');range(v[7],0,.48,'Poisson ratio');range(v[8],0,20,'Damping');
+          const sim=require('./soft').createSoftBody({x,y,z,radius:a,detail:b,density:c,youngs:d,poisson:v[7],damping:v[8]});
+          add(pose(0,0,0),[{mesh:sim.mesh}]);current.deform=sim;break;
+        }
         case 'dust':range(x,0,20,'Dust');scene.dust=x;break;
         case 'chop':
           range(x,0,2,'Sharpness');range(y,0,1,'Foam');
           if(!water)throw Error('Use chop after a sea with tide');
           water.chop=x;water.foam=y;break;
+        case 'wake':
+          range(x,2,200,'Wake span');range(y,16,256,'Wake resolution');
+          range(z,.05,10,'Wake depth');range(a,0,5,'Wake damping');
+          if(!water)throw Error('Use wake after a sea with tide');
+          water.wakeSpec={span:x,n:Math.round(y),depth:z,damping:a};break;
         case 'masonry':{
           range(a,.01,1000,'Width');range(b,.01,1000,'Height');range(c,.01,100,'Depth');range(d,.01,100,'Brick length');range(v[7],.01,100,'Brick height');
           const {STUFF,masonry}=require('./breaking'),stuff=STUFF[v[8]];
@@ -358,6 +377,7 @@ function compile(file,params=new Map(),options={}) {
           if(!water)throw Error('Use float after a sea with tide');
           range(x,0,10,'Drag');current.float={water,drag:x};break;
         case 'velocity': case 'spin':
+          if (kind==='velocity' && current?.deform?.setVelocity) { current.deform.setVelocity(x,y,z); break; }
           if (!last().body?.[0]) throw Error('Velocity needs a dynamic body');
           current[kind]=v;break;
         case 'lettering': {
@@ -421,12 +441,18 @@ async function bake(scene,output,review) {
   const bodies=scene.objects.filter(o=>!o.child && o.owner.body);
   const walls=scene.walls??[],forces=require('./forces'),steps=bodies.length||walls.length?forces.steps(scene.fps):Math.ceil(180/scene.fps);
   const afloat=[];
-  let world;
+  let world,wakeCtx=null;
   try {
     if (bodies.length||walls.length) {
       const R=require('@dimforge/rapier3d-compat');
       await R.init();
       world=forces.world(R,scene.fps);
+      const seaObj=scene.objects.find(o=>!o.child&&o.owner.water?.wakeSpec);
+      if(seaObj){
+        const w0=seaObj.owner.water,ws=w0.wakeSpec;
+        const sim=require('./wake').createWake({cx:w0.centre[0],cz:w0.centre[2],...ws});
+        wakeCtx={sim,water:w0,seaObj,bodies:[],etaFrames:new Float32Array(scene.frames*sim.N*sim.N)};
+      }
       for (const {owner:o} of bodies) {
         const [density,friction,restitution]=o.body;
         const rb=density?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.fixed();
@@ -438,12 +464,19 @@ async function bake(scene,output,review) {
         o.rb=world.createRigidBody(rb);
         const col=o.shape.radius?R.ColliderDesc.ball(o.shape.radius):R.ColliderDesc.cuboid(...o.shape.dims.map(n=>n/2));
         world.createCollider(col.setDensity(density).setFriction(friction).setRestitution(restitution),o.rb);
-        if(o.float)afloat.push(require('./floating').floater(o.rb,bodies.find(b=>b.owner===o).mesh,o.float.water,o.float));
+        if(o.float){
+          const fWater=wakeCtx&&o.float.water===wakeCtx.water?wakeCtx.sim.wrapWater(o.float.water):o.float.water;
+          const wetFn=require('./floating').floater(o.rb,bodies.find(b=>b.owner===o).mesh,fWater,o.float);
+          afloat.push(wetFn);
+          if(wakeCtx&&o.float.water===wakeCtx.water){
+            wakeCtx.bodies.push({owner:o,rb:o.rb,shape:o.shape,wetFn,wetState:{wetness:0},track:new Float32Array(scene.frames)});
+          }
+        }
       }
     }
     const R=world&&require('@dimforge/rapier3d-compat');
     for(const w of walls)w.standing=new (require('./breaking').Standing)(R,world,w);
-    return write(output,scene,world,steps,review,afloat);
+    return write(output,scene,world,steps,review,afloat,wakeCtx);
   } finally { world?.free(); }
 }
 module.exports={compile,bake};

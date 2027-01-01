@@ -83,6 +83,25 @@ try{
   put('CHANGE_JOURNAL.md','# J\n\n## 2026-12-25 · <script>alert(1)</script>\n\n- **What.** "<img src=x>"\n');
   ok(run('page').ok&&!/<script>alert|<img src=x/.test(get('docs/CHANGES.html')),'the page shows text, never runs it');
 
+  // The checklist. Only a change whose proof passed can tick a box.
+  ok(/no TODO\.md/.test(run('todo').text),'says so when there is no checklist');
+  put('test/jump.js',"console.log('jump reaches 3 m');\n");put('game.eid','fn jump() -> num { return 4.0 }\n');
+  put('TODO.md','# List\n\n1. Jump first.\n\n## G. Game\n\n### G1 Moving\n\nDone when the roof can be reached.\n\n- [ ] **G1.1** Jump: up to the roof.\n- [ ] **G1.2** Climb: along a rope. Blood has it.\n- [x] **G1.3** Walk <b>slowly</b>.\n');
+  const list=get('TODO.md');
+  ok(/1 of 3 done, 0 half done[\s\S]*Jump first/.test(run('todo').text),'counts the boxes');
+  ok(/\[ \] G1\.2 Climb/.test(run('todo','rope').text)&&!/G1\.1/.test(run('todo','rope').text),'finds boxes by a word');
+  ok(/Nothing on the list/.test(run('todo','submarine').text),'says so when no box fits');
+  ok(/G9\.9 is not in TODO\.md/.test(run(...full('--run','test/jump.js','--done','G9.9')).text),'refuses an unknown box');
+  ok(/Only a proven change/.test(run('add','--title','No rope','--decision','Too slow.','--why','x','--done','G1.2').text),'a decision ticks nothing');
+  put('test/bad.js',"throw Error('too low');\n");
+  ok(!run(...full('--run','test/bad.js','--done','G1.1')).ok,'a failing proof ticks nothing');fs.rmSync(path.join(dir,'test/bad.js'));
+  ok(/--owner is the sentence/.test(run('add','--title','x','--what','y','--why','z','--run','test/jump.js','--owner','Tester.').text),'a name is not a sentence for the owner');
+  assert.equal(get('TODO.md'),list);seen++;
+  ok(run(...full('--title','Higher still','--run','test/jump.js','--done','G1.1','--begun','G1.2')).ok,'a proven change ticks its boxes');
+  ok(/- \[x\] \*\*G1\.1\*\* Jump: up to the roof\. Done \d{4}-\d\d-\d\d\./.test(get('TODO.md'))&&/- \[~\] \*\*G1\.2\*\*/.test(get('TODO.md')),'done with its date, and half done');
+  ok(/Done on the list\.\*\* G1\.1/.test(get('CHANGE_JOURNAL.md')),'the entry names the boxes');
+  ok(get('docs/TODO.html').includes('Walk &lt;b&gt;slowly'),'the page of the list shows text, never runs it');
+
   // Two agents add an entry at the same time. Both stay.
   const base='# J\n\n',one=base+'## 2026-12-31 · One\n\n- **What.** a\n\n',two=base+'## 2026-12-31 · Two\n\n- **What.** b\n\n';
   put('a.md',one);put('b.md',base);put('c.md',two);

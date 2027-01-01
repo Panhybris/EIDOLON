@@ -1,7 +1,7 @@
 // Loads the compiler in Node and gives a tiny headless host for tests and tools.
 const fs = require('fs'), path = require('path'); const root = path.join(__dirname, '..');
 for (const f of ['units', 'parser', 'verify', 'standard', 'wasm', 'chem', 'glsl', 'compiler', 'keep', 'hands', 'solid']) globalThis.require ??= require, (0, eval)(fs.readFileSync(path.join(root, 'src', f + '.js'), 'utf8') + `\n//# sourceURL=${f}.js`);
-const E = globalThis.EID; E.LIBS = {}; for (const f of ['core', 'physics', 'science', 'body', 'solid', 'human', 'crowd']) { const p = path.join(root, 'lib', f + '.eid'); if (fs.existsSync(p)) E.LIBS[f] = fs.readFileSync(p, 'utf8'); }
+const E = globalThis.EID; E.LIBS = {}; for (const f of ['core', 'physics', 'science', 'body', 'solid', 'human', 'crowd', 'game3d', 'nav3d', 'gameplay']) { const p = path.join(root, 'lib', f + '.eid'); if (fs.existsSync(p)) E.LIBS[f] = fs.readFileSync(p, 'utf8'); }
 E.show = (e, src) => { const s = e.lib ? E.LIBS[e.lib] : e.text ?? src; const l = s.split('\n')[e.line - 1]; return `${e.lib || e.file || 'game'}:${e.line}: ${e.message}${e.hint ? ' (' + e.hint + ')' : ''}\n    ${l?.trim()}`; };
 E.deep = e => e instanceof RangeError ? Object.assign(new Error('A function keeps calling itself and never comes back'), { line: 0, hint: 'Give it a case where it returns without calling itself, or use a loop' }) : e;
 E.where = (c, n) => { const f = c.files[Math.floor(n / 1e6)]; return `${f?.name ? f.name + ', line' : 'Line'} ${n % 1e6}`; };

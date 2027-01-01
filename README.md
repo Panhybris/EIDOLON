@@ -58,6 +58,7 @@ node tools/eid.js bake-human --style casual --out assets/person.glb
 node tools/eid.js changes                 # the last changes, and files nobody recorded
 node tools/eid.js changes about skin      # why something is the way it is
 node tools/eid.js changes prove units     # run old proofs again and name those that broke
+node tools/eid.js changes todo hair       # what is still to build, from TODO.md
 node tools/eid.js changes start           # begin a record for your own game
 ```
 
