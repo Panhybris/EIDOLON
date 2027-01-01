@@ -6,7 +6,10 @@ module.exports = function nativeLoops(c, O, instance='module') {
   const unary = new Map([[O.fneg,'-'],[O.fabs,'fabs'],[O.fsqrt,'sqrt']]);
   const binary = new Map([[O.fadd,'+'],[O.fsub,'-'],[O.fmul,'*'],[O.fdiv,'/']]);
   function expression(v, base) {
-    if (v.array !== undefined) return base+v.array+'[i]';
+    if (v.array !== undefined) {
+      const delta=v.delta || 0;
+      return base+v.array+'[i'+(delta>0?'+'+delta:delta||'')+']';
+    }
     if (v.param !== undefined) return 'p'+v.param;
     if (v.constant) {
       const n = Buffer.from(v.constant).readDoubleLE(1);
@@ -41,21 +44,35 @@ module.exports = function nativeLoops(c, O, instance='module') {
         '      const double *restrict values=(const double *)(mem->data+'+values+');',
         '      double *restrict totals=(double *)(mem->data+'+totals+');',
         '      memset(totals,0,'+groups*8+');',
+        // Expose several independent destination loads without reassociating
+        // additions. Repeated keys still update in the original ticket order.
+        '      #pragma clang loop unroll_count(8)',
         '      for (u32 j=0;j<'+n+';j++) {',
         '        u32 k=keys[j]; if (k<'+groups+') totals[k]+=values[j];',
         '      }','      return;', '    }');
       return;
     }
-    const {offsets,length,values,outputs,repeated}=block;
-    const limit = offsets.at(-1) + 8*length;
-    if (limit > c.pages*65536 || offsets.some((n,i)=>n%8 || n<0 || (i && n<offsets[i-1]+8*length)))
+    const {offsets,length,values,outputs,repeated,extents}=block;
+    const sizes=extents || offsets.map(()=>length);
+    const limit=offsets.at(-1)+8*sizes.at(-1);
+    if (!Number.isSafeInteger(length) || length<=0 || sizes.length!==offsets.length ||
+        sizes.some(n=>!Number.isSafeInteger(n) || n<length) || limit>c.pages*65536 ||
+        offsets.some((n,i)=>!Number.isSafeInteger(n) || n%8 || n<0 || (i && n<offsets[i-1]+8*sizes[i-1])))
       throw Error('Invalid memory layout in native loop');
+    let low=0;
+    for (const {array,delta=0} of values) if (array!==undefined) {
+      if (!Number.isInteger(array) || array<0 || array>=sizes.length ||
+          !Number.isSafeInteger(delta) || length+delta>sizes[array] || delta<=-length ||
+          delta && (!extents || repeated || outputs.some(([out])=>out===array)))
+        throw Error('Invalid shifted read layout in native loop');
+      low=Math.max(low,-delta);
+    }
     const body = base => [
       ...values.map((v,i)=>'          const double v'+i+' = '+expression(v,base)+';'),
       ...outputs.map(([a,k])=>'          '+base+a+'[i] = v'+k+';')
     ];
     lines.push('    case '+id+': {',
-      '      if (end > '+length+' || mem->size < '+limit+') wasm_rt_trap(WASM_RT_TRAP_OOB);',
+      '      if ('+(low?'start < '+low+' || ':'')+'end > '+length+' || mem->size < '+limit+') wasm_rt_trap(WASM_RT_TRAP_OOB);',
       ...offsets.map((addr,i)=>'      double *restrict a'+i+' = (double *)(mem->data + '+addr+');'));
     if (repeated) {
       // Constant trip count lets LLVM keep independent vectors in registers.

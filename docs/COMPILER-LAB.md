@@ -19,11 +19,13 @@ out/citadel/Play.exe --trace --bench 5 --script "1:87:down,3:87:up"
 node test/native-game.js out/citadel
 ```
 
+Add `--gpu` to the test for an offline audio and Vulkan capture. See the [native game and C++ measurements](NATIVE-FILM-RESULTS.md) for the route, timing method and limitations.
+
 Choose a fresh output directory. Use `--dev` for O0 and fewer compiler transformations, or `--release` for O3. The default desktop package still runs Wasm through Node. `--native --exe` requests a self-contained Film publish and requires the .NET runtime packs. Check the [distribution review](COMMERCIAL-REVIEW.md) before redistribution.
 
 The DLL embeds a versioned description of its fixed memory, input map and host calls. The game loop reuses a typed command buffer, copies text before the string ring changes, and reports errors after native code returns. In-session checkpoints store populated 4 KiB pages of persistent state, including the text heap and coroutine frames. Loading keeps current input and display settings. These checkpoints last until the application exits. The existing portable save format in the standard host is unchanged.
 
-`--trace` prints one JSON record per tick without a window or GPU. `--trace-state` appends the raw final memory as base64 for local debugging. It can include private game data. `--logic-bench N` warms 60 frames then measures N ticks including input mirroring and command creation. Allocation counts cover managed bytes on the calling thread during sampling. Peak working set and CPU time cover the process lifetime.
+`--trace` prints one JSON record per tick without a window or GPU. `--trace-state` appends the raw final memory as base64 for local debugging. It can include private game data. `--logic-bench N` warms 60 frames then measures N ticks including input mirroring and command creation. Allocation counters cover managed bytes and frames with allocations on the calling thread. Peak working set and `cpuMs` cover the process lifetime. `measuredCpuMs` and `corePercent` use process CPU time during sampling, with 100% equivalent to one core. Short samples are sensitive to OS timer granularity.
 
 Native Film supports live graphics, input, audio, diagnostics, session storage and the core simulation. Unsupported standard services, numeric asset imports and external modules fail the build. Workers run serially, entity capacity is fixed and the seed is compiled in. Native math uses the platform library. Last-bit rounding can differ from Node for transcendental functions. For deterministic replays, use the same build and supply the same time and input data.
 

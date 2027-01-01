@@ -90,7 +90,20 @@ function doubleBlock(code, f, plan, counts) {
   if (!visit(code) || stack.length || !outputs.size || values.length > 128) return null;
   const block = { values, parameters, inputs, outputs:[...outputs], offsets:arrays.map(a=>a.addr),
     length:plan.length, forwarded };
-  return counts ? simplifyDoubles(block,counts) : block;
+  const result=counts ? simplifyDoubles(block,counts) : block;
+  if (plan.native && plan.shifted) {
+    // Keep a single restricted pointer per physical column. Derive shifted
+    // reads by indexing that column, never by constructing an invalid base.
+    result.offsets=storage.map(a=>a.addr);
+    result.extents=storage.map(a=>a.len);
+    for (const v of result.values) if (v.array!==undefined) {
+      const a=arrays[v.array], base=a.base || a;
+      v.array=storage.indexOf(base);
+      v.delta=(a.addr-base.addr)/8;
+    }
+    result.outputs=result.outputs.map(([a,id])=>[storage.indexOf(arrays[a]),id]);
+  }
+  return result;
 }
 
 // Pure f64 SSA only. Keep operand order, IEEE signed zeros and all stores.

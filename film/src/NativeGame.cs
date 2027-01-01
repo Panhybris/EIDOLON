@@ -306,7 +306,12 @@ sealed unsafe partial class NativeGame : IDisposable {
         if (frames<1) throw new ArgumentException("Expected a positive frame count");
         var samples=trace ? null : new double[frames];
         if (!trace) for (int i=0;i<60;i++) { Tick(); Input(null,60); }
+        using var process=Process.GetCurrentProcess();
+        double cpuStart=process.TotalProcessorTime.TotalMilliseconds;
+        long startTime=Stopwatch.GetTimestamp();
         long bytes=GC.GetAllocatedBytesForCurrentThread();
+        long previous=bytes;
+        int allocatingFrames=0;
         for (int i=0;i<frames;i++) {
             long start=Stopwatch.GetTimestamp();
             Tick();
@@ -320,18 +325,26 @@ sealed unsafe partial class NativeGame : IDisposable {
                     commands.Add(row);
                 }
                 Console.WriteLine(JsonSerializer.Serialize(new {commands,saves,loads}));
-            } else samples[i]=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            } else {
+                samples[i]=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                long now=GC.GetAllocatedBytesForCurrentThread();
+                if (now!=previous) allocatingFrames++;
+                previous=now;
+            }
         }
         if (trace) {
             if (state) Console.WriteLine(Convert.ToBase64String(Memory));
             return;
         }
         long allocatedBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+        double elapsedMs=Stopwatch.GetElapsedTime(startTime).TotalMilliseconds;
+        process.Refresh();
+        double measuredCpuMs=process.TotalProcessorTime.TotalMilliseconds-cpuStart;
         Array.Sort(samples);
         double Pick(double p) => samples[(int)Math.Ceiling(p*frames)-1];
-        using var process=Process.GetCurrentProcess();
         long checkpointBytes=slots.Values.Sum(s=>s.Capacity);
         Console.WriteLine(JsonSerializer.Serialize(new {frames,medianMs=Pick(.5),p95Ms=Pick(.95),allocatedBytes,checkpointBytes,
+            allocatingFrames,elapsedMs,measuredCpuMs,corePercent=100*measuredCpuMs/elapsedMs,
             linearBytes=info.bytes,peakWorkingSetBytes=process.PeakWorkingSet64,privateBytes=process.PrivateMemorySize64,
             cpuMs=process.TotalProcessorTime.TotalMilliseconds}));
     }

@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Compile guarded terrain filters and unroll independent destination lookups
+
+- **What.** Lower proven binary64 neighbor reads to one C pointer per array, validate each shifted interval and preserve the original fallback. Unroll ordered keyed sums eight at a time. Extend scene-work.cpp with a fully checked height filter, rotate test order, report allocation frequency and check PE imports and the whole Citadel victory route.
+- **Why.** The previous native path retained per-element checks in independent five-point filters. Destination code needed to expose more independent loads without changing sum order.
+- **Proof.** Two rotating comparisons of 180 samples per workload checked all results against strict C++. Release Play.exe captured Vulkan and offline audio with System32 alone on PATH. native-layout.js: Native columns aligned, ordered totals validated, collisions and unproven groups rejected. neighborhood.js: Guarded neighbors, checked tails and diagnostics, integer locals, match and scope safety passed. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed. native-game.js: Native raycasts, clamps, script, contract failure and unsupported services passed. workloads.js: Complete fare totals and five-point height samples match independent JavaScript for 13 ticks in three modes.
+- **Proved by.** `test/native-layout.js`, `test/neighborhood.js`, `test/native.js`, `test/native-game.js --build`, `test/workloads.js`.
+- **What failed first.** The first conversion omitted the returned block. The ordinary animation and WebAssembly regression tests caught it before benchmarking. Unrolling eight slowed the four-key collision probe.
+- **Not good enough yet.** C++ still leads terrain smoothing narrowly, point animation varies by run, GPU timing is noisy and startup is unresolved.
+- **Files.** `benchmarks/scene-work.js`, `film/src/NativeGame.cs`, `src/compiler.js`, `src/wasm.js`, `test/native-game.js`, `test/native-layout.js`, `test/native.js`, `tools/native-loops.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The native terrain smoother runs faster and the game tests now play Citadel through a win and a reload.
+
+## 2027-01-01 · Group reduction alternatives and startup outlier
+
+- **Tried and dropped.** Two and four way unrolling, a disposable destination and a padded totals array with or without unrolling did not consistently beat eight-way unrolling across mixed and randomized keys. The first Film launch also spent 73.46 s including startup and peaked at 909 MB.
+- **Why.** Preserve the unsuccessful variants and the cold launch separately. Do not extrapolate the host-only improvement to GPU rendering.
+- **By.** Codex.
+
 ## 2027-01-01 · Run native Windows games inside Film without Node
 
 - **What.** Build Play.exe with game.dll, an original C interface, typed reusable commands, input and double precision raycasts. Use sparse session checkpoints and support deterministic logic traces. Updated the native inventory, notices, build instructions and historical measurement references.

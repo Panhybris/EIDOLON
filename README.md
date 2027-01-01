@@ -126,6 +126,6 @@ This repository contains the compiler, Node host, core libraries, Studio scene r
 
 On Windows x64, `node tools/eid.js build-game examples/citadel_slice.eid out/citadel --native --release` packages the game as `Play.exe` and `game.dll` with Film. Players need the matching .NET runtime and a compatible Vulkan driver. Node runs only on the build machine for this target.
 
-See [native game builds, memory budgets and the compiler service](docs/COMPILER-LAB.md) for the Windows x64 game target, editor workflow, [benchmark results](docs/OVERHAUL-MEASUREMENTS.md) and [distribution review](docs/COMMERCIAL-REVIEW.md).
+See [native game builds, memory budgets and the compiler service](docs/COMPILER-LAB.md) for the Windows x64 game target, editor workflow, [native game and C++ results](docs/NATIVE-FILM-RESULTS.md), [earlier measurements](docs/OVERHAUL-MEASUREMENTS.md) and [distribution review](docs/COMMERCIAL-REVIEW.md).
 
 Third-party components and material sources are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No open-source license has been selected for the original EIDOLON code or the film.
