@@ -1,0 +1,12 @@
+use "particles"
+
+// One scalar result suitable for the command line. The final reduction
+// observes every particle and preserves left-to-right addition order.
+fn simulate(n:int[0..32770], turns:int[0..1000001]) -> num {
+  reset(n)
+  advance(n, turns, 0.9995, 0.00025)
+  measure(n)
+  let sum = 0.0
+  for i in 0..n { sum += energy[i] }
+  return sum
+}

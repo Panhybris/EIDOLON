@@ -577,7 +577,7 @@ Done when three fair tasks beat Blood on the same computer.
 - [ ] **C2.7** Waiting without stopping (coroutines).
 - [ ] **C2.8** Structured concurrency. Blood.
 - [ ] **C2.9** Job graph with work stealing.
-- [ ] **C2.10** Native code instead of WebAssembly. Blood.
+- [~] **C2.10** Native code instead of WebAssembly. Blood.
 - [ ] **C2.11** Game code that runs on the graphics card.
 - [ ] **C2.12** Memory arenas per picture.
 

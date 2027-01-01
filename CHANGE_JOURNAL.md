@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Build standalone numerical executables and measure the tradeoffs
+
+- **What.** Add native command-line builds with WABT and Zig, the small C driver in tools/kernel-main.c, explicit math and optimization options, a startup benchmark, generated loop tests, and reproducible measurements in docs/NUMERICAL-RESULTS.md. Standard check and build accept scalar and reference modes.
+- **Why.** Numeric tasks need a deployable executable without the game host. The standard packed particle update also fell from 77.53 to 13.95 ms median on this host. Optimized C++ took 4.94 ms.
+- **Proof.** Inspected x64 arithmetic in a 190976-byte Windows executable and packed double instructions in V8. The runtime dependencies are listed in THIRD_PARTY_NOTICES.md. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed. kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed.
+- **Proved by.** `test/native.js`, `test/kernel.js`.
+- **Not good enough yet.** Windows x64 tested. The native command accepts numerical kernels with one scalar entry. The optional native proof needs WABT_ROOT and Zig.
+- **Files.** `test/kernel.js`, `tools/eid.js`.
+- **New files.** `benchmarks/launch.js`, `benchmarks/oscillator.eid`, `test/native.js`, `tools/native.js`.
+- **Begun on the list.** C2.10.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A calculation can run as a Windows program without installing Node. Games still use their usual runtime.
+
 ## 2027-01-01 · Build small numerical WebAssembly modules
 
 - **What.** Add eid kernel, compileKernel and instantiateKernel. Reuse typed lowering, guard checks and analysis with a scalar ABI, a separate cache identity and explicit entry points.

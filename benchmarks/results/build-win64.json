@@ -1,0 +1,13 @@
+{
+  "entry": "simulate",
+  "profile": "O3",
+  "libm": [],
+  "wabtVersion": "1.0.39",
+  "zigVersion": "0.14.1",
+  "bytes": 190976,
+  "ms": 1743.4222,
+  "wasmBytes": 1429,
+  "platform": "win32",
+  "arch": "x64",
+  "warnings": []
+}

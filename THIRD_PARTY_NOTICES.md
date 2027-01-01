@@ -2,6 +2,13 @@
 
 The repository includes source, a lockfile and rendered examples. Install packages separately. Keep the notices when redistributing the corresponding materials.
 
+## Optional numerical build tools
+
+The numerical compiler, loop optimizations, benchmark and native command-line driver are written for this project. The following tools are installed separately. No third-party tool binaries or benchmark executables are in the repository.
+
+- [WABT 1.0.39](https://github.com/WebAssembly/wabt/releases/tag/1.0.39) supplies wasm2c and its C runtime. Copyright 2018 WebAssembly Community Group participants, Apache-2.0. The optional native executable includes that runtime. Include the [license](licenses/Apache-2.0.txt) and applicable upstream notices with distributions.
+- [Zig 0.14.1](https://ziglang.org/download/) supplies the C and C++ toolchain used for native tests and measurements. The Zig distribution includes its own license and separate compiler, platform and runtime notices. Review the notices for the chosen target when distributing linked binaries.
+
 ## @dimforge/rapier3d-compat 0.19.3 (Apache-2.0)
 
 [Package source](https://registry.npmjs.org/@dimforge/rapier3d-compat/-/rapier3d-compat-0.19.3.tgz)

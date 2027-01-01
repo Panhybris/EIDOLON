@@ -4,6 +4,8 @@ The [coding handbook](HANDBOOK.md) also covers matrix operations, least squares,
 
 Run the following commands in the repository with Node.
 
+For standalone calculations, see [numerical modules and native executables](NUMERICAL.md). It covers the kernel interface, build options, supported operations and measured costs.
+
 ```powershell
 node tools/eid.js --help
 node tools/eid.js check examples/report.eid

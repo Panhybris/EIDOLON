@@ -65,12 +65,36 @@ for (const [source, names, error] of [
 
 const jobs=fs.readFileSync(path.join(__dirname,'../benchmarks/jobs.eid'),'utf8');
 const functions=jobs.slice(jobs.indexOf('fn mandel'),jobs.indexOf('always {'));
-const nativeMath=E.instantiateKernel(E.compileKernel(functions,['mandel','planets','primes']));
+const numeric=E.instantiateKernel(E.compileKernel(functions,['mandel','planets','primes']));
 const reference=require('../benchmarks/jobs.js');
 for (const [name,n] of Object.entries({mandel:700,planets:200000,primes:2000000})) {
-  assert.equal(nativeMath.x[name](n),reference[name]());
+  assert.equal(numeric.x[name](n),reference[name]());
 }
-assert.deepEqual(nativeMath.log,[]);
+assert.deepEqual(numeric.log,[]);
+// Seeded straight-line programs include repeated stores and independent
+// reference execution. A wrong forwarded value can affect every later pass.
+const next=E.verify.random(1351);
+const pick=options=>options[Math.floor(next()*options.length)];
+for (let seed=0; seed<60; ++seed) {
+  const array=()=>pick(['a','b','c'])+'[i]';
+  const value=()=>pick([array(),'scale','0.25','(-0.5)','1.0']);
+  const lines=Array.from({length:1+seed%5},()=>
+    array()+pick([' = ',' += ',' -= '])+array()+pick([' + ',' - ',' * ',' / '])+value());
+  const text='array a:num[35] array b:num[35] array c:num[35]\n'+
+    'fn go(n:int,scale:num) { for i in '+(seed%3)+'..n {\n'+lines.join('\n')+'\n} }';
+  const variants=[false,true].map(optimize=>E.instantiateKernel(E.compileKernel(text,['go'],{optimize})));
+  assert.equal(variants[1].c.stats.optimizations.vectorized,1,text);
+  const buffer=(r,k)=>new Float64Array(r.mem.buffer,r.c.arrays[k].a,36);
+  for (const r of variants) {
+    for (const k of ['a','b','c']) {
+      const v=buffer(r,k);
+      for (let i=0;i<35;i++) v[i]=(i-17)*(k.charCodeAt(0)-96)*0.0625;
+    }
+    for (const n of [-1,0,1,2,7,32,35,36]) r.x.go(n,1.125);
+  }
+  for (const k of ['a','b','c']) assert.deepEqual(buffer(variants[0],k),buffer(variants[1],k),text);
+  assert.deepEqual(variants[0].log,variants[1].log,text);
+}
 const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'eid-kernel-'));
 try {
   const file=path.join(dir,'source.eid'), output=path.join(dir,'app.wasm');
@@ -85,6 +109,14 @@ try {
   assert.equal(new Float64Array(api.memory.buffer,manifest.arrays.displacement.a,1)[0],-2);
   assert.notEqual(cli('kernel',file,output,'missing').status,0);
   assert.notEqual(cli('kernel',file,output,'advance','--bogus').status,0);
+  const game=cli('build',file,output,'--scalar');
+  assert.equal(game.status,0,game.stderr);
+  assert.equal(JSON.parse(game.stdout).stats.optimizations.vectorized,0);
+  assert.ok(WebAssembly.validate(fs.readFileSync(output)));
+  const plain=cli('check',file,'--O0');
+  assert.equal(plain.status,0,plain.stderr);
+  assert.equal(JSON.parse(plain.stdout).stats.optimizations.squares,0);
+  assert.notEqual(cli('check',file,'--bogus').status,0);
 } finally {
   for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir,f));
   fs.rmdirSync(dir);
