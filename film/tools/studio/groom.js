@@ -56,7 +56,7 @@ function ground(model) {
     const i=Math.floor(u),j=Math.floor(e),f=u-i,g=e-j,at=(x,y)=>far[y*W+x%W];
     return (at(i,j)*(1-f)+at(i+1,j)*f)*(1-g)+(at(i,j+1)*(1-f)+at(i+1,j+1)*f)*g;
   };
-  return model.ground={part,p,n,ix,kind,mid,reach};
+  return model.ground={part,p,n,ix,kind,mid,reach,wide:W,high:H,skull:far};
 }
 // Triangles of one kind of skin, with their share of the strands.
 function field(g,share,within) {
@@ -99,7 +99,7 @@ function short(h,s,r,{lie,lift,long,thick,bend=0,tip=.25}) {
 // its middle, and the height above the eyes: the way, the length and the lift.
 const CUTS={
   // Short at the sides, longer on top, combed over from a part on the left.
-  short:{count:95000,per:14,clumps:1100,
+  short:{count:95000,per:14,clumps:1100,swing:[9,3.2,.35,5,1],
     comb(d,g,v) {
       const whorl=unit([-.10,.80,-.60]),away=flat(blend(-1,whorl),d),swirl=cross(d,away);
       const ahead=smooth(.15,.65,d[2]),edge=d[1]+.05*v.long1+.20*ahead,top=smooth(.46,.74,edge),back=smooth(.02,-.50,d[2]),front=smooth(.10,.66,d[2]),left=smooth(.30,.40,d[0]);
@@ -111,7 +111,7 @@ const CUTS={
         rise:top*mix(mix(.014,.008,back),.030,front)*(1-.6*left)*(1+.45*v.lock2),hold:mix(5,2.1,top)};
     }},
   // Long, parted near the middle, falling behind the shoulders.
-  long:{count:100000,per:26,clumps:1400,
+  long:{count:100000,per:26,clumps:1400,swing:[3,.45,.12,3.2,2],
     comb(d,g,v) {
       const part=.10,side=d[0]>part*(1-.2*d[2])?1:-1,front=smooth(.1,.9,d[2]);
       const way=flat(blend(.85,[side*(1.05-.35*front),-.15,-.55-.45*front],.18*v.long1,[0,0,1]),d);
@@ -176,7 +176,9 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
       h.points[o+3]=thick*mix(1,.72,x*x);
     }
   }
-  h.lead={count:c.clumps,per,points:lines,tri:Int32Array.from(lead,r=>r.t),spot:Float32Array.from(lead.flatMap(r=>r.s))};
+  // How it swings: beats a second at the root and at the tip, how well it keeps
+  // its bends, how much the air holds it, and seconds to settle in wind.
+  h.lead={count:c.clumps,per,points:lines,how:c.swing,mid:g.mid,wide:g.wide,high:g.high,skull:g.skull};
   return h;
 }
 function brows(model,{seed=3,thick=1}={}) {

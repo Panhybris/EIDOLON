@@ -17,7 +17,7 @@ function pack(scene) {
   };
   // A clip runs evenly, whatever curve the camera follows.
   const line=keys=>Float32Array.from({length:frames},(_,f)=>keys.length?sample(keys,f/fps)[0]:0);
-  const parts=[words(0x4B4C4F46,1,people.length)];
+  const parts=[words(0x4B4C4F46,1,fps),new Float32Array([...(scene.breeze??[0,0,0,0])]),words(people.length)];
   for(const p of people) {
     parts.push(text(p.file),new Float32Array([p.height]),words(objects.indexOf(p.objects[0]),p.objects.length),new Float32Array(p.look),
       text(p.clip),line(p.clipKeys),words(p.turns.size));
@@ -29,7 +29,11 @@ function pack(scene) {
   for(const o of hair) {
     const h=o.strands,person=o.person?people.indexOf(o.person):-1;
     parts.push(words(objects.indexOf(o),person,h.count,h.per),new Float32Array([h.along??.3,h.around??.3,h.scales??2,h.vary??.25,...h.pigment,0]),h.points);
-    if(person>=0)parts.push(h.part,h.tri,h.spot);
+    if(person>=0){
+      const lead=h.lead;
+      parts.push(h.part,h.tri,h.spot,words(lead?.count??0));
+      if(lead)parts.push(new Float32Array(lead.how),lead.points,h.near,h.share,new Float32Array(lead.mid),words(lead.wide,lead.high),lead.skull);
+    }
   }
   return parts;
 }

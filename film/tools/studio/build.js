@@ -155,6 +155,9 @@ function compile(file,params=new Map(),options={}) {
           if(lit?.kind!==0||lit.light.axes)throw Error('Use beam right after a lamp');
           range(x,-3600,3600,'Heading');range(y,-3600,3600,'Turning speed');range(z,-89,89,'Pitch');range(a,.2,80,'Beam width');
           (scene.beams??=[]).push({light:lit.light,heading:x,rate:y,pitch:z,width:a});break;
+        case 'breeze':
+          range(x,0,40,'Wind speed');range(y,-360,360,'Heading');range(z,0,1,'Gusts');
+          scene.breeze=[x*Math.sin(y*Math.PI/180),0,x*Math.cos(y*Math.PI/180),z];break;
         case 'mist':scene.mist=color(x);break;
         case 'rain':range(x,0,1,'Rain');scene.rain=x;break;
         case 'clouds':

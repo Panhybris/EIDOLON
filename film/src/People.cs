@@ -13,6 +13,7 @@ public sealed class Strands {
     public int count, per;
     public int[] part, tri;      // where each strand is rooted on a person
     public Vector2[] spot;
+    public Sway sway;            // leading hairs that swing, when it moves on its own
     public Thing item;
     Buf points, index, info, staging, strip, stripIndex, stripStaging;
     Accel blas;
@@ -103,14 +104,7 @@ public sealed class Actor {
             if(p.skinned) {
                 if(!poses.TryGetValue(p.skinIndex,out var joints)) {
                     joints=poses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
-                    asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,joints,local,world,st,sr,ss,adjust:(_,turn,_)=>{
-                        foreach(var (joint,degrees) in turns) {
-                            int j=asset.nodes.FindIndex(n=>n.name.Equals(joint,StringComparison.OrdinalIgnoreCase));
-                            if(j<0) throw new InvalidDataException("No joint named "+joint);
-                            const float rad=MathF.PI/180;
-                            turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll(Along(degrees,3,1,at)*rad,Along(degrees,3,0,at)*rad,Along(degrees,3,2,at)*rad));
-                        }
-                    });
+                    asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,joints,local,world,st,sr,ss,adjust:(_,turn,_)=>Turn(turn,at));
                 }
                 float[] weights=null;
                 if(p.morphPos!=null) {
@@ -145,8 +139,29 @@ public sealed class Actor {
         V n=V.Normalize(V.Cross(e1,e2)),t=V.Normalize(e1),u=V.Cross(n,t);
         return new(t.X,t.Y,t.Z,0,u.X,u.Y,u.Z,0,n.X,n.Y,n.Z,0,0,0,0,1);
     }
+    Matrix4x4[] headLocal,headWorld,headJoints;V[] headT,headS;Q[] headR;
+    /// How the skin around a point of the model moves as one piece, at a moment in frames.
+    public Matrix4x4 Joint(int part,int point,float at) {
+        var p=asset.parts[part];
+        var own=Matrix4x4.CreateTranslation(-asset.normOffset)*Matrix4x4.CreateScale(asset.normScale);
+        if(!p.skinned) return own;
+        int nodes=asset.nodes.Count,best=0;
+        for(int k=1;k<4;k++)if(p.weights0[4*point+k]>p.weights0[4*point+best])best=k;
+        headLocal??=new Matrix4x4[nodes];headWorld??=new Matrix4x4[nodes];headT??=new V[nodes];headS??=new V[nodes];headR??=new Q[nodes];
+        headJoints??=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
+        asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,headJoints,headLocal,headWorld,headT,headR,headS,adjust:(_,turn,_)=>Turn(turn,at));
+        return headJoints[p.joints0[4*point+best]]*own;
+    }
+    void Turn(Q[] turn,float at) {
+        foreach(var (joint,degrees) in turns) {
+            int j=asset.nodes.FindIndex(n=>n.name.Equals(joint,StringComparison.OrdinalIgnoreCase));
+            if(j<0) throw new InvalidDataException("No joint named "+joint);
+            const float rad=MathF.PI/180;
+            turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll(Along(degrees,3,1,at)*rad,Along(degrees,3,0,at)*rad,Along(degrees,3,2,at)*rad));
+        }
+    }
     /// Hair stands where its skin is now, turned as the skin is turned.
-    public void Carry(Strands h) {
+    public void Carry(Strands h,V[] swing=null) {
         h.now??=new Vector4[h.rest.Length];
         float scale=asset.normScale;
         Parallel.For(0,h.count,s=>{
@@ -163,6 +178,8 @@ public sealed class Actor {
             for(int j=s*h.per;j<(s+1)*h.per;j++) {
                 var q=h.rest[j];
                 V moved=place+V.TransformNormal(new V(q.X,q.Y,q.Z)-root,turn)*scale;
+                if(swing!=null) for(int of=0;of<3;of++)
+                    moved+=swing[h.sway.near[3*s+of]*h.per+j-s*h.per]*h.sway.share[3*s+of];
                 h.now[j]=new(moved,q.W*scale);
             }
         });
@@ -175,6 +192,9 @@ public sealed class Folk {
     public readonly List<Strands> hair=[];
     public readonly HashSet<Thing> things=[];
     readonly Dictionary<Strands,Actor> wearer=[];
+    readonly Dictionary<Strands,V[]> swing=[];
+    /// Where an object of the film is at a whole frame.
+    public Func<int,Thing,Matrix4x4> place;
     public const uint Tag=0x4B4C4F46;
     public static Folk Read(BinaryReader rdr,Stream stream,List<Thing> objects,int frames) {
         var folk=new Folk();
@@ -192,6 +212,7 @@ public sealed class Folk {
             return System.Text.Encoding.UTF8.GetString(b,0,n);
         }
         Check(Count(1,1)==1,"unknown people version");
+        int fps=Count(1,1000);V wind=new(F(),F(),F());float gust=F();
         int people=Count(0,64);
         for(int i=0;i<people;i++){
             string file=Text();float height=F();
@@ -242,6 +263,23 @@ public sealed class Folk {
                 var parts=folk.actors[actor].asset.parts;
                 for(int j=0;j<n;j++)Check((uint)h.part[j]<(uint)parts.Count&&(uint)h.tri[j]<(uint)parts[h.part[j]].mesh.nt,"strand without a root");
                 folk.wearer[h]=folk.actors[actor];
+                int lead=Count(0,20000);
+                if(lead>0){
+                    V[] Points(int many){var a=Row(3L*many);var v=new V[many];for(int j=0;j<many;j++)v[j]=new(a[3*j],a[3*j+1],a[3*j+2]);return v;}
+                    var how=Row(5);
+                    var w=h.sway=new Sway{count=lead,per=per,fps=fps,wind=wind,gust=gust,rootHertz=how[0],tipHertz=how[1],bend=how[2],air=how[3],settle=how[4],rest=Points(lead*per)};
+                    w.near=new int[3*n];stream.ReadExactly(MemoryMarshal.AsBytes(w.near.AsSpan()));
+                    w.share=Row(3L*n);
+                    foreach(int j in w.near)Check((uint)j<(uint)lead,"hair follows no leader");
+                    w.middle=new(F(),F(),F());w.wide=Count(8,4096);w.high=Count(8,4096);w.skull=Row((long)w.wide*w.high);
+                    var who=folk.actors[actor];int part=h.part[0],point=(int)parts[part].mesh.ix[3*h.tri[0]];
+                    w.head=at=>{
+                        int f=(int)at;float u=at-f;
+                        var a=folk.place(f,t);var m=u>0?Matrix4x4.Lerp(a,folk.place(f+1,t),u):a;
+                        return who.Joint(part,point,at)*m;
+                    };
+                    folk.swing[h]=new V[lead*per];
+                }
             }else h.now=h.rest;
             folk.hair.Add(h);folk.things.Add(t);
         }
@@ -256,7 +294,16 @@ public sealed class Folk {
         var moved=new HashSet<Actor>();
         foreach(var a in actors)if(a.Update(r,at))moved.Add(a);
         foreach(var h in hair){
-            if(wearer.TryGetValue(h,out var a)){if(!moved.Contains(a))continue;a.Carry(h);}
+            if(wearer.TryGetValue(h,out var a)){
+                if(h.sway!=null){
+                    // The film's own ways, turned back into the person's.
+                    var s=swing[h];h.sway.At(at,s);
+                    int f=(int)at;var m=place(f,h.item);if(at>f)m=Matrix4x4.Lerp(m,place(f+1,h.item),at-f);
+                    Matrix4x4.Invert(m,out var back);
+                    for(int i=0;i<s.Length;i++)s[i]=V.TransformNormal(s[i],back);
+                    a.Carry(h,s);
+                }else{if(!moved.Contains(a))continue;a.Carry(h);}
+            }
             else if(h.item.g!=null)continue;
             h.Update(r);
         }

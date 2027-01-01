@@ -217,7 +217,7 @@ def closing(p,eye,side,edges,much):
         e=(edge-eye)*[side,1,1]*1000; c=np.polyfit(e[:,0],np.arctan2(e[:,2],-e[:,1]),4); line.append(np.polyval(c,np.clip(w[:,0],-11.5,12.5)))
     top,low=line; gap=np.maximum(0,top-low)*np.maximum(0,1-(w[:,0]/17)**2)**1.5*smooth(23,15.5,np.linalg.norm(w,axis=1)); mid=low+.42*(top-low)
     upper=lift>mid; share=np.where(upper,1-smooth(0,.80,lift-top),1-smooth(0,.55,low-lift))
-    shut=low+.10*gap; turn=much*share*np.where(upper,-(top-shut),.10*gap)*(gap>0)
+    turn=much*share*gap*np.where(upper,-.90,.10)
     far=np.hypot(w[:,1],w[:,2]); new=w.copy(); new[:,1]=-far*np.cos(lift+turn); new[:,2]=far*np.sin(lift+turn)
     # A moving lid keeps clear of the dome of the eye.
     out=np.zeros_like(p); out[near]=(new-w)/1000*[side,1,1]; return out

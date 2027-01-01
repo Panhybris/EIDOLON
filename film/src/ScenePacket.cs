@@ -675,6 +675,16 @@ public static class ScenePacket {
         if(folk!=null){
             var before=r.UpdateWater;
             folk.Upload(r);
+            var spots=objects.Select((o,i)=>(o,i)).Where(k=>folk.things.Contains(k.o)).ToDictionary(k=>k.o,k=>k.i);
+            var known=new Dictionary<(int,int),Matrix4x4>();
+            folk.place=(f,t)=>{
+                f=Math.Clamp(f,0,frames-1);int j=spots[t];
+                if(!known.TryGetValue((f,j),out var m)){
+                    stream.Position=start+stride*f+4*9+4L*12*j;
+                    known[(f,j)]=m=new Matrix4x4(F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),1);
+                }
+                return m;
+            };
             r.UpdateWater=t=>{before?.Invoke(t);folk.Update(r,Math.Clamp(t*fps,0,frames-1));};
         }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
