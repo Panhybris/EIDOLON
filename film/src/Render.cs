@@ -29,7 +29,8 @@ public class Moment {
 public unsafe class Renderer {
     public Action<float> UpdateWater;
     public readonly Gpu g=new();
-    readonly Pipe trace, post;
+    readonly Pipe post;
+    Pipe trace;
     Pipe shoot, glassy, cloudy, folk;
     public bool people; double perRow=8;
     Buf frameB, instB, tinst, horizonB, lampB, acc, aux, aux2, outp, pyr;
@@ -41,7 +42,6 @@ public unsafe class Renderer {
     double perSpp=40;
     public Renderer() {
         string sh = Path.Combine(AppContext.BaseDirectory, "shaders");
-        trace=g.Shader(Path.Combine(sh,"studio.spv"));
         post=g.Shader(Path.Combine(sh,"post.spv"));
         frameB=g.Make((ulong)sizeof(FrameData),true);
         instB=g.Make((ulong)instanceCapacity*(ulong)sizeof(InstData),true);
@@ -90,7 +90,10 @@ public unsafe class Renderer {
     static float Reach(Matrix4x4 m)=>MathF.Sqrt(MathF.Max(new V(m.M11,m.M12,m.M13).LengthSquared(),MathF.Max(new V(m.M21,m.M22,m.M23).LengthSquared(),new V(m.M31,m.M32,m.M33).LengthSquared())));
     void Aim() {
         F.shots=0;
-        if(F.set!=3||F.nLamps==0)return;
+        // The photon pass is compiled for triangle hits only. A hair hit in a
+        // people scene has a strand index and cannot be decoded as a triangle.
+        // The people shader still traces transmission and reflection in glass.
+        if(F.set!=3||F.nLamps==0||people)return;
         var glass=new List<Vector4>();
         foreach(var t in things)if(t.finish.W==13&&!t.hidden&&t.mesh!=null){
             if(!balls.TryGetValue(t.mesh,out var ball)){
@@ -200,6 +203,7 @@ public unsafe class Renderer {
             Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;
             if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
             if (people || Environment.GetEnvironmentVariable("EIDOLON_PEOPLE") == "1") { Patient(i * per, per, spp, w, h); continue; }
+            trace??=g.Shader(Path.Combine(AppContext.BaseDirectory,"shaders","studio.spv"));
             int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
         g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, people?23:22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
         if ((it & 1) == 1) { } int lv = 1; while ((Math.Min(w, h) >> (lv + 1)) > 6 && lv < 8) lv++; g.Begin(); for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); }

@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Animate Studio portraits with the native take and keep skin, eyes and hair materials
+
+- **What.** Export a clothed full-body GLB with local joint keys and face and shirt shapes. Use the same actor and glass tracks in a moving Studio camera. Keep the surface trailer from painting a person with a prop finish.
+- **Why.** A glass before an actor turned the skin red and removed the whites of the eyes. The triangle-only photon pass could reset the GPU with strands.
+- **Proof.** motion.js: Pose + skin 4858 vertices: 1.421 ms, 1064 B managed allocation per frame.
+- **Proved by.** `test/motion.js`.
+- **Not good enough yet.** Caustic photon mapping is disabled for people. The long-haired take is being integrated.
+- **Files.** `film/shaders/post.comp`, `film/shaders/studio.comp`, `film/src/GltfAsset.cs`, `film/src/Gpu.cs`, `film/src/HumanMotion.cs`, `film/src/HumanRig.cs`, `film/src/LiveHost.cs`, `film/src/Render.cs`, `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `film/tools/studio/packet.js`, `src/standard.js`, `test/motion/Program.cs`, `tools/build-game.js`, `tools/build-studio.js`, `tools/gauntlet.js`, `tools/motion.js`.
+- **New files.** `examples/intermission.eid`, `film/shaders/hair.glsl`, `film/shaders/people.glsl`, `film/shaders/skin.glsl`, `film/src/People.cs`, `film/src/Sway.cs`, `film/tools/studio/folk.js`, `film/tools/studio/glb.js`, `film/tools/studio/groom.js`, `film/tools/studio/strands.js`, `test/motion/FilmTake.cs`, `tools/film_actor.py`, `tools/film_person.py`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The person in the film can pick up the glass, sit down and run through the gallery.
+
 ## 2027-01-01 · Animate the native human from physiology, contacts and measured travel
 
 - **What.** Send human.eid anatomy and live signals to a 54-joint skin, plan steps in support coordinates and bake a fixed-rate motion take for film.

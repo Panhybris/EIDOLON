@@ -24,6 +24,40 @@ function bake(file,dir,seconds=15,hz=120){
   if(r.status!==0)throw Error('Motion bake failed');
   return out;
 }
-module.exports={bake};
-if(require.main===module) console.log(bake(path.resolve(process.argv[2]||'examples/motion_take.eid'),
-  path.resolve(process.argv[3]||'film/out/take'),Number(process.argv[4]||15),Number(process.argv[5]||120)));
+function stage(dir){
+  const [header,...frames]=fs.readFileSync(path.join(dir,'poses.jsonl'),'utf8').trim().split(/\r?\n/).map(line=>JSON.parse(line));
+  if(frames.length!==15*header.hz+1)throw Error('Intermission needs exactly 15 seconds');
+  const a=[],g=[],c=[];
+  const key=(name,...args)=>name+'('+args.map(n=>Number(n.toFixed(7)).toString()).join(',')+')';
+  for(let i=0;i<frames.length;i++){
+    const t=i/header.hz;
+    if(i%Math.max(1,Math.floor(header.hz/24))!==0 && i!==frames.length-1)continue;
+    const {root,yaw,goal}=frames[i];
+    const ease=(from,to)=>{
+      const u=Math.max(0,Math.min(1,(t-from)/(to-from)));
+      return u*u*(3-2*u);
+    };
+    const close=ease(3.35,5.75)-ease(6.39,8.35);
+    const seat=ease(7.7,8.45)-ease(9.26,10.05);
+    const run=ease(10.21,11.67)-ease(13.45,14.7);
+    const track=1.98-.76*ease(0,3.8)-.63*ease(3.8,5.84)-.57*ease(6.24,8.3)+1.55*ease(8.65,11.88)-.81*ease(13.18,15);
+    const dist=4.65-2.37*close-.73*seat+.47*run-.23*ease(13.8,15);
+    const tx=.095*close,ty=.927+.389*close-.227*seat-.08*run+.014*ease(13.8,15);
+    const tz=root[2]+.16*close-.135*seat+.41*run-.18*(1-ease(1.7,2.7));
+    const cy=1.14+.39*close-.16*seat-.26*run+.20*ease(13.5,15);
+    const focus=Math.hypot(dist,cy-ty)-.06*close;
+    a.push(key('key',t,...root,0,yaw*180/Math.PI,0));
+    if(t===0 || (t>5.36 && t<7.06) || i===frames.length-1)g.push(key('key',t,...goal));
+    c.push(key('lens',t,tx+Math.sin(track)*dist,cy,tz+Math.cos(track)*dist,tx,ty,tz,49+5*close,focus,4.2+1.4*close));
+  }
+  const out=path.join(dir,'intermission.eid');
+  const source=fs.readFileSync(path.join(root,'examples/intermission.eid'),'utf8');
+  fs.writeFileSync(out,source.replace('// @actor',a.join('\n  ')).replace('// @glass',g.join('\n  ')).replace('// @camera',c.join('\n  ')));
+  return out;
+}
+module.exports={bake,stage};
+if(require.main===module){
+  if(process.argv[2]==='--stage') console.log(stage(path.resolve(process.argv[3]||'film/out/take')));
+  else console.log(bake(path.resolve(process.argv[2]||'examples/motion_take.eid'),
+    path.resolve(process.argv[3]||'film/out/take'),Number(process.argv[4]||15),Number(process.argv[5]||120)));
+}

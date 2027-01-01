@@ -108,13 +108,14 @@ public sealed class HumanRig {
             R[b+Foot]=Q.CreateFromYawPitchRoll(limb.Yaw,limb.Pitch,limb.Roll);
             var shoulder=P[Chest]+V.Transform(new V(.202f*side,.127f+pose.Shoulder+.003f*bio.Breath,.04f*limb.Reach),R[Chest]);
             float a=lengths[9+2*i],f=lengths[10+2*i]*.75f;
-            float swing=limb.Swing-.137f*pose.Sit-.22f*pose.Brace;
-            float flex=.24f+.92f*pose.Run+.35f*Abs(limb.Swing)+.85f*pose.Sit+.56f*pose.Brace;
-            float elevation=.095f+.49f*pose.Brace+.038f*bio.Bearing;
+            float swing=limb.Swing*(1-.65f*pose.Brace)-.137f*pose.Sit-.79f*pose.Brace;
+            float flex=.24f+.92f*pose.Run+.35f*Abs(limb.Swing)+.85f*pose.Sit-.28f*pose.Brace;
+            float elevation=.095f+.81f*pose.Brace+.038f*bio.Bearing;
             float upper=-swing-.14f-.39f*pose.Run;
             var armQ=Q.CreateFromYawPitchRoll(0,-upper,elevation*side);
             V wrist=shoulder+V.Transform(new V(0,-a,0),armQ)+V.Transform(new V(0,-f,0),Q.CreateFromYawPitchRoll(0,-upper-flex,elevation*side));
-            wrist+=new V(0,.14f*pose.Sit,.18f*pose.Sit);
+            var thighRest=V.Lerp(P[b],P[b+Shin],.77f)+new V(side*.029f,.119f,-.044f);
+            wrist=V.Lerp(wrist,thighRest,N.Smooth(.22f,.97f,pose.Sit));
             float reach=limb.Reach;
             var handle=limb.Hand+new V(side*(limb.Radius+.023f),0,-.076f);
             wrist=V.Lerp(wrist,handle,reach);
@@ -122,7 +123,8 @@ public sealed class HumanRig {
             Chain(b+Arm,shoulder,wrist,pole,a,f,2.61f,i+2);
             var axis=V.Normalize(P[b+Palm]-P[b+Forearm]);
             var relaxed=Q.CreateFromYawPitchRoll(0,Atan2(-axis.Y,axis.Z),side*.085f);
-            R[b+Palm]=Q.Slerp(relaxed,Q.Identity,reach);
+            var resting=Q.CreateFromYawPitchRoll(-side*.2f,.21f,-side*.91f);
+            R[b+Palm]=Q.Slerp(Q.Slerp(relaxed,resting,N.Smooth(.32f,.92f,pose.Sit)),Q.Identity,reach);
             for(int j=Eye;j<=Brow;j++) {
                 V offset=Bind[b+j]-Bind[Head];
                 if(j==Pupil) offset+=new V(.013f*(bio.Look-pose.Head*.52f),.011f*bio.LookY,0);

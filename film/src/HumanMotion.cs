@@ -261,7 +261,7 @@ public sealed class HumanMotion {
         var stumble=Turn(push,-yaw);
         float action=Clamp((target.Z-.42f)*.9f+work,-.2f,.46f)*input.Reach;
         float forward=match.Lean*motion+.022f*Turn(acc,-yaw).Z+.22f*low+Abs(prep)+.12f*seated+
-            action-.17f*weight+.17f*bio.Fatigue-.04f*bio.Bearing+1.6f*stumble.Z+.13f*impact;
+            action-.17f*weight+.17f*bio.Fatigue-.04f*bio.Bearing+2.55f*stumble.Z+.28f*brace+.13f*impact;
         result.Pitch=lean.Follow(Clamp(forward,-.28f,.89f),18,dt);
         result.Roll=tilt.Follow(Clamp(-turnRate*.044f*speed-stumble.X*.9f-.09f*localV.X+.09f*weight,-.36f,.36f),14,dt);
         float step=Steps.Arm(phase);
@@ -271,7 +271,7 @@ public sealed class HumanMotion {
         result.Shoulder=shoulder.Follow(.024f*bio.Effort+.031f*brace-.018f*bio.Fatigue+.012f*bio.Bearing,14,dt);
         float sway=motion*.032f*Steps.Arm(phase-.22f);
         float bounce=motion*Steps.Lift(N.Fr(phase*2+.56f))*(.034f+.048f*running);
-        float drop=.196f*low+.414f*seated+anticipate+.101f*impact+.086f*brace+.04f*weight;
+        float drop=.196f*low+.414f*seated+anticipate+.101f*impact+.17f*brace+.04f*weight;
         result.Hip=new V(bio.SwayX-sway+.47f*stumble.X,.937f-.035f*motion+bounce+airborne-drop,
             bio.SwayZ-.35f*seated-.108f*low+.45f*stumble.Z-.04f*weight);
         for (int i=0;i<2;i++) {

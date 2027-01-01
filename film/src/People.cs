@@ -18,7 +18,7 @@ public sealed class Strands {
     Buf points, index, info, staging, strip, stripIndex, stripStaging;
     Accel blas;
     public int Segments => count*(per-1);
-    void Prepare(Renderer r) {
+    internal void Prepare(Renderer r) {
         int np=count*per, ns=Segments;
         var ix=new uint[ns]; var tell=new uint[ns];
         Parallel.For(0,count,s=>{
@@ -42,8 +42,7 @@ public sealed class Strands {
         stripIndex=r.g.Upload<uint>(si);
         strip=r.g.Make(64UL*(ulong)np); stripStaging=r.g.Make(64UL*(ulong)np,true);
     }
-    public void Update(Renderer r) {
-        if(points==null) Prepare(r);
+    internal void Record(Renderer r) {
         int np=count*per;
         now.AsSpan(0,np).CopyTo(staging.Span<Vector4>());
         if(!r.g.roundStrands) {
@@ -60,13 +59,12 @@ public sealed class Strands {
             });
             v.AsSpan().CopyTo(stripStaging.Span<Vtx>());
         }
-        r.g.Begin();
         r.g.Copy(staging,points,16UL*(ulong)np);
         if(!r.g.roundStrands) r.g.Copy(stripStaging,strip,64UL*(ulong)np);
         r.g.Barrier();
         blas=r.g.roundStrands?r.g.StrandBlas(points,index,Segments,blas):r.g.Blas(strip,np*4,stripIndex,Segments*4,true,blas);
-        r.g.End();
-        item.g=new GMesh{v=points,ix=index,at=info,blas=blas,nt=Segments};
+        item.g??=new GMesh{v=points,ix=index,at=info,nt=Segments};
+        item.g.blas=blas;
         item.seed=item.seed&0x00ffffffu|(r.g.roundStrands?0:0x08000000u);
     }
 }
@@ -83,6 +81,8 @@ public sealed class Actor {
     Buf[] staging;
     float last=float.NaN;
     Matrix4x4[] local,world;V[] st,ss;Q[] sr;
+    float[][] filmWeights;
+    readonly Dictionary<int,Matrix4x4[]> skinPoses=new();
     static float Along(float[] track,int stride,int k,float at) {
         int n=track.Length/stride,a=Math.Clamp((int)at,0,n-1),b=Math.Min(a+1,n-1);
         float x=track[a*stride+k];
@@ -94,7 +94,10 @@ public sealed class Actor {
         int nodes=asset.nodes.Count;
         local??=new Matrix4x4[nodes];world??=new Matrix4x4[nodes];st??=new V[nodes];ss??=new V[nodes];sr??=new Q[nodes];
         staging??=new Buf[parts.Length];shape??=new Vtx[parts.Length][];
-        var poses=new Dictionary<int,Matrix4x4[]>();
+        filmWeights??=asset.parts.Select(part=>(float[])part.morphWeights?.Clone()).ToArray();
+        asset.Sample(clip,Along(clipTime,1,0,at),true,st,sr,ss,filmWeights);
+        Turn(sr,at);
+        foreach(var pair in skinPoses) asset.Resolve(pair.Key,pair.Value,local,world,st,sr,ss);
         for(int i=0;i<parts.Length;i++) {
             var p=asset.parts[i];var t=parts[i];var m=p.mesh;
             if(shape[i]==null) {
@@ -102,13 +105,13 @@ public sealed class Actor {
                 Array.Copy(m.v,shape[i],m.nv);
             } else if(!p.skinned) continue;
             if(p.skinned) {
-                if(!poses.TryGetValue(p.skinIndex,out var joints)) {
-                    joints=poses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
-                    asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,joints,local,world,st,sr,ss,adjust:(_,turn,_)=>Turn(turn,at));
+                if(!skinPoses.TryGetValue(p.skinIndex,out var joints)) {
+                    joints=skinPoses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
+                    asset.Resolve(p.skinIndex,joints,local,world,st,sr,ss);
                 }
                 float[] weights=null;
                 if(p.morphPos!=null) {
-                    weights=new float[p.morphPos.Length];
+                    weights=filmWeights[i]??=new float[p.morphPos.Length];
                     foreach(var (name,weight) in shapes) {
                         int j=Array.IndexOf(p.morphNames??[],name),half=Array.IndexOf(p.morphNames??[],name+"_half");
                         float w=Along(weight,1,0,at);
@@ -126,12 +129,18 @@ public sealed class Actor {
             }
             staging[i]??=r.g.Make(16UL*(ulong)m.nv,true);
             shape[i].AsSpan(0,m.nv).CopyTo(staging[i].Span<Vtx>());
-            r.g.Begin();
+        }
+        // All index uploads must finish before recording the moving geometry.
+        // One fence per actor avoids a CPU/GPU round trip at every sleeve and eye.
+        r.g.Begin();
+        for(int i=0;i<parts.Length;i++) {
+            var p=asset.parts[i]; var g=parts[i].g; var m=p.mesh;
+            if(!p.skinned && g.blas!=null)continue;
             r.g.Copy(staging[i],g.v,16UL*(ulong)m.nv);
             r.g.Barrier();
             g.blas=r.g.Blas(g.v,m.nv,g.ix,m.nt,true,g.blas);
-            r.g.End();
         }
+        r.g.End();
         return true;
     }
     static Matrix4x4 Frame(V a,V b,V c,out V e1,out V e2) {
@@ -295,12 +304,14 @@ public sealed class Folk {
     }
     public void Upload(Renderer r) {
         r.people=true;
+        foreach(var h in hair) h.Prepare(r);
         foreach(var a in actors)for(int i=0;i<a.parts.Length;i++)
             a.parts[i].textureAddress=r.g.Upload<uint>(a.asset.parts[i].table).addr;
     }
     public void Update(Renderer r,float at) {
         var moved=new HashSet<Actor>();
         foreach(var a in actors)if(a.Update(r,at))moved.Add(a);
+        bool recording=false;
         foreach(var h in hair){
             if(wearer.TryGetValue(h,out var a)){
                 if(h.sway!=null){
@@ -313,7 +324,9 @@ public sealed class Folk {
                 }else{if(!moved.Contains(a))continue;a.Carry(h);}
             }
             else if(h.item.g!=null)continue;
-            h.Update(r);
+            if(!recording){r.g.Begin();recording=true;}
+            h.Record(r);
         }
+        if(recording)r.g.End();
     }
 }
