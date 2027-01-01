@@ -169,3 +169,68 @@ bool wander(vec3 colour,float deep,vec2 first,inout vec3 T,inout Surface s){
   }
   return false;
 }
+// An eye: a white ball with a clear dome, and the iris behind the dome. Places
+// are measured from the middle of the ball, in metres. It looks along z.
+const float EYE_BALL=.012,EYE_RIM=.00585,EYE_DOME=.0078,IRIS_AT=.0098,IRIS_WIDE=.0059;
+void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout Surface s){
+  U32Buf tab=U32Buf(obj.att);
+  vec3 w=vec3(1.-uv.x-uv.y,uv),q=vec3(0),r[3];
+  for(int k=0;k<3;k++){
+    uint at=tab.d[15]+i[k]*5u;
+    r[k]=vec3(uintBitsToFloat(tab.d[at]),uintBitsToFloat(tab.d[at+1u]),uintBitsToFloat(tab.d[at+2u]));
+    q+=w[k]*r[k];
+  }
+  // The turn from the eye as it is now to the eye at rest.
+  mat3 still,now;
+  still[0]=normalize(r[1]-r[0]);still[2]=normalize(cross(still[0],r[2]-r[0]));still[1]=cross(still[2],still[0]);
+  now[0]=normalize(m*(b.p-a.p));now[2]=normalize(cross(now[0],m*(c.p-a.p)));now[1]=cross(now[2],now[0]);
+  mat3 back=now*transpose(still);
+  float far=length(q.xy),dome=q.z>0.?smoothstep(.0061,.0051,far):0.;
+  float middle=sqrt(EYE_BALL*EYE_BALL-EYE_RIM*EYE_RIM)-sqrt(EYE_DOME*EYE_DOME-EYE_RIM*EYE_RIM);
+  vec3 n=s.n*back;
+  if(dome>0.)n=normalize(mix(n,normalize(q-vec3(0,0,middle)),dome));
+  s.n=back*n;
+  s.law=CLEAR;s.f0=vec3(.022);s.alpha=.0012;s.coat=0.;s.flesh=-1.;
+  // White of the eye: faintly yellow, pinker and with fine veins to the sides.
+  float side=smoothstep(.0055,.0115,abs(q.x)+.25*abs(q.y));
+  float vein=0.;
+  vec3 wave=vec3(softNoise(q*420.,31u),softNoise(q*420.,32u),softNoise(q*420.,33u))-.5;
+  for(int k=0;k<2;k++){
+    float x=softNoise((q+wave*.0016)*vec3(260,620,500)*(1.+.9*float(k)),34u+uint(k));
+    vein+=(k==0?.6:.4)*pow(1.-abs(2.*x-1.),k==0?22.:14.);
+  }
+  vec3 white=mix(vec3(.70,.655,.60),vec3(.66,.47,.41),.55*side);
+  white*=1.-vec3(.10,.46,.44)*vein*(.25+.75*side);
+  vec3 body=white,inner=n;
+  if(dome>0.){
+    // What lies behind the dome is seen along a bent way.
+    vec3 into=refract(d*back,n,1./1.336);
+    float t=(IRIS_AT-q.z)/min(into.z,-.05);
+    vec2 p=q.xy+into.xy*max(0.,t);
+    float from=length(p),hole=obj.surface.a,x=(from-hole)/(IRIS_WIDE-hole);
+    vec2 turn=p/max(from,1e-6);
+    // Fibres run from the pupil outward, in layers.
+    float bend=.16*(softNoise(vec3(turn*3.,x*3.),41u)-.5);
+    vec2 bent=vec2(turn.x-bend*turn.y,turn.y+bend*turn.x);
+    const float many[4]=float[4](5.,13.,31.,64.);
+    float fibre=0.,ridge=0.;
+    for(int k=0;k<4;k++){
+      float f=softNoise(vec3(bent*many[k],x*(1.4+1.3*float(k))),42u+uint(k));
+      fibre+=f*(k==0?.25:k==1?.30:k==2?.27:.18);
+      if(k==2)ridge=pow(1.-abs(2.*f-1.),3.);
+    }
+    float ring=.30+.07*(softNoise(vec3(turn*4.,2.),47u)-.5);
+    float crypt=smoothstep(.34,.12,nearestTwo(vec3(bent*7.,x*3.2),48u).x)*smoothstep(ring-.04,ring+.05,x)*smoothstep(.85,.6,x);
+    vec3 iris=obj.surface.rgb*(.30+1.15*fibre+.45*ridge*smoothstep(.95,.5,x));
+    iris=mix(iris,iris*vec3(1.55,1.02,.55),.75*smoothstep(ring+.16,ring-.10,x));
+    iris*=1.+.35*exp(-sq((x-ring)/.05));
+    iris*=1.-.55*crypt;
+    iris*=mix(1.,.30,smoothstep(.72,1.,x))*smoothstep(-.02,.06,x);
+    iris=mix(iris,white*.8,smoothstep(.97,1.06,x));
+    body=mix(white,iris,dome);
+    // The bowl of the iris catches light on the side across from the lamp.
+    inner=normalize(mix(n,vec3(-.62*p/IRIS_WIDE+.20*(ridge-.4)*vec2(-turn.y,turn.x),1),dome));
+  }
+  s.diffuse=max(body,vec3(.0005));
+  s.axis=back*inner;
+}

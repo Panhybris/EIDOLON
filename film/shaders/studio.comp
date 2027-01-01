@@ -616,6 +616,8 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
 #ifdef PEOPLE
   if(obj.kind==4&&obj.finish.w==2.)
     skinSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,bounce,s);
+  else if(obj.kind==4&&obj.finish.w==18.)
+    eyeSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,s);
   else
 #endif
   if(obj.kind==4){
@@ -1477,7 +1479,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #ifdef PEOPLE
     // Only the shine of skin leaves where the light came in. The rest walks.
     vec3 body=s.diffuse;
-    if(s.flesh>0.){s.diffuse=vec3(0);nearest=.00001;o=s.p+s.g*.00002;}
+    if(s.flesh!=0.){s.diffuse=vec3(0);nearest=.00001;o=s.p+s.g*.00002;}
 #else
 #define body s.diffuse
 #endif
@@ -1560,10 +1562,12 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       found=(top?coat:ws)/sum*reflectionDensity(alpha,sat(dot(s.n,h)),nv);
     } else {
 #ifdef PEOPLE
-      if(s.flesh>0.){
+      if(s.flesh!=0.){
         T*=(1.-kept)*(1.-coat)*sum/wd;
         out_=s;out_.t=0.;
-        if(!wander(body,s.flesh,r,T,out_))break;
+        // Light in an eye comes back from the iris or the white, near by.
+        if(s.flesh<0.){T*=body;out_.n=s.axis;}
+        else if(!wander(body,s.flesh,r,T,out_))break;
         leaving=true;
         if(fine++<24)most++;
         continue;

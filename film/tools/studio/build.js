@@ -183,11 +183,11 @@ function compile(file,params=new Map(),options={}) {
           const from=scene.objects.length,speck=geometry('speck',()=>new T.BoxGeometry(.001,.001,.001));
           add(pose(y,z,a,0,c,0),model.parts.map(()=>({mesh:speck})));
           current.person={file:model.file,model,height:b,objects:scene.objects.slice(from),clip:'',clipKeys:[],turns:new Map(),shapes:new Map(),
-            look:[.35,0,0,.42,.35,1,0,0,.35,.25,0,.02,0,0,0,0]};
+            look:[.35,0,0,.42,.35,1,0,0,.13,.07,.035,.0017,0,0,0,0]};
           for(const o of current.person.objects)o.person=current.person;
           (scene.people??=[]).push(current.person);break;
         }
-        case 'act':case 'joint':case 'face':case 'skin':{
+        case 'act':case 'joint':case 'face':case 'skin':case 'eyes':{
           const who=last().person;
           if(!who)throw Error('Use '+kind+' after studio_actor');
           const named=(list,word)=>{if(!list.includes(x))throw Error(`This model has no ${word} "${x}". It has ${list.join(', ')||'none'}`);};
@@ -195,6 +195,7 @@ function compile(file,params=new Map(),options={}) {
           if(kind==='act'){named(who.model.clips,'clip');range(z,0,20,'Speed');who.clip=x;who.clipKeys=[[0,y],[scene.frames/scene.fps+1,y+z*(scene.frames/scene.fps+1)]];}
           else if(kind==='joint'){named(who.model.joints,'joint');for(const n of [z,a,b])range(n,-360,360,'Turn');track(who.turns,[y,z,a,b]);}
           else if(kind==='face'){named(who.model.shapes,'face shape');range(z,-2,2,'Weight');track(who.shapes,[y,z]);}
+          else if(kind==='eyes'){range(y,1,9,'Pupil in millimetres');who.look.splice(8,4,...color(x),y*.0005);}
           else{range(x,0,2,'Melanin');range(y,-1,2,'Blood');range(z,0,1,'Oil');range(a,0,1,'Freckles');range(b,.1,4,'Depth');
             who.look.splice(0,3,x,y,a);who.look.splice(4,2,z,b);}
           break;

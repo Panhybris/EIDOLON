@@ -767,6 +767,11 @@ public sealed class GltfAsset {
             }
         }
         if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
+        // A person without a body under the clothes still says how tall they stand.
+        if (body && root.TryGetProperty("extras", out var rx) && rx.ValueKind == JsonValueKind.Object && rx.TryGetProperty("standing", out var st)) {
+            asset.boundsMin = V.Zero;
+            asset.boundsMax = new V(0, st.GetSingle(), 0);
+        }
         float h0 = asset.boundsMax.Y - asset.boundsMin.Y;
         float s0 = targetHeight > 0 && h0 > 1e-5f ? targetHeight / h0 : 1f;
         var mid = new V((asset.boundsMin.X + asset.boundsMax.X) * 0.5f, asset.boundsMin.Y, (asset.boundsMin.Z + asset.boundsMax.Z) * 0.5f);

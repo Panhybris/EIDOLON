@@ -1,0 +1,213 @@
+"""Builds a person for films from the CC0 human base meshes of Blender Studio.
+
+    blender --background --python tools/film_person.py -- BUNDLE.blend male OUT.glb
+
+The body keeps its finest level on the head, every point knows where it lies at
+rest and what kind of skin it is, and the eyes, joints and face shapes are added.
+Only numpy is needed. A folder with male.npz and female.npz works instead of the
+bundle, which makes a second run quick.
+"""
+import json, math, struct, sys
+import numpy as np
+
+# Places on each face in millimetres, measured on the meshes: x to the side from
+# the middle, z up. The same names on both, so one set of rules fits both.
+MALE = dict(
+    lips_top=[(0,1509.5),(3.5,1510.7),(7,1511.7),(12,1510.7),(17,1508.6),(22,1505.7),(26,1503.3),(29.5,1501.6)],
+    lips_low=[(0,1491.9),(6,1492.2),(12,1493.2),(18,1495.3),(22,1497.3),(26,1499.3),(29.5,1501.0)],
+    brow=[(12,1588),(20,1591.5),(28,1594.5),(36,1596.5),(43,1596.5),(50,1593.5),(58,1587.5)],
+    nose=(0,1540), cheek=(44,1541), chin=(0,1471), axis=-45,
+    # Hairline by angle around the head, 0 in front: hair grows above it.
+    hair=[(0,1652),(15,1653.5),(28,1657),(38,1650),(47,1629),(55,1608),(62,1586),(67,1562),(74,1549),(83,1549),(89,1582),(104,1584),(112,1566),(121,1542),(135,1517),(150,1503),(180,1499)],
+    # Beard: between these two lines.
+    beard_top=[(0,1528),(12,1527),(17,1519),(24,1512),(33,1512),(42,1518),(52,1528),(62,1541),(70,1553),(80,1553),(84,1535),(95,1500)],
+    beard_low=[(0,1437),(30,1437),(60,1444),(75,1464),(86,1500),(95,1500)],
+    neck=1412, top=1684.4)
+FEMALE = dict(MALE)
+
+def smooth(a,b,x):
+    t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
+def blob(p,c,r):
+    return np.exp(-(((p-np.asarray(c))/np.asarray(r))**2).sum(-1))
+def along(points,line):
+    """Distance to a broken line, and how far along it."""
+    line=np.asarray(line,float); best=np.full(len(points),1e9); place=np.zeros(len(points))
+    steps=np.r_[0,np.cumsum(np.linalg.norm(np.diff(line,axis=0),axis=1))]
+    for k in range(len(line)-1):
+        a,b=line[k],line[k+1]; t=np.clip(((points-a)@(b-a))/((b-a)@(b-a)),0,1)
+        d=np.linalg.norm(points-a-t[:,None]*(b-a),axis=1); near=d<best
+        best[near]=d[near]; place[near]=(steps[k]+t[near]*(steps[k+1]-steps[k]))/steps[-1]
+    return best,place
+def inside(points,outline):
+    """Signed distance to a closed outline: above zero inside."""
+    line=np.asarray(outline,float); d,_=along(points,np.r_[line,line[:1]])
+    hit=np.zeros(len(points),bool); n=len(line)
+    for k in range(n):
+        a,b=line[k],line[(k+1)%n]; cross=(a[1]>points[:,1])!=(b[1]>points[:,1])
+        with np.errstate(divide='ignore',invalid='ignore'):
+            x=(b[0]-a[0])*(points[:,1]-a[1])/(b[1]-a[1])+a[0]
+        hit^=cross&(points[:,0]<x)
+    return np.where(hit,d,-d)
+def normals(p,q):
+    n=np.cross(p[q[:,2]]-p[q[:,0]],p[q[:,3]]-p[q[:,1]]); v=np.zeros_like(p)
+    for c in range(3): v[:,c]=sum(np.bincount(q[:,k],n[:,c],len(p)) for k in range(4))
+    return v/np.maximum(1e-12,np.linalg.norm(v,axis=1,keepdims=True))
+
+def from_blender(bundle,sex):
+    import bpy
+    bpy.ops.wm.open_mainfile(filepath=bundle)
+    scene=bpy.data.scenes.new('film person'); bpy.context.window.scene=scene
+    body=bpy.data.objects['GEO-body_%s_realistic'%sex]; scene.collection.objects.link(body)
+    body.hide_viewport=False; body.hide_set(False)
+    fine=[m for m in body.modifiers if m.type=='MULTIRES'][0]; out={}
+    for level in (0,2,3):
+        fine.levels=fine.render_levels=level; fine.show_viewport=True
+        bpy.context.view_layer.update()
+        ready=body.evaluated_get(bpy.context.evaluated_depsgraph_get()); mesh=ready.to_mesh()
+        p=np.empty(len(mesh.vertices)*3,'f4'); mesh.vertices.foreach_get('co',p)
+        corners=np.empty(len(mesh.loops),'i4'); mesh.loops.foreach_get('vertex_index',corners)
+        size=np.empty(len(mesh.polygons),'i4'); mesh.polygons.foreach_get('loop_total',size)
+        M=np.array(body.matrix_world)
+        out['p%d'%level]=(p.reshape(-1,3)@M[:3,:3].T+M[:3,3]).astype('f4'); out['lv%d'%level]=corners; out['lt%d'%level]=size
+        ready.to_mesh_clear()
+    sets=np.empty(len(body.data.polygons),'i4'); body.data.attributes['.sculpt_face_set'].data.foreach_get('value',sets); out['sets']=sets
+    for side in 'LR': out['eye'+side]=np.array(bpy.data.objects['GEO-body_%s_realistic.eye.%s'%(sex,side)].matrix_world.translation)
+    return out
+def load(source,sex):
+    d=dict(np.load(source+'/'+sex+'.npz')) if not source.endswith('.blend') else from_blender(source,sex)
+    mid=(d['eyeL'][0]+d['eyeR'][0])/2
+    for k in ('p0','p2','p3','eyeL','eyeR'): d[k]=d[k].astype('f8')-[mid,0,0]
+    return d
+def sets_at(d,level):
+    """The marked area of every small face, from the face it was divided from."""
+    return np.repeat(np.repeat(d['sets'],d['lt0']),4**(level-1))
+
+def regions(p,q,area,d,M):
+    """Kinds of skin, 0 to 1: lips flush oily socket, scalp beard brow wet."""
+    mm=p*1000; x=np.abs(mm[:,0]); y=mm[:,1]; z=mm[:,2]; n=len(p)
+    of=np.zeros((n,0)); member={}
+    for name,ids in dict(eyes=(2,3),ears=(4,5),mouth=(7,8),face=(17,22,7,8,2,3)).items():
+        m=np.zeros(n,bool); m[q[np.isin(area,ids)].ravel()]=True; member[name]=m
+    front=smooth(-112,-124,y); flat=np.stack([x,z],1); xyz=np.stack([x,y,z],1)
+    turn=np.degrees(np.arctan2(x,-(y-M['axis'])))
+    lips=smooth(-.5,.6,inside(flat,M['lips_top']+M['lips_low'][::-1]))*front
+    within=member['mouth']&(y>-138)&(np.abs(z-1502)<30)&(x<31); lips=np.maximum(lips,within*1.)
+    eye=np.stack([np.abs(d['eyeL'][0]),d['eyeL'][1],d['eyeL'][2]])*1000
+    deep=np.linalg.norm(xyz-eye,axis=1)
+    wet=smooth(13.3,12.5,deep)*member['eyes']
+    inner=blob(xyz,(18.5,-121,1569.6),(2.2,5,2.2))*member['eyes']
+    wet=np.maximum(wet,smooth(.3,.7,inner)); lips=np.maximum(lips,.75*smooth(.3,.7,inner)+.35*wet*(y<-112))
+    wet=np.maximum(wet,.5*within)
+    nose=blob(xyz,(0,-162,1539),(17,26,15)); wing=blob(xyz,(17,-143,1533),(8,12,9))
+    flush=.75*blob(xyz,(45,-122,1541),(24,40,20))+.75*nose+.7*wing+.35*blob(xyz,(0,-143,1471),(17,30,14))+.85*member['ears']+.12
+    flush+=.35*smooth(15.5,13.2,deep)*member['eyes']
+    oily=.95*nose+.8*wing+.55*blob(xyz,(0,-140,1615),(38,40,30))+.45*blob(xyz,(24,-134,1547),(13,20,15))+.45*blob(xyz,(0,-143,1471),(16,30,13))+.15
+    socket=.9*blob(xyz,(31,-128,1562.5),(17,18,6))+.55*blob(xyz,(33,-130,1582),(18,20,6))+.6*blob(xyz,(17,-125,1573),(6,20,8))
+    line=np.array(M['hair']); edge=np.interp(turn,line[:,0],line[:,1])
+    scalp=smooth(-3.5,3.5,z-edge)*(~member['ears'])*member['face']
+    scalp[(z<1490)|(x>82)]=0
+    top=np.array(M['beard_top']); low=np.array(M['beard_low'])
+    beard=smooth(-4,4,np.interp(turn,top[:,0],top[:,1])-z)*smooth(-6,6,z-np.interp(turn,low[:,0],low[:,1]))*(turn<95)
+    beard*=(1-smooth(-1.6,.2,inside(flat,M['lips_top']+M['lips_low'][::-1])))*(~member['ears'])*(~member['mouth']|(y<-135))
+    beard*=1-.85*blob(flat,(20,1489),(7,4.5))
+    gap,place=along(flat,M['brow']); half=np.interp(place,[0,.08,.3,.6,.85,1],[1.6,4.6,5.2,4.4,2.6,.5])
+    brow=smooth(1.,-1.,gap-half)*front
+    return np.clip(np.stack([lips,flush,oily,socket,scalp,beard,brow,wet],1),0,1)
+
+def eyeball(steps=96,rings=150):
+    """A ball with the clear dome of the cornea, looking along z, in metres."""
+    R,rim,dome=.012,.00585,.0078
+    a=np.r_[np.linspace(0,.66,rings*2//3),np.linspace(.66,math.pi,rings-rings*2//3+1)[1:]]
+    at=math.sqrt(R*R-rim*rim)-math.sqrt(dome*dome-rim*rim)
+    # Along each direction, the dome or the ball, whichever is further out, blended.
+    c,s=np.cos(a),np.sin(a); far=at*c+np.sqrt(np.maximum(0,dome*dome-(at*s)**2))
+    k=.00022; over=np.where(a<1.2,far,0); r=k*np.logaddexp(over/k,R/k); r=np.where(a>.9,R,r-k*math.log(2)*np.exp(-((over-R)/k)**2*.35))
+    t=np.linspace(0,2*math.pi,steps,endpoint=False)
+    p=np.stack([(r*s)[:,None]*np.cos(t),(r*s)[:,None]*np.sin(t),np.repeat((r*c)[:,None],steps,1)],-1).reshape(-1,3)
+    i=np.arange(len(a)-1)[:,None]*steps; j=np.arange(steps); k_=(j+1)%steps
+    q=np.stack([i+j,i+steps+j,i+steps+k_,i+k_],-1).reshape(-1,4)
+    dr=np.gradient(r,a); n=np.stack([(r*s-dr*c)[:,None]*np.cos(t),(r*s-dr*c)[:,None]*np.sin(t),np.repeat((r*c+dr*s)[:,None],steps,1)],-1).reshape(-1,3)
+    return p,q,n/np.linalg.norm(n,axis=1,keepdims=True)
+
+def gl(v):
+    """From the mesh, z up and looking along -y, to the film, y up and looking along z."""
+    return np.stack([v[...,0],v[...,2],-v[...,1]],-1)
+class Glb:
+    def __init__(s): s.bin=bytearray(); s.views=[]; s.accessors=[]
+    def put(s,a,kind,component,bounds=False,norm=False):
+        while len(s.bin)%4: s.bin.append(0)
+        raw=a.tobytes(); s.views.append(dict(buffer=0,byteOffset=len(s.bin),byteLength=len(raw))); s.bin+=raw
+        e=dict(bufferView=len(s.views)-1,componentType=component,count=len(a),type=kind)
+        if bounds: e['min']=[float(x) for x in a.min(0)]; e['max']=[float(x) for x in a.max(0)]
+        if norm: e['normalized']=True
+        s.accessors.append(e); return len(s.accessors)-1
+    def write(s,path,parts,joints,standing):
+        f=lambda a:np.ascontiguousarray(a,'<f4'); nodes=[]; meshes=[]; materials=[]; names=[j[0] for j in joints]
+        for name,parent,at in joints:
+            base=joints[names.index(parent)][2] if parent else np.zeros(3)
+            nodes.append(dict(name=name,translation=[float(x) for x in gl(np.asarray(at)-base)],children=[names.index(j[0]) for j in joints if j[1]==name]))
+            if not nodes[-1]['children']: del nodes[-1]['children']
+        bind=np.zeros((len(joints),16),'<f4')
+        for k,(_,_,at) in enumerate(joints): m=np.eye(4); m[3,:3]=-gl(np.asarray(at)); bind[k]=m.ravel()
+        skin=dict(joints=list(range(len(joints))),inverseBindMatrices=s.put(bind,'MAT4',5126))
+        roots=[0]
+        for part in parts:
+            at=dict(POSITION=s.put(f(gl(part['p'])),'VEC3',5126,True),NORMAL=s.put(f(gl(part['n'])),'VEC3',5126),
+                JOINTS_0=s.put(part['j'].astype('u1'),'VEC4',5121),WEIGHTS_0=s.put(f(part['w']),'VEC4',5126))
+            if 'rest' in part: at['_REST']=s.put(f(part['rest']),'VEC3',5126)
+            if 'regions' in part:
+                r=np.round(part['regions']*255).astype('u1')
+                at['_REGION0']=s.put(np.ascontiguousarray(r[:,:4]),'VEC4',5121,norm=True); at['_REGION1']=s.put(np.ascontiguousarray(r[:,4:]),'VEC4',5121,norm=True)
+            prim=dict(attributes=at,indices=s.put(part['t'].astype('<u4').ravel(),'SCALAR',5125),material=len(materials))
+            mesh=dict(name=part['name'],primitives=[prim])
+            if part.get('shapes'):
+                prim['targets']=[dict(POSITION=s.put(f(gl(v)),'VEC3',5126,True)) for v in part['shapes'].values()]
+                mesh['weights']=[0]*len(part['shapes']); mesh['extras']=dict(targetNames=list(part['shapes']))
+            r,g,b,rough=part.get('colour',(.8,.8,.8,.7))
+            materials.append(dict(name=part['name'],pbrMetallicRoughness=dict(baseColorFactor=[r,g,b,1],roughnessFactor=rough,metallicFactor=0)))
+            meshes.append(mesh); nodes.append(dict(name=part['name'],mesh=len(meshes)-1,skin=0)); roots.append(len(nodes)-1)
+        doc=dict(asset=dict(version='2.0',generator='EIDOLON film_person'),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
+            materials=materials,skins=[skin],accessors=s.accessors,bufferViews=s.views,buffers=[dict(byteLength=len(s.bin))],extras=dict(standing=standing))
+        text=json.dumps(doc,separators=(',',':')).encode(); text+=b' '*(-len(text)%4); s.bin+=b'\0'*(-len(s.bin)%4)
+        with open(path,'wb') as out:
+            out.write(struct.pack('<III',0x46546C67,2,28+len(text)+len(s.bin))+struct.pack('<II',len(text),0x4E4F534A)+text+struct.pack('<II',len(s.bin),0x004E4942)+s.bin)
+
+def cut(p,q,keep):
+    """Only the faces that are kept, with the points they use."""
+    q=q[keep]; used=np.unique(q); new=np.full(len(p),-1); new[used]=np.arange(len(used)); return used,new[q]
+def tri(q): return np.concatenate([q[:,[0,1,2]],q[:,[0,2,3]]],1).reshape(-1,3)
+def relax(p,q,times,hold=None,amount=.5):
+    n=len(p); e=np.concatenate([q[:,[0,1]],q[:,[1,2]],q[:,[2,3]],q[:,[3,0]]]); a=np.r_[e[:,0],e[:,1]]; b=np.r_[e[:,1],e[:,0]]
+    count=np.maximum(1,np.bincount(a,minlength=n)); p=p.copy()
+    for _ in range(times):
+        mean=np.stack([np.bincount(a,p[b,c],n) for c in range(3)],1)/count[:,None]
+        step=amount*(mean-p); p+=step if hold is None else step*hold[:,None]
+    return p
+
+def person(source,sex,out):
+    d=load(source,sex); M=MALE if sex=='male' else FEMALE
+    p=d['p3']; q=d['lv3'].reshape(-1,4); area=sets_at(d,3); n=normals(p,q); kinds=regions(p,q,area,d,M)
+    mm=p*1000; joints=[('Hips',None,(0,0,.93)),('Chest','Hips',(0,.0,1.28)),('Neck','Chest',(0,.022,1.425)),('Head','Neck',(0,-.032,1.532)),
+        ('Eye_L','Head',d['eyeL']),('Eye_R','Head',d['eyeR'])]
+    names=[j[0] for j in joints]
+    # The head turns on top of the neck: the change runs from under the chin to the nape.
+    lean=mm[:,2]-(1455+(mm[:,1]+130)*.48); head=smooth(-30,24,lean); neck=(1-head)*smooth(1380,1448,mm[:,2]-.12*(mm[:,1]+40)); chest=1-head-neck
+    def weights(columns):
+        j=np.zeros((len(p),4),int); w=np.zeros((len(p),4))
+        for k,(name,v) in enumerate(columns): j[:,k]=names.index(name); w[:,k]=v
+        return j,w
+    j,w=weights([('Head',head),('Neck',neck),('Chest',chest)])
+    bare=np.isin(area,(17,22,7,8,2,3,4,5))|((area==1)&((mm[q,2]>1345).all(1)))
+    used,t=cut(p,q,bare); parts=[dict(name='Skin',p=p[used],n=n[used],j=j[used],w=w[used],rest=gl(p[used]),regions=kinds[used],t=tri(t))]
+    bp,bq,bn=eyeball()
+    for side in 'LR':
+        # The ball looks along z in its own places. Each eye turns in a little to meet the other.
+        a=math.radians(-1.6 if side=='L' else 1.6); look=np.array([[math.cos(a),0,math.sin(a)],[0,1,0],[-math.sin(a),0,math.cos(a)]])
+        at=bp@look.T; un=bn@look.T; to=lambda v:np.stack([v[:,0],-v[:,2],v[:,1]],1)
+        jj=np.zeros((len(bp),4),int); jj[:,0]=names.index('Eye_'+side); ww=np.zeros((len(bp),4)); ww[:,0]=1
+        parts.append(dict(name='Eye_'+side,p=to(at)+d['eye'+side],n=to(un),j=jj,w=ww,rest=bp,t=tri(bq)))
+    Glb().write(out,parts,joints,float(d['p3'][:,2].max()))
+    print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])
+if __name__=='__main__':
+    a=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]
+    person(a[0].replace('\\','/'),a[1],a[2])
