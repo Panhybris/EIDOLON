@@ -6,7 +6,7 @@ On another computer, or new here? Read [docs/CONTINUE.md](docs/CONTINUE.md) firs
 
 What comes next, how good is good enough and how to work without stopping is in [gauntlet/PROMPT.md](gauntlet/PROMPT.md). In Claude Code the owner types `/gauntlet` for it, and `/jury FILE` for a strict verdict. [gauntlet/NOW.md](gauntlet/NOW.md) says where the last round stopped.
 
-Before every job, load the skills that fit and use them. The owner wants this always. Which one belongs to which job stands in [gauntlet/CRAFT.md](gauntlet/CRAFT.md), and nothing is called done before `fable-judge` looked at it. In the change record, name the skills and what they found.
+Before every job, load the skills that fit and use them. The owner wants this always. Which one belongs to which job stands in [gauntlet/CRAFT.md](gauntlet/CRAFT.md), and nothing is called done before `fable-judge` looked at it. In the change record, name the skills and what they found. [docs/SKILLS.md](docs/SKILLS.md) names all 95 by task, and says which need her yes first and what must never be copied from them into EIDOLON.
 
 Before you start:
 
@@ -15,8 +15,6 @@ Before you start:
 3. `node tools/eid.js changes about NAME` tells why a file or function is the way it is, and what was tried and did not work.
 4. `node tools/eid.js changes todo` shows what is still to build, in order. `changes todo hair` shows the boxes about hair.
 5. Work in your own clone or git worktree on your own branch. Say which files you are changing. Another agent may be working right now.
-
-Skills: the owner keeps 95 checked skills in the plugin `handpicked-skills` on her Claude account. Before each task, look at the skills you have and use every one that fits. [docs/SKILLS.md](docs/SKILLS.md) names them by task, and says which need her yes first and what must never be copied from them.
 
 EIDOLON will be sold. Add only code, models, motion, textures, sounds and fonts whose licence allows that: CC0, MIT, BSD, Apache-2.0, zlib, or CC BY with the credit. Never use anything marked non-commercial or research only, or without a licence. Write techniques from their papers in your own code and check for patents. List every source in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
