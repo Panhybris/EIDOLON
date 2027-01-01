@@ -9,6 +9,7 @@ E.where = (c, n) => { const f = c.files[Math.floor(n / 1e6)]; return `${f?.name 
 E.fileStore = dir => { const file = (t, n) => path.join(dir, (t + ' - ' + n).replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 120) + '.save'); return { put: (t, n, b) => { fs.mkdirSync(dir, { recursive: true }); const f = file(t, n); fs.writeFileSync(f + '.new', b); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.before'); fs.renameSync(f + '.new', f); }, get: (t, n) => { const f = file(t, n); return fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : null; }, names: t => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith(t + ' - ') && f.endsWith('.save')).map(f => f.slice(t.length + 3, -5)) : [] }; };
 // opt.folder: where the other files of the game are. opt.store: where saves go (in memory when nothing is said)
 E.run = (src, opt = {}) => {
+  if(opt.folder && fs.existsSync(path.join(opt.folder,'eidolon.json'))) opt={...require('../tools/project').options(opt.folder),...opt};
   const read = opt.read || (opt.folder ? q => { const p = path.join(opt.folder, q); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; } : undefined), names = () => opt.folder ? fs.readdirSync(opt.folder).filter(f => f.endsWith('.eid')) : [];
   return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, edition: opt.edition, saveSchema:opt.saveSchema, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
 };

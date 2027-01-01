@@ -127,7 +127,7 @@ c82777510d0d lib/physics.eid
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 d2be7b305164 src/keep.js
-a18c49b5f2b0 src/node.js
+f3f9ed56510d src/node.js
 c552284b7397 src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
@@ -160,6 +160,7 @@ f842aa565698 test/human_bio.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 ff8857efd96a test/materials.js
+097c46cb09be test/project.js
 766c59ad54a1 test/returns.js
 45bcc2328741 test/round.js
 706e1a1cb1c1 test/save-schema.js
@@ -174,17 +175,18 @@ b9c4dfbc7bc0 test/weather.js
 3b9781a9a65a tools/bake_characters.py
 60f14c1ccfdd tools/bake_human_cc0.py
 c4fdc91f1ce1 tools/brief.js
-e1787fac69f7 tools/build-game.js
+4dec64d95f88 tools/build-game.js
 bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-88de7bb59256 tools/eid.js
+cfe08cba9388 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js
 3362575f94e1 tools/package-node.js
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
+2ee266132de0 tools/project.js
 344d7e987fe4 tools/schema.js
 ec344cc09a0a tools/todo.js

@@ -258,7 +258,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   const out = path.resolve(outDir);
   const src = fs.readFileSync(file, 'utf8');
   const compiled = E.compile(src, E.LIBS, {
-    folder,
+    ...require('./project').options(folder),
     read(name) { const p = path.join(folder, name); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; }
   });
   new WebAssembly.Module(compiled.wasm);

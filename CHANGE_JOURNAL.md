@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Check project upgrades and scene requirements before release
+
+- **What.** Add release manifests, classified compatibility comparisons, validated edition previews with backup and rollback, and case-sensitive asset contracts for glTF, GLB and metadata. Wire project options into the CLI and Node hosts.
+- **Why.** Changes to public interfaces and missing actor controls were discovered late.
+- **Proof.** project.js: Compatibility, editions, rollback and asset preflight passed.
+- **Proved by.** `test/project.js`.
+- **Files.** `src/node.js`, `tools/build-game.js`, `tools/eid.js`.
+- **New files.** `test/project.js`, `tools/project.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Check the next version against the one players have and find a missing expression before rendering.
+
 ## 2027-01-01 · Carry balances across field renames
 
 - **What.** Save persistent IDs with explicit aliases and retired IDs. Validate scalar to record conversions before loading. Include our own gzip fixture from 8899030.

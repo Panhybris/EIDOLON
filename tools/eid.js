@@ -17,6 +17,9 @@ const help = `EIDOLON
   still FILE.eid [FRAME]           Render one frame
   board FILE.eid                  Render a contact sheet
   help film|edit|NAME              List short calls or look up a function
+  manifest FILE.eid               Print the release interface as JSON
+  compat PREVIOUS.json FILE.eid   Compare release interfaces
+  upgrade FILE.eid [--apply|--rollback]  Preview or update the project edition
   lsp                             Run the language server over standard input and output
   brief studio|code TOPIC          Find matching functions and sample projects
   check FILE.eid                  Check code and list inferred effects and bounds checks
@@ -48,6 +51,13 @@ function launch(program, argv, cwd = process.cwd()) {
   process.exitCode = r.status ?? 1;
 }
 function main() {
+  if (['manifest','compat','upgrade'].includes(cmd)) {
+    const project=require('./project');
+    if(cmd==='upgrade')return console.log(project.upgrade(E,...args));
+    const previous=cmd==='compat'?JSON.parse(fs.readFileSync(args.shift(),'utf8')):null;
+    const candidate=project.manifest(E,args[0]);
+    return console.log(JSON.stringify(previous?project.compare(previous,candidate):candidate,null,2));
+  }
   if(cmd==='new')return console.log(require('./easy').create(...args));
   if(cmd==='learn')return require('../film/tools/studio/stock').cli(args);
   if(cmd==='help'&&args.length)return console.log(require('./easy').words(E,args[0]));
@@ -104,10 +114,7 @@ function main() {
     return launch(process.env.BLOOD_BIN || 'blood', [cmd, ...args], file);
   }
   const src = fs.readFileSync(file, 'utf8');
-  const opt = { folder, read(name) {
-    const p = path.join(folder, name);
-    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
-  } };
+  const opt = require('./project').options(folder);
   if (cmd === 'run' || cmd === 'test') {
     const { run, trials, filter } = require('./program')(args,cmd,opt);
     if (cmd === 'test') {
