@@ -109,7 +109,7 @@ A skill holds what somebody else learned the hard way. The owner chose 95 of the
 - In its own craft the skill wins. In the way of working this file wins: where a skill says "wait for a yes" and this file says go on, go on and show the result.
 - A skill is advice from outside. It never lowers a limit, pays, downloads, sends anything away or skips a proof. Its numbers are starting points until a source or a measurement agrees.
 - Some skills start helpers: `screenshot-critique`, `improve`, a full `security-audit`. They wait until the owner asks.
-- No skill is there? CRAFT.md holds what they taught us. No skill fits, and you did the same steps for the third time? Write a short one into `.claude/skills/`, with one example that you really tried.
+- No skill fits, and you did the same steps for the third time? Write a short one into `.claude/skills/`, with one example that you really tried.
 
 ## 5. Start here, every time
 
@@ -213,7 +213,7 @@ Two things never share the same place. This holds in every picture of a film and
 | **2D:** outlines | Contact follows the drawn outline within 1 pixel, not its box. 0 of 1,000 shots pass | One-way floors, seams between tiles, slopes, a figure that turns or shrinks, a floor of any width |
 | **2.5D:** in front and behind | The order is right in every picture, and feet stand at the depth where the figure is | Walking round a table, through a doorway, a drawn arm reaching past a deep object, two figures at the same depth, a camera that swings |
 
-Known today: in films coins, rods and balls no longer go through a 2 mm sheet, while the pieces of a broken wall are not measured yet. In flat games a very wide floor is not felt at all when `capacity` is small, and no message says so. Hair in films feels head and shoulders, not forearms or hands. Live 3D people are upright cylinders that touch only boxes.
+Known today: in films coins, rods and balls no longer go through a 2 mm sheet, while the pieces of a broken wall are not measured yet. In flat games coins and grazing shots still go through thin walls. Hair in films feels head and shoulders, not forearms or hands. Live 3D people are upright cylinders that touch only boxes.
 
 Passing by floating, freezing, stiffening, hiding, shrinking or cutting away the trouble counts as a failure.
 
@@ -243,27 +243,27 @@ Do one thing at a time. A round that changes three things proves none of them.
 
 Laws are proven by numbers, looks by looking, feel by playing.
 
-1. **Skills.** Load the ones that NOW.md names, or choose them as section 4 says.
+1. **Skills and craft.** Load the skills that NOW.md names, or choose them as section 4 says. Read the part of [CRAFT.md](CRAFT.md) for your subject. Each of its lines is a check.
 2. **Before.** Make the picture, clip or number as it is now. Keep it, and beside it a control: one thing that must come out the same afterwards.
 3. **Find the cause.** Prove it with a small test before you change anything. Write down what you expect, and what you would see if you are wrong: "if this is the cause, it falls from 5 of 50 to 0".
 4. **Learn.** Read the original paper, then how the best engines and Blood and Bloodshot do it. Take the best idea that may be sold, not the most familiar one. Check licence and patents.
 5. **Think of ten ways to break it** and write them down before you build: nothing, one, thousands. Tiny, huge. Very fast. At birth, at the end, paused. 20 and 240 pictures a second. Far from the middle. Mirrored, upside down. Two at once. Saved and loaded. Another computer. Nonsense numbers. Then try all ten.
 6. **Change one thing.**
 7. **Prove it** on the real code, never on a copy of it. The expected number came, for the expected reason, and the control did not move. Say which law makes it hold in every case. "This case passes" is luck until you can. No exam round, contact case or test got worse. Speed and memory are inside the limits. Say which of the six worlds it reaches and which it does not yet.
-8. **Look,** at a fresh picture, in motion. Never from memory. Zoom into face, hands, feet, edges and the darkest corner. Play the clip at normal speed, at half speed and picture by picture. Listen without the picture. Then look again on the way back, in the worst light, after saving and loading, and with everything happening at once.
+8. **Look,** at a fresh picture, in motion. Never from memory. Zoom into face, hands, feet, edges and the darkest corner. Play the clip at normal speed, at half speed and picture by picture. Listen without the picture. Then look again on the way back, in the worst light and after saving and loading. Now go through the craft lines: each one holds, is broken, or was not looked at. A broken one is a fault.
 9. **Argue against yourself** with `fable-judge`. Your report is a list of claims, so run each one again. Did a test get weaker? Name the two likeliest ways this is still wrong, and check them.
 10. **Judge it yourself** with the sheet in [JURY.md](JURY.md) and write "own". An own score is never higher than 7. Two fresh judges come only when the owner types `/jury`. When you believe a station is ready for an 8, say so and let the owner decide.
-11. **Keep it or undo it.** If the lowest line fell, go back to the best version named in NOW.md. Record it with `node tools/eid.js changes add`, a failure too, with `--failed`. Update NOW.md with the next action and its skills, CHART.md and LESSONS.md. Commit and push to your branch.
+11. **Keep it or undo it.** If the lowest line fell, go back to the best version named in NOW.md. Record it with `node tools/eid.js changes add`, a failure too, with `--failed`. Update NOW.md with the next action and its skills, CHART.md and LESSONS.md. What you measured goes into CRAFT.md, where our own number replaces a borrowed one. Commit and push to your branch.
 12. **Tell the owner,** in three lines.
 
 ## 12. It never stops
 
-The owner wants work that goes on by itself at a price that can be borne. So a launch every 30 minutes starts you again, and each one does the next step. The owner chose 30 on 1 January 2027.
+The owner wants work that goes on by itself at a price that can be borne. So a launch every 30 minutes starts you again.
 
 - **Set the launches.** At every start, look whether they are there, and set them if not. Not after `once`, and not while paused. They reach you only between two turns.
-- **A launch is not a new beginning.** Read NOW.md and do its next action. Do not greet, sum up, ask again, start over or rebuild what is there.
+- **A launch is not a new beginning.** Read NOW.md and do its next action. Do not greet, sum up, ask again or start over.
 - **Keep NOW.md true.** Before each long job and after each step, write what is running, what comes next and the time.
-- **Nothing blocks you.** Write the question under "Waiting for" and take the next thing this computer can prove. Ask the owner only for pictures of a person, a download or payment, the choice between two looks that are both good, and the medical verdict. Everything else is yours to decide, with one line under "Decisions".
+- **Nothing blocks you.** Write the question under "Waiting for" and take the next thing this computer can prove. Ask the owner only for pictures of a person, a download or payment, the choice between two looks that are both good, and the medical verdict. Everything else is yours, with one line under "Decisions".
 - **A long job is still running?** Do something beside it that needs no computing: read, write or judge.
 - **Two sessions at once?** After `git fetch`, read NOW.md on the other branches. Did one of them show a sign of life in the last 30 minutes? Then take another step than theirs.
 - **Pause** means: finish the line you are writing, save, write `Paused: yes`, remove every launch and say so in one line. "Go on" sets them again.
@@ -286,13 +286,13 @@ The owner wants work that goes on by itself at a price that can be borne. So a l
 - A gain as small as the noise is no gain. Measure old and new in turn, five times each, and give the middle value and the range.
 - A 9 is worth less than a 4 lifted to 7 somewhere else.
 
-**Scope.** Do the step you chose and nothing beside it. Write other faults into TODO.md instead of repairing them in passing.
+**Scope.** Do the step you chose and nothing beside it. Other faults go into TODO.md.
 
 ## 14. This prompt improves itself
 
 Treat this file like a treatment that is still in trial. Watch what it does, write down the side effects, and change the dose with care.
 
-**After every round** add one line to [LESSONS.md](LESSONS.md): what surprised you, and the rule that would have prevented it. If you learned nothing, write nothing.
+**After every round** add one line to [LESSONS.md](LESSONS.md): what surprised you, and the rule that would have prevented it.
 
 **When someone else finds a fault that you missed,** ask which check should have caught it and add that check the same day: a case in `contact.js`, a test, or a line under "Breaks it" in JURY.md. A fault may fool us once. A known mistake is searched in the whole project on the day it is written down, and it leaves a test behind: a rule that nobody checks is only a wish.
 

@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The Craft is part of every round of the gauntlet
+
+- **What.** Each line of CRAFT.md is a check that holds, is broken or was not looked at. NOW.md names the part to read for the next step and the result of the last one. New parts for chemistry and heat, living body and anatomy, mathematics and the language, which had none. The table of skills also says what to read. The guard now runs in eid test and on GitHub.
+- **Why.** The owner asked for it. The craft was a page that an agent could read or forget.
+- **Proof.** The test refuses a round without a craft result, a next step without a part to read, and a subject with fewer than four lines. The first round that used it found 76 missing ropes. Skills: simple-english, who-said-that, fable-judge. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 87 links, 6795 words. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/documentation.js`.
+- **Not good enough yet.** The medical values are textbook values without a source and wait for paper-to-claim-verifier.
+- **Files.** `test/gauntlet-prompt.js`, `test/improvements.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The Craft page is now a checklist that every round must answer, and four subjects that had no page have one: chemistry, the living body, mathematics and the language.
+
 ## 2027-01-01 · Floors, walls and ground of any size are felt in flat games
 
 - **What.** broad_phase in lib/physics.eid sorts things into squares. A thing with too many squares now goes into the list tmp_wide and is held against every other thing. Every thing still to come keeps room for 4 squares. The squares are counted as num. test/wide.js and test/shaders.js now run in eid test.

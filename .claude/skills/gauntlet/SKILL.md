@@ -23,7 +23,7 @@ The owner's words for this launch: $ARGUMENTS
 
 `Paused: yes` in NOW.md and no `go on` in the words: say in one line that it is paused and how to go on. Nothing else.
 
-Load the skills that NOW.md names for the next action before you plan, and write down what each one found. The owner wants skills used in every step, always. Section 4 of the prompt says which one belongs to which moment.
+Before you plan, load the skills that NOW.md names and read the part of [CRAFT.md](../../../gauntlet/CRAFT.md) that it names. Write down what each skill found, and for each line of the craft whether it holds, is broken or was not looked at. The owner wants skills used in every step, always. Section 4 of the prompt says which one belongs to which moment.
 
 Work alone. Helper agents and fresh judges come only when the owner asks for them in these words, because they are expensive.
 

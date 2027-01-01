@@ -120,9 +120,19 @@ assert.equal(signs.length,5);for(const r of signs)assert.match(r[1],/^\d+$/,`LES
 
 // The owner wants skills used in every step. Every subject has its skills, every
 // round says which ones it used and what they found, and the next step names its own.
+const craftParts=f=>[...f.matchAll(/\]\((?:CRAFT\.md)?#([^)]+)\)/g)].map(m=>m[1]),craftText=read('gauntlet/CRAFT.md');
+const checks=new Map(craftText.split(/^## /m).slice(1).map(p=>[p.split('\n')[0].toLowerCase().replace(/[^\w\- ]/g,'').replace(/ /g,'-'),(p.match(/^(?:- |\d+\. )/gm)||[]).length]));
+const craftWhere=new Map(rows(part(craftText,"The owner's skills, by job")).map(r=>[r[0],craftParts(r[2]||'')]));
 const SKILL=/`([a-z0-9]+(?:-[a-z0-9]+)*)`/g,craftSkills=new Map(rows(part(read('gauntlet/CRAFT.md'),"The owner's skills, by job")).map(r=>[r[0],[...r[1].matchAll(SKILL)].map(m=>m[1])]));
 function skillRules(now,prompt){
   for(const s of subjects)assert.ok(craftSkills.get(s)?.length,`CRAFT.md: no skill for "${s}"`);
+  // The craft is part of every round: each subject has lines to check, the last round
+  // says which lines it checked, and the next one names the part to read.
+  for(const s of subjects){const to=craftWhere.get(s);assert.ok(to?.length,`CRAFT.md: nothing to read for "${s}"`);for(const p of to)assert.ok(checks.get(p)>=4,`CRAFT.md: "${p}" has fewer than four lines to check`);}
+  for(const need of ['CRAFT.md','craft lines','replaces a borrowed one'])assert.ok(part(prompt,'One round').includes(need),`A round lost the craft: ${need}`);
+  const held=/^Craft used: (.+)$/m.exec(now);assert.ok(held&&craftParts(held[1]).length&&/\d+ hold, \d+ broken, \d+ not looked at/.test(held[1]),'NOW.md does not say which lines of the craft hold');
+  for(const p of craftParts(held[1]))assert.ok(checks.has(p),`NOW.md: CRAFT.md has no part ${p}`);
+  const read=/^Craft: (.+)$/m.exec(part(now,'Next action'));assert.ok(read&&craftParts(read[1]).length&&craftParts(read[1]).every(p=>checks.has(p)),'NOW.md: the next action names no part of the craft');
   const moments=rows(part(prompt,'Skills first'));assert.ok(moments.length>=14,'A moment lost its skill');
   for(const r of moments)assert.match(r[1],/`[a-z0-9-]+`/,`PROMPT.md: no skill for "${r[0]}"`);
   for(const need of ['blast-radius','benchmark-checklist','paper-to-claim-verifier','test-evidence','fable-judge','who-said-that'])assert.ok(part(prompt,'Skills first').includes('`'+need+'`'),`PROMPT.md lost the skill ${need}`);
@@ -134,6 +144,7 @@ function skillRules(now,prompt){
 }
 skillRules(now,prompt);
 for(const [what,n,p] of [['no used skill',now.replace(/^Skills used: .+$/m,''),prompt],['a name without a finding',now.replace(/^Skills used: .+$/m,'Skills used: `fable-judge`'),prompt],
+  ['no craft in the last round',now.replace(/^Craft used: .+$/m,''),prompt],['no craft for the next step',now.replace(/^Craft: .+$/m,''),prompt],['a round without the craft',now,prompt.replace('craft lines','lines')],
   ['no next skill',now.replace(/^Skills: .+$/m,''),prompt],['a moment without a skill',now,prompt.replace('| `fable-judge` |','| |')]])
   assert.throws(()=>skillRules(n,p),undefined,`The skill rule does not notice ${what}`);
 

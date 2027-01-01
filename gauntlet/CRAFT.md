@@ -1,6 +1,6 @@
 # The craft
 
-What good hands in each craft already know, in our own words. Read the part for your job before you plan. The numbers are starting values: begin with them, then let the fresh picture and the [jury](JURY.md) decide. Where one of them meets a limit in [PROMPT.md](PROMPT.md), the limit wins.
+What good hands in each craft already know, in our own words. Read the part for your job before you plan. Each line is a check: at the end of the round it holds, it is broken, or nobody looked. The numbers are starting values: begin with them, then let the fresh picture and the [jury](JURY.md) decide. Where one of them meets a limit in [PROMPT.md](PROMPT.md), the limit wins.
 
 When a skill or a round teaches you something better, write it here in one line.
 
@@ -83,6 +83,8 @@ Deep figures:
 - Compare the thinnest wall with the way of the fastest thing in one step. If the way is longer, follow the path and not only the places.
 - Everything that moves follows its path, also what starts at rest: a falling coin is fast after one metre. For 200 bodies in films that costs nothing we could measure.
 - Never trust a switch called protection. One skill measured a ball of 4 pixels that still went through a wall of 4 pixels in Godot with the protection on. Shoot and count.
+- No list of neighbours may run full in silence. Our flat worlds sort things into squares, and a floor with too many squares was simply forgotten. Now what does not fit is held against every other thing, one by one, and each small thing keeps its place.
+- Look at both sides of a limit. A floor just too wide was a ghost. A floor just narrow enough took all the room, and 34 of 40 balls fell.
 - After a stall do only a few steps to catch up, or the next picture is late too.
 - A solver likes weights up to 1 to 10. Test 1 to 10,000 on purpose.
 
@@ -145,30 +147,69 @@ Deep figures:
 - A grown person is about 7.5 heads high, a stylised figure about 5.
 - Before building, someone fresh says READY or NOT READY, and why.
 
+## Chemistry and heat
+
+- Count atoms, electric charge and energy before and after. All three stay the same.
+- Water that boils stays at its boiling point until the last drop is gone. The heat goes into the steam, about 2,257 kJ for each kilogram. Ice takes about 334 kJ to melt.
+- Hot things start to glow at about 525 °C: dark red, then orange, yellow and white. Nothing glows at 300 °C.
+- A flame needs fuel, air and heat, and dies when one of them is gone. Yellow is glowing soot, blue is a flame with enough air.
+- Heat travels by touch, by moving air and as light. A fire in a picture shows all three: the scorched floor, the trembling air, the warm face.
+- Reactions run about two to three times as fast for every 10 °C more. That holds near room temperature only.
+
+## Living body and anatomy
+
+- Calm breathing is 12 to 20 breaths a minute, and breathing out takes about twice as long as breathing in. Belly and lower ribs move. Shoulders that rise show effort or fear.
+- The heart beats 60 to 100 times a minute at rest, a little faster while breathing in. After a run it slows down over minutes.
+- People blink about 15 to 20 times a minute, less while they read or aim. The lid closes faster than it opens.
+- A glance takes 20 to 200 ms, and the eye then rests for about 200 to 300 ms. In a large turn the eyes go first, then the head, then the chest.
+- When an arm goes up, the shoulder blade turns about one degree for every two degrees of the upper arm. Without that the shoulder looks like a door hinge.
+- Knees bend to about 140 degrees and elbows to about 145, and hardly at all the other way.
+- A muscle keeps its volume. When it gets shorter, it gets thicker.
+- Lost blood shows first where skin is thin: lips, inner eyelids, nails. Blue lips mean too little oxygen.
+
+These are textbook values, written down without a source. `paper-to-claim-verifier` checks each one before it becomes a limit, and the medical verdict is the owner's.
+
+## Mathematics
+
+- Check a formula in four ways: the units, the edges (nothing and endless), one case with a known answer, and half the step. With half the step the error must fall as much as the method promises.
+- Count large things as `num`. An `int` ends at 2,147,483,647, and a block of a million by a million points has more squares than that.
+- Every question about a number that is none (NaN) gets the answer "no". Write the question so that "no" is the safe side.
+- Fade with `exp(-k * dt)`, never by a fixed share for each picture. Otherwise 30 and 144 pictures a second end differently.
+- Turn the short way round. Two sets of numbers can mean the same turn.
+- Far from the middle, small distances get lost. Measure from the camera.
+
+## The language
+
+- A message says what happened, where, and what to do now. "Invalid" helps nobody.
+- Nothing is left out without a word. When room runs out, EIDOLON makes room or says which number to raise.
+- One way to write one thing, and a good value when nothing is said.
+- Try each new word in a program of ten lines, spelled wrong too, in each world where it makes sense.
+- An old program keeps running, or `eid changes fix` repairs it.
+
 ## The owner's skills, by job
 
 Installed on 1 January 2027 as `handpicked-skills`, chosen by the owner. Every subject of the prompt has a row. Load the one that fits the job, then hold the thing against it line by line.
 
 A few skills named in the prompt come from other packs of the owner: `deep-research`, `find-bugs`, `implementation-brief`, `security-review`, `skill-creator`, `systematic-debugging`, `true-memory-verify`, `simplify` and `humanizer`. Look for them by name, not under `handpicked-skills`.
 
-| The job | Load |
-| --- | --- |
-| Looks of characters | Hair: `scenario-maya-groom`, `blender-hair-grooming`. Skin, eyes, metal, glass: `scenario-maya-lookdev`, `blender-pbr-materials`. Clothes: `3d-cloth-material`, `blender-clothing`. Shape: `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa` |
-| Places | `3d-ultra-realistic-water`, `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design` |
-| Movement | `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys` |
-| Light and finish | `scenario-blender-lighting-rendering`, `game-visuals`, `shader-programming`, `shader-art-coding`, `scenario-video-color-grade` |
-| Forces and breaking | `physics-tuning`, `blender-simulation` |
-| Contact | `physics-tuning`, `blender-clothing` |
-| Chemistry and heat | `paper-to-claim-verifier`, `scientific-critical-thinking` |
-| Living body and anatomy | `paper-to-claim-verifier`, `medical-research-literature-reader-pro`, `scientific-critical-thinking`. The skill `anatomy` draws machines, not people |
-| Mathematics | `nature-paper-xray`, `scientific-critical-thinking` |
-| Sound | `sound-studio`, `audio-design`, `author-game-foley` |
-| Memory and low-level add-on | `csharp-unsafe-code`, `dotnet-pinvoke`, `vectorization` |
-| Speed and feel | `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems` |
-| Film craft | `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`. Story: `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue` |
-| Play and screens | `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems` |
-| The language | `better-writing` for its messages, `simple-english` for its guide, `eli5` |
-| Character from a sheet | `compare-screenshots`, `blender-character-rigging`, `blender-facial-shapekeys`, `scenario-maya-groom` |
+| The job | Load | Read here |
+| --- | --- | --- |
+| Looks of characters | Hair: `scenario-maya-groom`, `blender-hair-grooming`. Skin, eyes, metal, glass: `scenario-maya-lookdev`, `blender-pbr-materials`. Clothes: `3d-cloth-material`, `blender-clothing`. Shape: `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa` | [Hair, skin, cloth and metal](#hair-skin-cloth-and-metal), [Which fault first](#which-fault-first) |
+| Places | `3d-ultra-realistic-water`, `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design` | [Places](#places) |
+| Movement | `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys` | [Movement](#movement) |
+| Light and finish | `scenario-blender-lighting-rendering`, `game-visuals`, `shader-programming`, `shader-art-coding`, `scenario-video-color-grade` | [Light and finish](#light-and-finish) |
+| Forces and breaking | `physics-tuning`, `blender-simulation` | [Forces and contact](#forces-and-contact) |
+| Contact | `physics-tuning`, `blender-clothing` | [Forces and contact](#forces-and-contact) |
+| Chemistry and heat | `paper-to-claim-verifier`, `scientific-critical-thinking` | [Chemistry and heat](#chemistry-and-heat) |
+| Living body and anatomy | `paper-to-claim-verifier`, `medical-research-literature-reader-pro`, `scientific-critical-thinking`. The skill `anatomy` draws machines, not people | [Living body and anatomy](#living-body-and-anatomy) |
+| Mathematics | `nature-paper-xray`, `scientific-critical-thinking` | [Mathematics](#mathematics) |
+| Sound | `sound-studio`, `audio-design`, `author-game-foley` | [Sound](#sound) |
+| Memory and low-level add-on | `csharp-unsafe-code`, `dotnet-pinvoke`, `vectorization` | [Memory and low-level add-on](#memory-and-low-level-add-on) |
+| Speed and feel | `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems` | [Speed and feel](#speed-and-feel) |
+| Film craft | `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`. Story: `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue` | [Film craft](#film-craft) |
+| Play and screens | `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems` | [Play and screens](#play-and-screens) |
+| The language | `better-writing` for its messages, `simple-english` for its guide, `eli5` | [The language](#the-language) |
+| Character from a sheet | `compare-screenshots`, `blender-character-rigging`, `blender-facial-shapekeys`, `scenario-maya-groom` | [Character from a sheet](#character-from-a-sheet) |
 
 Before EIDOLON is sold in Europe: `cra-readiness` for the law on safe software, `eu-ai-act` for pictures an AI made.
 

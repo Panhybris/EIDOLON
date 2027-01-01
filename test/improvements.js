@@ -280,4 +280,5 @@ test('target conformance', () => require('./conformance'));
 test('comparison rules', () => require('./comparisons'));
 test('wide things in flat games', () => require('./wide'));
 test('soft edges in shaders', () => require('./shaders'));
+test('gauntlet prompt, skills and craft', () => require('./gauntlet-prompt'));
 console.log(passed+' regression groups passed');
