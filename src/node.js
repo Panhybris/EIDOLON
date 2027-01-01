@@ -7,10 +7,21 @@ E.deep = e => e instanceof RangeError ? Object.assign(new Error('A function keep
 E.where = (c, n) => { const f = c.files[Math.floor(n / 1e6)]; return `${f?.name ? f.name + ', line' : 'Line'} ${n % 1e6}`; };
 // Standalone numerical modules use only math and diagnostics. Keep state
 // per instance and expose the Wasm memory directly for zero-copy array views.
+function instrument(c, r) {
+  if (!c.stats.loopReport) return {};
+  const rows = r.loopReport = c.stats.loopReport.map(s=>({...s,hits:0,fallbacks:0}));
+  return {loopHit(site, fallback) {
+    const row=rows[site];
+    row.hits++;
+    row.fallbacks+=fallback;
+  }};
+}
 E.instantiateKernel = (c, mod = new WebAssembly.Module(c.wasm)) => {
   const log = [], said = new Set();
+  const profile = {};
   let began = 0;
   const env = {
+    ...instrument(c, profile),
     exp:Math.exp, log:Math.log, pow:Math.pow, atan2:Math.atan2,
     contract:index => E.contractError(c,index),
     busy(line) {
@@ -28,14 +39,14 @@ E.instantiateKernel = (c, mod = new WebAssembly.Module(c.wasm)) => {
   if (c.imports.includes('busy')) {
     for (const {name} of c.entries) x[name] = (...args) => { began=performance.now(); return api[name](...args); };
   }
-  return {x,mem:x.memory,log,c};
+  return {x,mem:x.memory,log,c,...profile};
 };
 // saves are files. The new one is written whole before it takes the place of the old one, so a crash can never leave half a save
 E.fileStore = dir => { const file = (t, n) => path.join(dir, (t + ' - ' + n).replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 120) + '.save'); return { put: (t, n, b) => { fs.mkdirSync(dir, { recursive: true }); const f = file(t, n); fs.writeFileSync(f + '.new', b); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.before'); fs.renameSync(f + '.new', f); }, get: (t, n) => { const f = file(t, n); return fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : null; }, names: t => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith(t + ' - ') && f.endsWith('.save')).map(f => f.slice(t.length + 3, -5)) : [] }; };
 // opt.folder: where the other files of the game are. opt.store: where saves go (in memory when nothing is said)
 E.run = (src, opt = {}) => {
   const read = opt.read || (opt.folder ? q => { const p = path.join(opt.folder, q); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; } : undefined), names = () => opt.folder ? fs.readdirSync(opt.folder).filter(f => f.endsWith('.eid')) : [];
-  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, seed: opt.seed, tests: opt.tests, optimize: opt.optimize, simd: opt.simd }), opt);
+  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, seed: opt.seed, tests: opt.tests, optimize: opt.optimize, simd: opt.simd, grouping:opt.grouping, loopReport:opt.loopReport }), opt);
 };
 // A packaged program and a source run use the same host and diagnostics.
 E.headless = (build, opt = {}) => {
@@ -43,13 +54,13 @@ E.headless = (build, opt = {}) => {
   let G = null, began = 0;
   const start = room => { const c = build(room), N = { c, quiet: false }; const team = c.shares ? E.hands(N) : null, memory = c.hands ? new WebAssembly.Memory({ initial: c.pages, maximum: c.pages, shared: true }) : undefined; const text = p => E.textAt(N, p), say = t => { if (N.quiet) return; if (N.hold) N.hold.push(t); else tell(t); };
     const desk = opt.desk ||= E.solidDesk(f => { const p = path.resolve(opt.folder || root, f); return fs.existsSync(p) ? fs.readFileSync(p) : null; }), what_tall = at => new DataView(N.mem.buffer).getFloat64(at, true);
-    const inst = new WebAssembly.Instance(new WebAssembly.Module(c.wasm), { env: { ...E.linkModules(c, opt.modules), ...E.standardEnv(N, opt), contract: index => E.contractError(c, index), memory, together: (s, a, z) => team.run(s, a, z), exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, print: p => say(text(p)), numbers: (f, what, at, room) => { const a = desk(text(f), text(what), what_tall(at)); if (!a) return 0; const n = Math.min(a.length, room); new a.constructor(N.mem.buffer, at, n).set(a.subarray(0, n)); return n; }, save: p => K.ask('save', text(p)), load: p => K.ask('load', text(p)), saved: p => K.has(text(p)) ? 1 : 0, past: (line, i, n) => { if (!said.has(line)) { said.add(line); say(`${E.where(c, line)}: position ${i} is outside the list, which has places 0 to ${n - 1}. Nothing was changed there`); } }, busy: line => { if (performance.now() - began > E.PATIENCE * 1000) throw Object.assign(new Error(`This loop ran for ${E.PATIENCE} seconds without ending, so it was stopped`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name, hint: 'If it is meant to take that long, split the work over several steps' }); } } }); N.mem = inst.exports.memory; N.x = inst.exports; N.team = team; return N; };
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(c.wasm), { env: { ...instrument(c,N), ...E.linkModules(c, opt.modules), ...E.standardEnv(N, opt), contract: index => E.contractError(c, index), memory, together: (s, a, z) => team.run(s, a, z), exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, print: p => say(text(p)), numbers: (f, what, at, room) => { const a = desk(text(f), text(what), what_tall(at)); if (!a) return 0; const n = Math.min(a.length, room); new a.constructor(N.mem.buffer, at, n).set(a.subarray(0, n)); return n; }, save: p => K.ask('save', text(p)), load: p => K.ask('load', text(p)), saved: p => K.has(text(p)) ? 1 : 0, past: (line, i, n) => { if (!said.has(line)) { said.add(line); say(`${E.where(c, line)}: position ${i} is outside the list, which has places 0 to ${n - 1}. Nothing was changed there`); } }, busy: line => { if (performance.now() - began > E.PATIENCE * 1000) throw Object.assign(new Error(`This loop ran for ${E.PATIENCE} seconds without ending, so it was stopped`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name, hint: 'If it is meant to take that long, split the work over several steps' }); } } }); N.mem = inst.exports.memory; N.x = inst.exports; N.team = team; return N; };
   const K = E.keeper({ game: () => G, make: start, swap: N => { G.team?.stop(); G = N; }, store: opt.store || E.memoryStore(), say: tell });
   const of1 = (d, a) => d.t === 'num' ? new Float64Array(G.mem.buffer, a, 1)[0] : d.t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, a, 1)[0]) : d.t === 'int' || d.t === 'bool' || d.t === 'entity' ? new Int32Array(G.mem.buffer, a, 1)[0] : [...new Float64Array(G.mem.buffer, a, { vec: 2, vec3: 3, color: 4 }[d.t])];
   const g = n => of1(G.c.globals[n], G.c.globals[n].a), p = (n, i) => { const d = G.c.props[n]; return of1(d, d.a + i * { num: 8, vec: 16, vec3: 24, color: 32 }[d.t] || d.a + i * 4); };
   const of = k => { const id = G.c.kinds.find(q => q.n === k).id, r = []; for (let i = 1; i < g('top_slot'); i++) if (p('alive', i) && p('kind', i) === id) r.push(i); return r; };
   const key = (n, down) => { const a = new Int32Array(G.mem.buffer, G.c.arrays.keys.a, 64), k = E.KEYS.indexOf(n); a[k] = down ? 3 : 4; };
   E.PATIENCE ??= 60; const run = f => { began = performance.now(); try { f(); } catch (e) { throw E.deep(e); } }; run(() => { G = start(); G = K.begin(G); });
-  return { get c() { return G.c; }, log, get mem() { return G.mem; }, get x() { return G.x; }, get game() { return G; }, g, p, of, key, test: i => run(G.x['test_' + i]), step: (n = 1) => { for (let i = 0; i < n; i++) run(() => { G = K.step(G); }); }, render: () => run(G.x.render) };
+  return { get loopReport() { return G.loopReport; }, get c() { return G.c; }, log, get mem() { return G.mem; }, get x() { return G.x; }, get game() { return G; }, g, p, of, key, test: i => run(G.x['test_' + i]), step: (n = 1) => { for (let i = 0; i < n; i++) run(() => { G = K.step(G); }); }, render: () => run(G.x.render) };
 };
 module.exports = E;

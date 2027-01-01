@@ -1,3 +1,4 @@
+29e4f86047be benchmarks/dispatch.eid
 34d2203eaa59 benchmarks/jobs.eid
 78d8c4ac14f6 benchmarks/jobs.js
 8c49cb396996 benchmarks/launch.js
@@ -129,17 +130,17 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-a8aa4086c2ee src/compiler.js
+af0b8330efdf src/compiler.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 21d42adce220 src/keep.js
-44dddc7ed47d src/node.js
+5c32aefb450a src/node.js
 29065eee2c4a src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
-f0100996e9de src/wasm.js
+c3f9e76374aa src/wasm.js
 7c2734e1968e test/air.js
 c99e3c5b9576 test/authoring.js
 ef4bd896dd0b test/breaking.js
@@ -159,6 +160,7 @@ af05b4b1491d test/ferry.js
 65958e19a645 test/forces.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
+bfcf34a032e5 test/grouping.js
 f842aa565698 test/human_bio.js
 e3ee37fd7708 test/improvements.js
 248171617354 test/kernel.js
@@ -186,7 +188,7 @@ bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-7b6e0522e6d6 tools/eid.js
+4fef4516338b tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js

@@ -162,5 +162,5 @@ class Module {
     return new Uint8Array(out);
   }
 }
-E.wasm = { I32, F64, O, Module, uleb, simd, doubleBlock, packDoubles };
+E.wasm = { I32, F64, O, Module, uleb, simd, doubleBlock, packDoubles, codeSize:code=>flatten(code).length };
 })(globalThis.EID ??= {});

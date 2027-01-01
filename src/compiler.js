@@ -131,7 +131,9 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, opt.grouping !== false,
+    !!opt.loopReport, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
+    ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -203,6 +205,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // One private AOT dispatch slot, reserved before assigning function IDs.
   const nativeLoops = opt.nativeLoops && opt.optimize !== false && /\bfor\b/.test(src) ? [] : null;
   if (nativeLoops) imp.lanes = M.import('lanes', [I32,I32,I32,I32,F64,F64,F64,F64], []);
+  const loopReport = opt.loopReport ? [] : undefined;
+  if (loopReport) imp.loopHit = M.import('loopHit',[I32,I32],[]);
+  const sharedObservers = opt.shared && /\btogether\b/.test(src);
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -592,7 +597,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const optimize = opt.optimize !== false;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
   const bounds = Object.create(null), optimizations = {
-    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0, tiled: 0
+    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0, tiled: 0, grouped: 0
   };
   function checkedIndex(proven) {
     const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
@@ -1278,7 +1283,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
             optimizations.hoisted += v.proof.checks.size;
             emit(zr.parts, O.i32(v.proof.length), O.leu, { iff: 1,
               a: [withoutChecks(loop, v.proof.checks)], b: [loop] });
-          } else emit(optimize ? bulkStores(x, v, zr, loop) : loop);
+          } else emit(optimize ? orderedGroups(x, loop) || bulkStores(x, v, zr, loop) : loop);
         }
         F.loops.pop();
       });
@@ -1333,6 +1338,74 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'wait': case 'until': case 'tween': case 'parallel': die(`This code runs every frame, so it can't wait`, x, 'Move it into an animation or fn and start it with: when, every, or on');
     }
     die('internal: statement ' + x.k, x);
+  }
+  // Developer instrumentation is absent from ordinary modules. Byte deltas
+  // cover instructions, excluding local declarations and the counters.
+  function decision(x, pass, variant, reason, guards = 0, extraBytes = 0) {
+    if (!loopReport) return;
+    let end = x.e;
+    function span(q) {
+      if (!q || typeof q !== 'object') return;
+      if (q.e > end) end = q.e;
+      Object.values(q).forEach(span);
+    }
+    span(x);
+    const site = loopReport.push({ file:x.file || '', line:x.line, start:x.s, end,
+      pass, variant, reason, guards, extraBytes })-1;
+    return fallback => [O.i32(site), O.i32(+fallback), O.call(imp.loopHit)];
+  }
+  // Match a whole, already type-checked reduction. The original loop has no
+  // observable intermediate values. The one-pass version still adds each
+  // group's terms in increasing source index order, skipping invalid keys.
+  function orderedGroups(x, slow) {
+    if (F.lib || x.b.length !== 3) return;
+    const [sum,scan,put] = x.b;
+    if (sum.k !== 'let' || scan.k !== 'for' || put.k !== 'set' || scan.b[0]?.k !== 'if') return;
+    const reject = why => { decision(x,'grouping','original',why); };
+    if (opt.grouping === false) return reject('disabled');
+    if (F.timed || F.limit || F.share || sharedObservers) return reject('timing, budget or sharing');
+    const count = q => !q.by && q.a.k === 'num' && q.a.isInt && !q.a.unit && q.a.v === 0 &&
+      q.z.k === 'num' && q.z.isInt && !q.z.unit && fixedLocal(q) ? q.z.v : 0;
+    const groups = count(x), n = count(scan);
+    if (groups < 8 || groups > 4096 || n < 32) return reject('requires 8..4096 fixed groups and at least 32 items');
+    const id = (q,name) => q.k === 'id' && q.n === name;
+    if (new Set([x.n,scan.n,sum.n]).size !== 3 || sum.u || sum.ty && sum.ty !== 'num' ||
+        sum.v.k !== 'num' || !Object.is(sum.v.v,0) || sum.v.unit || put.op !== '=' || !id(put.v,sum.n))
+      return reject('requires a distinct binary64 accumulator starting at positive zero');
+    const test = scan.b[0], add = test.a[0], cmp = test.c;
+    if (scan.b.length !== 1 || test.b || test.a.length !== 1 || cmp.k !== 'bin' || cmp.op !== '==' ||
+        add.k !== 'set' || add.op !== '+=' || !id(add.l,sum.n))
+      return reject('requires one conditional addition');
+    const key = id(cmp.a,x.n) ? cmp.b : id(cmp.b,x.n) ? cmp.a : null;
+    function column(node,index,type,len) {
+      if (node?.k !== 'index' || node.o.k !== 'id' || !id(node.i,index)) return;
+      const a = arrays.get(node.o.n);
+      if (a && !a.lib && !a.u && a.t === type && a.len >= len && a.addr >= 0 &&
+          a.addr + len * elSize(type) <= 0x7fffffff) return a;
+    }
+    const keys = column(key,scan.n,'int',n), values = column(add.v,scan.n,'num',n);
+    const totals = column(put.l,x.n,'num',groups);
+    if (!keys || !values || !totals) return reject('unproven bounds, type or indexing');
+    const spans = [keys,values,totals].sort((a,b)=>a.addr-b.addr);
+    if (spans.some((a,i)=>i && spans[i-1].addr + spans[i-1].len * elSize(spans[i-1].t) > a.addr))
+      return reject('overlapping columns');
+    const j = tmp(I32), k = tmp(I32), L = label();
+    const fast = [
+      O.i32(totals.addr), O.i32(0), O.i32(groups*8), 0xfc, 11, 0,
+      O.i32(0), O.set(j), { blk:'loop', L, body:[
+        O.get(j), O.i32(2), O.shl, O.ld(0x28,keys.addr), O.tee(k), O.i32(groups), O.ltu,
+        { iff:1, a:[
+          O.get(k), O.i32(3), O.shl, O.tee(k), O.get(k), O.ld(0x2b,totals.addr),
+          O.get(j), O.i32(3), O.shl, O.ld(0x2b,values.addr), O.fadd, O.ld(0x39,totals.addr)
+        ] },
+        O.get(j), O.i32(1), O.add, O.tee(j), O.i32(n), O.lt, { br:L, cond:true }
+      ] }
+    ];
+    optimizations.grouped++;
+    if (!loopReport) return fast;
+    const hit = decision(x,'grouping','ordered','fixed disjoint i32 keys and f64 values and totals',0,
+      E.wasm.codeSize(fast)-E.wasm.codeSize(slow));
+    return [hit(false),fast];
   }
   // Pair independent searches with an early exit. Interleave two recurrence
   // chains until one stops, then finish the other scalar. Numeric operations
@@ -1718,7 +1791,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       imports:M.imports.map(i=>i.name), files:files.map(f=>({name:f.name || '',base:f.base})),
       sourceFiles:contracts.length ? Object.fromEntries(files.map(f=>[f.name || '',f.src])) : {},
       arrays:Object.fromEntries([...arrays].map(([n,a])=>[n,{t:a.t,a:a.addr,n:a.len}])),
-      stats:{bounds,optimizations,bytes:wasm.length,functions:M.funcs.length,lines:src.split('\n').length}
+      stats:{bounds,optimizations,loopReport,bytes:wasm.length,functions:M.funcs.length,lines:src.split('\n').length}
     };
   }
   for (const k of kinds.values()) { k.init = mkv('init ' + k.n, [I32]); k.finish = mkv('finish ' + k.n, [I32]); k.tick = mkv('tick ' + k.n, []); k.drawF = mkv('draw ' + k.n, [I32]); k.hitF = mkv('hit ' + k.n, [I32, I32]); k.dieF = mkv('die ' + k.n, [I32]); k.keepF = mkv('keep ' + k.n, []); }
@@ -1881,7 +1954,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
     files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
-    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
+    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, loopReport, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
   };
 };
 })(globalThis.EID ??= {});

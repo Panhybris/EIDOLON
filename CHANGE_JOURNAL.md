@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Compute independent grouped totals in source order with one scan
+
+- **What.** Recognize a fully checked nested sum with separate int keys, double values and totals. Expose a developer loop report and --no-grouping control. Added benchmarks/dispatch.eid.
+- **Why.** The supplied speed probes showed repeated scans consuming most of a headless tick. Each group can receive its own terms in the same order during a single scan.
+- **Proof.** grouping.js: Ordered grouped sums, byte equality, rejected candidates and execution counts passed. loop-codegen.js: 10/10 loop code generation groups passed.
+- **Proved by.** `test/grouping.js`, `test/loop-codegen.js`.
+- **Not good enough yet.** Only fixed shapes with 8 to 4096 groups and at least 32 items. No shared, observable or budgeted reductions.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/wasm.js`, `tools/eid.js`.
+- **New files.** `benchmarks/dispatch.eid`, `test/grouping.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A report can total fares for every depot in one trip through the tickets.
+
 ## 2027-01-01 · Build standalone headless applications with native --app
 
 - **What.** A native command-line host runs the normal init and step exports. tools/native-app.h handles text, arguments, stdin and serial together. Added examples/orders.eid, diagnostics, usage in docs/NUMERICAL.md and executable parity tests.
