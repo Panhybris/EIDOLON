@@ -5,6 +5,31 @@ const E = globalThis.EID; E.LIBS = {}; for (const f of ['core', 'physics', 'scie
 E.show = (e, src) => { const s = e.lib ? E.LIBS[e.lib] : e.text ?? src; const l = s.split('\n')[e.line - 1]; return `${e.lib || e.file || 'game'}:${e.line}: ${e.message}${e.hint ? ' (' + e.hint + ')' : ''}\n    ${l?.trim()}`; };
 E.deep = e => e instanceof RangeError ? Object.assign(new Error('A function keeps calling itself and never comes back'), { line: 0, hint: 'Give it a case where it returns without calling itself, or use a loop' }) : e;
 E.where = (c, n) => { const f = c.files[Math.floor(n / 1e6)]; return `${f?.name ? f.name + ', line' : 'Line'} ${n % 1e6}`; };
+// Standalone numerical modules use only math and diagnostics. Keep state
+// per instance and expose the Wasm memory directly for zero-copy array views.
+E.instantiateKernel = (c, mod = new WebAssembly.Module(c.wasm)) => {
+  const log = [], said = new Set();
+  let began = 0;
+  const env = {
+    exp:Math.exp, log:Math.log, pow:Math.pow, atan2:Math.atan2,
+    contract:index => E.contractError(c,index),
+    busy(line) {
+      if (performance.now() - began > (E.PATIENCE ?? 60)*1000)
+        throw Object.assign(Error('Kernel loop exceeded its time limit'), {line:line % 1e6,file:c.files[Math.floor(line/1e6)]?.name});
+    },
+    past(line,i,n) {
+      if (said.has(line)) return;
+      said.add(line);
+      log.push(E.where(c,line) + ': position ' + i + ' is outside the list, which has places 0 to ' + (n-1) + '. Nothing was changed there');
+    }
+  };
+  const api = new WebAssembly.Instance(mod,{env}).exports;
+  const x = Object.assign(Object.create(null),api);
+  if (c.imports.includes('busy')) {
+    for (const {name} of c.entries) x[name] = (...args) => { began=performance.now(); return api[name](...args); };
+  }
+  return {x,mem:x.memory,log,c};
+};
 // saves are files. The new one is written whole before it takes the place of the old one, so a crash can never leave half a save
 E.fileStore = dir => { const file = (t, n) => path.join(dir, (t + ' - ' + n).replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 120) + '.save'); return { put: (t, n, b) => { fs.mkdirSync(dir, { recursive: true }); const f = file(t, n); fs.writeFileSync(f + '.new', b); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.before'); fs.renameSync(f + '.new', f); }, get: (t, n) => { const f = file(t, n); return fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : null; }, names: t => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith(t + ' - ') && f.endsWith('.save')).map(f => f.slice(t.length + 3, -5)) : [] }; };
 // opt.folder: where the other files of the game are. opt.store: where saves go (in memory when nothing is said)

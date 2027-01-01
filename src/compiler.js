@@ -97,9 +97,30 @@ E.gather = function (src, opt = {}) {
   E.PPM = metre(src);
   const out = [], state = new Map(); let base = 1 << 24; const join = (from, n) => { const p = from.includes('/') ? from.slice(0, from.lastIndexOf('/')).split('/') : []; for (const q of n.replace(/\\/g, '/').split('/')) { if (q === '..') { if (!p.length) return null; p.pop(); } else if (q && q !== '.') p.push(q); } return p.join('/'); };
   const visit = (s, name, main) => { state.set(name, 1); const b = main ? 0 : base; if (!main) base += s.length + 2; const f = main ? undefined : name; let ast; try { ast = parsed(s, undefined, f, b, opt); } catch (e) { if (e instanceof Err) { e.file ??= f; e.base = b; e.text = s; } throw e; }
-    for (const d of ast) if (d.k === 'use') { if (E.LIBS && E.LIBS[d.n.replace(/\.eid$/, '')]) continue; const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid'); if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b }); if (state.has(q)) continue; const t = opt.read?.(q); if (t === undefined || t === null) { const near_ = near(q, opt.names?.() || []); throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b }); } visit(String(t), q, false); }
-    out.push({ name: f, src: s, base: b, ast: ast.filter(d => d.k !== 'use' && (main || d.k !== 'game')) }); };
+    for (const d of ast) if (d.k === 'use') {
+      if (E.LIBS && E.LIBS[d.n.replace(/\.eid$/, '')]) {
+        if (opt.kernel) throw Object.assign(new Err('Kernels cannot import a game library',d),{text:s,base:b});
+        continue;
+      }
+      const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid');
+      if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b });
+      if (state.has(q)) continue;
+      const t = opt.read?.(q);
+      if (t === undefined || t === null) {
+        const near_ = near(q, opt.names?.() || []);
+        throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b });
+      }
+      visit(String(t), q, false);
+    }
+    out.push({ name: f, src: s, base: b, ast: ast.filter(d => d.k !== 'use' && (main || opt.kernel || d.k !== 'game')) }); };
   visit(src, opt.name || '', true); return out;
+};
+E.compileKernel = (src, entries, options = {}) => {
+  if (!Array.isArray(entries) || !entries.length || entries.some(n => typeof n !== 'string' || !n))
+    throw Error('Name at least one entry function for the kernel');
+  if (new Set(entries).size !== entries.length) throw Error('Duplicate kernel entry');
+  if (entries.includes('memory')) throw Error('The kernel reserves the export name "memory"');
+  return E.compile(src, {}, { ...options, kernel:entries.slice(), tests:false, shared:false });
 };
 E.compile = function (src, libs = E.LIBS, options = {}) {
   const t = performance.now(), cache = options.cache ?? defaultCache;
@@ -110,7 +131,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -137,9 +158,48 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
     throw e;
   }
 };
+// Kernel builds have no game host or implicit libraries. Check the boundary
+// before allocating imports so calls keep stable Wasm function indices.
+function kernelImports(M, files, opt) {
+  const user = files.flatMap(f => f.ast);
+  const names = new Set(user.filter(d => d.k === 'fn').map(d => d.n));
+  const builtins = new Set('abs sqrt floor ceil round fract min max sq cube sign clamp mix int num exp ln pow atan2'.split(' '));
+  const nodes = new Set(('fn const array let set if for while break continue return assert do ' +
+    'num bool id neg bin call index cond logic not').split(' '));
+  const scalar = t => ['int','num','bool'].includes(t);
+  const imp = {};
+  function visit(x) {
+    if (!x || typeof x !== 'object') return;
+    if (x.k && !nodes.has(x.k)) throw new Err('A numerical kernel cannot use "' + x.k + '"',x);
+    if (x.k === 'fn' && (x.ps.some(p => !scalar(p.ty)) || (x.ret && !scalar(x.ret))))
+      throw new Err('Kernel functions need typed int, num or bool parameters and scalar results',x);
+    if (x.k === 'array' && !scalar(x.ty) && !['byte','f32'].includes(x.ty))
+      throw new Err('A kernel array needs a scalar element type',x);
+    if (x.k === 'let' && x.ty && !scalar(x.ty)) throw new Err('A kernel local must be scalar',x);
+    if (x.k === 'index') imp.past ??= M.import('past',[I32,I32,I32],[]);
+    if (x.k === 'while') imp.busy ??= M.import('busy',[I32],[]);
+    if (x.k === 'call' && !names.has(x.f)) {
+      if (!builtins.has(x.f)) throw new Err('A numerical kernel cannot call "' + x.f + '"',x);
+      if (x.f === 'exp' || x.f === 'ln') imp[x.f] ??= M.import(x.f === 'ln' ? 'log' : x.f,[F64],[F64]);
+      if (x.f === 'atan2' || x.f === 'pow' && !(opt.optimize !== false && x.args[1]?.k === 'num' && x.args[1].v === 2))
+        imp[x.f] ??= M.import(x.f,[F64,F64],[F64]);
+    }
+    for (const q of Object.values(x)) if (q && typeof q === 'object') visit(q);
+  }
+  for (const d of user) {
+    if (!['fn','array','const'].includes(d.k)) throw new Err('Kernel files contain functions, arrays and constants only',d);
+    visit(d);
+  }
+  return imp;
+}
 function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n');
   const M = new Module(), t0 = performance.now();
-  const imp = { sin_: 0, exp: M.import('exp', [F64], [F64]), ln: M.import('log', [F64], [F64]), pow: M.import('pow', [F64, F64], [F64]), atan2: M.import('atan2', [F64, F64], [F64]), print: M.import('print', [I32], []), busy: M.import('busy', [I32], []), past: M.import('past', [I32, I32, I32], []), save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]), together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32]) };
+  const imp = opt.kernel ? kernelImports(M, files, opt) : {
+    exp: M.import('exp', [F64], [F64]), ln: M.import('log', [F64], [F64]), pow: M.import('pow', [F64, F64], [F64]), atan2: M.import('atan2', [F64, F64], [F64]),
+    print: M.import('print', [I32], []), busy: M.import('busy', [I32], []), past: M.import('past', [I32, I32, I32], []),
+    save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]),
+    together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32])
+  };
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -266,7 +326,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const d of ast) switch (d.k) {
     case 'enum': case 'struct': break;
     case 'const': consts.set(d.n, cev(d.v)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
-    case 'array': claim(d.n, d, 'an array'); if (structs.has(d.ty)) {
+    case 'array': claim(d.n, d, 'an array');
+    if (opt.kernel) {
+      const count = cev(d.z);
+      if (!Number.isSafeInteger(count) || count < 1 || mem + 8 + elSize(d.ty)*(count+1) > 0x7fffffff)
+        die('Invalid kernel array size for "' + d.n + '"',d);
+    }
+    if (structs.has(d.ty)) {
       const n = cev(d.z) | 0, sdef = structs.get(d.ty);
       if (n < 1) die(`Array "${d.n}" needs a positive size`, d);
       const cols = new Map();
@@ -355,7 +421,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     for (const v of Object.values(node)) if (v && typeof v === 'object') discoverHost(v);
   }
-  discoverHost(user);
+  if (!opt.kernel) discoverHost(user);
   const contracts = [];
   const constrained = f => f.d.budget != null || f.d.ps.some(p => p.bounds);
   if (allFns.some(constrained) || /\bassert\b/.test(src) || tests.length) imp.contract = M.import('contract', [I32], []);
@@ -1575,6 +1641,29 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const ref2 = (n, i, p) => [O.i32(0), p, O.ld(0x39, arrays.get(n).addr + i * 8)];
   const tables = {}; const tabFns = { draw: [], hit: [] };
   const mkv = (n, ps) => { const f = M.func(n); f.ps = ps; return f; };
+  if (opt.kernel) {
+    // Same typed function lowering, analysis, guards and optimizations. Stop
+    // before allocating any world data, callbacks or engine entry points.
+    const entries = [];
+    for (const name of opt.kernel) {
+      const fn = fns.get(name) || die('No kernel function named "' + name + '"',user[0]);
+      need(fn);
+      if (!['int','num','bool','void'].includes(fn.ret)) die('A kernel result must be scalar',fn.d);
+      M.exports.push([name, fn.f]);
+      entries.push({name, params:fn.ps.map(p => p.t), result:fn.ret});
+    }
+    for (const f of allFns) if (!f.state) need(f);
+    const effects = checkEffects();
+    M.pages = Math.ceil(mem / 65536);
+    const wasm = M.build();
+    return {
+      wasm, entries, effects, contracts, warnings, pages:M.pages, names:M.funcs.map(f=>f.name),
+      imports:M.imports.map(i=>i.name), files:files.map(f=>({name:f.name || '',base:f.base})),
+      sourceFiles:contracts.length ? Object.fromEntries(files.map(f=>[f.name || '',f.src])) : {},
+      arrays:Object.fromEntries([...arrays].map(([n,a])=>[n,{t:a.t,a:a.addr,n:a.len}])),
+      stats:{bounds,optimizations,bytes:wasm.length,functions:M.funcs.length,lines:src.split('\n').length}
+    };
+  }
   for (const k of kinds.values()) { k.init = mkv('init ' + k.n, [I32]); k.finish = mkv('finish ' + k.n, [I32]); k.tick = mkv('tick ' + k.n, []); k.drawF = mkv('draw ' + k.n, [I32]); k.hitF = mkv('hit ' + k.n, [I32, I32]); k.dieF = mkv('die ' + k.n, [I32]); k.keepF = mkv('keep ' + k.n, []); }
   const cloneF = mkv('clone', [I32, I32]);
   const into = (f, o, fn) => { stack.push(F); F = { f, scopes: [new Map()], cur: f.code, kind: null, self: null, timed: false, loops: [], nl: f.ps.length, slotTop: 0, ...o }; fn(); F = stack.pop(); };

@@ -22,6 +22,7 @@ const help = `EIDOLON
   check FILE.eid                  Check code and list inferred effects and bounds checks
   build FILE.eid OUTPUT.cjs        Package an app and its runtime for Node
   build FILE.eid OUTPUT.wasm       Write a WebAssembly module for the EIDOLON host
+  kernel FILE.eid OUTPUT.wasm FN... [--scalar|--O0]  Export numerical functions
   play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
   build-game FILE.eid OUT_DIR      Package a standalone desktop 3D Vulkan game folder (--web|--exe)
   edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor
@@ -98,7 +99,7 @@ function main() {
     const blender = process.env.BLENDER || 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe';
     return launch(blender, ['--background', '--python', path.join(root, 'tools/bake_characters.py'), '--', ...args]);
   }
-  if (!['check','build','run','test'].includes(cmd) || !args[0]) throw new Error(help);
+  if (!['check','build','run','test','kernel'].includes(cmd) || !args[0]) throw new Error(help);
   const file = path.resolve(args.shift()), folder = path.dirname(file);
   if (fs.statSync(file).isDirectory() && fs.existsSync(path.join(file, 'package.blood'))) {
     return launch(process.env.BLOOD_BIN || 'blood', [cmd, ...args], file);
@@ -108,6 +109,21 @@ function main() {
     const p = path.join(folder, name);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
   } };
+  if (cmd === 'kernel') {
+    const output = args.shift(), names = [];
+    if (!output?.endsWith('.wasm')) throw Error('Give the kernel an output .wasm file');
+    for (const arg of args) {
+      if (arg === '--scalar') opt.simd = false;
+      else if (arg === '--O0') opt.optimize = false;
+      else if (arg.startsWith('-')) throw Error('Unknown kernel option ' + arg);
+      else names.push(arg);
+    }
+    const {wasm, sourceFiles, ...manifest} = E.compileKernel(src, names, opt);
+    new WebAssembly.Module(wasm);
+    fs.writeFileSync(output, wasm);
+    console.log(JSON.stringify(manifest,null,2));
+    return;
+  }
   if (cmd === 'run' || cmd === 'test') {
     const { run, trials, filter } = require('./program')(args,cmd,opt);
     if (cmd === 'test') {

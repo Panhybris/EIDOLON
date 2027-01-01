@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Build small numerical WebAssembly modules
+
+- **What.** Add eid kernel, compileKernel and instantiateKernel. Reuse typed lowering, guard checks and analysis with a scalar ABI, a separate cache identity and explicit entry points.
+- **Why.** The default build includes physics, world state and callbacks even when only arithmetic functions are needed.
+- **Proof.** kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed. loop-codegen.js: 7/7 loop code generation groups passed.
+- **Proved by.** `test/kernel.js`, `test/loop-codegen.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `tools/eid.js`.
+- **New files.** `test/kernel.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A calculation can run on its own without starting a game.
+
 ## 2027-01-01 · Vectorize independent numerical array loops
 
 - **What.** Move checks out of nested inner loops, lower literal squares in place, lift eligible ordered double operations into WebAssembly SIMD with reuse of prior reads and stores, and retain scalar tails, diagnostics and an opt-out.
