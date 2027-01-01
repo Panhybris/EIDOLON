@@ -74,6 +74,7 @@ let defaultCache = E.createCompileCache();
 E.clearCompileCache = () => { defaultCache = E.createCompileCache(); };
 function parsed(s, lib, name, base, opt) {
   const cache = opt.cache;
+  if (opt.legacyWarnings) return E.parse(s, lib, name, base, opt.legacyWarnings);
   if (!cache || !opt.reuse) return E.parse(s, lib, name, base);
   const key = JSON.stringify([lib, name, base, E.PPM]);
   const prev = cache.trees.get(key);
@@ -105,11 +106,13 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const t = performance.now(), cache = options.cache ?? defaultCache;
   if (options.seed !== undefined && (!Number.isInteger(options.seed) || options.seed < -2147483648 || options.seed > 4294967295 || options.seed === 0)) throw new Error('The seed must be a nonzero 32-bit integer');
   const reuse = { parsed: 0, reused: 0, image: false };
-  const opt = { ...options, cache, reuse };
+  const edition = options.edition ?? 'strict';
+  if (!['legacy','strict'].includes(edition)) throw Error('Unknown language edition '+edition);
+  const opt = { ...options, cache, reuse, edition, legacyWarnings:edition==='legacy' ? [] : null };
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -147,13 +150,18 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   { const own = new Map(user.filter(d => ['kind', 'struct', 'enum'].includes(d.k) && E.units.parse(d.n)).map(d => [d.n, 1]));
     const undo = o => { if (!o || typeof o !== 'object') return; if (o.u && own.has(o.u)) { if (o.k === 'fn') o.ret = o.was; else o.ty = o.was; delete o.u; } Object.values(o).forEach(undo); };
     if (own.size) undo(user); }
-  const die = (m, n, h) => { throw new Err(m, n, h); };
+  const die = (m, n, h, details) => { throw new Err(m, n, h, details); };
+  function defect(message, node, hint, details) {
+    if (!opt.legacyWarnings) die(message,node,hint,details);
+    const base = files.find(f=>f.name===node.file)?.base || 0;
+    warnings.push(E.diagnostic(new Err(message,node,hint,details),base));
+  }
 
   // ================================================================ declarations
   const consts = new Map(), globals = new Map(), arrays = new Map(), props = new Map(), fns = new Map(), kinds = new Map(), mats = new Map(),
     parts = new Map(), sounds = new Map(), musics = new Map(), sprites = new Map(), maps = new Map(), paints = new Map(), inputs = new Map(),
     structs = new Map(), enums = new Map(), structArrays = new Map(), structGlobals = new Map();
-  const top = [], huds = [], laws = [], layers = [], warnings = []; let post = null, title = 'Untitled', gameOpts = {}, worldNode = null;
+  const top = [], huds = [], laws = [], layers = [], warnings = opt.legacyWarnings || []; let post = null, title = 'Untitled', gameOpts = {}, worldNode = null;
   const cfg = { width: 480, height: 270, pixel: false, tick: 60 };
   const kindIds = new Set(user.filter(d => d.k === 'kind').map(d => d.n));
   consts.set('PI', Math.PI); consts.set('π', Math.PI); consts.set('TAU', Math.PI * 2); consts.set('MAX', 4096); consts.set('KINDS', kindIds.size + 1);
@@ -749,13 +757,19 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (x.op !== '%' || p?.hard || q?.hard) { same(p, q, x, x.op === '+' ? "You can't add" : x.op === '-' ? "You can't subtract" : x.op === '%' ? "You can't divide" : "You can't compare"); clear(p, q, x); }
     return binE(x.op, ex(x.a), resize(ex(x.b), ratio(q, p)), x);
   }
+  const textOperators = { '==':e=>e, '!=':e=>R('bool', [[e.pre, e.parts, O.eqz]]) };
   function binE(op, a, b, x) {
     // left operand must be evaluated before the right one's setup code runs
     if (b.pre.length && !a.stable) a = reg(a);
     const pre = [a.pre, b.pre].filter(p => p.length);
     if (CM[op]) {
       if ((a.t === 'entity' || a.t === 'raw') && (b.t === 'entity' || b.t === 'raw')) { const p = handle(a), q = handle(b); return R('bool', [[p.parts, q.parts, CM[op][0]]], [p.pre, q.pre]); }
-      if (a.t === 'text' || b.t === 'text') { if (a.t !== b.t) die('Text can only be compared with text', x); const e = callLib('str_eq', [a, b]); return op === '==' ? e : R('bool', [[e.pre, e.parts, O.eqz]]); }
+      if (a.t === 'text' || b.t === 'text') {
+        if (a.t !== b.t) die('Text can only be compared with text',x,null,{code:'E1003',expected:'text',actual:a.t==='text'?b.t:a.t});
+        if (!textOperators[op]) defect('Text ordering with "'+op+'" is undefined',x,
+          'Use == or != for text. Legacy builds treated this as !=.',{code:'E1001',expected:'== or !=',actual:op});
+        return (textOperators[op] || textOperators['!='])(callLib('str_eq', [a, b]));
+      }
       if (a.t === 'bool' && b.t === 'bool' || a.t === 'int' && b.t === 'int') return R('bool', [[a.parts, b.parts, CM[op][0]]], pre);
       if (isEnum(a.t) || isEnum(b.t)) {
         if (a.t !== b.t) die(`Cannot compare ${typeLabel(a.t)} with ${typeLabel(b.t)}`, x);
@@ -1676,7 +1690,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // External instances have their own memory and cannot be cloned into workers.
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   return {
-    standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
+    edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),

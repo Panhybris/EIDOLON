@@ -3,9 +3,16 @@
 'use strict';
 
 class EidError extends Error {
-  constructor(msg, tok, hint) { super(msg); this.line = tok?.line ?? 0; this.s = tok?.s ?? 0; this.e = tok?.e ?? this.s + 1; this.hint = hint; this.lib = tok?.lib; this.file = tok?.file; }
+  constructor(msg, tok, hint, details = {}) { super(msg);
+    Object.assign(this, { code:'E1000', expected:null, actual:null, edits:[], related:[] }, details); this.line = tok?.line ?? 0; this.s = tok?.s ?? 0; this.e = tok?.e ?? this.s + 1; this.hint = hint; this.lib = tok?.lib; this.file = tok?.file; }
 }
 E.EidError = EidError;
+E.diagnostic = (err, base = err.base || 0) => {
+  const relative = ({s,e,...rest}) => ({...rest,s:s-base,e:e-base});
+  return {code:err.code || 'E1000',message:err.message,line:err.line,file:err.file || err.lib || '',
+    s:(err.s??base)-base,e:(err.e??base)-base,hint:err.hint,expected:err.expected,actual:err.actual,
+    edits:(err.edits||[]).map(relative),related:(err.related||[]).map(relative)};
+};
 
 // ---------------------------------------------------------------- units
 // Lengths are stored in pixels, times in seconds, angles in radians, everything else in SI.
@@ -95,7 +102,7 @@ const COMMANDS = {
 const OPTWORDS = new Set('at radius color glow angle size alpha fill width arc sides end upper lower bend align font frame scale flip power cone flicker strength round outline to from over'.split(' '));
 
 E.PPM = 16;
-function parse(src, lib, file, base = 0) {
+function parse(src, lib, file, base = 0, legacyWarnings) {
   const T = lex(src, lib, file, base); let p = 0, depth = 0;
   const peek = (k = 0) => { let q = p; if (depth) while (T[q].t === 'nl') q++; for (; k > 0; k--) { q++; if (depth) while (T[q].t === 'nl') q++; } return T[q]; };
   const next = () => { if (depth) while (T[p].t === 'nl') p++; return T[p++]; };
@@ -119,13 +126,30 @@ function parse(src, lib, file, base = 0) {
   function and() { let a = not(); while (is('and')) { const t = next(); a = N('logic', t, { op: 'and', a, b: not() }); } return a; }
   function not() { if (is('not')) { const t = next(); return N('not', t, { a: not() }); } return cmp(); }
   function cmp() {
-    let a = add();
-    for (;;) {
-      const t = peek();
-      if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { next(); a = N('bin', t, { op: t.v, a, b: add() }); }
-      else if (is('within')) { next(); const r = add(); a = N('within', t, { a, r, of: eat('of') ? add() : null }); }
-      else return a;
+    const comparison = () => is('within') || (peek().t === 'op' && ['==','!=','<','>','<=','>='].includes(peek().v));
+    const first = peek();
+    let a = add(), count = 0;
+    while (comparison()) {
+      const t = next(), prev = a, b = add();
+      if (++count === 2) {
+        const edits = [];
+        // Never duplicate a call, change its order or discard a comment.
+        if (!comparison() && prev.k === 'bin' && ['<','<=','>','>='].includes(prev.op) &&
+            ['<','<=','>','>='].includes(t.v) && prev.b.k === 'id' &&
+            [prev.a,b].every(v => v.k === 'num' || v.k === 'id') && first.line === T[p-1].line) {
+          const s = first.s, e = T[p-1].e;
+          const left = src.slice(s-base,t.s-base).trimEnd(), right = src.slice(t.s-base,e-base);
+          edits.push({s,e,text:'('+left+' and '+prev.b.n+' '+right+')'});
+        }
+        const hint = edits.length ? 'Use '+edits[0].text :
+          'Evaluate operands once in order, bind the middle value to a local, then join the comparisons with and.';
+        const err = new EidError('Chained comparisons are ambiguous',t,hint,{code:'E1002',edits});
+        if (!legacyWarnings) throw err;
+        legacyWarnings.push(E.diagnostic(err,base));
+      }
+      a = t.v === 'within' ? N('within', t, { a, r:b, of:eat('of') ? add() : null }) : N('bin', t, {op:t.v,a,b});
     }
+    return a;
   }
   function add() { let a = mul(); while (is('+') || is('-') || is('|') || is('&') || is('<<') || is('>>')) { const t = next(); a = N('bin', t, { op: t.v, a, b: mul() }); } return a; }
   function mul() { let a = unary(); while (is('*') || is('/') || is('%')) { const t = next(); a = N('bin', t, { op: t.v, a, b: unary() }); } return a; }
@@ -148,7 +172,7 @@ function parse(src, lib, file, base = 0) {
     const parts = []; const re = /\{([^}:]+)(?::(\d))?\}/g; let m, last = 0;
     while ((m = re.exec(t.v))) {
       if (m.index > last) parts.push({ v: t.v.slice(last, m.index) });
-      let sub; try { sub = parse(`__x = ${m[1]}`, lib === undefined ? undefined : lib); } catch (e) { fail(`The part {${m[1]}} inside this text isn't right: ${e.message}`, t, e.hint); }
+      let sub; try { sub = parse(`__x = ${m[1]}`, lib, file, 0, legacyWarnings); } catch (e) { if(e.code==="E1002") throw new EidError(e.message,t,e.hint,{code:e.code}); fail(`The part {${m[1]}} inside this text isn't right: ${e.message}`, t, e.hint); }
       const fix = o => { if (o && typeof o === 'object') { if (Array.isArray(o)) o.forEach(fix); else { if ('line' in o) { o.line = t.line; o.s = t.s; o.e = t.e; } Object.values(o).forEach(fix); } } };
       const x = sub[0].e2 ?? sub[0].v; fix(x);
       parts.push({ x, d: m[2] === undefined ? -1 : +m[2] }); last = re.lastIndex;

@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Reject ambiguous comparisons
+
+- **What.** Strict builds reject text ordering (E1001) and ungrouped chains (E1002). A simple numeric range offers a safe edit. Legacy builds warn. The original probes are in docs/language-before.json.
+- **Why.** At 8899030 both directions of text order were true, and every tested number passed the range.
+- **Proof.** comparisons.js: Comparisons passed in both compiler modes.
+- **Proved by.** `test/comparisons.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/parser.js`, `test/improvements.js`.
+- **New files.** `test/comparisons.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A mistaken range or text comparison now points to the exact operator before the game runs.
+
 ## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
 
 - **What.** TODO.md holds 433 techniques in groups, each with what done means. `eid changes todo` shows and searches them, `--done` and `--begun` tick boxes, and docs/TODO.html is the page. --owner now needs a sentence. AGENTS.md asks every agent for its own branch and for licences that allow selling.

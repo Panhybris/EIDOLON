@@ -10,7 +10,7 @@ E.fileStore = dir => { const file = (t, n) => path.join(dir, (t + ' - ' + n).rep
 // opt.folder: where the other files of the game are. opt.store: where saves go (in memory when nothing is said)
 E.run = (src, opt = {}) => {
   const read = opt.read || (opt.folder ? q => { const p = path.join(opt.folder, q); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; } : undefined), names = () => opt.folder ? fs.readdirSync(opt.folder).filter(f => f.endsWith('.eid')) : [];
-  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
+  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, edition: opt.edition, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
 };
 // A packaged program and a source run use the same host and diagnostics.
 E.headless = (build, opt = {}) => {

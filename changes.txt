@@ -123,12 +123,12 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-dfa5363e05f7 src/compiler.js
+fba33357474e src/compiler.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 21d42adce220 src/keep.js
-736d8d996ad5 src/node.js
-29065eee2c4a src/parser.js
+89c9c4b52cc3 src/node.js
+cf6ca22fed37 src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
@@ -140,6 +140,7 @@ ef4bd896dd0b test/breaking.js
 adf9048b4558 test/changes.js
 c49b08801342 test/cinema.js
 a71fe952c358 test/clouds.js
+6bcdb41e6580 test/comparisons.js
 a0e1f93ae9f1 test/crowd_and_hints.js
 860d84e7b6ee test/drops.js
 16480f3ee392 test/dust.js
@@ -154,7 +155,7 @@ af05b4b1491d test/ferry.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
 f842aa565698 test/human_bio.js
-e3ee37fd7708 test/improvements.js
+794dc50ce82b test/improvements.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 ff8857efd96a test/materials.js
