@@ -3,6 +3,12 @@
 // carries standing characters on moving platforms, smooths camera follow with 1 - exp(-rate*dt),
 // and handles trauma-squared shake + overlapping-safe real-time hit-stop.
 
+fn g3d_ray_world(origin:WorldPoint, direction:WorldDirection, distance:num) -> num {
+  let a = raw_value(origin)
+  let d = raw_value(direction)
+  return g3d_raycast(a.x,a.y,a.z,d.x,d.y,d.z,distance,-1)
+}
+
 const G3D_MAX_BOX = 256
 const G3D_MAX_CHAR = 32
 

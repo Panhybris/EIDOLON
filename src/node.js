@@ -9,22 +9,50 @@ E.where = (c, n) => { const f = c.files[Math.floor(n / 1e6)]; return `${f?.name 
 E.fileStore = dir => { const file = (t, n) => path.join(dir, (t + ' - ' + n).replace(/[^\p{L}\p{N} _.-]/gu, '_').slice(0, 120) + '.save'); return { put: (t, n, b) => { fs.mkdirSync(dir, { recursive: true }); const f = file(t, n); fs.writeFileSync(f + '.new', b); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.before'); fs.renameSync(f + '.new', f); }, get: (t, n) => { const f = file(t, n); return fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : null; }, names: t => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith(t + ' - ') && f.endsWith('.save')).map(f => f.slice(t.length + 3, -5)) : [] }; };
 // opt.folder: where the other files of the game are. opt.store: where saves go (in memory when nothing is said)
 E.run = (src, opt = {}) => {
+  if(opt.folder && fs.existsSync(path.join(opt.folder,'eidolon.json'))) opt={...require('../tools/project').options(opt.folder),...opt};
   const read = opt.read || (opt.folder ? q => { const p = path.join(opt.folder, q); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; } : undefined), names = () => opt.folder ? fs.readdirSync(opt.folder).filter(f => f.endsWith('.eid')) : [];
-  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
+  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, edition: opt.edition, saveSchema:opt.saveSchema, schedule:opt.schedule, trace:opt.trace, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
 };
 // A packaged program and a source run use the same host and diagnostics.
 E.headless = (build, opt = {}) => {
   const log = [], tell = t => { log.push(t); opt.log?.(t); }, said = new Set();
+  const trace=opt.trace ? E.createTrace(opt.trace) : null;
   let G = null, began = 0;
-  const start = room => { const c = build(room), N = { c, quiet: false }; const team = c.shares ? E.hands(N) : null, memory = c.hands ? new WebAssembly.Memory({ initial: c.pages, maximum: c.pages, shared: true }) : undefined; const text = p => E.textAt(N, p), say = t => { if (N.quiet) return; if (N.hold) N.hold.push(t); else tell(t); };
+  const start = room => { const c = build(room), N = { c, quiet: false, migrations:opt.migrations }; const team = c.shares ? E.hands(N) : null, memory = c.hands ? new WebAssembly.Memory({ initial: c.pages, maximum: c.pages, shared: true }) : undefined; const text = p => E.textAt(N, p), say = t => { if (N.quiet) return; if (N.hold) N.hold.push(t); else tell(t); };
     const desk = opt.desk ||= E.solidDesk(f => { const p = path.resolve(opt.folder || root, f); return fs.existsSync(p) ? fs.readFileSync(p) : null; }), what_tall = at => new DataView(N.mem.buffer).getFloat64(at, true);
-    const inst = new WebAssembly.Instance(new WebAssembly.Module(c.wasm), { env: { ...E.linkModules(c, opt.modules), ...E.standardEnv(N, opt), contract: index => E.contractError(c, index), memory, together: (s, a, z) => team.run(s, a, z), exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, print: p => say(text(p)), numbers: (f, what, at, room) => { const a = desk(text(f), text(what), what_tall(at)); if (!a) return 0; const n = Math.min(a.length, room); new a.constructor(N.mem.buffer, at, n).set(a.subarray(0, n)); return n; }, save: p => K.ask('save', text(p)), load: p => K.ask('load', text(p)), saved: p => K.has(text(p)) ? 1 : 0, past: (line, i, n) => { if (!said.has(line)) { said.add(line); say(`${E.where(c, line)}: position ${i} is outside the list, which has places 0 to ${n - 1}. Nothing was changed there`); } }, busy: line => { if (performance.now() - began > E.PATIENCE * 1000) throw Object.assign(new Error(`This loop ran for ${E.PATIENCE} seconds without ending, so it was stopped`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name, hint: 'If it is meant to take that long, split the work over several steps' }); } } }); N.mem = inst.exports.memory; N.x = inst.exports; N.team = team; return N; };
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(c.wasm), { env: { ...trace?.bind(N), ...E.linkModules(c, opt.modules), ...E.standardEnv(N, opt), contract: index => E.contractError(c, index), memory, together: (s, a, z) => team.run(s, a, z), exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, print: p => say(text(p)), numbers: (f, what, at, room) => { const a = desk(text(f), text(what), what_tall(at)); if (!a) return 0; const n = Math.min(a.length, room); new a.constructor(N.mem.buffer, at, n).set(a.subarray(0, n)); return n; }, save: p => K.ask('save', text(p)), load: p => K.ask('load', text(p)), saved: p => K.has(text(p)) ? 1 : 0, past: (line, i, n) => { if (!said.has(line)) { said.add(line); say(`${E.where(c, line)}: position ${i} is outside the list, which has places 0 to ${n - 1}. Nothing was changed there`); } }, busy: line => { if (performance.now() - began > E.PATIENCE * 1000) throw Object.assign(new Error(`This loop ran for ${E.PATIENCE} seconds without ending, so it was stopped`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name, hint: 'If it is meant to take that long, split the work over several steps' }); } } }); N.mem = inst.exports.memory; N.x = inst.exports; N.team = team; return N; };
   const K = E.keeper({ game: () => G, make: start, swap: N => { G.team?.stop(); G = N; }, store: opt.store || E.memoryStore(), say: tell });
-  const of1 = (d, a) => d.t === 'num' ? new Float64Array(G.mem.buffer, a, 1)[0] : d.t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, a, 1)[0]) : d.t === 'int' || d.t === 'bool' || d.t === 'entity' ? new Int32Array(G.mem.buffer, a, 1)[0] : [...new Float64Array(G.mem.buffer, a, { vec: 2, vec3: 3, color: 4 }[d.t])];
-  const g = n => of1(G.c.globals[n], G.c.globals[n].a), p = (n, i) => { const d = G.c.props[n]; return of1(d, d.a + i * { num: 8, vec: 16, vec3: 24, color: 32 }[d.t] || d.a + i * 4); };
+  const of1 = (d, a) => E.nominal[d.t] ? of1({t:E.nominal[d.t]},a) : d.t === 'num' ? new Float64Array(G.mem.buffer, a, 1)[0] : d.t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, a, 1)[0]) : d.t === 'int' || d.t === 'bool' || d.t === 'entity' || d.t.startsWith('enum:') ? new Int32Array(G.mem.buffer, a, 1)[0] : [...new Float64Array(G.mem.buffer, a, { vec: 2, vec3: 3, color: 4 }[d.t])];
+  const g = n => of1(G.c.globals[n], G.c.globals[n].a), p = (n, i) => { const d = G.c.props[n]; return of1(d, d.a + i * E.storageSize(d.t)); };
   const of = k => { const id = G.c.kinds.find(q => q.n === k).id, r = []; for (let i = 1; i < g('top_slot'); i++) if (p('alive', i) && p('kind', i) === id) r.push(i); return r; };
   const key = (n, down) => { const a = new Int32Array(G.mem.buffer, G.c.arrays.keys.a, 64), k = E.KEYS.indexOf(n); a[k] = down ? 3 : 4; };
   E.PATIENCE ??= 60; const run = f => { began = performance.now(); try { f(); } catch (e) { throw E.deep(e); } }; run(() => { G = start(); G = K.begin(G); });
-  return { get c() { return G.c; }, log, get mem() { return G.mem; }, get x() { return G.x; }, get game() { return G; }, g, p, of, key, test: i => run(G.x['test_' + i]), step: (n = 1) => { for (let i = 0; i < n; i++) run(() => { G = K.step(G); }); }, render: () => run(G.x.render) };
+  // Evaluate presentation against a snapshot. Even a draw helper that
+  // writes state or consumes randomness cannot advance the simulation.
+  function renderAt(seconds) {
+    if(!Number.isFinite(seconds)||seconds<0)throw Error('Expected nonnegative render seconds');
+    if(G.presenting)throw Error('Nested presentation is not allowed');
+    const memory=new Uint8Array(G.mem.buffer), before=memory.slice();
+    G.presenting=true;
+    try {
+      new DataView(G.mem.buffer).setFloat64(G.c.globals.time.a,seconds,true);
+      run(G.x.render);
+    } finally { G.presenting=false; memory.set(before); }
+  }
+  // Events with the same tick are consumed in insertion order, before
+  // input tasks. The last transition for a key determines its sampled state.
+  const pending=new Map();
+  function queueKey(tick,name,down) {
+    if(!Number.isSafeInteger(tick)||tick<=g('tick')||!E.KEYS.includes(name)||typeof down!=='boolean')throw Error('Expected a future tick, key and boolean');
+    if(!pending.has(tick))pending.set(tick,[]);
+    pending.get(tick).push([name,down]);
+  }
+  return { history:trace?.history,objectAt:trace?.objectAt,renderAt, queueKey, get c() { return G.c; }, log, get mem() { return G.mem; }, get x() { return G.x; }, get game() { return G; }, g, p, of, key, test: i => run(G.x['test_' + i]), step: (n = 1) => { for (let i = 0; i < n; i++) run(() => {
+    const next=g('tick')+1;
+    for(const event of pending.get(next)||[])key(...event);
+    pending.delete(next);
+    G = K.step(G);
+  }); }, render: () => run(G.x.render) };
 };
+require('./debug')(E);
 module.exports = E;

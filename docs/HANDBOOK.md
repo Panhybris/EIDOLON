@@ -264,7 +264,7 @@ A `use` declaration loads a local module. Keep modules inside the project's fold
 
 ## Calculations
 
-The batch functions accept JSON text so that one call can carry an entire problem. They calculate in JavaScript double precision and return JSON text, preserving that precision for the next call. EIDOLON scalar `num` uses 32-bit floating point. Rounding happens when you extract a scalar. Use tolerances for tests.
+The batch functions accept JSON text so that one call can carry an entire problem. They calculate in JavaScript double precision and return JSON text, preserving that precision for the next call. EIDOLON scalar `num` also uses 64-bit floating point. A store to an `f32` array rounds the value. Use tolerances for tests.
 
 ```eid
 on start {
