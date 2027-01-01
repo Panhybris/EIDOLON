@@ -105,11 +105,12 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const t = performance.now(), cache = options.cache ?? defaultCache;
   if (options.seed !== undefined && (!Number.isInteger(options.seed) || options.seed < -2147483648 || options.seed > 4294967295 || options.seed === 0)) throw new Error('The seed must be a nonzero 32-bit integer');
   const reuse = { parsed: 0, reused: 0, image: false };
-  const opt = { ...options, cache, reuse };
+  const simd = options.optimize !== false && options.simd !== false && E.wasm.simd;
+  const opt = { ...options, cache, reuse, simd };
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -520,7 +521,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   const optimize = opt.optimize !== false;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
-  const bounds = Object.create(null), optimizations = { paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0 };
+  const bounds = Object.create(null), optimizations = {
+    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0
+  };
   function checkedIndex(proven) {
     const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
     counts[proven ? 'proved' : 'checked']++;
@@ -652,6 +655,15 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       const es = elSize(a.t); let ad; if (i.lit !== undefined && F.lib) ad = O.i32(i.lit * es);
       else { const l = tmp(I32), sh = Math.log2(es); i.pre = [i.pre, i.parts, Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(l)]; ad = O.get(l); }
       const base = a.addr + fold * es, whose = ownPlace(x.i);
+      // An immutable induction variable identifies disjoint lanes. Keep the
+      // scalar address and its guards for the remainder and fallback.
+      const lanes = ix.k === 'id' && lookup(ix.n)?.lanes;
+      if (lanes && a.t === 'num' && !a.lib && a.len > 0 && a.addr >= 0 &&
+          a.addr + a.len * 8 <= 0x7fffffff) {
+        lanes.setup.add(i.pre);
+        lanes.addresses.set(ad, a);
+        lanes.length = Math.min(lanes.length, a.len);
+      }
       return { t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
     }
     return null;
@@ -812,7 +824,15 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     atan2: a => { const [p, q] = a.map(e => conv(e, 'num')); return R('num', [[p.parts, q.parts, O.call(imp.atan2)]], [p.pre, q.pre]); },
     dir: a => { const t = reg(conv(a[0], 'num')); return R('vec', [[t.parts, call0('cos')], [t.parts, call0('sin')]], t.pre); },
     rotate: a => { const v = reg(a[0]), t = reg(conv(a[1], 'num')), c = tmp(F64), s = tmp(F64); return R('vec', [[v.parts[0], O.get(c), O.fmul, v.parts[1], O.get(s), O.fmul, O.fsub], [v.parts[0], O.get(s), O.fmul, v.parts[1], O.get(c), O.fmul, O.fadd]], [v.pre, t.pre, t.parts, call0('cos'), O.set(c), t.parts, call0('sin'), O.set(s)]); },
-    exp: (a, x) => lift(a, x, p => [p, O.call(imp.exp)]), ln: (a, x) => lift(a, x, p => [p, O.call(imp.ln)]), pow: (a, x) => lift(a, x, (p, q) => [p, q, O.call(imp.pow)]),
+    exp: (a, x) => lift(a, x, p => [p, O.call(imp.exp)]), ln: (a, x) => lift(a, x, p => [p, O.call(imp.ln)]),
+    pow: (a, x) => {
+      // Only a literal exponent can be discarded. lift evaluates the base once.
+      if (optimize && x.args[1].k === 'num' && a[1].lit === 2) {
+        optimizations.squares++;
+        return B.sq([a[0]], x);
+      }
+      return lift(a, x, (p, q) => [p, q, O.call(imp.pow)]);
+    },
     int: a => conv(a[0], 'int'), num: a => conv(a[0], 'num'),
     idiv: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.div]], [p.pre, q.pre]); },
     xor: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.xor]], [p.pre, q.pre]); },
@@ -1139,15 +1159,20 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           F.loops.pop();
           return;
         }
-        // Version only one loop at a time to bound emitted code size. The
-        // counter is immutable in the body and increments by exactly one.
-        if (first && first[0] >= 0 && !last && !F.share && !F.timed && !F.versioning &&
+        // Prefer the innermost useful range test. A dynamic outer count
+        // should not prevent hoisting checks from the loop doing the work.
+        const outer = F.versioning;
+        if (first && first[0] >= 0 && !last && !F.share && !F.timed &&
             !(x.b.length === 1 && byteWrite(x.b[0], x.n))) {
-          v.proof = { length: Infinity, checks: new Set() };
-          F.versioning = true;
+          F.versioning = v.proof = { length: Infinity, checks: new Set(), nested: false };
+        }
+        if (opt.simd && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
+            !F.limit && simpleBlock(x.b, 24)) {
+          v.lanes = { first:F.nl, setup:new Set(), addresses:new Map(), length:Infinity };
         }
         const step = { blk: 'block', L: Co, body: [charge(), nested(x.b)] };
-        if (v.proof) F.versioning = false;
+        F.versioning = outer;
+        if (v.proof?.nested && outer) outer.nested = true;
         const loop = { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [
           vr.load().parts, zr.parts, T === 'int' ? O.ge : O.fge, { br: Br, cond: true }, step,
           vr.store(R(T, [[vr.load().parts, br.parts, T === 'int' ? O.add : O.fadd]])), { br: Lo }
@@ -1156,7 +1181,12 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           optimizations.unrolled++;
           emit({ blk: 'block', L: Br, body: Array.from({ length: count }, (_, n) => [vr.store(int(first[0] + n)), step]) });
         } else {
-          if (v.proof?.checks.size) {
+          const packed = v.lanes && vectorPrefix(v, zr, step.body);
+          if (packed) {
+            if (outer) outer.nested = true;
+            emit(packed, loop);
+          } else if (v.proof?.checks.size && !v.proof.nested) {
+            if (outer) outer.nested = true;
             optimizations.hoisted += v.proof.checks.size;
             emit(zr.parts, O.i32(v.proof.length), O.leu, { iff: 1,
               a: [withoutChecks(loop, v.proof.checks)], b: [loop] });
@@ -1287,6 +1317,26 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     optimizations.paired++;
     body(program);
     return true;
+  }
+  function vectorPrefix(v, z, body) {
+    const plan = v.lanes;
+    if (!plan.addresses.size) return null;
+    const r = v.ref(), i = r.load().parts;
+    const packed = E.wasm.packDoubles(body, F.f, plan, i);
+    if (!packed) return null;
+    for (let j = 0; j < packed.locals; j++) tmp(0x7b); // v128
+    optimizations.vectorized++;
+    optimizations.forwarded += packed.forwarded;
+    // Unsigned comparison rejects negative limits. The start is nonnegative,
+    // so i < z-1 proves i and i+1 in range, with a representable next i.
+    // The original loop runs from the first unprocessed element.
+    const L = label(), done = label();
+    return [z.parts, O.i32(plan.length), O.leu, { iff: 1, a: [
+      { blk:'block', L:done, body:[{ blk:'loop', L, body:[
+        i, z.parts, O.i32(1), O.sub, O.ge, { br:done, cond:true },
+        packed.code, r.store(R('int', [[i, O.i32(2), O.add]])), { br:L }
+      ] }] }
+    ] }];
   }
   // Match by node identity. Other accesses, including offsets, mutable
   // indices and references shadowed by a nested binding, retain their guards.

@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Vectorize independent numerical array loops
+
+- **What.** Move checks out of nested inner loops, lower literal squares in place, lift eligible ordered double operations into WebAssembly SIMD with reuse of prior reads and stores, and retain scalar tails, diagnostics and an opt-out.
+- **Why.** The previous compiler repeated five range tests for each oscillator and generated scalar math even for independent elements.
+- **Proof.** loop-codegen.js: 7/7 loop code generation groups passed. particles.js: 32,769 positions, velocities and norms match after 384 steps. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/loop-codegen.js`, `test/particles.js`, `test/improvements.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/wasm.js`.
+- **New files.** `test/loop-codegen.js`.
+- **Begun on the list.** C2.5.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The compiler can now calculate two array elements together and checks the answers against the older method.
+
 ## 2027-01-01 · Measure the compiler and particle loops separately
 
 - **What.** Add matching EIDOLON and C++ oscillator workloads and a process-isolated benchmark with independent JavaScript verification. The native reference is benchmarks/particles.cpp.

@@ -18,6 +18,87 @@ const O = {
   fabs: 0x99, fneg: 0x9a, fceil: 0x9b, ffloor: 0x9c, ftrunc: 0x9d, fsqrt: 0x9f, fadd: 0xa0, fsub: 0xa1, fmul: 0xa2, fdiv: 0xa3, fmin: 0xa4, fmax: 0xa5,
   toF: 0xb7, toI: [0xfc, 0x02], f32of: 0xb6, f64of: 0xbb, select: 0x1b, ret: 0x0f, drop: 0x1a,
 };
+// A tiny validation probe for i32.const 0, i8x16.splat, drop.
+const simd = typeof WebAssembly !== 'undefined' && WebAssembly.validate(Uint8Array.of(
+  0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 3,2,1,0, 10,9,1,7,0,65,0,253,15,26,11
+));
+const packedOps = new Map([
+  [O.fabs,236], [O.fneg,237], [O.fsqrt,239],
+  [O.fadd,240], [O.fsub,241], [O.fmul,242], [O.fdiv,243]
+]);
+// Lift the typed, straight-line scalar code before flattening. The frontend
+// identifies exactly which setup and memory references are for array[i].
+// Everything else must be a lane-local assignment, invariant or pure FP op.
+// In particular no calls, branches, other addresses or writes to outer locals.
+function packDoubles(code, f, plan, index) {
+  const { setup, addresses, first } = plan;
+  const packed = new Map(), current = new Map(), out = [], splat = [0xfd, 20];
+  const offset = [index, O.i32(3), O.shl];
+  const next = f.ps.length + f.locals.length;
+  const arrays = [...new Set(addresses.values())].sort((a,b) => a.addr - b.addr);
+  if (arrays.some((a,i) => i && arrays[i-1].addr + arrays[i-1].len * 8 > a.addr)) return null;
+  let stores = 0, locals = 0, forwarded = 0;
+  // All reads and writes in this block target the same pair of indices.
+  // Only allocate a vector local when a later read reuses the value.
+  function remember(a) {
+    const save = [];
+    out.push(save);
+    current.set(a, { save });
+  }
+  function visit(c) {
+    if (setup.has(c)) return true;
+    if (packedOps.has(c)) {
+      out.push(0xfd, ...uleb(packedOps.get(c)));
+      return true;
+    }
+    if (!Array.isArray(c)) return false;
+    const a = addresses.get(c[0]);
+    if (a) {
+      const store = c.length === 3, access = c.at(-1);
+      if (access?.[0] !== (store ? 0x39 : 0x2b) || (!store && c.length !== 2)) return false;
+      if (!store && current.has(a)) {
+        const last = current.get(a);
+        if (last.slot === undefined) {
+          last.slot = next + locals++;
+          last.save.push(O.tee(last.slot));
+        }
+        out.push(O.get(last.slot));
+        forwarded++;
+        return true;
+      }
+      out.push(offset);
+      if (store) {
+        if (!visit(c[1])) return false;
+        remember(a);
+        stores++;
+      }
+      out.push(0xfd, store ? 11 : 0, 3, ...uleb(a.addr));
+      if (!store) remember(a);
+      return true;
+    }
+    if (c[0] === 0x44 && c.length === 9) {
+      out.push(c, splat);
+      return true;
+    }
+    // Restrict recognition to single-byte local indices. Larger indices
+    // and every unknown opcode decline the complete transformation.
+    if ((c[0] === 0x20 || c[0] === 0x21) && c.length === 2) {
+      const i = c[1], type = i < f.ps.length ? f.ps[i] : f.locals[i-f.ps.length];
+      if (type !== F64) return false;
+      if (c[0] === 0x21) {
+        if (i < first) return false;
+        if (!packed.has(i)) packed.set(i, next + locals++);
+        out.push(O.set(packed.get(i)));
+      } else if (i < first) out.push(c, splat);
+      else if (packed.has(i)) out.push(O.get(packed.get(i)));
+      else return false;
+      return true;
+    }
+    return c.every(visit);
+  }
+  if (!visit(code) || !stores) return null;
+  return { code: out, locals, forwarded };
+}
 function flatten(code) {
   const out = [], st = [];
   const go = c => {
@@ -61,5 +142,5 @@ class Module {
     return new Uint8Array(out);
   }
 }
-E.wasm = { I32, F64, O, Module, uleb };
+E.wasm = { I32, F64, O, Module, uleb, simd, packDoubles };
 })(globalThis.EID ??= {});
