@@ -1,6 +1,6 @@
 # Skills to use on EIDOLON
 
-Written on 1 January 2027. A skill is a folder of instructions that Claude loads when a task fits it. The owner keeps 113 checked skills in two plugins on her Claude account: 95 in `handpicked-skills` (version 2.0.0) and the 18 for anime and cartoon in `anime-cartoon-skills` (version 1.0.0), with Superpowers and Anthropic's frontend-design beside it.
+Written on 1 January 2027. A skill is a folder of instructions that Claude loads when a task fits it. The owner keeps 113 checked skills in two plugins on her Claude account: 95 in `handpicked-skills` (version 2.0.0) and the 18 for anime and cartoon in `toon-studio` (version 1.0.0), with Superpowers and Anthropic's frontend-design beside it.
 
 ## The rule
 
@@ -38,7 +38,7 @@ The skills are not in this repository. Their sources, versions, licences and eve
 
 ## What to know about them
 
-- All were read before they went in, and none was test-run. The 18 skills of `anime-cartoon-skills` were read by helper agents, searched by program and scanned; their longest program files were searched, not read line by line.
+- All were read before they went in, and none was test-run. The 18 skills of `toon-studio` were read by helper agents, searched by program and scanned; their longest program files were searched, not read line by line.
 - `anime-rendering-craft` and `cartoon-animation-craft` were written for the owner, not copied. Their formulas are the usual ones and were not run.
 - The anime skills name studios, films and games as the look they aim for. Learn the light, colour and timing. Never copy a character, a creature, a building, a frame or a logo, and never put such a name on an EIDOLON picture.
 - Flashing pictures can cause seizures. Keep to three flashes a second at most and no saturated red flash. `cartoon-animation-craft` has the limits. A number from a skill is a starting point: measure in EIDOLON.

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Call the anime and cartoon plugin toon-studio
+
+- **What.** The owner chose the name toon-studio for the plugin with the 18 anime and cartoon skills. It was called anime-cartoon-skills for a few minutes and was never uploaded under that name. docs/SKILLS.md now says toon-studio. The skills inside are unchanged.
+- **Why.** The owner picked this name herself. Agents read docs/SKILLS.md to know where the skills are.
+- **By.** Claude.
+- **For the owner.** The skills page now uses the name you chose, toon-studio.
+
 ## 2027-01-01 · Say that the anime and cartoon skills are their own plugin
 
 - **What.** The 18 anime and cartoon skills are now their own plugin, anime-cartoon-skills 1.0.0, beside handpicked-skills 2.0.0 with its 95. The owner asked for a different name. A separate plugin means nothing is uploaded twice and no skill appears two times. The drawing skill for Blender carries a copy of the one helper file it took from its sister skill, so it works in the new plugin alone. docs/SKILLS.md names both plugins.
