@@ -1,7 +1,6 @@
 // Coordinates are metres, Y up, +Z forward. Foot anchors live in the support's frame.
 // Solve in units of a 1.78 m actor so the same authored gestures fit different heights.
 using System.Numerics;
-using System.Text.Json;
 using V = System.Numerics.Vector3;
 using Q = System.Numerics.Quaternion;
 using static System.MathF;
@@ -44,7 +43,7 @@ public sealed class Anatomy {
         for (int i=0;i<13;i++) { Length[i]*=1.78f; Inertia[i]=.09f*Mass[i]*Length[i]*Length[i]*Scale*Scale; }
         Total=Mass.Sum();
     }
-    public void Read(JsonElement row) {
+    internal void Read(FrameCommand row) {
         for (int i=0;i<13;i++) {
             Length[i]=row[2+i].GetSingle()/Scale; Mass[i]=row[15+i].GetSingle(); Inertia[i]=row[28+i].GetSingle();
         }
@@ -58,7 +57,7 @@ public struct MotionInput {
     public string Clip,Action;
     public BodySignals Bio;
     public bool Driven;
-    public void Read(JsonElement row,Anatomy profile) {
+    internal void Read(FrameCommand row,Anatomy profile) {
         float F(int i)=>row[i].GetSingle();
         V Point(int i)=>new(F(i),F(i+1),F(i+2));
         switch(row[0].GetString()) {

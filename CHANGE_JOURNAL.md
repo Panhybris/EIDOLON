@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Join people, clothes and human motion with native games, glass and the faster sea
+
+- **What.** Bring Claude's people, hair and draped clothes, Codex's human motion and the faster sea together with the published native games and glass work. The human movement commands now read the shared frame command, so they work in live games and in recorded takes.
+- **Why.** The people work and the native game work had changed the same command reader. The text joined without a conflict, but the renderer no longer compiled.
+- **Proof.** The renderer and its ten shader programs build. All language, fuzz and native build tests pass. motion.js: Pose + skin 4858 vertices: 0.908 ms, 1064 B managed allocation per frame. trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed. live_tools.js: live_tools tests passed.
+- **Proved by.** `test/motion.js`, `test/trace.js`, `test/live_tools.js`.
+- **Not good enough yet.** Native Windows games still refuse live_human with a clear message. Use the standard desktop build for games with moving humans.
+- **Files.** `film/shaders/skin.glsl`, `film/shaders/studio.comp`, `film/src/GltfAsset.cs`, `film/src/HumanMotion.cs`, `film/src/LiveHost.cs`, `film/src/MotionFilm.cs`, `film/src/People.cs`, `film/src/Program.cs`, `film/src/Render.cs`, `film/src/ScenePacket.cs`, `film/tools/studio/alive.js`, `film/tools/studio/build.js`, `film/tools/studio/glb.js`, `film/tools/studio/groom.js`, `lib/human.eid`, `tools/build-game.js`, `tools/film_person.py`, `tools/gauntlet.js`.
+- **New files.** `film/shaders/cloth.glsl`, `film/src/Cloth.cs`, `film/src/Dress.cs`, `tools/film_body.py`, `tools/film_clothes.py`, `tools/film_pose.py`, `tools/film_shoes.py`.
+- **Undo.** Revert the join commits.
+- **By.** Claude.
+- **For the owner.** People, clothes, human movement, glass, the sea and Windows games are now all in one version.
+
 ## 2027-01-01 · Work out a choppy sea eight points at a time
 
 - **What.** Sea.Break adds up the waves for eight grid points at once, and looks into the past for foam only when the sea has foam. Every picture is the same to the last bit: three film frames without foam and one with foam were compared with the old renderer. A new test checks the waterline on a board against Gerstner's formula.

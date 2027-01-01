@@ -88,7 +88,7 @@ public static class MotionFilm {
                     int i=op=="inst"?4:2;
                     input.Position=new(row[i].GetSingle(),row[i+1].GetSingle(),row[i+2].GetSingle());
                     input.Yaw=row[i+4].GetSingle()*MathF.PI/180;
-                } else input.Read(row,profile);
+                } else input.Read(new FrameCommand(row),profile);
             }
             var targets=motion.Tick(input,dt);
             pose.Solve(targets);

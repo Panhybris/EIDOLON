@@ -59,7 +59,7 @@ public static unsafe class LiveHost {
         float heading;
         bool moved;
         public bool Procedural=>anatomy!=null;
-        public void Read(JsonElement row) {
+        public void Read(FrameCommand row) {
             if (Procedural) input.Read(row,anatomy);
         }
 
