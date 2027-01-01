@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · A text inside another text is no longer mixed up
+
+- **What.** Every part of a text is now worked out first, from left to right, and only then does the outer text begin. Before, the outer text began first, and a part that made its own text moved the one shared start. This covers text joined with + and text in braces, in functions, loops, structs and conditions.
+- **Why.** "A" + label(4) gave "item 4item 4" instead of "Aitem 4", and even "a" + name + "b" came out doubled. 15 of 17 tested forms were wrong. 34 example films and games are the same before and after, the speed of a plain text is unchanged, and a Windows program prints the same. Skills: systematic-debugging found the shared start, fable-judge checked the claims. Found and not repaired here: a text that a function returns can change later when many other texts are made, and a long text can be cut short without a warning.
+- **Proof.** nested-text.js: 17 nested texts, with and without the optimizer, and 120 random ones match JavaScript.
+- **Proved by.** `test/nested-text.js`.
+- **Files.** `src/compiler.js`.
+- **New files.** `test/nested-text.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Names, scores and sentences that are put together from several pieces now show correctly in games and films.
+
 ## 2027-01-01 · No white dots on skin that is far away
 
 - **What.** The split of the skin's fine shine fades out where a pixel is wider than the lines (studio.comp), and may change the light by half of it at most (post.comp). test/skin_lines.js also looks from five metres. Skills: compare-screenshots (near, far, three versions), fable-judge.

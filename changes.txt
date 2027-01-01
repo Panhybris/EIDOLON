@@ -181,7 +181,7 @@ a171a946c2cb lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-0c4cab16b752 src/compiler.js
+7e40b54d4d51 src/compiler.js
 5e73e7feaec5 src/debug.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
@@ -247,6 +247,7 @@ cab0ce11083a test/native-game.js
 6d26976d2f0f test/native-layout.js
 f3bfa7c83c38 test/native.js
 56f252fb8003 test/neighborhood.js
+dc9b1107e104 test/nested-text.js
 c0c6f0f1e09e test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
 63bec59b1778 test/people.js

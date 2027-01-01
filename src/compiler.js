@@ -690,14 +690,21 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (e.t === 'void') die(`${why || 'This'} needs ${typeLabel(t)}, but this gives nothing back`, node);
     die(`${why || 'This'} needs ${typeLabel(t)}, but this is ${typeLabel(e.t)}`, node,null,{code:'E1201',expected:t,actual:e.t});
   }
+  // Work out every part, from left to right, before the text begins. A part may
+  // make a text of its own, and all texts share one start: the outer begins last.
   function strOf(ps) {
-    const pre = [callLib('str_begin', []).pre0];
-    for (const p of ps) {
+    const pre = [], ready = ps.map(p => {
+      if (p.v !== undefined) return p;
+      const t = p.e.t, r = reg(t === 'text' || t === 'vec' ? p.e : conv(p.e, 'num', p.node, 'Text'));
+      pre.push(r.pre); return { t, d: p.d, parts: r.parts };
+    });
+    pre.push(callLib('str_begin', []).pre0);
+    for (const p of ready) {
       if (p.v !== undefined) pre.push(text(p.v), call0('str_text'));
-      else if (p.e.t === 'text') pre.push(flat(p.e), call0('str_text'));
-      else if (p.e.t === 'bool') pre.push(flat(conv(p.e, 'num')), O.i32(0), call0('str_num'));
-      else if (p.e.t === 'vec') { const r = reg(p.e); pre.push(r.pre, r.parts[0], O.i32(p.d ?? 0), call0('str_num'), text(', '), call0('str_text'), r.parts[1], O.i32(p.d ?? 0), call0('str_num')); }
-      else pre.push(flat(conv(p.e, 'num', p.node, 'Text')), O.i32(p.d ?? -1), call0('str_num'));
+      else if (p.t === 'text') pre.push(p.parts, call0('str_text'));
+      else if (p.t === 'bool') pre.push(p.parts, O.i32(0), call0('str_num'));
+      else if (p.t === 'vec') pre.push(p.parts[0], O.i32(p.d ?? 0), call0('str_num'), text(', '), call0('str_text'), p.parts[1], O.i32(p.d ?? 0), call0('str_num'));
+      else pre.push(p.parts, O.i32(p.d ?? -1), call0('str_num'));
     }
     const l = tmp(I32); pre.push(call0('str_end'), O.set(l));
     return R('text', [O.get(l)], pre, { stable: true, temp: true });
