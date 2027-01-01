@@ -269,5 +269,6 @@ test('portable Node builds use the same host and publish only successful writes'
   }
 });
 test('return paths', () => require('./returns'));
+test('integer products and edge cases', () => require('./integers'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');

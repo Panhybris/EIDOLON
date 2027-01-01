@@ -132,7 +132,7 @@ fn rng() -> num {
   seed = xor(seed, seed << 13)
   seed = xor(seed, seed >> 17)
   seed = xor(seed, seed << 5)
-  return num(seed & 7) / 8 + num((seed >> 3) & 268435455) / 2147483648
+  return num(seed & 7) / 8 + num((seed >> 3) & 268435455) / 2147483648.0
 }
 fn sin(a) -> num {
   let q = floor(a * 0.15915494309189535 + 0.5)

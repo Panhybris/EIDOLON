@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Make folded integer products agree with Wasm
+
+- **What.** Use Math.imul and narrow metadata at every integer step, including named constants. Preserve the seed divisor as num. Publish language rules and baseline evidence.
+- **Why.** 2147483647 squared stored zero with literals and one with parameters.
+- **Proof.** integers.js: Integer products and numeric edge cases passed in both modes.
+- **Proved by.** `test/integers.js`.
+- **Files.** `lib/core.eid`, `src/compiler.js`, `test/improvements.js`.
+- **New files.** `test/integers.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The same whole number calculation gives the same answer when a value comes from a function.
+
 ## 2027-01-01 · Check reachable returns
 
 - **What.** The compiler follows branches, exhaustive matches, loop exits and bare returns. E1101 links a path without a value to the result declaration. Legacy fallthrough warns.

@@ -224,13 +224,32 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // 3 beside a value declared in cm could mean 3 cm or 3 points, so ask
   function clear(a, b, x) { if (F?.lib) return; for (const [p, q, n] of [[a, b, x.b], [b, a, x.a]]) if (p?.unit && q?.bare && p.scale !== 1 && !(n.k === 'num' && n.v === 0)) die(`This number has no unit, and the other value is in ${p.unit}`, n, `Write ${n.k === 'num' ? n.v : '1'}${p.unit}`); }
 
+  // Number.isInteger cannot tell the literal 3.0 from 3. Keep the type
+  // through named constants and narrow every integer intermediate.
+  const integerConstants = new Set(['MAX','KINDS','HASH','SPECIES','REACTIONS','CHEM','HEAT']);
+  function integerTree(x) {
+    if (x.k==='num') return x.isInt;
+    if (x.k==='id') return integerConstants.has(x.n);
+    if (x.k==='neg') return integerTree(x.a);
+    return x.k==='bin' && '+-*'.includes(x.op) && integerTree(x.a) && integerTree(x.b);
+  }
+  function foldInt(op,a,b) {
+    if (op==='*') return Math.imul(a,b);
+    return (op==='+' ? a+b : a-b)|0;
+  }
+  function constant(d) {
+    const value=cev(d.v);
+    if (integerTree(d.v)) integerConstants.add(d.n);
+    else integerConstants.delete(d.n);
+    consts.set(d.n,value);
+  }
   function cev(x) { // constant evaluation
     switch (x?.k) {
-      case 'num': return x.v; case 'color': return x.v; case 'bool': return x.v ? 1 : 0; case 'str': return x.v;
-      case 'neg': return -cev(x.a);
+      case 'num': return x.isInt ? x.v|0 : x.v; case 'color': return x.v; case 'bool': return x.v ? 1 : 0; case 'str': return x.v;
+      case 'neg': return integerTree(x.a) ? (-cev(x.a))|0 : -cev(x.a);
       case 'tuple': return x.a.map(cev);
       case 'id': if (consts.has(x.n)) return consts.get(x.n); return die(`"${x.n}" isn't a fixed value, and this setting needs one`, x);
-      case 'bin': { const a = cev(x.a), p = dim(x.a), q = dim(x.b); let b = cev(x.b); if ('+-'.includes(x.op)) { same(p, q, x, x.op === '+' ? "You can't add" : "You can't subtract"); b *= ratio(q, p); } switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
+      case 'bin': { const a = cev(x.a), p = dim(x.a), q = dim(x.b); let b = cev(x.b); if (integerTree(x)) return foldInt(x.op,a,b); if ('+-'.includes(x.op)) { same(p, q, x, x.op === '+' ? "You can't add" : "You can't subtract"); b *= ratio(q, p); } switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
     }
     die('This setting needs a fixed value', x);
   }
@@ -249,7 +268,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const addProp = (n, t, base, extra) => { const p = { n, t, base, addr: alloc(elSize(t) * MAX), ...extra }; props.set(n, p); layoutSig.push(n + t); return p; };
 
   { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
-  for (const d of ast) if (d.k === 'const') consts.set(d.n, cev(d.v));
+  for (const d of ast) if (d.k === 'const') constant(d);
   for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
   const stateStart = mem = (mem + 4095) & ~4095;
   for (const d of ast) if (d.k === 'enum') {
@@ -272,7 +291,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   for (const d of ast) switch (d.k) {
     case 'enum': case 'struct': break;
-    case 'const': consts.set(d.n, cev(d.v)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
+    case 'const': constant(d); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
     case 'array': claim(d.n, d, 'an array'); if (structs.has(d.ty)) {
       const n = cev(d.z) | 0, sdef = structs.get(d.ty);
       if (n < 1) die(`Array "${d.n}" needs a positive size`, d);
@@ -447,7 +466,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     return R(e.t, ls.map(l => O.get(l)), pre, { kind: e.kind, stable: true });
   }
   function hold(e) { const r = reg(e); flush(r); return r; }
-  const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v, stable: true });
+  const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v|0, stable: true });
   const LD = { num: 0x2b, int: 0x28, bool: 0x28, text: 0x28, entity: 0x28, vec: 0x2b, vec3: 0x2b, color: 0x2b }, ST = { num: 0x39, int: 0x36, bool: 0x36, text: 0x36, entity: 0x36, vec: 0x39, vec3: 0x39, color: 0x39 };
   const ldOp = t => isEnum(t) ? 0x28 : LD[t], stOp = t => isEnum(t) ? 0x36 : ST[t];
   const loadAt = (t, addrCode, off) => t === 'f32' ? R('num', [[addrCode, O.ld(0x2a, off), O.f64of]]) : t === 'byte' ? R('int', [[addrCode, O.ld(0x2d, off)]]) : R(t, Array.from({ length: npOf(t) }, (_, i) => [addrCode, O.ld(ldOp(t), off + i * 8)]));
@@ -464,7 +483,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (e.t === t) return e;
     if (t === 'num' && e.t === 'int') return e.lit !== undefined ? num(e.lit) : R('num', [[e.parts, O.toF]], e.pre);
     if (t === 'int' && isEnum(e.t)) return R('int', e.parts, e.pre, { lit: e.lit, stable: e.stable });
-    if (t === 'int' && e.t === 'num') { if (e.lit !== undefined && Number.isInteger(e.lit)) return int(e.lit); return R('int', [[e.parts, O.toI]], e.pre); }
+    if (t === 'int' && e.t === 'num') { if (Number.isInteger(e.lit)) return int(Math.min(2147483647,Math.max(-2147483648,e.lit))); return R('int', [[e.parts, O.toI]], e.pre); }
     if (t === 'num' && e.t === 'bool') return R('num', [[e.parts, O.toF]], e.pre);
     if (t === 'int' && e.t === 'bool') return R('int', e.parts, e.pre);
     if (t === 'bool') { if (e.t === 'int') return R('bool', [[e.parts, O.i32(0), O.ne]], e.pre); if (e.t === 'num') return R('bool', [[e.parts, O.f64(0), O.fne]], e.pre); if (e.t === 'entity' || e.t === 'raw') { const d = deref(e); return R('bool', [[d.parts, O.i32(0), O.ne]], d.pre); } }
@@ -685,7 +704,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         if (x.n === 'self' && F.self !== null) return selfRaw();
         const v = lookup(x.n); if (v) { const r = v.ref(); const e = r.load(); e.kind = v.kind; e.pre = [r.pre, e.pre].filter(p => p.length); return e; }
         if (F.kind && (hasProp(x.n) || PSEUDO[x.n])) return ref(x).load();
-        if (consts.has(x.n)) { const c = consts.get(x.n); if (typeof c === 'string') return R('text', [text(c)], [], { stable: true }); if (Array.isArray(c)) return R(['', '', 'vec', 'vec3', 'color'][c.length], c.map(v => O.f64(v)), [], { stable: true }); return F.lib && Number.isInteger(c) ? int(c) : num(c); }
+        if (consts.has(x.n)) { const c = consts.get(x.n); if (typeof c === 'string') return R('text', [text(c)], [], { stable: true }); if (Array.isArray(c)) return R(['', '', 'vec', 'vec3', 'color'][c.length], c.map(v => O.f64(v)), [], { stable: true }); return (F.lib && Number.isInteger(c)) || integerConstants.has(x.n) ? int(c) : num(c); }
         if (kinds.has(x.n)) { const k = kinds.get(x.n); const e = callLib('first_of', [int(k.id)]); return R('raw', e.parts, e.pre, { kind: k }); }
         if (x.n === 'nothing' || x.n === 'none') return R('entity', [O.i32(0)]);
         if (paints.has(x.n) || parts.has(x.n) || sounds.has(x.n)) die(`"${x.n}" is ${uniq.get(x.n)}, not a value`, x);
@@ -780,7 +799,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     if (['&', '|', '<<', '>>'].includes(op)) { a = conv(a, 'int', x.a); b = conv(b, 'int', x.b); return R('int', [[a.parts, b.parts, { '&': O.and, '|': O.or, '<<': O.shl, '>>': O.shru }[op]]], pre); }
     if (op === '+' && (a.t === 'text' || b.t === 'text')) return strOf([{ e: a, node: x }, { e: b, node: x }]);
-    if (a.lit !== undefined && b.lit !== undefined && op !== '%') { const v = { '+': a.lit + b.lit, '-': a.lit - b.lit, '*': a.lit * b.lit, '/': a.lit / b.lit }[op]; return a.t === 'int' && b.t === 'int' && op !== '/' ? int(v) : num(v); }
+    if (a.lit !== undefined && b.lit !== undefined && op !== '%') {
+      if (a.t === 'int' && b.t === 'int' && op !== '/') return int(foldInt(op,a.lit,b.lit));
+      return num({ '+': a.lit+b.lit, '-': a.lit-b.lit, '*': a.lit*b.lit, '/': a.lit/b.lit }[op]);
+    }
     if (a.t === 'int' && b.t === 'int' && op !== '/') { if (op === '%') { if (!F.lib) return binE(op, conv(a, 'num'), conv(b, 'num'), x); return R('int', [[a.parts, b.parts, O.rem]], pre); } return R('int', [[a.parts, b.parts, AR[op][0]]], pre); }
     if (a.t === 'int' || a.t === 'bool') a = conv(a, 'num'); if (b.t === 'int' || b.t === 'bool') b = conv(b, 'num');
     if (!FLT.has(a.t) || !FLT.has(b.t)) die(`Can't use "${op}" between ${TYPE_NAMES[a.t]} and ${TYPE_NAMES[b.t]}`, x);
