@@ -35,7 +35,7 @@ Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - On the RTX 3080: the picture job first, then looks of characters, places, movement, light. Change one thing, prove it, search for the same mistake. Ask before each download. End with three plain lines.
-- There should be one loop on. Exactly one, the local task `eidolon-gauntlet` every 30 minutes, until the owner says stop. Do not forget the skills.
+- There should be one loop on. Exactly one, the local task `eidolon-gauntlet` every 15 minutes, until the owner says stop. Do not forget the skills.
 - Helper agents are too expensive. Work alone.
 - Stop the loop. Until then: a launch every 30 minutes that never stops. The first one came at 09:42 UTC.
 - Improve the loop with the skills even more. Done: [LOOP.md](LOOP.md), and a look back after every two repairs.
@@ -55,6 +55,6 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 ## Decisions
 
-- 2027-01-01, the owner: a launch every 30 minutes, without helper agents.
+- 2027-01-01, the owner: a launch every 15 minutes (first 30), without helper agents.
 - 2027-01-01, the owner: the older files on the owner's computer stay private. Never push them.
 - 2027-01-01: the cloud works on what needs no graphics card: contact, flat worlds, laws, language, memory, sound files.

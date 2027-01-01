@@ -28,7 +28,7 @@ The last one builds the woman and draws her, in about a minute. If `woman.png` s
 If the build cannot find `glslc`, set `GLSLC` to the full path of `glslc.exe` or `glslang.exe`. Set it in every window that builds. Without it an old light program can stay in use without a word.
 
 3. Open the folder in Claude Code and type `/gauntlet`. In Codex say: **"Read gauntlet/PROMPT.md and go on."**
-4. To work without stopping, say in the Claude desktop app: **"Set a local scheduled task in this folder, every 30 minutes, with the words /gauntlet."** Each run starts with a fresh memory, and one is skipped while the last still works. Keep the app open and the computer awake. `/gauntlet pause` stops it.
+4. To work without stopping, say in the Claude desktop app: **"Set a local scheduled task in this folder, every 15 minutes, with the words /gauntlet."** Each run starts with a fresh memory, and one is skipped while the last still works. Keep the app open and the computer awake. `/gauntlet pause` stops it.
 
 Before an agent makes its first commit there, set the e-mail of that copy to the private address that GitHub gives you (`git config user.email`), so that no personal address ends up in public.
 
