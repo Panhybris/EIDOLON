@@ -68,13 +68,19 @@ function buildLauncher(E, compiled, title, native=false) {
     'const playMod = { exports: {} };',
     '(function(module, exports, require, __dirname, __filename) {\n' + playSrc + '\n})(playMod, playMod.exports, require, root, __filename);',
     'const { parseArgs, findEngine, createLiveState, runLoop } = playMod.exports;',
+    'function start(options={}) {',
+    '  return E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, {folder:root,live:createLiveState(),instantiate,...options});',
+    '}',
+    'module.exports = {start};',
+    'if (require.main === module) {',
     'const rawArgs = process.argv.slice(2);',
     'const opt = parseArgs(rawArgs);',
     'if (!opt.title) opt.title = ' + JSON.stringify(title) + ';',
     'const engineBin = findEngine(opt.engine, root);',
     'const live = createLiveState();',
-    'const game = E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, { folder: root, live, seed: opt.seed, instantiate });',
-    'runLoop(game, live, opt, engineBin, root, E).then(code => { process.exitCode = code; }).catch(e => { console.error(e.message); process.exitCode = 1; });'
+    'const game = start({live,seed:opt.seed});',
+    'runLoop(game, live, opt, engineBin, root, E).then(code => { process.exitCode = code; }).catch(e => { console.error(e.message); process.exitCode = 1; });',
+    '}'
   ].join('\n');
 }
 
@@ -263,7 +269,8 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   const out = path.resolve(outDir);
   const src = fs.readFileSync(file, 'utf8');
   const compiled = E.compile(src, E.LIBS, {
-    folder, shared:false, simd: !native, optimize: !dev,
+    ...require('./project').options(folder),
+    shared:false, simd: !native, optimize: !dev,
     read(name) { const p = path.join(folder, name); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; }
   });
   new WebAssembly.Module(compiled.wasm);
@@ -326,7 +333,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   };
 }
 
-module.exports = { buildGame };
+module.exports = { buildGame, buildLauncher };
 
 if (require.main === module) {
   const [file, out, ...rest] = process.argv.slice(2);

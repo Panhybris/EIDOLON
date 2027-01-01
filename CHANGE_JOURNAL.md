@@ -239,6 +239,193 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Codex.
 - **For the owner.** A benchmark now checks every particle before accepting a timing.
+## 2027-01-01 · Separate actor coordinates and prevent presentation from changing stored data
+
+- **What.** Use the actual width of each actor property in Wasm and Node. Load older vector saves with the original spacing and keep each triple separately. Reject save, load and file writes inside renderAt.
+- **Why.** Two adjacent actors shared one component. The second actor overwrote the first. A save requested while inspecting a frame could also run at the next simulation tick.
+- **Proof.** contracts.js: Nominal types, named argument order, pure contracts and state effects passed. simulation.js: Scheduled writes, presentation isolation, human time and saved stream isolation passed. save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed. conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded.
+- **Proved by.** `test/contracts.js`, `test/simulation.js`, `test/save-schema.js`, `test/conformance.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/node.js`, `src/standard.js`, `test/contracts.js`, `test/simulation.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Moving one actor leaves its neighbour alone and inspecting a frame cannot queue a saved game.
+
+## 2027-01-01 · Keep film source locations out of saved scene data
+
+- **What.** Keep the object and key source locations available to the inspector as non-enumerable properties. Assert that source positions stay out of JSON.
+- **Why.** The unit test found equivalent films differing solely because a declaration moved from line four to line five.
+- **Proof.** trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed. units.js: Units: 400 random formulas give the SI answer, 400 wrong mixes refused, films and book answers passed.
+- **Proved by.** `test/trace.js`, `test/units.js`.
+- **Files.** `film/tools/studio/build.js`, `test/trace.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Adding a line above a sphere no longer changes the film data and you can still find the sphere in the script.
+
+## 2027-01-01 · Run the project guide examples and publish the upgrade steps
+
+- **What.** Test README and project guide snippets alongside the handbook and link the before and after probe records.
+- **Why.** Give authors working examples of upgrades, typed calls, clocks, debugging and reproducible packaging.
+- **Proof.** documentation.js: 14 executable documentation blocks and 201 host signatures passed.
+- **Proved by.** `test/documentation.js`.
+- **Files.** `test/documentation.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The project guide shows how to keep a balance across a rename and trace a surprising change.
+
+## 2027-01-01 · Protect legacy defaults and intervening project edits
+
+- **What.** Keep unversioned player globals when runtime columns change. Check retired IDs in the save. Reject rollback over subsequent edits and compare complete compound units. Infer numeric hole context from a sibling operand.
+- **Why.** A genuine unchanged old balance was skipped after the new stream layout. Rollback could discard later work.
+- **Proof.** save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed. project.js: Compatibility, editions, rollback and asset preflight passed. diagnostics.js: Compiler, CLI and editor diagnostics, quick repair and release hole rejection passed.
+- **Proved by.** `test/save-schema.js`, `test/project.js`, `test/diagnostics.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `test/diagnostics.js`, `test/project.js`, `test/save-schema.js`, `tools/project.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** An old game now keeps all 73 coins even without a rename, and undoing an upgrade preserves later edits.
+
+## 2027-01-01 · Check the entire library and packaged simulation hosts
+
+- **What.** Compile every library function, example and benchmark. Run common cases against development, portable Node, web and desktop simulation packages. Add CI under the pinned Node version.
+- **Why.** An optimized and reference comparison alone could miss a shared bug or a packaging failure.
+- **Proof.** conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded. catalog.js: 31 programs and 471 library functions compiled. release.js: Two clean builds matched byte for byte and a changed output was identified.
+- **Proved by.** `test/conformance.js`, `test/catalog.js`, `test/release.js`.
+- **Files.** `src/compiler.js`, `test/improvements.js`, `tools/build-game.js`, `tools/eid.js`, `tools/package-node.js`.
+- **New files.** `test/catalog.js`, `test/conformance.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The same small programs now have to give the same numbers, warnings and failures in all four simulation hosts.
+
+## 2027-01-01 · Compile the handbook and reproduce portable releases
+
+- **What.** Execute every eid block with outcome checks and generate reference signatures from editor data. Pin Node and compiler separately. Add doctor, sample, release and diff-release commands and include notices.
+- **Why.** The quick reference held unbuildable fragments and portable outputs did not list their inputs.
+- **Proof.** documentation.js: 10 executable documentation blocks and 201 host signatures passed. release.js: Two clean builds matched byte for byte and a changed output was identified.
+- **Proved by.** `test/documentation.js`, `test/release.js`.
+- **Files.** `test/improvements.js`, `tools/eid.js`, `tools/project.js`.
+- **New files.** `test/documentation.js`, `test/release.js`, `tools/release.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A single command creates a working sample, and two fresh builds produced identical files.
+
+## 2027-01-01 · Share typed diagnostics with tools and editors
+
+- **What.** Add E1401 placeholders with context and candidate names. Return diagnostics and quick fixes through check --json and the language server. Give array warnings precise spans.
+- **Why.** A text-only failure left code editors guessing which repair was safe.
+- **Proof.** diagnostics.js: Compiler, CLI and editor diagnostics, quick repair and release hole rejection passed. authoring.js: Editor protocol, brief signatures, 100000 CSV rows, portable build, profiles, optics and packets passed.
+- **Proved by.** `test/diagnostics.js`, `test/authoring.js`.
+- **Files.** `src/compiler.js`, `src/parser.js`, `test/improvements.js`, `tools/editor.js`, `tools/eid.js`.
+- **New files.** `test/diagnostics.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The editor can repair a simple range and tell you which values fit a missing expression.
+
+## 2027-01-01 · Store dialogue as UTF-8 and edit displayed characters
+
+- **What.** Use version 2 UTF-8 strings and decode legacy JSON save text. Count bytes, code points and graphemes separately. The bitmap HUD uses fallback glyphs beyond its atlas. Include our own multilingual fixture.
+- **Why.** A 129th symbol rejected the whole program and code-point backspace could split an emoji.
+- **Proof.** unicode.js: UTF-8 literals, host input, grapheme backspace and two save layouts passed. save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed.
+- **Proved by.** `test/unicode.js`, `test/save-schema.js`.
+- **Files.** `lib/core.eid`, `src/compiler.js`, `src/keep.js`, `src/standard.js`, `test/improvements.js`.
+- **New files.** `test/unicode.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Greek, French and English dialogue survives an old save, and backspace removes a whole emoji.
+
+## 2027-01-01 · Explain a write, a film pose or a replay difference
+
+- **What.** Add optional numeric assignment tracing and bounded Node replay comparisons. Track live instance declarations and transforms. Inspect static and keyed studio geometry using the packet interpolator.
+- **Why.** The human clock was changing from two helpers without a way to identify either writer.
+- **Proof.** trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed.
+- **Proved by.** `test/trace.js`.
+- **Files.** `film/tools/studio/build.js`, `src/compiler.js`, `src/node.js`, `src/parser.js`, `src/standard.js`, `tools/eid.js`.
+- **New files.** `src/debug.js`, `test/trace.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The human demo shows when the clock changed, which line changed it and how the actor moved.
+
+## 2027-01-01 · Schedule updates and isolate saved random streams
+
+- **What.** Add stage plans, writer checks, ordered key buffering, explicit time conversions, presentation snapshots and saved streams. Give gaze a separate phase from the physiology clock.
+- **Why.** Extra particle draws shifted gameplay. Gaze and physiology advanced hm_time twice.
+- **Proof.** simulation.js: Scheduled writes, presentation isolation, human time and saved stream isolation passed. human_bio.js: human_bio tests passed (21/21 groups)
+- **Proved by.** `test/simulation.js`, `test/human_bio.js`.
+- **Files.** `lib/core.eid`, `lib/human.eid`, `src/compiler.js`, `src/node.js`, `test/improvements.js`, `tools/project.js`.
+- **New files.** `test/simulation.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Cosmetic effects can change without changing rewards, and looking around no longer ages an actor twice as fast.
+
+## 2027-01-01 · Type host handles and coordinates and expose state effects
+
+- **What.** Check nominal storage types and explicit raw conversions. Evaluate named arguments in source order. Report transitive state reads and writes and enforce pure separately from needs.
+- **Why.** Swapping material and mesh IDs and silently mutating state in supposedly pure functions were easy mistakes.
+- **Proof.** contracts.js: Nominal types, named argument order, pure contracts and state effects passed. game_lang.js: game_lang tests passed.
+- **Proved by.** `test/contracts.js`, `test/game_lang.js`.
+- **Files.** `lib/game3d.eid`, `src/compiler.js`, `src/keep.js`, `src/node.js`, `src/parser.js`, `src/standard.js`, `test/improvements.js`, `tools/eid.js`, `tools/schema.js`.
+- **New files.** `test/contracts.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The compiler catches a swapped mesh and material, and shows what each function changes.
+
+## 2027-01-01 · Check project upgrades and scene requirements before release
+
+- **What.** Add release manifests, classified compatibility comparisons, validated edition previews with backup and rollback, and case-sensitive asset contracts for glTF, GLB and metadata. Wire project options into the CLI and Node hosts.
+- **Why.** Changes to public interfaces and missing actor controls were discovered late.
+- **Proof.** project.js: Compatibility, editions, rollback and asset preflight passed.
+- **Proved by.** `test/project.js`.
+- **Files.** `src/node.js`, `tools/build-game.js`, `tools/eid.js`.
+- **New files.** `test/project.js`, `tools/project.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Check the next version against the one players have and find a missing expression before rendering.
+
+## 2027-01-01 · Carry balances across field renames
+
+- **What.** Save persistent IDs with explicit aliases and retired IDs. Validate scalar to record conversions before loading. Include our own gzip fixture from 8899030.
+- **Why.** An old save marked the original 73 coins as an unchanged default and lost them on rename.
+- **Proof.** save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed.
+- **Proved by.** `test/save-schema.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/node.js`, `test/improvements.js`.
+- **New files.** `test/save-schema.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A game can rename coins to gold and keep all 73 coins through two more saves.
+
+## 2027-01-01 · Make folded integer products agree with Wasm
+
+- **What.** Use Math.imul and narrow metadata at every integer step, including named constants. Preserve the seed divisor as num. Publish language rules and baseline evidence.
+- **Why.** 2147483647 squared stored zero with literals and one with parameters.
+- **Proof.** integers.js: Integer products and numeric edge cases passed in both modes.
+- **Proved by.** `test/integers.js`.
+- **Files.** `lib/core.eid`, `src/compiler.js`, `test/improvements.js`.
+- **New files.** `test/integers.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The same whole number calculation gives the same answer when a value comes from a function.
+
+## 2027-01-01 · Check reachable returns
+
+- **What.** The compiler follows branches, exhaustive matches, loop exits and bare returns. E1101 links a path without a value to the result declaration. Legacy fallthrough warns.
+- **Why.** The fee probe at 8899030 silently charged zero when the pass was absent.
+- **Proof.** returns.js: Return paths passed in both compiler modes.
+- **Proved by.** `test/returns.js`.
+- **Files.** `src/compiler.js`, `src/parser.js`, `test/improvements.js`.
+- **New files.** `test/returns.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A price function now has to say what everyone pays.
+
+## 2027-01-01 · Reject ambiguous comparisons
+
+- **What.** Strict builds reject text ordering (E1001) and ungrouped chains (E1002). A simple numeric range offers a safe edit. Legacy builds warn. The original probes are in docs/language-before.json.
+- **Why.** At 8899030 both directions of text order were true, and every tested number passed the range.
+- **Proof.** comparisons.js: Comparisons passed in both compiler modes.
+- **Proved by.** `test/comparisons.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/parser.js`, `test/improvements.js`.
+- **New files.** `test/comparisons.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A mistaken range or text comparison now points to the exact operator before the game runs.
 
 ## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
 

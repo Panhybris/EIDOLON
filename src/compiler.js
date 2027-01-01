@@ -8,7 +8,9 @@
 const { I32, F64, O, Module } = E.wasm, Err = E.EidError;
 const NP = { num: 1, int: 1, bool: 1, text: 1, entity: 1, raw: 1, vec: 2, vec3: 3, color: 4 };
 const FLT = new Set(['num', 'vec', 'vec3', 'color']);
-const wt = t => FLT.has(t) ? F64 : I32;
+const nominal=E.nominal || Object.create(null), storage=t=>nominal[t]||t;
+for(const [name,base] of Object.entries(nominal))NP[name]=NP[base];
+const wt = t => FLT.has(storage(t)) ? F64 : I32;
 const FRAME = 256, SLOTS = 32;
 const TYPE_NAMES = { num: 'a number', int: 'a whole number', bool: 'true/false', text: 'text', entity: 'an object', raw: 'an object', vec: 'a position (x, y)', vec3: 'three numbers', color: 'a color', void: 'nothing' };
 const KEYS = 'left right up down space enter shift ctrl alt escape tab backspace a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 minus equals comma period slash semicolon quote'.split(' ');
@@ -74,6 +76,7 @@ let defaultCache = E.createCompileCache();
 E.clearCompileCache = () => { defaultCache = E.createCompileCache(); };
 function parsed(s, lib, name, base, opt) {
   const cache = opt.cache;
+  if (opt.legacyWarnings) return E.parse(s, lib, name, base, opt.legacyWarnings);
   if (!cache || !opt.reuse) return E.parse(s, lib, name, base);
   const key = JSON.stringify([lib, name, base, E.PPM]);
   const prev = cache.trees.get(key);
@@ -126,13 +129,15 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const t = performance.now(), cache = options.cache ?? defaultCache;
   if (options.seed !== undefined && (!Number.isInteger(options.seed) || options.seed < -2147483648 || options.seed > 4294967295 || options.seed === 0)) throw new Error('The seed must be a nonzero 32-bit integer');
   const reuse = { parsed: 0, reused: 0, functions:0, image: false };
-  const simd = options.optimize !== false && options.simd !== false && E.wasm.simd;
-  const opt = { ...options, cache, reuse, simd };
+  const simd = options.optimize !== false && options.simd !== false && E.wasm.simd && !options.trace;
+  const edition = options.edition ?? 'strict';
+  if (!['legacy','strict'].includes(edition)) throw Error('Unknown language edition '+edition);
+  const opt = { ...options, cache, reuse, simd, edition, legacyWarnings:edition==='legacy' ? [] : null };
   const last = cache && cache.build;
   // Recheck the entire previous import closure before copying a user AST.
   // A changed source invalidates this shortcut, including added/removed uses.
   let files;
-  if (last && last.name===opt.name && last.files.at(-1).src===src &&
+  if (last && !opt.legacyWarnings && last.edition===edition && last.name===opt.name && last.files.at(-1).src===src &&
       last.builtins===Object.keys(E.LIBS||{}).join('|') && !!opt.kernel===last.kernel) {
     const reads=new Map();
     const read=opt.read;
@@ -147,8 +152,8 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   }
   files ||= E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
-  const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, opt.grouping !== false,
+  const used = Object.entries(libs).filter(([n]) => opt.checkLibraries || !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
+  const key = [E.PPM, !!opt.checkLibraries, opt.trace?.field, JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, opt.grouping !== false,
     opt.neighborhoods !== false, !!opt.loopReport, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
     ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
@@ -173,7 +178,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
     c.stats.cache = reuse;
     if (cache) {
       const { hands, ...data } = c;
-      cache.build = { key, data: structuredClone(data), hands, name:opt.name, kernel:!!opt.kernel,
+      cache.build = { key, data: structuredClone(data), hands, name:opt.name, edition:opt.edition, kernel:!!opt.kernel,
         builtins:Object.keys(E.LIBS||{}).join('|'), files:files.map(({name,base,src})=>({name,base,src})) };
     }
     c.stats.ms = performance.now() - t;
@@ -229,11 +234,19 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32])
   };
   // One private AOT dispatch slot, reserved before assigning function IDs.
-  const nativeLoops = opt.nativeLoops && opt.optimize !== false && /\bfor\b/.test(src) ? [] : null;
+  const nativeLoops = opt.nativeLoops && !opt.trace && opt.optimize !== false && /\bfor\b/.test(src) ? [] : null;
   if (nativeLoops) imp.lanes = M.import('lanes', [I32,I32,I32,I32,F64,F64,F64,F64], []);
   const loopReport = opt.loopReport ? [] : undefined;
   const sharedObservers = opt.shared && /\btogether\b/.test(src);
   if (loopReport && !sharedObservers) imp.loopHit = M.import('loopHit',[I32,I32],[]);
+  const traceSites=[];
+  if(opt.trace){
+    imp.trace=M.import('trace_write',[I32,I32,F64,F64],[]);
+    imp.context=M.import('trace_context',[I32],[]);
+  }
+  function context(stage,event) {
+    if(opt.trace) emit(O.i32(traceSites.push({stage,event})-1),O.call(imp.context));
+  }
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -242,13 +255,18 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   { const own = new Map(user.filter(d => ['kind', 'struct', 'enum'].includes(d.k) && E.units.parse(d.n)).map(d => [d.n, 1]));
     const undo = o => { if (!o || typeof o !== 'object') return; if (o.u && own.has(o.u)) { if (o.k === 'fn') o.ret = o.was; else o.ty = o.was; delete o.u; } Object.values(o).forEach(undo); };
     if (own.size) undo(user); }
-  const die = (m, n, h) => { throw new Err(m, n, h); };
+  const die = (m, n, h, details) => { throw new Err(m, n, h, details); };
+  function defect(message, node, hint, details) {
+    if (!opt.legacyWarnings) die(message,node,hint,details);
+    const base = files.find(f=>f.name===node.file)?.base || 0;
+    warnings.push(E.diagnostic(new Err(message,node,hint,details),base));
+  }
 
   // ================================================================ declarations
   const consts = new Map(), globals = new Map(), arrays = new Map(), props = new Map(), fns = new Map(), kinds = new Map(), mats = new Map(),
     parts = new Map(), sounds = new Map(), musics = new Map(), sprites = new Map(), maps = new Map(), paints = new Map(), inputs = new Map(),
     structs = new Map(), enums = new Map(), structArrays = new Map(), structGlobals = new Map();
-  const top = [], huds = [], laws = [], layers = [], warnings = []; let post = null, title = 'Untitled', gameOpts = {}, worldNode = null;
+  const top = [], huds = [], laws = [], layers = [], warnings = opt.legacyWarnings || []; let post = null, title = 'Untitled', gameOpts = {}, worldNode = null;
   const cfg = { width: 480, height: 270, pixel: false, tick: 60 };
   const kindIds = new Set(user.filter(d => d.k === 'kind').map(d => d.n));
   consts.set('PI', Math.PI); consts.set('π', Math.PI); consts.set('TAU', Math.PI * 2); consts.set('MAX', 4096); consts.set('KINDS', kindIds.size + 1);
@@ -311,16 +329,37 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // 3 beside a value declared in cm could mean 3 cm or 3 points, so ask
   function clear(a, b, x) { if (F?.lib) return; for (const [p, q, n] of [[a, b, x.b], [b, a, x.a]]) if (p?.unit && q?.bare && p.scale !== 1 && !(n.k === 'num' && n.v === 0)) die(`This number has no unit, and the other value is in ${p.unit}`, n, `Write ${n.k === 'num' ? n.v : '1'}${p.unit}`); }
 
+  // Number.isInteger cannot tell the literal 3.0 from 3. Keep the type
+  // through named constants and narrow every integer intermediate.
+  const integerConstants = new Set(['MAX','KINDS','HASH','SPECIES','REACTIONS','CHEM','HEAT']);
+  function integerTree(x) {
+    if (x.k==='num') return x.isInt;
+    if (x.k==='id') return integerConstants.has(x.n);
+    if (x.k==='neg') return integerTree(x.a);
+    return x.k==='bin' && '+-*'.includes(x.op) && integerTree(x.a) && integerTree(x.b);
+  }
+  function foldInt(op,a,b) {
+    if (op==='*') return Math.imul(a,b);
+    return (op==='+' ? a+b : a-b)|0;
+  }
+  function constant(d) {
+    const value=d.lib && limits.has(d.n) ? limits.get(d.n) : cev(d.v);
+    if (integerTree(d.v)) integerConstants.add(d.n);
+    else integerConstants.delete(d.n);
+    consts.set(d.n,value);
+  }
   function cev(x) { // constant evaluation
     switch (x?.k) {
-      case 'num': return x.v; case 'color': return x.v; case 'bool': return x.v ? 1 : 0; case 'str': return x.v;
-      case 'neg': return -cev(x.a);
+      case 'num': return x.isInt ? x.v|0 : x.v; case 'color': return x.v; case 'bool': return x.v ? 1 : 0; case 'str': return x.v;
+      case 'neg': return integerTree(x.a) ? (-cev(x.a))|0 : -cev(x.a);
       case 'tuple': return x.a.map(cev);
       case 'id': if (consts.has(x.n)) return consts.get(x.n); return die(`"${x.n}" isn't a fixed value, and this setting needs one`, x);
-      case 'bin': { const a = cev(x.a), p = dim(x.a), q = dim(x.b); let b = cev(x.b); if ('+-'.includes(x.op)) { same(p, q, x, x.op === '+' ? "You can't add" : "You can't subtract"); b *= ratio(q, p); } switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
+      case 'bin': { const a = cev(x.a), p = dim(x.a), q = dim(x.b); let b = cev(x.b); if (integerTree(x)) return foldInt(x.op,a,b); if ('+-'.includes(x.op)) { same(p, q, x, x.op === '+' ? "You can't add" : "You can't subtract"); b *= ratio(q, p); } switch (x.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; } }
     }
     die('This setting needs a fixed value', x);
   }
+  // A literal size is checked as written, before it wraps to a 32-bit integer.
+  const sizeOf = x => x?.k === 'num' ? x.v : cev(x);
   const uniq = new Map();
   const claim = (n, d, what) => { if (!d.lib) { if (uniq.has(n)) die(`"${n}" is already used as ${uniq.get(n)}`, d.nt || d); uniq.set(n, what + (files.length > 1 ? ` in ${d.file || 'the main file'}` : '')); } };
   // memory
@@ -332,7 +371,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     mem = a + bytes;
     return a;
   };
-  const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
+  const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[storage(t)];
   const isEnum = t => typeof t === 'string' && t.startsWith('enum:');
   const enumNameOf = t => t.slice(5);
   const typeLabel = t => isEnum(t) ? enumNameOf(t) : (TYPE_NAMES[t] || t);
@@ -348,12 +387,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     ['fibers','FIBERS',65535], ['component_rows','COMPONENT_ROWS',65000], ['memory','bytes',0x7fffffff]]) {
     const o = gameOpts[name];
     if (!o) continue;
-    const n = cev(o.v);
+    const n = sizeOf(o.v);
     if (!Number.isSafeInteger(n) || n < 1 || n > max) die(name + ' must be a whole number from 1 to ' + max, o.t);
     limits.set(id, n + (id === 'FIBERS' ? 1 : 0));
   }
-  const constant = d => d.lib && limits.has(d.n) ? limits.get(d.n) : cev(d.v);
-  for (const d of ast) if (d.k === 'const') consts.set(d.n, constant(d));
+  for (const d of ast) if (d.k === 'const') constant(d);
   for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
   // Scratch belongs to a single non-suspending leaf activation. Whole
   // arrays cannot escape, and two owners cannot be live simultaneously.
@@ -419,14 +457,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   for (const d of ast) switch (d.k) {
     case 'enum': case 'struct': break;
-    case 'const': consts.set(d.n, constant(d)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
+    case 'const': constant(d); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
     case 'array': claim(d.n, d, 'an array');
     if (!d.lib && !opt.kernel) {
-      const count = cev(d.z);
+      const count = sizeOf(d.z);
       if (!Number.isSafeInteger(count) || count < 1 || count > 0x7fffffff) die('Invalid array size for "' + d.n + '"', d);
     }
     if (opt.kernel) {
-      const count = cev(d.z);
+      const count = sizeOf(d.z);
       if (!Number.isSafeInteger(count) || count < 1 || mem + 8 + elSize(d.ty)*(count+1) > 0x7fffffff)
         die('Invalid kernel array size for "' + d.n + '"',d);
     }
@@ -570,21 +608,27 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const service = name => { hostServices.add(name); (F.fx ||= newFx()).services.add(name); };
   // Effects are host services. Local state changes are checked separately by
   // checkShared. Walk the completed call graph so recursion works in any order.
+  const stateEffects=Object.create(null);
   function checkEffects() {
     const allowed = new Set(['clock', 'random', 'input', 'storage', 'log', 'assets', 'blood', 'wasm', 'stdin', 'files', 'args', 'film', 'audio']);
     const effects = Object.create(null);
     for (const fn of allFns) {
       if (fn.d.lib || !fn.fx) continue;
-      const used = new Set(), seen = new Set();
+      const used = new Set(), seen = new Set(), reads=new Set(), writes=new Set();
       function visit(fx) {
         if (!fx || seen.has(fx)) return;
         seen.add(fx);
         for (const s of fx.services) used.add(s);
+        for (const s of fx.r.keys()) reads.add(s);
+        for (const s of fx.w.keys()) writes.add(s);
         for (const { f } of fx.calls) visit(f.fx);
       }
       visit(fn.fx);
       const name = fn.kind ? fn.kind.n + '.' + fn.n : fn.n;
       effects[name] = [...used].sort();
+      stateEffects[name]={reads:[...reads].sort(),writes:[...writes].sort()};
+      if(fn.d.pure && (used.size || reads.size || writes.size))
+        die('A pure function cannot access '+[...new Set([...used,...reads,...writes])].join(', '),fn.d.nt,null,{code:'E1301'});
       if (!fn.d.needs) continue;
       for (const n of fn.d.needs) if (!allowed.has(n))
         die('Unknown service "' + n + '"', fn.d, 'Choose from ' + [...allowed].join(', '));
@@ -617,9 +661,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     return R(e.t, ls.map(l => O.get(l)), pre, { kind: e.kind, stable: true });
   }
   function hold(e) { const r = reg(e); flush(r); return r; }
-  const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v, stable: true });
+  const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v|0, stable: true });
   const LD = { num: 0x2b, int: 0x28, bool: 0x28, text: 0x28, entity: 0x28, vec: 0x2b, vec3: 0x2b, color: 0x2b }, ST = { num: 0x39, int: 0x36, bool: 0x36, text: 0x36, entity: 0x36, vec: 0x39, vec3: 0x39, color: 0x39 };
-  const ldOp = t => isEnum(t) ? 0x28 : LD[t], stOp = t => isEnum(t) ? 0x36 : ST[t];
+  const ldOp = t => isEnum(t) ? 0x28 : LD[storage(t)], stOp = t => isEnum(t) ? 0x36 : ST[storage(t)];
   const loadAt = (t, addrCode, off) => t === 'f32' ? R('num', [[addrCode, O.ld(0x2a, off), O.f64of]]) : t === 'byte' ? R('int', [[addrCode, O.ld(0x2d, off)]]) : R(t, Array.from({ length: npOf(t) }, (_, i) => [addrCode, O.ld(ldOp(t), off + i * 8)]));
   const storeAt = (t, addrCode, off, e) => t === 'f32' ? [e.pre, addrCode, e.parts[0], O.f32of, O.ld(0x38, off)] : t === 'byte' ? [e.pre, addrCode, e.parts[0], O.ld(0x3a, off)] : [e.pre, e.parts.map((p, i) => [addrCode, p, O.ld(stOp(t), off + i * 8)])];
 
@@ -634,7 +678,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (e.t === t) return e;
     if (t === 'num' && e.t === 'int') return e.lit !== undefined ? num(e.lit) : R('num', [[e.parts, O.toF]], e.pre);
     if (t === 'int' && isEnum(e.t)) return R('int', e.parts, e.pre, { lit: e.lit, stable: e.stable });
-    if (t === 'int' && e.t === 'num') { if (e.lit !== undefined && Number.isInteger(e.lit)) return int(e.lit); return R('int', [[e.parts, O.toI]], e.pre); }
+    if (t === 'int' && e.t === 'num') { if (Number.isInteger(e.lit)) return int(Math.min(2147483647,Math.max(-2147483648,e.lit))); return R('int', [[e.parts, O.toI]], e.pre); }
     if (t === 'num' && e.t === 'bool') return R('num', [[e.parts, O.toF]], e.pre);
     if (t === 'int' && e.t === 'bool') return R('int', e.parts, e.pre);
     if (t === 'bool') { if (e.t === 'int') return R('bool', [[e.parts, O.i32(0), O.ne]], e.pre); if (e.t === 'num') return R('bool', [[e.parts, O.f64(0), O.fne]], e.pre); if (e.t === 'entity' || e.t === 'raw') { const d = deref(e); return R('bool', [[d.parts, O.i32(0), O.ne]], d.pre); } }
@@ -644,7 +688,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (t === 'color' && e.t === 'vec3') return R('color', [...e.parts, O.f64(1)], e.pre);
     if (t === 'text' && (e.t === 'num' || e.t === 'int')) return strOf([{ e }]);
     if (e.t === 'void') die(`${why || 'This'} needs ${typeLabel(t)}, but this gives nothing back`, node);
-    die(`${why || 'This'} needs ${typeLabel(t)}, but this is ${typeLabel(e.t)}`, node);
+    die(`${why || 'This'} needs ${typeLabel(t)}, but this is ${typeLabel(e.t)}`, node,null,{code:'E1201',expected:t,actual:e.t});
   }
   function strOf(ps) {
     const pre = [callLib('str_begin', []).pre0];
@@ -713,7 +757,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (Array.isArray(item.b)) writes(item.b, new Map((item.ps || []).map(p => [p.n, p])));
     }
   }
-  const optimize = opt.optimize !== false;
+  const optimize = opt.optimize !== false && !opt.trace;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
   const bounds = Object.create(null), optimizations = {
     paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0,
@@ -744,15 +788,16 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // ================================================================ names
   function propRef(raw, p) { // raw: stable index expr
-    const sz = Math.log2(elSize(p.t)); const a = [raw.parts, O.i32(sz), O.shl], whose = raw.whose || 'other';
-    return { t: p.t, pre: raw.pre, load: () => { touch('r', '.' + p.n, whose); return loadAt(p.t, a, p.addr); }, store: e => { touch('w', '.' + p.n, whose); return storeAt(p.t, a, p.addr, e); } };
+    const bytes = elSize(p.t), shift = Math.log2(bytes), whose = raw.whose || 'other';
+    const a = Number.isInteger(shift) ? [raw.parts, O.i32(shift), O.shl] : [raw.parts, O.i32(bytes), O.mul];
+    return { field:p.n, actor:raw.parts, t: p.t, pre: raw.pre, load: () => { touch('r', '.' + p.n, whose); return loadAt(p.t, a, p.addr); }, store: e => { touch('w', '.' + p.n, whose); return storeAt(p.t, a, p.addr, e); } };
   }
   const PSEUDO = { pos: ['x', 'y'], vel: ['vx', 'vy'], size: ['w', 'h'] };
   function pairRef(raw, ns) { const a = ns.map(n => propRef(raw, props.get(n))); return { t: 'vec', pre: raw.pre, load: () => R('vec', a.map(r => r.load().parts[0])), store: e => [e.pre, e.parts.map((p, i) => a[i].store(R('num', [p])))] }; }
   const selfRaw = () => R('raw', [O.get(F.self)], [], { kind: F.kind, stable: true, whose: F.selfOwn ? 'own' : 'self' });
   function globalRef(g) { gtype(g); if (g.addr === undefined) return die(`"${g.n}" is used before it has a value`, g.d); return { t: g.t, kind: g.kind, pre: [], g, load: () => { if (g.lib && ['dt','time','base_dt'].includes(g.n)) service('clock');
       if (g.lib && g.n.startsWith('mouse_')) service('input');
-      if (g.lib && g.n === 'seed') service('random');
+      if (g.lib && /^seed($|_)/.test(g.n)) service('random');
       touch('r', g.n, 'other'); return loadAt(g.t, O.i32(0), g.addr); }, store: e => { touch('w', g.n, 'other'); return storeAt(g.t, O.i32(0), g.addr, e); } }; }
   function gtype(g) {
     if (g.t) return; if (g.busy) die(`"${g.n}" depends on itself`, g.d); g.busy = true;
@@ -832,7 +877,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (!F.lib) {
         checkedIndex(proved);
         if (sure && (sure[1] < 0 || sure[0] >= a.len)) {
-          warnings.push({ line: x.line, file: x.file, message: 'Index outside "' + a.n + '" (0..' + a.len + ')' });
+          warnings.push(E.diagnostic(new Err('Index outside "'+a.n+'" (0..'+a.len+')',x.i,null,{code:'W1001'}),files.find(f=>f.name===x.file)?.base||0));
         }
       }
       if (!F.lib && !proved) {
@@ -874,7 +919,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           lanes.length = Math.min(lanes.length, a.len, a.len - delta);
         }
       }
-      return { t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
+      return { field:a.n, actor:opt.trace && [4,8].includes(es) ? [ad,O.i32(Math.log2(es)),O.shru,O.i32(fold),O.add] : null, t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
     }
     return null;
   }
@@ -883,8 +928,25 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // ================================================================ expressions
   const isColorish = t => t === 'color' || t === 'vec3';
-  function ex(x) {
+  function hole(x,expected,unit) {
+    const d=F?.ret?.d, allowedEffects=d?.pure?[]:d?.needs??null;
+    const candidates=[],seen=new Set();
+    function consider(n,t,q) {
+      if(seen.has(n))return;
+      seen.add(n);
+      if(t!==expected || (unit && (!q || !Q.same(Q.named(unit),q))))return;
+      candidates.push(n);
+    }
+    for(const scope of [...(F?.scopes||[])].reverse())for(const [n,v] of scope)consider(n,v.t,v.dim);
+    if(!d?.pure)for(const [n,g] of globals)if(!g.lib && g.d?.v!==x)consider(n,g.t,declared(g.d));
+    const permissions=allowedEffects===null?'inferred services':allowedEffects.join(', ')||'no host services';
+    die('Unresolved placeholder needs '+(unit||expected||'a value')+' with '+permissions,x,
+      candidates.length?'In scope: '+candidates.join(', '):'Replace ? with a value before building.',
+      {code:'E1401',expected:expected||null,actual:'?',unit:unit||null,allowedEffects,candidates});
+  }
+  function ex(x,expected,unit) {
     switch (x.k) {
+      case 'hole': return hole(x,expected,unit);
       case 'num': return x.isInt ? int(x.v) : num(x.v);
       case 'bool': return R('bool', [O.i32(x.v ? 1 : 0)], [], { stable: true });
       case 'color': return R('color', x.v.map(v => O.f64(v)), [], { stable: true });
@@ -899,7 +961,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         if (x.n === 'self' && F.self !== null) return selfRaw();
         const v = lookup(x.n); if (v) { const r = v.ref(); const e = r.load(); e.kind = v.kind; e.pre = [r.pre, e.pre].filter(p => p.length); return e; }
         if (F.kind && (hasProp(x.n) || PSEUDO[x.n])) return ref(x).load();
-        if (consts.has(x.n)) { const c = consts.get(x.n); if (typeof c === 'string') return R('text', [text(c)], [], { stable: true }); if (Array.isArray(c)) return R(['', '', 'vec', 'vec3', 'color'][c.length], c.map(v => O.f64(v)), [], { stable: true }); return F.lib && Number.isInteger(c) ? int(c) : num(c); }
+        if (consts.has(x.n)) { const c = consts.get(x.n); if (typeof c === 'string') return R('text', [text(c)], [], { stable: true }); if (Array.isArray(c)) return R(['', '', 'vec', 'vec3', 'color'][c.length], c.map(v => O.f64(v)), [], { stable: true }); return (F.lib && Number.isInteger(c)) || integerConstants.has(x.n) ? int(c) : num(c); }
         if (kinds.has(x.n)) { const k = kinds.get(x.n); const e = callLib('first_of', [int(k.id)]); return R('raw', e.parts, e.pre, { kind: k }); }
         if (x.n === 'nothing' || x.n === 'none') return R('entity', [O.i32(0)]);
         if (paints.has(x.n) || parts.has(x.n) || sounds.has(x.n)) die(`"${x.n}" is ${uniq.get(x.n)}, not a value`, x);
@@ -971,13 +1033,24 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (x.op !== '%' || p?.hard || q?.hard) { same(p, q, x, x.op === '+' ? "You can't add" : x.op === '-' ? "You can't subtract" : x.op === '%' ? "You can't divide" : "You can't compare"); clear(p, q, x); }
     return binE(x.op, ex(x.a), resize(ex(x.b), ratio(q, p)), x);
   }
+  const textOperators = { '==':e=>e, '!=':e=>R('bool', [[e.pre, e.parts, O.eqz]]) };
   function binE(op, a, b, x) {
     // left operand must be evaluated before the right one's setup code runs
     if (b.pre.length && !a.stable) a = reg(a);
     const pre = [a.pre, b.pre].filter(p => p.length);
+    if (nominal[a.t] || nominal[b.t]) {
+      if (a.t===b.t && ['==','!='].includes(op) && NP[a.t]===1)
+        return R('bool',[[a.parts,b.parts,CM[op][wt(a.t)===I32?0:1]]],pre);
+      die('Convert '+a.t+' and '+b.t+' explicitly before using '+op,x);
+    }
     if (CM[op]) {
       if ((a.t === 'entity' || a.t === 'raw') && (b.t === 'entity' || b.t === 'raw')) { const p = handle(a), q = handle(b); return R('bool', [[p.parts, q.parts, CM[op][0]]], [p.pre, q.pre]); }
-      if (a.t === 'text' || b.t === 'text') { if (a.t !== b.t) die('Text can only be compared with text', x); const e = callLib('str_eq', [a, b]); return op === '==' ? e : R('bool', [[e.pre, e.parts, O.eqz]]); }
+      if (a.t === 'text' || b.t === 'text') {
+        if (a.t !== b.t) die('Text can only be compared with text',x,null,{code:'E1003',expected:'text',actual:a.t==='text'?b.t:a.t});
+        if (!textOperators[op]) defect('Text ordering with "'+op+'" is undefined',x,
+          'Use == or != for text. Legacy builds treated this as !=.',{code:'E1001',expected:'== or !=',actual:op});
+        return (textOperators[op] || textOperators['!='])(callLib('str_eq', [a, b]));
+      }
       if (a.t === 'bool' && b.t === 'bool' || a.t === 'int' && b.t === 'int') return R('bool', [[a.parts, b.parts, CM[op][0]]], pre);
       if (isEnum(a.t) || isEnum(b.t)) {
         if (a.t !== b.t) die(`Cannot compare ${typeLabel(a.t)} with ${typeLabel(b.t)}`, x);
@@ -988,7 +1061,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     if (['&', '|', '<<', '>>'].includes(op)) { a = conv(a, 'int', x.a); b = conv(b, 'int', x.b); return R('int', [[a.parts, b.parts, { '&': O.and, '|': O.or, '<<': O.shl, '>>': O.shru }[op]]], pre); }
     if (op === '+' && (a.t === 'text' || b.t === 'text')) return strOf([{ e: a, node: x }, { e: b, node: x }]);
-    if (a.lit !== undefined && b.lit !== undefined && op !== '%') { const v = { '+': a.lit + b.lit, '-': a.lit - b.lit, '*': a.lit * b.lit, '/': a.lit / b.lit }[op]; return a.t === 'int' && b.t === 'int' && op !== '/' ? int(v) : num(v); }
+    if (a.lit !== undefined && b.lit !== undefined && op !== '%') {
+      if (a.t === 'int' && b.t === 'int' && op !== '/') return int(foldInt(op,a.lit,b.lit));
+      return num({ '+': a.lit+b.lit, '-': a.lit-b.lit, '*': a.lit*b.lit, '/': a.lit/b.lit }[op]);
+    }
     if (a.t === 'int' && b.t === 'int' && op !== '/') { if (op === '%') { if (!F.lib) return binE(op, conv(a, 'num'), conv(b, 'num'), x); return R('int', [[a.parts, b.parts, O.rem]], pre); } return R('int', [[a.parts, b.parts, AR[op][0]]], pre); }
     if (a.t === 'int' || a.t === 'bool') a = conv(a, 'num'); if (b.t === 'int' || b.t === 'bool') b = conv(b, 'num');
     if (!FLT.has(a.t) || !FLT.has(b.t)) die(`Can't use "${op}" between ${TYPE_NAMES[a.t]} and ${TYPE_NAMES[b.t]}`, x);
@@ -1073,17 +1149,52 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     return resize(e, ratio(have, want));
   }
   function turning(n, x) { if (TURN.has(n)) for (const a of x.args) { const d = Q.known(dim(a)); if (d?.hard && !d.loose && !Q.plain(d)) die(`"${n}" needs ${n.length === 3 && n !== 'exp' ? 'an angle' : 'a plain number'}, but this is ${Q.name(d)}`, a); } }
+  // Evaluate named operands left to right, then assemble ABI slots.
+  function argumentsFor(x,labels,build) {
+    if(!x.args.some(a=>a.label))return {values:x.args.map(build),nodes:x.args,setup:[]};
+    const values=[],nodes=[],setup=[];
+    let named=false;
+    for(const [index,a] of x.args.entries()){
+      if(a.label)named=true;
+      else if(named)die('Put positional arguments before named arguments',a);
+      const i=a.label ? labels.indexOf(a.label.v) : index;
+      if(i<0)die('Unknown argument "'+a.label.v+'" for '+x.f,a.label,'Choose from '+labels.join(', '));
+      if(nodes[i])die('Repeated argument "'+labels[i]+'"',a.label||a);
+      nodes[i]=a;
+      const v=reg(build(a,i));
+      setup.push(v.pre);
+      values[i]={...v,pre:[]};
+    }
+    if(labels.some((_,i)=>!nodes[i])||nodes.length!==labels.length)die('Supply every argument of '+x.f,x);
+    return {values,nodes,setup};
+  }
   function call(x) {
     const n = x.f;
+    if ((nominal[n] || n==='raw_value') && !fns.has(n)) {
+      if(x.args.length!==1 || x.args[0].label)die(n+' expects one positional value',x);
+      const a=ex(x.args[0]);
+      if(n==='raw_value'){
+        if(!nominal[a.t])die('raw_value needs a nominal value',x);
+        return {...a,t:nominal[a.t]};
+      }
+      return {...conv(a,nominal[n],x.args[0],n),t:n};
+    }
+    if(x.args.some(a=>a.label) && !standard.has(n) && !fns.has(n) && !F.kind?.fns.has(n))
+      die('This call has no named arguments',x);
     if (F.kind?.fns.has(n)) return invoke(F.kind.fns.get(n), x, selfRaw());
     if (!F.lib && standard.has(n)) {
       const { params, result, effect } = api[n];
       if (params.length !== x.args.length) die('"' + n + '" needs ' + params.length + ' arguments', x);
       if (effect) service(effect);
       notShared('uses ' + n + ' on the host');
-      const args = x.args.map((a,i) => conv(hostUnit(ex(a), a, n, api[n].labels?.[i]), params[i], a, n));
+      const {values:args,setup}=argumentsFor(x,api[n].labels||[],(a,i)=>{
+        let value=hostUnit(ex(a,api[n].ids?.[i]||params[i]),a,n,api[n].labels?.[i]);
+        const expected=api[n].ids?.[i];
+        if(expected && (a.label || nominal[value.t]))value={...conv(value,expected,a,n),t:params[i]};
+        return conv(value,params[i],a,n);
+      });
       order(args);
-      const code = [O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
+      const code = [setup,O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
       if (result === 'void') return { t: 'void', pre: code, parts: [] };
       const l = tmp(wt(result));
       return R(result, [O.get(l)], [code,O.set(l)], { stable: true });
@@ -1109,7 +1220,12 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (n === 'nearest') { const k = kindArg(x, 0); const p = x.args[1] ? toPos(ex(x.args[1]), x.args[1]) : toPos(selfRaw(), x); const e = callLib('nearest_of', [int(k.id), p, F.self !== null ? R('int', selfRaw().parts) : int(0)]); return R('raw', e.parts, e.pre, { kind: k }); }
     if (n === 'held' || n === 'pressed' || n === 'released') { service('input'); const a = x.args[0]; if (!a || a.k !== 'id') die(`Write ${n}(space), using the name of a key or an input`, x); const ks = inputs.get(a.n) || [keyId(a.n, a)]; const bit = { held: 1, pressed: 2, released: 4 }[n], ka = arrays.get('keys').addr; return R('bool', [[ks.map((k, i) => [O.i32(0), O.ld(0x28, ka + k * 4), i ? O.or : []]), O.i32(bit), O.and, O.i32(0), O.ne]]); }
     if ((n === 'min' || n === 'max') && x.args.length > 2 && !(fns.has(n) && !fns.get(n).d.lib)) return call({ ...x, args: [{ ...x, args: x.args.slice(0, -1) }, x.args[x.args.length - 1]] });      // the largest of three or more
-    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(ex); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
+    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(a=>{
+        const peer=x.args.find(other=>other!==a && other.k==='id');
+        const v=peer && (lookup(peer.n)||globals.get(peer.n));
+        const like=LIKE[n]>1 && v;
+        return ex(a,like?.t||'num',like?.dim?.unit||like?.d?.u);
+      }); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
     const f = (F.lib && libraryFns.get(n)) || fns.get(n); if (!F.lib && f?.d.lib) turning(n, x);
     if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); const hint = n === 'acos' ? 'Use atan2(sqrt(max(0.0, 1.0 - c * c)), c) instead of acos(c)' : nn ? `Did you mean ${nn}(...)?` : undefined; die(`There is no function called "${n}"`, x, hint); }
     return invoke(f, x, null);
@@ -1147,7 +1263,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     f.ps = d.ps.map((p, i) => { let t = p.ty ? typ(p.ty, d) : as && as[i] ? { int: 'num', raw: 'entity' }[as[i].t] || as[i].t : 'num', kind = p.ty ? kinds.get(p.ty) : as?.[i]?.kind; return { n: p.n, t, u: p.u, kind: p.ty ? kind : null }; });
     f.ret = d.ret ? typ(d.ret, d) : hasRet(d.b) ? undefined : 'void';
     if (f.timed && constrained(f)) die('A function with range checks or a loop budget cannot wait', d);
-    if (f.timed) { if (hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
+    if (f.timed) { if (d.ret || hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
     const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < npOf(p.t); i++) wp.push(wtOf(p.t));
     begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(npOf(f.ret)).fill(wtOf(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
     F.fx = f.fx = newFx(); f.f = F.f;
@@ -1174,7 +1290,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     body(d.b);
     if (f.ret === undefined) f.ret = 'void';
-    if (f.ret !== 'void') { F.f.rs = Array(npOf(f.ret)).fill(wtOf(f.ret)); emit(Array.from({ length: npOf(f.ret) }, () => wtOf(f.ret) === F64 ? O.f64(0) : O.i32(0))); }
+    if (f.ret !== 'void') {
+      F.f.rs = Array(npOf(f.ret)).fill(wtOf(f.ret));
+      if (missingValue(d)) emit(F.f.rs.map(t=>t===F64 ? O.f64(0) : O.i32(0)));
+      else emit(0x00); // Wasm unreachable. The validator cannot infer exhaustive branches.
+    }
     if (key && warnings.length===warningCount && !f.fx.calls.length && !f.fx.services.size && !f.fx.r.size && !f.fx.w.size) {
       f.f.remember=bytes=>{
         const table=opt.cache.functions;
@@ -1184,15 +1304,72 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     end(); f.state = 2; return f;
   }
-  const hasRet = b => { if (!b) return false; return b.some(s => (s.k === 'return' && s.v) || hasRet(s.b?.length !== undefined ? s.b : null) || (s.k === 'if' && (hasRet(s.a)))); };
+  function hasRet(b) {
+    return Array.isArray(b) && b.some(s => (s.k==='return' && s.v) || hasRet(s.b) ||
+      (s.k==='if' && hasRet(s.a)) || (s.k==='match' && s.arms.some(a=>hasRet(a.blk))));
+  }
+  // Each possible exit carries one witness. A loop consumes only its own
+  // break/continue exits. An empty set means return-with-value or divergence.
+  function exits(block, start) {
+    const out = {next:start};
+    function merge(paths) {
+      for (const [k,v] of Object.entries(paths)) if (v) out[k] ||= v;
+    }
+    for (const s of block || []) {
+      if (!out.next) break;
+      if (s.k==='return') {
+        delete out.next;
+        if (!s.v) out.empty ||= s;
+      } else if (s.k==='break' || s.k==='continue') {
+        delete out.next;
+        out[s.k] ||= s;
+      } else if (s.k==='if') {
+        delete out.next;
+        if (s.c.k!=='bool' || s.c.v) merge(exits(s.a,s));
+        if (s.c.k!=='bool' || !s.c.v) merge(exits(s.b,s));
+      } else if (s.k==='match') {
+        // matchExprCode checks exhaustiveness and patterns during lowering.
+        if (s.arms.length) delete out.next;
+        for (const arm of s.arms) {
+          merge(exits(arm.blk,arm.t));
+          if (arm.pat.wild) break;
+        }
+      } else if (s.k==='while' || s.k==='for' || s.k==='each') {
+        const forever = s.k==='while' && s.c.k==='bool' && s.c.v;
+        const fixed = s.k==='for' && [s.a,s.z].every(n=>n.k==='num' && n.isInt && (n.v|0)===n.v);
+        if ((s.k==='while' && s.c.k==='bool' && !s.c.v) || (fixed && s.a.v>=s.z.v)) continue;
+        const inner = exits(s.b,s);
+        if (inner.empty) out.empty ||= inner.empty;
+        delete out.next;
+        if (inner.break) out.next=inner.break;
+        else if (!forever && (!fixed || inner.next || inner.continue)) out.next=s;
+      } else if (s.k==='background' && !isTimed(s.b)) {
+        delete out.next;
+        merge(exits(s.b,s));
+      }
+    }
+    return out;
+  }
+  function missingValue(d) {
+    const paths = exits(d.b,d.close || d);
+    const at = paths.empty || paths.next;
+    if (!at) return false;
+    const t=d.resultToken || d.nt || d, expected=d.u || d.ret || 'a value';
+    const details={code:'E1101',expected,actual:'void',related:[{s:t.s,e:t.e,line:t.line,message:'Result of '+d.n}]};
+    const report = paths.empty ? die : defect;
+    report('"'+d.n+'" can return without a value',at,'Return '+expected+' on this path or add a final return.',details);
+    return true; // only the explicitly selected legacy edition can fall through
+  }
   const localVar = (t, s, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => R(t, s.map(l => O.get(l)), [], { kind }), store: e => [e.pre, e.parts, s.slice().reverse().map(l => O.set(l))] }) });
   const frameVar = (t, off, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => { const e = loadAt(t, O.get(F.fp), off); e.kind = kind; return e; }, store: e => storeAt(t, O.get(F.fp), off, e) }) });
   function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
-    if (x.args.length<f.d.ps.length && f.d.ps[x.args.length].defaultValue)
-      x={...x,args:x.args.concat(f.d.ps.slice(x.args.length).map(p=>p.defaultValue))};
-    const as = x.args.map((a, i) => fit(ex(a), a, declared(f.d.ps[i]), `"${f.d.ps[i]?.n}"`)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
+    const missing = f.d.ps.filter((p,i) => x.args.some(a=>a.label) ?
+      i >= x.args.filter(a=>!a.label).length && !x.args.some(a=>a.label?.v===p.n) : i >= x.args.length);
+    if (missing[0]?.defaultValue) x={...x,args:x.args.concat(missing.filter(p=>p.defaultValue).map(p=>
+      x.args.some(a=>a.label) ? {...p.defaultValue,label:{...p.defaultValue,v:p.n}} : p.defaultValue))};
+    const {values:as,nodes,setup}=argumentsFor(x,f.d.ps.map(p=>p.n),(a,i)=>fit(ex(a,f.d.ps[i]?.ty===f.d.generic?undefined:f.d.ps[i]?.ty,f.d.ps[i]?.u),a,declared(f.d.ps[i]),`"${f.d.ps[i]?.n}"`)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
     if (f.d.generic) {
       const d=f.d, matches=as.filter((v,i)=>d.ps[i].ty===d.generic);
       const t=matches[0].t;
@@ -1207,13 +1384,16 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       }
       f=variants.get(t);
     }
-    order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, x.args[i], `"${f.ps[i].n}"`));
+    order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, nodes[i], `"${f.ps[i].n}"`));
     f.d.ps.forEach((p, i) => {
       if (p.bounds && cs[i].lit !== undefined && (cs[i].lit < p.bounds[0] || cs[i].lit >= p.bounds[1]))
-        die('"' + f.n + '" needs ' + p.n + ' in ' + p.bounds.join('..'), x.args[i]);
+        die('"' + f.n + '" needs ' + p.n + ' in ' + p.bounds.join('..'), nodes[i]);
     });
-    if (f.timed) return startFiber(f.fib, self, f.ps, cs, x);
-    const pre = [self ? flat(self) : [], cs.map(flat), () => O.call(f.f.i)];
+    if (f.timed) {
+      if(setup.length)cs[0].pre=[setup,cs[0].pre];
+      return startFiber(f.fib,self,f.ps,cs,x);
+    }
+    const pre = [self ? flat(self) : [], setup, cs.map(flat), () => O.call(f.f.i)];
     if (f.ret === 'void' || !f.ret) return { t: 'void', pre, parts: [] };
     if (npOf(f.ret) === 1) { const l = tmp(wtOf(f.ret)); return R(f.ret, [O.get(l)], [pre, O.set(l)], { stable: true }); }
     const ls = Array.from({ length: npOf(f.ret) }, () => tmp(wtOf(f.ret))); return R(f.ret, ls.map(l => O.get(l)), [pre, ls.slice().reverse().map(l => O.set(l))], { stable: true });
@@ -1275,6 +1455,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const seen = new Set(); let hasWild = false;
     const compiledArms = [];
     for (const arm of x.arms) {
+      if (needValue && arm.blk) die('Each arm of a match expression must return a value',arm.t,'Use a value after =>',{code:'E1101'});
       let tag = null;
       if (arm.pat.wild) {
         if (hasWild) die('Duplicate "_" arm in match', arm.t);
@@ -1368,7 +1549,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           return;
         }
         const u = declared(x);
-        let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t;
+        let e = fit(ex(x.v,x.ty,x.u), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t;
         if (t === 'void') die(`"${x.n}" needs a value`, x);
         if (t === 'int' && !F.lib && !x.ty) t = 'num';
         const kind = x.ty ? kinds.get(x.ty) : e.kind;
@@ -1534,7 +1715,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'break': case 'continue': { const l = F.loops[F.loops.length - 1]; if (!l) die(`"${x.k}" only works inside a loop`, x); emit(x.k === 'break' ? l.brk() : l.cont()); return; }
       case 'return': {
         if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
-        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
+        if (!x.v && F.ret && F.ret.ret !== 'void') { emit(0x00); return; }
+        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v,F.ret.ret,F.ret.d.u), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
       case 'spring': {
@@ -1881,8 +2063,20 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const r = ref(x.l); if (!r) die("This can't be changed", x.l); if (x.l.k === 'id' && consts.has(x.l.n) && !lookup(x.l.n)) die(`"${x.l.n}" is a constant`, x.l);
     if (r.g?.lib && !F.lib && ['dt', 'time'].includes(r.g.n)) die(`"${r.g.n}" is controlled by the engine`, x.l);
     if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add"); else if (!F.lib) { const p = dim(x.l), q = Q.known(dim(x.v)); if (p?.hard && q?.hard && !q.loose && !Q.plain(q)) die(`This would turn ${Q.name(p)} into something else`, x, 'Put the result in a new variable'); }
-    const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
-    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); } emit(r.store(e));
+    const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v,r.t,into_?.unit); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
+    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); }
+    if (opt.trace && (r.g?.n||r.field)===opt.trace.field && ['num','int','bool'].includes(r.t)) {
+      if(F.share)die('Tracing a shared write needs a serial loop',x);
+      const base=files.find(f=>f.name===x.file)?.base||0;
+      const site=traceSites.push({file:x.lib?'lib/'+x.lib+'.eid':x.file||'',line:x.line,
+        s:(x.l.o?.s??x.l.s)-base,e:(x.end??x.e)-base})-1;
+      // Evaluate a potentially writing RHS once, then observe the slot
+      // immediately before this store, using the already evaluated index.
+      const value=tmp(wt(r.t)), cast=r.t==='num'?[]:O.toF;
+      emit(flat(e),O.set(value),O.i32(site),r.actor||O.i32(0),flat(r.load()),cast,O.get(value),cast,O.call(imp.trace));
+      e=R(r.t,[O.get(value)]);
+    }
+    emit(r.store(e));
   }
   // which place of a list a line in a shared loop uses: place i, or places i * 8 to i * 8 + 7, belong to one turn of the loop and to no other
   function ownPlace(ix) {
@@ -2091,7 +2285,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     else if (it.k === 'on' && it.ev === 'click') { emit(globalRef(globals.get('mouse_pressed')).load().parts, { iff: 1, a: sub(() => run(it.b, name + ' click', it)) }); }
   }
   // functions in a "return" inside always blocks must not skip other handlers: wrap each in its own function
-  function isolated(k, it, i) { const f = mkv(`${k ? k.n + ' ' : ''}${it.k} ${it.ev || ''}#${i}`, k ? [I32] : []); into(f, { kind: k, self: k ? 0 : null }, () => ticker(it, k ? k.n : 'game')); return f; }
+  function isolated(k, it, i) { const f = mkv(`${k ? k.n + ' ' : ''}${it.k} ${it.ev || ''}#${i}`, k ? [I32] : []); into(f, { kind: k, self: k ? 0 : null }, () => {
+      context('simulation',[it.ev||it.k,...(it.keys||[])].join(' '));
+      ticker(it,k?k.n:'game');
+    }); return f; }
   const hasReturn = b => JSON.stringify(b, (kk, v) => kk === 'c' ? undefined : v).includes('"k":"return"');
 
   for (const k of kinds.values()) {
@@ -2117,7 +2314,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     into(k.tick, {}, () => { loopKind(k, () => {
       setp('age', binE('+', getp('age'), globalRef(globals.get('dt')).load(), k.d));
       for (const it of k.items) if (it.k === 'control') { const o = it.o, f = (n, d) => o[n] ? conv(ex(o[n]), 'num', o[n], `"${n}"`) : num(d); emit(callLib(it.m === 'platformer' ? 'platformer_control' : it.m === 'topdown' ? 'topdown_control' : die('control is platformer or topdown', it), it.m === 'platformer' ? [R('int', selfRaw().parts), f('speed', 110), f('jump', 40)] : [R('int', selfRaw().parts), f('speed', 100)]).pre0); }
-      T.forEach((it, i) => { if (hasReturn(it.b)) { const f = isolated(k, it, i); emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
+      T.forEach((it, i) => { if (opt.trace || hasReturn(it.b)) { const f = isolated(k, it, i); emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
     }); });
     into(k.drawF, { kind: k, self: 0, inDraw: true }, () => {
       for (const it of k.items) if (it.k === 'chain' && it.o.behind) drawChain(it);
@@ -2143,8 +2340,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // ================================================================ whole-program functions
   const exp = (n, ps, fn, rs = []) => { const f = mkv(n, ps); f.rs = rs; M.exports.push([n, f]); into(f, {}, fn); return f; };
   top.forEach((it, i) => { if (['when', 'every'].includes(it.k)) { it.hid = `_top${it.k}${i}`; globals.set(it.hid, { n: it.hid, lib: 'x', t: it.k === 'when' ? 'int' : 'num', addr: alloc(8), d: {} }); layoutSig.push(it.hid); } });
+  // Fixed stream tags are part of the save and replay contract.
+  const streams={seed:0,seed_world:0x619ba215,seed_idle:0x6a52057b,seed_camera:0x492c7949,seed_particles:0x799dd683};
   exp('init', [], () => {
-    for (const g of globals.values()) if (g.lib && g.d?.v) { let e = g.n === 'seed' && opt.seed !== undefined ? int(opt.seed | 0) : ex(g.d.v); emit(globalRef(g).store(conv(e, g.t, g.d.v))); }
+    for (const g of globals.values()) if (g.lib && g.d?.v) {
+      const tag=streams[g.n], e=Object.hasOwn(streams,g.n) ?
+        int(((opt.seed??77003)^tag) || (tag^1)) : ex(g.d.v);
+      emit(globalRef(g).store(conv(e,g.t,g.d.v)));
+    }
     emit(callLib('core_init', []).pre0); F.lib = undefined;
     emit(globalRef(globals.get('dt')).store(num(1 / cfg.tick)), globalRef(globals.get('screen_w')).store(num(cfg.width)), globalRef(globals.get('screen_h')).store(num(cfg.height)), globalRef(globals.get('pixel_mode')).store(int(cfg.pixel ? 1 : 0)));
     if (worldNode) for (const o of worldNode.o) { const g = globals.get('world_' + o.n); if (!g) { const l = [...globals.keys()].filter(k => k.startsWith('world_')).map(k => k.slice(6)); die(`"world" has no setting "${o.n}"`, o.t, near(o.n, l) ? `Did you mean "${near(o.n, l)}"?` : `Settings: ${l.join(', ')}`); } if (o.v === null) die(`"${o.n}" needs a value`, o.t); emit(globalRef(g).store(conv(ex(o.v), g.t, o.v, `"${o.n}"`))); }
@@ -2158,26 +2361,65 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         continue;
       }
       if (g.addr === undefined) continue;
-      let e = conv(fit(ex(g.d.v), g.d.v, declared(g.d), `"${g.n}"`), g.t, g.d.v);
+      let e = conv(fit(ex(g.d.v,g.t,g.d.u), g.d.v, declared(g.d), `"${g.n}"`), g.t, g.d.v);
       if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]);
       emit(globalRef(g).store(e));
     }
     const starts = top.filter(t => t.k === 'on' && t.ev === 'start'); for (const it of starts) run(it.b, 'start', it);
     if (!starts.length) { const sc = [...fns.values()].find(f => f.d.scene); if (sc) emit(invoke(sc, { args: [], f: sc.n, line: sc.d.line, s: sc.d.s, e: sc.d.e }, null).pre); }
   });
+  const stages=['input','simulation','animation','physics','presentation'];
+  for(const name of Object.keys(opt.schedule||{}))if(!stages.includes(name))die('Unknown stage '+name,null);
+  function stage(name) {
+    context(name,name);
+    const plan=opt.schedule?.[name];
+    if(!plan)return;
+    if(!Array.isArray(plan.tasks)||new Set(plan.tasks).size!==plan.tasks.length)die('Expected distinct tasks for '+name,null);
+    for(const n of plan.tasks){
+      const f=fns.get(n);
+      if(!f || f.d.lib || f.timed || f.d.ps.length)die('Expected a non-waiting zero-argument task '+n,f?.d);
+      const task=need(f);
+      if(task.ret!=='void')die('A scheduled task must return no value',f.d);
+      context(name,n);
+      emit(O.call(task.f.i));
+    }
+  }
+  function checkStages() {
+    for(const [stage,plan] of Object.entries(opt.schedule||{})){
+      const writers=new Map();
+      for(const task of plan.tasks){
+        for(const field of stateEffects[task].writes){
+          const first=writers.get(field);
+          if(first && plan.ordered!==true){
+            const sum=n=>fns.get(n).d.b.every(s=>s.k==='set'&&s.l.k==='id'&&s.l.n===field&&s.op==='+=');
+            if(plan.reductions?.[field]!=='sum'||!sum(first)||!sum(task))
+              die(stage+' has multiple writers for '+field+': '+first+' and '+task,fns.get(task).d,
+                'Declare ordered execution or use a sum reduction for additive tasks.',{code:'E1302'});
+          }
+          writers.set(field,task);
+        }
+      }
+    }
+  }
   exp('step', [], () => {
     emit(callLib('step_begin', []).pre0);
+    stage('input');
+    stage('simulation');
     top.forEach((it, i) => { if (['when', 'every', 'at', 'always'].includes(it.k) || (it.k === 'on' && ['press', 'release', 'click'].includes(it.ev))) emit(O.call(isolated(null, it, i).i)); });
     for (const k of kinds.values()) emit(O.call(k.tick.i));
-    emit(callLib('fibers_tick', []).pre0, callLib('physics_step', []).pre0); if (fns.has('solid_tick')) emit(callLib('solid_tick', []).pre0); if (fns.has('scene_tick')) emit(callLib('scene_tick', []).pre0);
+    emit(callLib('fibers_tick', []).pre0);
+    stage('animation');
+    stage('physics');
+    emit(callLib('physics_step', []).pre0); if (fns.has('solid_tick')) emit(callLib('solid_tick', []).pre0); if (fns.has('scene_tick')) emit(callLib('scene_tick', []).pre0);
     for (const k of kinds.values()) emit(O.call(k.keepF.i));
     const ks = top.filter(t => t.k === 'keep'); ks.forEach(it => assign({ k: 'set', op: '=', l: it.l, v: it.v, line: it.line, s: it.s, e: it.e }));
     emit(callLib('step_end', []).pre0);
     const i = tmp(I32); emit({ blk: 'block', L: F.x = label(), body: [{ blk: 'loop', L: F.y = label(), body: sub(() => { emit(callLib('next_dead', []).parts, O.tee(i), O.eqz, { br: F.x, cond: true }); for (const k of kinds.values()) if (k.items.some(t => t.k === 'on' && t.ev === 'destroy')) emit(O.get(i), O.i32(2), O.shl, O.ld(0x28, props.get('kind').addr), O.i32(k.id), O.eq, { iff: 1, a: [O.get(i), O.call(k.dieF.i)] }); emit({ br: F.y }); }) }] });
     emit(callLib('sweep_dead', []).pre0);
-    for (const p of props.values()) for (let i = 0; i < NP[p.t]; i++) emit(O.i32(0), wt(p.t) === F64 ? O.f64(0) : O.i32(0), O.ld(ST[p.t], p.addr + i * 8)); // slot 0 is "nothing" and stays empty
+    for (const p of props.values()) for (let i = 0; i < NP[p.t]; i++) emit(O.i32(0), wt(p.t) === F64 ? O.f64(0) : O.i32(0), O.ld(stOp(p.t), p.addr + i * 8)); // slot 0 is "nothing" and stays empty
   });
   exp('render', [], () => {
+    stage('presentation');
     emit(callLib('render_world', []).pre0);
     for (const t of top) if (t.k === 'drawblock') { if (isTimed(t.b)) die("Drawing code can't wait", t.b.find(isTimed)); body(t.b); }
     emit(callLib('render_front', []).pre0); for (const h of huds) { if (isTimed(h.b)) die("The hud is drawn every frame, so it can't wait", h.b.find(isTimed)); body(h.b); } emit(callLib('render_end', []).pre0);
@@ -2190,8 +2432,19 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     exp('test_' + i, [], () => body(test.b));
   });
   for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
+  if(opt.checkLibraries)for(const f of libraryFns.values())if(!f.state)need(f);
   // compile everything the program never calls too, so mistakes are still reported
-  for (const f of allFns) if (!f.d.lib && !f.d.generic && f.state === 0 && (f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
+  for (const f of allFns) if (!f.d.lib && !f.d.generic && f.state === 0 && (f.d.pure || f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
+  for (const f of allFns) if (!f.d.lib && !f.state && (f.d.ret || hasRet(f.d.b))) missingValue(f.d);
+  // Even an unused untyped function must not hide a hole in a release.
+  if(src.includes('?')){
+    function checkHoles(o) {
+      if(!o || typeof o!=='object')return;
+      if(o.k==='hole')hole(o);
+      for(const v of Object.values(o))checkHoles(v);
+    }
+    checkHoles(user);
+  }
   const known = new Set(['when', 'every', 'at', 'always', 'on', 'drawblock', 'keep']); for (const t of top) if (t.k === 'on' && ['hit', 'destroy', 'break'].includes(t.ev)) die(`"on ${t.ev}" belongs inside an object`, t);
 
   // ================================================================ paints (GPU code)
@@ -2204,10 +2457,21 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   tables.draw = M.table.length; M.table.push(mkv('nop', [I32])); for (const k of kinds.values()) M.table.push(k.drawF);
   const nop2 = mkv('nop2', [I32, I32]); for (const T of ['init', 'finish']) { tables[T] = M.table.length; M.table.push(mkv('nop_' + T, [I32])); for (const k of kinds.values()) M.table.push(k[T]); } tables.hit = M.table.length; M.table.push(nop2); for (const k of kinds.values()) M.table.push(k.hitF);
   const stateEnd = mem = (mem + 4095) & ~4095; const mark = [];
-  const letters = []; // every letter beyond plain A to z gets its own number from 128 on, so a text keeps one byte for each letter
-  const letter = c => { const k = c.codePointAt(0); if (k < 128) return k; let i = letters.indexOf(c); if (i < 0) { i = letters.push(c) - 1; if (i > 127) die(`This game uses more than 128 different special letters; "${c}" is one too many`, null); } return 128 + i; };
-  for (const t of texts.values()) { const b = [...t.s.normalize('NFC')].map(letter); t.ref = alloc(4 + b.length, 4); mark.push([t.ref, [b.length & 255, b.length >> 8 & 255, 0, 0, ...b]]); }
+  // Layout 2 uses an i32 byte count followed by NFC UTF-8. Only the
+  // optional bitmap HUD has a fixed number of non-ASCII glyph slots.
+  const encoder=new TextEncoder(),glyphs=new Set();
+  for (const t of texts.values()) {
+    const s=t.s.normalize('NFC'), b=encoder.encode(s);
+    for(const c of s){
+      if(glyphs.size===128)break;
+      if(c.codePointAt(0)>=128)glyphs.add(c);
+    }
+    t.ref=alloc(4+b.length,4);
+    mark.push([t.ref,[b.length&255,b.length>>>8&255,b.length>>>16&255,b.length>>>24,...b]]);
+  }
+  const letters=[...glyphs];
   const bytes = new ArrayBuffer(8), bv = new DataView(bytes); const poke = (n, i, v) => { const a = arrays.get(n), z = elSize(a.t); if (i >= a.len) die(`Too many entries for ${n}`, null); if (a.t === 'num') bv.setFloat64(0, v, true); else if (a.t === 'f32') bv.setFloat32(0, v, true); else bv.setInt32(0, v, true); mark.push([a.addr + i * z, [...new Uint8Array(bytes, 0, z)]]); };
+  if(arrays.has('tmp_unicode'))letters.forEach((s,i)=>poke('tmp_unicode',i,s.codePointAt(0)));
   for (const p of parts.values()) {
     const o = Object.fromEntries(p.o.map(q => [q.n, { v: rng(q.v), t: q.t }])); const okk = ['color', 'size', 'life', 'speed', 'angle', 'gravity', 'drag', 'glow', 'shape', 'spin', 'swirl', 'layer', 'fade', 'pull', 'stretch', 'light', 'area']; for (const n in o) if (!okk.includes(n)) die(`Particles have no setting "${n}"`, o[n].t, near(n, okk) ? `Did you mean "${near(n, okk)}"?` : `Settings: ${okk.join(', ')}`);
     const two = (n, a, b) => { const v = o[n]?.v; if (v === undefined) return [a, b ?? a]; if (typeof v === 'number') return [v, v]; if (v.from !== undefined) return [v.from, v.to]; if (v.a !== undefined) return [v.a, v.b]; return [v, v]; };
@@ -2243,19 +2507,22 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const memory = memoryPlan(stateEnd);
   checkShared();
   const effects = checkEffects();
+  checkStages();
   // External instances have their own memory and cannot be cloned into workers.
-  const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
+  const shared = !!(!opt.trace && shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
+  if (opt.saveSchema) E.validateSchema(opt.saveSchema,{g:G,p:PP,a:A});
   return {
+    saveSchema: opt.saveSchema && structuredClone(opt.saveSchema),
     ...(nativeLoops && { nativeLoops }),
     hostServices:[...hostServices], memory,
-    standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
-    effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
+    traceSites:opt.trace?traceSites:undefined,streams:Object.keys(streams), stages, edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
+    effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
-    wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
+    wasm: image, hands, shares, pages: M.pages, title, letters, textLayout:2, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
     files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
-    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, loopReport, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
+    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { libraryFunctions:[...libraryFns.values()].filter(f=>f.state===2).length, bounds, optimizations, loopReport, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
   };
 };
 })(globalThis.EID ??= {});

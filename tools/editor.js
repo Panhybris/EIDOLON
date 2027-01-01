@@ -33,7 +33,8 @@ function analysis(E,doc,docs){
       if(a.t!=='id'||!kind.has(a.v)||!['str','id'].includes(b.t))continue;
       result.symbols.push({name:b.v,kind:kind.get(a.v),location:{uri,range:span(src,b.s,b.e)}});
     }
-    const c=E.compile(src,E.LIBS,{cache:doc.cache,read,tests:true});
+    const options=dir?require('./project').options(dir):{};
+    const c=E.compile(src,E.LIBS,{...options,cache:doc.cache,read,tests:true});
     new WebAssembly.Module(c.wasm);
     for (const sym of c.symbols) {
       const owner=sym.file?pathToFileURL(path.resolve(dir,sym.file)).href:uri;
@@ -44,14 +45,16 @@ function analysis(E,doc,docs){
     }
     for(const w of c.warnings||[]){
       const line=Math.max(0,(w.line||1)-1);
-      result.diagnostics.push({range:{start:{line,character:0},end:{line,character:1}},
-        severity:2,source:'eidolon',message:w.message||String(w)});
+      result.diagnostics.push({range:w.s!=null&&!w.file?span(src,w.s,w.e):{start:{line,character:0},end:{line,character:1}},
+        severity:2,source:'eidolon',code:w.code,data:w,message:w.message||String(w)});
     }
   }catch(err){
     const fromImport=!!(err.file||err.lib);
     const a=fromImport?0:Math.min(src.length,Math.max(0,err.s??0));
     const b=fromImport?0:Math.min(src.length,Math.max(a,err.e??a+1));
-    result.diagnostics.push({range:span(src,a,b),severity:1,source:'eidolon',
+    const data=E.diagnostic(err);
+    result.diagnostics.push({range:span(src,a,b),severity:1,source:'eidolon',code:data.code,data,
+      relatedInformation:fromImport?[]:data.related.map(r=>({message:r.message,location:{uri,range:span(src,r.s,r.e)}})),
       message:(fromImport?(err.file||err.lib)+' line '+(err.line||1)+' — ':'')+err.message+(err.hint?'\n'+err.hint:'')});
     const replacement=err.hint?.match(/^Did you mean ([\p{L}_][\p{L}\d_]*)\(/u)?.[1];
     if (!fromImport && replacement && /^[\p{L}_][\p{L}\d_]*$/u.test(src.slice(a,b))) {
@@ -97,7 +100,7 @@ function session(E,send){
     for(const doc of docs.values()){
       if(changed && doc.uri!==changed && !doc.dependencies?.has(changed)) continue;
       const {diagnostics,symbols,dependencies,visible,actions}=analysis(E,doc,docs);
-      Object.assign(doc,{symbols,dependencies,visible,actions});
+      Object.assign(doc,{diagnostics,symbols,dependencies,visible,actions});
       send({method:'textDocument/publishDiagnostics',params:{uri:doc.uri,version:doc.version,diagnostics}});
     }
   }
@@ -135,7 +138,15 @@ function session(E,send){
       case 'workspace/didChangeWatchedFiles':
         for(const uri of new Set((p.changes||[]).map(c=>c.uri))) refresh(uri);
         break;
-      case 'textDocument/codeAction': reply(doc?.actions||[]);break;
+      case 'textDocument/codeAction':{
+        const actions=[...(doc?.actions||[])];
+        for(const d of doc?.diagnostics||[]){
+          if(!d.data?.edits?.length||d.data.file||!p.context?.diagnostics.some(x=>x.code===d.code))continue;
+          const edits=d.data.edits.map(e=>({range:span(doc.text,e.s,e.e),newText:e.text}));
+          actions.push({title:d.data.hint,kind:'quickfix',diagnostics:[d],edit:{changes:{[doc.uri]:edits}}});
+        }
+        reply(actions);break;
+      }
       case 'textDocument/documentSymbol':reply(doc?.symbols||[]);break;
       case 'textDocument/completion': {
         const names=new Map([...(local(doc,p.position)||[]),...library]);
