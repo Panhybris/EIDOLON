@@ -41,6 +41,7 @@ public static unsafe class LiveHost {
         public Buf texBuf;
         public Matrix4x4 m = Matrix4x4.Identity;
         public bool hidden;
+        public Vector4? costume;
         public Vtx[] skinScratch;
     }
     sealed class LiveActor(GltfAsset asset, List<LiveInst> pieces) {
@@ -50,6 +51,17 @@ public static unsafe class LiveHost {
         float time;
         bool loop = true;
         public bool Dirty = true;
+        readonly Anatomy anatomy=asset.Human==null?null:new Anatomy(asset.height);
+        HumanRig rig;
+        HumanMotion motion;
+        MotionInput input;
+        Vector3 previous,preview;
+        float heading;
+        bool moved;
+        public bool Procedural=>anatomy!=null;
+        public void Read(JsonElement row) {
+            if (Procedural) input.Read(row,anatomy);
+        }
 
         public void Animate(string name,float at,bool repeat) {
             Dirty |= clip!=name || time!=at || loop!=repeat;
@@ -58,6 +70,36 @@ public static unsafe class LiveHost {
 
         public void Draw(V camera,bool parallel) {
             float distance = V.Distance(camera,Parts[0].m.Translation);
+            if (Procedural) {
+                var world=Parts[0].m;
+                var pos=world.Translation;
+                float yaw=MathF.Atan2(world.M31,world.M33);
+                rig??=new(anatomy);
+                if (motion==null) { motion=new(anatomy); previous=pos; heading=yaw; }
+                moved|=V.DistanceSquared(pos,previous-preview)>1e-10f;
+                input.Clip=clip;input.Time=time;
+                // In-place preview when a clip has no driving transform.
+                if (!moved && !input.Driven) {
+                    float speed=clip switch { "walk"=>1.32f,"run"=>3.45f,"sprint"=>5.5f,"sidestep"=>1.12f,_=>0 };
+                    preview+=HumanMath.Turn((clip=="sidestep"?V.UnitX:V.UnitZ)*speed/60,yaw);
+                }
+                pos+=preview;
+                HumanTargets targets=default;
+                for(int k=1;k<=2;k++) {
+                    input.Position=V.Lerp(previous,pos,k*.5f);
+                    input.Yaw=HumanMath.BlendAngle(heading,yaw,k*.5f);
+                    targets=motion.Tick(input,1f/120);
+                    input.Impulse=default;
+                }
+                previous=pos;heading=yaw;
+                bool detail=distance<18;
+                rig.Solve(targets,detail);
+                foreach (var it in Parts) {
+                    asset.Human.Skin(rig,it.partIdx,it.skinScratch,detail);
+                    it.skinScratch.AsSpan().CopyTo(it.gpu.v.Span<Vtx>());
+                }
+                return;
+            }
             int hz = distance>28 ? 12 : distance>12 ? 24 : 0;
             Dirty=false;
             foreach (var it in Parts) {
@@ -292,7 +334,7 @@ public static unsafe class LiveHost {
             jobs.Clear();
             refitList.Clear();
             foreach (var actor in actors.Values) {
-                if (!actor.Dirty || actor.Parts[0].hidden) continue;
+                if ((!actor.Dirty && !actor.Procedural) || actor.Parts[0].hidden) continue;
                 jobs.Add(actor);
                 foreach (var it in actor.Parts) {
                     if (!it.part.skinned) continue;
@@ -396,7 +438,7 @@ public static unsafe class LiveHost {
                     var mt = mats.GetValueOrDefault(it.matId) ?? new LiveMat();
                     PushInst(it.m, it.gpu, new InstData {
                         vtx = it.gpu.v.addr, idx = it.gpu.ix.addr, att = mt.texBuf?.addr ?? it.gpu.at.addr,
-                        kind = 3, tint = mt.tint, seed = mt.seed, surface = mt.surface, finish = mt.finish
+                        kind = 3, tint = mt.tint, seed = mt.seed, surface = it.costume??mt.surface, finish = it.costume!=null?default:mt.finish
                     }, mt.water ? 0x20u : 0x40u);
                 }
             }
@@ -540,6 +582,12 @@ public static unsafe class LiveHost {
                         case "mesh_preset": {
                             int mid = cmd[1].GetInt32();
                             string kind = cmd[2].GetString() ?? "box";
+                            if (kind=="human") {
+                                var body=new HumanSkin(Math.Clamp(cmd[3].GetSingle(),.5f,3)).Asset;
+                                assets[mid]=body;
+                                meshes[mid]=body.parts;
+                                break;
+                            }
                             assets.Remove(mid);
                             var m = LiveMeshes.CreatePreset(kind, cmd[3].GetSingle(), cmd[4].GetSingle(), cmd[5].GetSingle());
                             meshes[mid] = [new PbrPart { mesh = m }];
@@ -578,6 +626,7 @@ public static unsafe class LiveHost {
                                 var pr = parts[p];
                                 var li = new LiveInst {
                                     matId = matId, partIdx = p,
+                                    costume = ass?.Human!=null && p!=HumanSkin.SkinTone ? ParseColor(pr.name,.69f) : null,
                                     part = pr,
                                     gpu = pr.skinned ? null : UploadMesh(pr.mesh),
                                     pbr = pr.table != null ? pr : null,
@@ -590,6 +639,9 @@ public static unsafe class LiveHost {
                             tlasDirty = true;
                             break;
                         }
+                        case "profile": case "biology": case "contact": case "support": case "impulse":
+                            if (actors.TryGetValue(cmd[1].GetInt32(),out var bodyActor)) bodyActor.Read(cmd);
+                            break;
                         case "anim": {
                             if (actors.TryGetValue(cmd[1].GetInt32(),out var actor))
                                 actor.Animate(cmd[2].GetString()??"",cmd[3].GetSingle(),cmd[4].GetInt32()!=0);

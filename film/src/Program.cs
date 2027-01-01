@@ -6,9 +6,10 @@ string Opt(string name,string fallback) {
     return i>=0 && i+1<args.Length?args[i+1]:fallback;
 }
 bool Has(string name) => args.Contains("--"+name);
-if(args.Length==0) throw new ArgumentException("Expected packet or live");
+if(args.Length==0) throw new ArgumentException("Expected packet, motion or live");
 switch(args[0]){
     case "packet": ScenePacket.Run(Opt,Has); break;
     case "live": LiveHost.Run(Opt,Has); break;
-    default: throw new ArgumentException("Expected packet or live");
+    case "motion": MotionFilm.Run(Opt); break;
+    default: throw new ArgumentException("Expected packet, motion or live");
 }

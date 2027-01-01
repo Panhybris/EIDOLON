@@ -79,7 +79,7 @@ public sealed partial class GltfAsset {
     static void ValidateChannel(GltfChannel c) {
         var t=c.times;
         int n=t.Length*(c.cubic?3:1);
-        if (n==0 || c.values.Length==0 || c.values.Length%n!=0 ||
+        if (n==0 || (c.cubic && t.Length<2) || c.values.Length==0 || c.values.Length%n!=0 ||
             (c.path!=3 && c.values.Length/n!=(c.path==1?4:3)) ||
             c.values.Any(x=>!float.IsFinite(x))) throw new InvalidDataException("Invalid animation channel layout");
         for (int i=0; i<t.Length; i++)

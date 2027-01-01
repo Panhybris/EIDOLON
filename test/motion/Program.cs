@@ -58,5 +58,6 @@ static partial class Checks {
     }
     static void Main(string[] args) {
         Channels();
+        Humans();
     }
 }
