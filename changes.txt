@@ -75,7 +75,7 @@ d80c69edbb0c film/src/NativeBounds.cs
 cdb5cec4a0c0 film/src/NativeGame.cs
 c25533187cbe film/src/Program.cs
 5bde69cb261d film/src/Render.cs
-a9705eca1df5 film/src/ScenePacket.cs
+7d979fb25af2 film/src/ScenePacket.cs
 1ff5647d40a4 film/src/Vk.cs
 4aed320f64f3 film/tools/compose.js
 1a9a21a61c9d film/tools/edit.js
@@ -211,6 +211,7 @@ c0c6f0f1e09e test/optimizer-cycle.js
 45bcc2328741 test/round.js
 65852600fa1a test/save-schema.js
 dd1a5028846b test/scratch.js
+c38f9024bf03 test/sea.js
 4228a89adfd9 test/service.js
 c54f4c09b3c7 test/simulation.js
 c3924847f629 test/soft.js

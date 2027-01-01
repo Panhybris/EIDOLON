@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Work out a choppy sea eight points at a time
+
+- **What.** Sea.Break adds up the waves for eight grid points at once, and looks into the past for foam only when the sea has foam. Every picture is the same to the last bit: three film frames without foam and one with foam were compared with the old renderer. A new test checks the waterline on a board against Gerstner's formula.
+- **Why.** Each moment of the open shutter spent 33 to 50 ms on the sea, more than on the whole rest of its set-up. A full HD sunset frame with 16 moments now draws in 0.85 s in place of 1.35 s.
+- **Proof.** sea.js: Sea: 10 answers passed.
+- **Proved by.** `test/sea.js --gpu`.
+- **Files.** `film/src/ScenePacket.cs`.
+- **New files.** `test/sea.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Films with a choppy sea draw faster, and look exactly the same.
+
 ## 2027-01-01 · The sun's second reflection in a pane of glass is back
 
 - **What.** The limit on how much one ray of sunlight may add in glass no longer cuts light that was mirrored once inside the glass and is seen sharply. test/sunglass.js now also measures the sun in a flat pane, front and back together.
