@@ -717,7 +717,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
   const bounds = Object.create(null), optimizations = {
     paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0,
-    tiled: 0, grouped: 0, neighborhoods: 0, fused:0, common:0, folded:0, dead:0, specialized:0
+    tiled: 0, grouped: 0, neighborhoods: 0, fused:0, common:0, folded:0, dead:0, specialized:0, reusedSlots:0
   };
   function checkedIndex(proven) {
     const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
@@ -1330,7 +1330,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     return s.k==='set' && s.op==='=' && indexed(s.l) && pure(s.v);
   }
   function body(b) { scoped(()=>{
-    if (!optimize || F.lib || F.timed || F.limit || b.length<2) return b.forEach(st);
+    if (!optimize || F.lib || F.timed || F.limit || F.share || sharedObservers || b.length<2) return b.forEach(st);
     for (let i=0;i<b.length;i++) {
       let x=b[i];
       if (fusible(x)) while (i+1<b.length && fusible(b[i+1])) {
@@ -1751,6 +1751,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function tilePrefix(block, cursor, end, turns) {
     const pairs = block.offsets.length <= 2 ? 5 : 3, width = pairs * 2, t = tmp(I32);
     const p = E.wasm.packDoubles(block, O.get(cursor), tmp, {pairs});
+    optimizations.reusedSlots+=p.reused;
     const L = label(), done = label(), T = label(), last = label();
     optimizations.tiled++;
     return [O.i32(0), O.set(cursor),
@@ -1770,6 +1771,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const r = v.ref(), start = r.load().parts, at = tmp(I32), stop = tmp(I32);
     const L = label(), done = label(), width = opt.simd ? 16 : 8;
     const p = E.wasm.packDoubles(block, O.get(at), tmp, {cursor:true, scalar:!opt.simd});
+    optimizations.reusedSlots+=p.reused;
     const fast = [
       p.invariant,
       start, O.i32(3), O.shl, O.set(at),
@@ -1796,6 +1798,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function vectorPrefix(v, z, block) {
     const r = v.ref(), i = r.load().parts;
     const packed = E.wasm.packDoubles(block, i, tmp);
+    optimizations.reusedSlots+=packed.reused;
     optimizations.vectorized++;
     optimizations.forwarded += block.forwarded;
     // Unsigned comparison rejects negative limits. The start is nonnegative,

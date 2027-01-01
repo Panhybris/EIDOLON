@@ -139,7 +139,7 @@ bf98ba17a3d3 lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-c206468b46a7 src/compiler.js
+337ffc4de751 src/compiler.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 6ae059dcbb94 src/keep.js
@@ -149,7 +149,7 @@ fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
-a739f835ab88 src/wasm.js
+07733dbf5819 src/wasm.js
 7c2734e1968e test/air.js
 c99e3c5b9576 test/authoring.js
 ef4bd896dd0b test/breaking.js
@@ -184,12 +184,12 @@ bea9f24a6baa test/native-game.js
 dfa450107b17 test/native-layout.js
 506c56950525 test/native.js
 56f252fb8003 test/neighborhood.js
-caaed0cd4ca0 test/optimizer-cycle.js
+c0c6f0f1e09e test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
 4376abd781f2 test/resources.js
 45bcc2328741 test/round.js
 dd1a5028846b test/scratch.js
-26aa3d063c3c test/service.js
+4228a89adfd9 test/service.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
@@ -206,7 +206,7 @@ c4fdc91f1ce1 tools/brief.js
 d05535458bbb tools/build-game.js
 bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
-b62892db2659 tools/compile-service.js
+e058fd43e769 tools/compile-service.js
 bc0d57aa100f tools/easy.js
 daff74cfa0a5 tools/editor.js
 590de62865f0 tools/eid.js

@@ -5,6 +5,7 @@ const src=fs.readFileSync(path.join(__dirname,'../benchmarks/animation.eid'),'ut
 const run=s=>E.compileKernel(s,['animate']);
 const c=run(src);
 assert.equal(c.stats.optimizations.fused,2);
+assert.ok(c.stats.optimizations.reusedSlots>=2);
 assert.ok(c.stats.optimizations.common>0);
 const propagated=run(src.replace('current_x[i] = start_x[i] + delta_x[i] * (1.0 / 8.0)',
   'let rate:num=1.0 current_x[i]=start_x[i]+delta_x[i]*(rate/8.0)'));

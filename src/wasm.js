@@ -142,13 +142,28 @@ function packDoubles(block, index, tmp, {pairs = 1, cursor = false, scalar = fal
     invariant.push(v.constant || O.get(parameters[v.param]), scalar ? [] : [0xfd,20], O.set(id));
     return id;
   });
+  // Loads happen together before the first operation. Splat values and
+  // loop-carried inputs outlive the step, as do results destined for stores.
+  const lastUse=[];
+  values.forEach((v,i)=>v.args?.forEach(k=>{lastUse[k]=i;}));
+  for (const [,k] of outputs) lastUse[k]=Infinity;
   const offset = cursor ? index : [index, O.i32(3), O.shl];
+  let reused=0;
   for (let j = 0; j < pairs; j++) {
     const addr = a => uleb(offsets[a] + j * 16);
-    const ids = values.map((v,i) => constants[i] ?? slot());
+    const ids = values.map((v,i) => v.op ? undefined : constants[i] ?? slot());
+    const free=[];
     values.forEach((v,i) => {
       if (v.array !== undefined) load.push(offset, scalar ? 0x2b : [0xfd,0], 3, addr(v.array), O.set(ids[i]));
-      if (v.op) step.push(v.args.map(k=>O.get(ids[k])), scalar ? v.op : [0xfd,uleb(packedOps.get(v.op))], O.set(ids[i]));
+      if (v.op) {
+        const args=v.args.map(k=>O.get(ids[k]));
+        for (const k of new Set(v.args)) {
+          if (lastUse[k]===i && constants[k]===undefined && (pairs===1 || values[k].op)) free.push(ids[k]);
+        }
+        if (free.length) reused++;
+        ids[i]=free.pop() ?? slot();
+        step.push(args,scalar ? v.op : [0xfd,uleb(packedOps.get(v.op))],O.set(ids[i]));
+      }
     });
     for (const [a,k] of outputs) {
       const input = inputs[a];
@@ -156,7 +171,7 @@ function packDoubles(block, index, tmp, {pairs = 1, cursor = false, scalar = fal
       store.push(offset, O.get(ids[k]), scalar ? 0x39 : [0xfd,11], 3, addr(a));
     }
   }
-  return { invariant, load, step, store, carry:[carry.map(([,src])=>O.get(src)),
+  return { reused, invariant, load, step, store, carry:[carry.map(([,src])=>O.get(src)),
     carry.reverse().map(([dest])=>O.set(dest))] };
 }
 function flatten(code) {

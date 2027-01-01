@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Train CPU builds by replay and reuse SSA slots after last use
+
+- **What.** Add a tune request for deterministic release, scalar and checked-offset profiles with exact memory and log comparison against development execution. Invalidate choices on source, dependency or seed changes. Reuse typed local slots only after their final operand use and exclude escaping, carried and invariant values.
+- **Why.** The fastest safe path depends on the workload. Short-lived intermediates do not need a distinct local for the whole loop.
+- **Proof.** On the five-tick point workload, release measured 1.891 ms median and 3.796 p95, scalar 2.656 and 5.512. The 24 replay batches matched development memory and logs. service.js: Dependency invalidation, verified fixes, parallel builds, documentation and transactional reload passed. optimizer-cycle.js: typed arithmetic, fusion guards, cached functions, generic specializations and defaults passed. loop-codegen.js: 10/10 loop code generation groups passed.
+- **Proved by.** `test/service.js`, `test/optimizer-cycle.js`, `test/loop-codegen.js`.
+- **Not good enough yet.** Tuning uses CPU paths in isolated games only. There is no equivalent general-purpose GPU backend for these programs.
+- **Files.** `src/compiler.js`, `src/wasm.js`, `test/optimizer-cycle.js`, `test/service.js`, `tools/compile-service.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A project can measure its own simulation before selecting a build, and any replay disagreement stops selection.
+
 ## 2027-01-01 · Pin the reviewed package graph and include native redistribution notices
 
 - **What.** Add dependencies.json, licenses/native-runtime.txt, docs/COMMERCIAL-REVIEW.md and a fail-closed check for the Studio lock, introduced dependency edges and renderer references. Native desktop builds copy required notices.

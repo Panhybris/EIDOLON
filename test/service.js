@@ -51,6 +51,13 @@ async function check() {
     assert.match(docs.markdown,/A rate/);
     assert.match(docs.markdown,/rate\(x: num/);
     assert.match(docs.markdown,/0\.25/);
+    const training='array col:num[8193] always { for i in 0..8193 { col[i]=col[i]*0.5+0.125 } }';
+    const profile=await submit('tune',{source:training,ticks:2});
+    assert.ok(profile.candidates.every(x=>x.verified && x.p95Ms>=x.medianMs));
+    assert.equal((await submit('build',{source:training})).tuned,profile.choice);
+    assert.equal((await submit('build',{source:training+'\n// revision'})).tuned,undefined);
+    assert.equal((await submit('build',{source:training,profile:'dev'})).tuned,undefined);
+    await assert.rejects(submit('tune',{source:'on start { log read_text("secrets") }'}),/isolated/);
     await submit('close');
     console.log('Dependency invalidation, verified fixes, parallel builds, documentation and transactional reload passed');
   } finally {await pool.close();}

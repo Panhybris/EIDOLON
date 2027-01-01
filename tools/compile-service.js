@@ -59,6 +59,54 @@ function markdown(c,source,files) {
   return rows.join('\n');
 }
 
+function isolated(E,c) {
+  if(c.externals.length||c.blood.length||c.standard.some(n=>E.standard[n].effect)||
+     c.hostServices.some(n=>!['log','clock','random','input'].includes(n)))
+    throw Error('This operation requires isolated game logic without external services');
+}
+
+// Train only on explicit request. A profile can select an existing safe
+// lowering, never remove a guard or change a numerical type.
+function train(E,source,options,ticks) {
+  if(!Number.isInteger(ticks)||ticks<1||ticks>60) throw Error('Supply 1 to 60 ticks per batch');
+  const build=(name,flags)=>{
+    const c=E.compile(source,E.LIBS,{...options,...flags});
+    isolated(E,c);
+    const game=E.headless(room=>{
+      if(room>c.max) throw Error('Increase game capacity before training');
+      return c;
+    },{desk:()=>null});
+    return {name,flags,game,samples:[],bytes:c.wasm.length};
+  };
+  const ref=build('development',{optimize:false});
+  const variants=[build('release',{optimize:true}),build('scalar',{optimize:true,simd:false})];
+  if(variants[0].game.c.stats.optimizations.neighborhoods)
+    variants.push(build('checked-offsets',{optimize:true,neighborhoods:false}));
+  function compare(a,b) {
+    if(a.c.sig!==b.c.sig || a.c.max!==b.c.max || a.log.length!==b.log.length ||
+       !a.log.every((x,j)=>x===b.log[j]) || !Buffer.from(a.mem.buffer).equals(Buffer.from(b.mem.buffer)))
+      throw Error('Profile replay disagrees with unoptimized execution');
+  }
+  for(const entry of variants) compare(entry.game,ref.game);
+  for(let round=-4;round<20;round++) {
+    ref.game.step(ticks);
+    for(const entry of variants) {
+      const start=performance.now();
+      entry.game.step(ticks);
+      if(round>=0) entry.samples.push(performance.now()-start);
+      compare(entry.game,ref.game);
+    }
+    variants.push(variants.shift());
+  }
+  const candidates=variants.map(({name,samples,bytes})=>{
+    samples.sort((a,b)=>a-b);
+    return {name,bytes,verified:true,medianMs:samples[9],p95Ms:samples[18]};
+  });
+  candidates.sort((a,b)=>a.medianMs-b.medianMs || a.p95Ms-b.p95Ms);
+  const choice=candidates[0].name;
+  return {flags:variants.find(v=>v.name===choice).flags,result:{choice,candidates,ticks,rounds:20}};
+}
+
 function serve(E) {
   const contexts=new Map();
   function handle({op,project,source,files={},profile='release',watch=[],ticks=1,keys={},seed=31337}) {
@@ -71,6 +119,16 @@ function serve(E) {
     if(!['dev','release'].includes(profile)) throw Error('Expected dev or release');
     const options={cache:context.cache,seed,shared:false,optimize:profile==='release',
       read:name=>Object.hasOwn(files,name)?files[name]:null};
+    const profileKey=()=>JSON.stringify([source,seed,files]);
+    if(op==='tune') {
+      if(typeof source!=='string') throw Error('Supply EIDOLON source');
+      const {flags,result}=train(E,source,options,ticks);
+      context.profile={key:profileKey(),flags,choice:result.choice};
+      return result;
+    }
+    const tuned=profile==='release' && context.profile && context.profile.key===profileKey() ?
+      context.profile.choice : undefined;
+    if(tuned) Object.assign(options,context.profile.flags);
     const compile=room=>E.compile(source,E.LIBS,{...options,room,tests:op==='check'});
     const inspect=g=>({tick:g.g('tick'),values:Object.fromEntries(watch.map(n=>{
       if(!Object.hasOwn(g.c.globals,n)) throw Error('Unknown global '+n);
@@ -92,15 +150,13 @@ function serve(E) {
     const c=compile(op==='reload'?old?.c.max:undefined);
     new WebAssembly.Module(c.wasm);
     if(op==='docs') return {markdown:markdown(c,source,files)};
-    if(op==='check'||op==='build') return {profile,stats:c.stats,memory:c.memory,symbols:c.symbols,
+    if(op==='check'||op==='build') return {profile,tuned,stats:c.stats,memory:c.memory,symbols:c.symbols,
       warnings:c.warnings,effects:c.effects,...(op==='build'&&{image:Buffer.from(c.wasm).toString('base64')})};
     if(op!=='open'&&op!=='reload') throw Error('Unknown compiler request');
     if(op==='reload'&&!old) throw Error('Open a game first');
     // Keep speculative starts free of external side effects. Game saves and
     // logs are private to the candidate until all checks have succeeded.
-    if(c.externals.length||c.blood.length||c.standard.some(n=>E.standard[n].effect)||
-       c.hostServices.some(n=>!['log','clock','random','input'].includes(n)))
-      throw Error('Debug sessions require isolated game logic without external services');
+    isolated(E,c);
     const candidate=E.headless(room=>room?compile(room):c,{desk:()=>null});
     if(op==='reload') {
       for(const kind of ['globals','props','arrays']) {
