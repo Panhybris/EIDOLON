@@ -2,7 +2,9 @@
 
 The repository includes source, a lockfile and rendered examples. Install packages separately. Keep the notices when redistributing the corresponding materials.
 
-## Optional numerical build tools
+## Compiler measurements and optional build tools
+
+The project owner supplied the EIDOLON speed prompt and speed lab for local comparisons. The [speed report](docs/SPEED-LAB.md) includes measurements from those probes. The archive, scripts and supplied third-party measurements are excluded from the repository. The compiler changes, local workload programs and benchmark harness were written for this project.
 
 The numerical compiler, loop optimizations, benchmark and native command-line driver are written for this project. The following tools are installed separately. No third-party tool binaries or benchmark executables are in the repository.
 

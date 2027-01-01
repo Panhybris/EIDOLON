@@ -182,6 +182,7 @@ c3924847f629 test/soft.js
 77896b73a402 test/units.js
 7cba1a18e009 test/wake.js
 b9c4dfbc7bc0 test/weather.js
+dd724be45e18 test/workloads.js
 5be92db3d6bb test/workshop.js
 3b9781a9a65a tools/bake_characters.py
 60f14c1ccfdd tools/bake_human_cc0.py
@@ -191,7 +192,7 @@ bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-658da6052f76 tools/eid.js
+51fb8bcdf5e2 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js

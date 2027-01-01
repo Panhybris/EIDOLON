@@ -90,6 +90,8 @@ Wasm memory is little-endian. Only use indices below the advertised length. The 
 
 ## How the compiler chooses a loop
 
+The [speed lab report](SPEED-LAB.md) covers ordered grouped sums, guarded neighboring reads, controls for individual passes and the optional loop report. It also measures simulation, host calls and recovery copies.
+
 The compiler tracks writes per binding. For a nonnegative, immutable integer counter advancing by one, it can compare the upper limit to all relevant array lengths once. The innermost useful loop gets priority, which limits duplication of nested loops. Invalid ranges retain the original checked path.
 
 The vector pass accepts small straight-line loops with disjoint FP64 array elements at the exact induction variable. It lifts the already lowered scalar operations into two-lane WebAssembly instructions. Repeated reads can reuse the latest value in a vector local until the next store. Operations keep their order within each element. A final unpaired element runs the original loop. Shifted indices, escaping scalar writes, calls, control flow, budgeted loops, shared workers and unsupported instructions prevent this transformation. For other cases, the existing scalar optimizations remain available.

@@ -84,7 +84,7 @@ function main() {
     if (cmd === 'replay') args.unshift('--replay');
     launch(process.execPath, [path.join(root, script), ...args]);
     if (cmd === 'test') {
-      for (const suite of ['loop-codegen','kernel','particles','grouping','neighborhood']) {
+      for (const suite of ['loop-codegen','kernel','particles','grouping','neighborhood','workloads']) {
         if (process.exitCode) break;
         launch(process.execPath,[path.join(root,'test',suite+'.js')]);
       }

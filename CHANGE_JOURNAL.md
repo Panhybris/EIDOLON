@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Measure complete ticks and verify both workloads independently
+
+- **What.** Recorded Windows samples in benchmarks/results/workloads-win64.json and lab-win64.json. docs/SPEED-LAB.md covers the compiler controls, snapshot and host costs, rendered control and negative results. Added independent JavaScript calculations to the main test command.
+- **Why.** The time saved in a calculation can be much larger than the benefit to an application.
+- **Proof.** workloads.js: Complete fare totals and five-point height samples match independent JavaScript for 13 ticks in three modes. grouping.js: Ordered grouped sums, byte equality, rejected candidates and execution counts passed. neighborhood.js: Guarded neighbors, checked tails and diagnostics, integer locals, match and scope safety passed.
+- **Proved by.** `test/workloads.js`, `test/grouping.js`, `test/neighborhood.js`.
+- **What failed first.** The supplied touched-cell reset improved short searches but the median Citadel tick batch was slower. Kept the existing reset.
+- **Files.** `tools/eid.js`.
+- **New files.** `test/workloads.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The two complete test programs ran about 3.6 and 1.6 times as fast, with matching answers.
+
 ## 2027-01-01 · Guard constant-offset array reads and propagate immutable integer ranges
 
 - **What.** Checked scalar and f64x2 loops use a byte cursor and retain the original checked tail. Assignments inside match arms invalidate proofs. Added --no-neighborhoods, a CLI loop report, a five-point filter and the workload benchmark.

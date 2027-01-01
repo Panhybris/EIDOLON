@@ -12,7 +12,7 @@ On this Windows x64 machine, the compiler lowered the particle update to a nativ
 | Revised standard WebAssembly | 6.38 ± 0.04 | 25.35 ± 0.37 |
 | Revised kernel WebAssembly | 6.40 ± 0.06 | 24.78 ± 0.23 |
 
-[Raw samples and compile times](../benchmarks/results/optimized-win64.json) label the original C++ loop `native`, its blocked version `tiledCpp`, the native EIDOLON executables `previousAot` and `aot`, and the ordinary WebAssembly modules `baseline` and `default`. The previous compiler is `16e892e`. Both native versions use the current driver and the same benchmark entry. Only the revised compiler emits the typed helpers. The standard module grew from 101,966 to 102,647 bytes. The two benchmark executables were 193,024 and 193,536 bytes.
+[Raw samples and compile times](../benchmarks/results/optimized-win64.json) label the original C++ loop `native`, its blocked version `tiledCpp`, the native EIDOLON executables `previousAot` and `aot`, and the ordinary WebAssembly modules `baseline` and `default`. The previous compiler is `16e892e` and the revised loop implementation is `b56cf5c`. Both native versions use the revised driver and the same benchmark entry. Only the revised compiler emits the typed helpers. The standard module grew from 101,966 to 102,647 bytes. The two benchmark executables were 193,024 and 193,536 bytes.
 
 ## Procedure
 
