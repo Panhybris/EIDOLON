@@ -201,7 +201,7 @@ public unsafe class Renderer {
             if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
             if (people || Environment.GetEnvironmentVariable("EIDOLON_PEOPLE") == "1") { Patient(i * per, per, spp, w, h); continue; }
             int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
-        g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
+        g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, people?23:22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
         if ((it & 1) == 1) { } int lv = 1; while ((Math.Min(w, h) >> (lv + 1)) > 6 && lv < 8) lv++; g.Begin(); for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); }
         // Diffraction reads the untouched highlight pyramid before upsampling.
         // Reuse the denoiser's spare ping-pong plane for both quarter-size maps.

@@ -124,12 +124,12 @@ def regions(p,q,area,d,M):
     wet=np.maximum(wet,smooth(.3,.7,inner)); lips=np.maximum(lips,.75*smooth(.3,.7,inner)+.35*wet*by)
     wet=np.maximum(wet,.5*within)
     nose=blob(xyz,(0,-162,1539),(17,26,15)); wing=blob(xyz,(17,-143,1533),(8,12,9))
-    flush=.75*blob(xyz,(45,-122,1541),(24,40,20))+.75*nose+.7*wing+.35*blob(xyz,(0,-143,1471),(17,30,14))+.85*member['ears']+.12
+    flush=.52*blob(xyz,(45,-122,1541),(26,40,22))+.75*nose+.7*wing+.35*blob(xyz,(0,-143,1471),(17,30,14))+.85*member['ears']+.12
     flush+=np.where(by,.5*smooth(3.2,.4,rim),0)
     oily=.95*nose+.8*wing+.55*blob(xyz,(0,-140,1615),(38,40,30))+.45*blob(xyz,(24,-134,1547),(13,20,15))+.45*blob(xyz,(0,-143,1471),(16,30,13))+.15
     socket=.9*blob(xyz,(31,-128,1562.5),(17,18,6))+.55*blob(xyz,(33,-130,1582),(18,20,6))+.6*blob(xyz,(17,-125,1573),(6,20,8))
     line=np.array(M['hair']); edge=np.interp(turn,line[:,0],line[:,1])
-    scalp=smooth(-3.5,3.5,z-edge)*(~member['ears'])*member['face']
+    scalp=smooth(-5,7,z-edge)*(~member['ears'])*member['face']
     scalp[(z<1490)|(x>82)]=0
     top=np.array(M['beard_top']); low=np.array(M['beard_low'])
     beard=smooth(-4,4,np.interp(turn,top[:,0],top[:,1])-z)*smooth(-6,6,z-np.interp(turn,low[:,0],low[:,1]))*(turn<95)
@@ -197,6 +197,67 @@ class Glb:
         with open(path,'wb') as out:
             out.write(struct.pack('<III',0x46546C67,2,28+len(text)+len(s.bin))+struct.pack('<II',len(text),0x4E4F534A)+text+struct.pack('<II',len(s.bin),0x004E4942)+s.bin)
 
+# No face is the same on both sides. Each entry pulls the flesh around a place:
+# where, which way and how far it reaches, all in millimetres.
+UNEVEN=[((0,-150,1545),(.9,0,.3),(16,40,24)),((38,-130,1596),(.3,0,1.3),(22,40,14)),((-36,-130,1596),(0,0,-.5),(22,40,14)),
+    ((30,-140,1502),(.4,0,1.1),(16,40,13)),((-28,-140,1502),(-.3,0,-.6),(16,40,13)),((-58,-90,1480),(1.9,0,.4),(30,50,34)),((0,-145,1468),(-1.3,0,0),(24,40,18)),
+    ((78,-40,1555),(1.8,-1,1.4),(18,24,34)),((-78,-40,1555),(.6,.8,-.8),(18,24,34)),((46,-120,1548),(-.9,.8,.3),(20,40,20)),((33,-122,1574),(.3,0,.45),(15,24,11))]
+def pull(p,places):
+    """Moves points by soft pulls. One set of pulls can turn one face into another."""
+    mm=p*1000; move=np.zeros_like(mm)
+    for at,way,size in places: move+=np.exp(-(((mm-at)/np.array(size,float))**2).sum(1))[:,None]*np.array(way,float)
+    return p+move/1000
+
+def closing(p,eye,side,edges,much):
+    """Moves the lids over the ball. much: 0 open, 1 shut."""
+    v=(p-eye)*[side,1,1]*1000; near=np.where((np.linalg.norm(v,axis=1)<27)&(v[:,1]<1))[0]; w=v[near]
+    lift=np.arctan2(w[:,2],-w[:,1]); line=[]
+    for edge,_ in edges:
+        # One smooth line per lid, so that no crease appears where its edge ends.
+        e=(edge-eye)*[side,1,1]*1000; c=np.polyfit(e[:,0],np.arctan2(e[:,2],-e[:,1]),4); line.append(np.polyval(c,np.clip(w[:,0],-11.5,12.5)))
+    top,low=line; gap=np.maximum(0,top-low)*np.maximum(0,1-(w[:,0]/17)**2)**1.5*smooth(23,15.5,np.linalg.norm(w,axis=1)); mid=low+.42*(top-low)
+    upper=lift>mid; share=np.where(upper,1-smooth(0,.80,lift-top),1-smooth(0,.55,low-lift))
+    shut=low+.10*gap; turn=much*share*np.where(upper,-(top-shut),.10*gap)*(gap>0)
+    far=np.hypot(w[:,1],w[:,2]); new=w.copy(); new[:,1]=-far*np.cos(lift+turn); new[:,2]=far*np.sin(lift+turn)
+    # A moving lid keeps clear of the dome of the eye.
+    out=np.zeros_like(p); out[near]=(new-w)/1000*[side,1,1]; return out
+
+def shirt(d,colour):
+    """A plain shirt: the body's shape without its muscles, a little way off the
+    skin, with a ribbed band around the neck."""
+    p=d['p2']; q=d['lv2'].reshape(-1,4); area=sets_at(d,2); mm=p*1000
+    neckline=lambda y:1409+(y+80)*.34
+    keep=np.isin(area,(1,19,20,21,11,12))&(mm[q,2]<neckline(mm[q,1])-2).all(1)&(mm[q,2]>960).all(1)&(np.abs(mm[q,0])<330).all(1)
+    used,t=cut(p,q,keep); body=p[used]; n=normals(body,t); m=body*1000; rng=np.random.default_rng(4)
+    inner=smooth(0,26,neckline(m[:,1])-2-m[:,2])
+    soft=relax(body,t,70,hold=.15+.85*inner); soft=relax(soft+normals(soft,t)*.0075,t,14,hold=.2+.8*inner)
+    away=((soft-body)*n).sum(1); soft+=n*np.maximum(0,.0042-away)[:,None]; soft=relax(soft,t,3)
+    # Soft folds that run from the shoulders down.
+    k=soft*1000; fold=np.zeros(len(k))
+    for a in range(7):
+        way=rng.normal(size=3)*[1.2,.6,.45]; fold+=np.sin(k@way/ (24+9*a)+rng.uniform(0,6.28))/(1+.3*a)
+    soft+=normals(soft,t)*(.0011*fold*smooth(0,40,neckline(m[:,1])-m[:,2]))[:,None]
+    parts=[(soft,t)]
+    # The band: how far the neck is from its middle, all around, at three heights.
+    steps=1200; turn=np.linspace(0,2*math.pi,steps,endpoint=False); near=(np.abs(mm[:,0])<120)&(mm[:,2]>1340)&(mm[:,2]<1500)&(mm[:,1]>-140)
+    def ring(up):
+        sel=near&(np.abs(mm[:,2]-neckline(mm[:,1])-up)<3.2); x=mm[sel,0]; y=mm[sel,1]+24; a=np.arctan2(x,-y); r=np.hypot(x,y); out=np.zeros(72)
+        for b in range(72):
+            c=np.abs(np.angle(np.exp(1j*(a-b*math.pi/36))))<.10; out[b]=np.median(r[c]) if c.any() else np.nan
+        ok=np.isfinite(out); out=np.interp(np.arange(72),np.arange(72)[ok],out[ok],period=72); f=np.fft.rfft(out); f[7:]=0
+        return np.fft.irfft(f*(steps/72),steps)
+    rings={up:ring(up) for up in (-16,0,11)}; profile=[(5.5,-17),(7.4,-15),(7.6,-9),(7.2,-2),(6.2,4),(5.2,8.5),(4.3,10.6),(3.2,11),(2.5,9.8),(2.4,4),(2.8,-4)]
+    rows=[]
+    for off,up in profile:
+        r=np.interp(up,[-16,0,11],[0,1,2]); lo=int(min(1,r)); keys=(-16,0,11); base=rings[keys[lo]]*(1-(r-lo))+rings[keys[lo+1]]*(r-lo)
+        rib=.28*np.cos(turn*165)*(1 if -14<up<10 and off>4 else .2); rr=base+off+rib
+        x=rr*np.sin(turn); y=-rr*np.cos(turn)-24; rows.append(np.stack([x,y,neckline(y)+up],1))
+    band=np.concatenate(rows)/1000; i=np.arange(len(profile)-1)[:,None]*steps; j=np.arange(steps); k_=(j+1)%steps
+    bq=np.stack([i+j,i+k_,i+steps+k_,i+steps+j],-1).reshape(-1,4)
+    parts.append((band,bq)); out=[]
+    for name,(v,f) in zip(('Shirt','Collar'),parts): out.append(dict(name=name,p=v,n=normals(v,f),t=tri(f),rest=gl(v),colour=colour))
+    return out
+
 def cut(p,q,keep):
     """Only the faces that are kept, with the points they use."""
     q=q[keep]; used=np.unique(q); new=np.full(len(p),-1); new[used]=np.arange(len(used)); return used,new[q]
@@ -212,18 +273,28 @@ def relax(p,q,times,hold=None,amount=.5):
 def person(source,sex,out):
     d=load(source,sex); M=MALE if sex=='male' else FEMALE
     p=d['p3']; q=d['lv3'].reshape(-1,4); area=sets_at(d,3); n=d['n3']=normals(p,q); kinds=regions(p,q,area,d,M)
+    for k in ('p3','p2'): d[k]=pull(d[k],UNEVEN)
+    for side in 'LR': d['eye'+side]=pull(d['eye'+side][None],UNEVEN)[0]
+    p=d['p3']; n=normals(p,q); eyes=[('L',1),('R',-1)]; edges={s:lids(p,n,d['eye'+s],k) for s,k in eyes}
+    shut=lambda s,k,much:closing(p,d['eye'+s],k,edges[s],much)
+    # Awake but at ease: the lids rest a little lower than in a scan.
+    p=d['p3']=p+sum(shut(s,k,.10) for s,k in eyes); n=normals(p,q); edges={s:lids(p,n,d['eye'+s],k) for s,k in eyes}
+    shapes={}
+    for s,k in eyes: shapes['blink_%s_half'%s]=shut(s,k,.5); shapes['blink_%s'%s]=shut(s,k,1)
     mm=p*1000; joints=[('Hips',None,(0,0,.93)),('Chest','Hips',(0,.0,1.28)),('Neck','Chest',(0,.022,1.425)),('Head','Neck',(0,-.032,1.532)),
         ('Eye_L','Head',d['eyeL']),('Eye_R','Head',d['eyeR'])]
     names=[j[0] for j in joints]
     # The head turns on top of the neck: the change runs from under the chin to the nape.
-    lean=mm[:,2]-(1455+(mm[:,1]+130)*.48); head=smooth(-30,24,lean); neck=(1-head)*smooth(1380,1448,mm[:,2]-.12*(mm[:,1]+40)); chest=1-head-neck
-    def weights(columns):
-        j=np.zeros((len(p),4),int); w=np.zeros((len(p),4))
+    def bones(v):
+        mm=v*1000; lean=mm[:,2]-(1455+(mm[:,1]+130)*.48); head=smooth(-30,24,lean); neck=(1-head)*smooth(1380,1448,mm[:,2]-.12*(mm[:,1]+40))
+        return weights([('Head',head),('Neck',neck),('Chest',1-head-neck)],len(v))
+    def weights(columns,count):
+        j=np.zeros((count,4),int); w=np.zeros((count,4))
         for k,(name,v) in enumerate(columns): j[:,k]=names.index(name); w[:,k]=v
         return j,w
-    j,w=weights([('Head',head),('Neck',neck),('Chest',chest)])
+    j,w=bones(p)
     bare=np.isin(area,(17,22,7,8,2,3,4,5))|((area==1)&((mm[q,2]>1345).all(1)))
-    used,t=cut(p,q,bare); parts=[dict(name='Skin',p=p[used],n=n[used],j=j[used],w=w[used],rest=gl(p[used]),regions=kinds[used],t=tri(t))]
+    used,t=cut(p,q,bare); parts=[dict(name='Skin',p=p[used],n=n[used],j=j[used],w=w[used],rest=gl(p[used]),regions=kinds[used],t=tri(t),shapes={k:v[used] for k,v in shapes.items()})]
     bp,bq,bn=eyeball()
     for side in 'LR':
         # The ball looks along z in its own places. Each eye turns in a little to meet the other.
@@ -231,8 +302,10 @@ def person(source,sex,out):
         at=bp@look.T; un=bn@look.T; to=lambda v:np.stack([v[:,0],-v[:,2],v[:,1]],1)
         jj=np.zeros((len(bp),4),int); jj[:,0]=names.index('Eye_'+side); ww=np.zeros((len(bp),4)); ww[:,0]=1
         parts.append(dict(name='Eye_'+side,p=to(at)+d['eye'+side],n=to(un),j=jj,w=ww,rest=bp,t=tri(bq)))
+    for part in shirt(d,(.055,.065,.085,.92)):
+        part['j'],part['w']=bones(part['p']); part['w'][:,1]*=.6; part['w']/=part['w'].sum(1,keepdims=True); parts.append(part)
     places=lambda v:np.round(gl(v),6).tolist()
-    edges={side:[dict(edge=places(e),way=places(w)) for e,w in lids(p,n,d['eye'+side],1 if side=='L' else -1)] for side in 'LR'}
+    edges={side:[dict(edge=places(e),way=places(w)) for e,w in edges[side]] for side in 'LR'}
     Glb().write(out,parts,joints,dict(standing=float(p[:,2].max()),lids=edges))
     print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])
 if __name__=='__main__':

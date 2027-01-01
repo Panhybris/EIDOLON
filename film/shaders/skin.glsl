@@ -95,6 +95,11 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
   vec3 loss=skinLoss(melanin,blood)+z.socket*vec3(.08,.12,.05);
   loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2),z.lips);
   loss=mix(loss,vec3(.42,1.25,1.15),.8*z.wet);
+  if(z.beard*obj.tint>.02){
+    // Shaved hair shows through as a grey shadow, and close up as dark points.
+    float point=smoothstep(.30,.10,nearestTwo(q/.00115,28u).x);
+    loss+=z.beard*obj.tint*(vec3(.15,.085,.03)*(1.+.5*patches)+.42*point);
+  }
   s.diffuse=exp(-loss);
   // Oil makes the middle of the face shine, water the rims of the eyes.
   s.coat=clamp(obj.finish.x*(.55+.9*z.oily)+.35*z.lips*obj.finish.x+z.wet,0.,1.);

@@ -33,6 +33,6 @@ function read(file) {
   }
   if(!parts.length)throw Error(path.basename(file)+' has no surface');
   return {file,parts,extras:json.extras,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
-    clips:(json.animations??[]).map((a,i)=>a.name??'clip'+i),shapes:[...new Set(parts.flatMap(p=>p.shapes))]};
+    clips:(json.animations??[]).map((a,i)=>a.name??'clip'+i),shapes:[...new Set(parts.flatMap(p=>p.shapes))].filter(s=>!s.endsWith('_half'))};
 }
 module.exports={read};

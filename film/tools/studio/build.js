@@ -207,6 +207,8 @@ function compile(file,params=new Map(),options={}) {
           if(x!=='none'&&!grow.cuts.includes(x))throw Error('Unknown haircut '+x+'. Try none, '+grow.cuts.join(', '));
           range(y,0,1,'Melanin');range(z,0,1,'Red');range(a,0,60,'Beard in millimetres');range(b,.2,3,'Length');range(c,0,3,'Mess');
           who.groomed=true;
+          // Shaved hair still shows under the skin.
+          who.look[6]=x==='none'&&!a?0:Math.min(1,.15+.85*y)*(a>0?1:.45);
           const wear=(strands,dark,red,look)=>{
             if(strands)scene.objects.push({owner:current,child:true,person:who,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),strands:{...strands,pigment:grow.pigment(Math.min(1,dark),red),...look}});
           };

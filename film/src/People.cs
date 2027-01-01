@@ -116,8 +116,11 @@ public sealed class Actor {
                 if(p.morphPos!=null) {
                     weights=new float[p.morphPos.Length];
                     foreach(var (name,weight) in shapes) {
-                        int j=Array.IndexOf(p.morphNames??[],name);
-                        if(j>=0) weights[j]=Along(weight,1,0,at);
+                        int j=Array.IndexOf(p.morphNames??[],name),half=Array.IndexOf(p.morphNames??[],name+"_half");
+                        float w=Along(weight,1,0,at);
+                        // A lid travels around the eye. A shape for half the way keeps it off the ball.
+                        if(half>=0){w=Math.Clamp(w,0,1);weights[half]=1-MathF.Abs(2*w-1);w=Math.Max(0,2*w-1);}
+                        if(j>=0) weights[j]=w;
                     }
                 }
                 asset.SkinInto(p,joints,shape[i],true,weights);
@@ -209,6 +212,7 @@ public sealed class Folk {
                     t.flesh=true;
                     t.surface=new(look[0],look[1],look[2],look[3]);
                     t.finish=new(look[4],look[5],0,2);
+                    t.tint=look[6];
                 }else if(name.Contains("eye")&&p.hasRest){
                     t.surface=new(look[8],look[9],look[10],look[11]);
                     t.finish=new(look[12],look[13],0,18);

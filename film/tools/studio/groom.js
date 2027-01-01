@@ -37,7 +37,7 @@ function ground(model) {
   const mid=[(lo[0]+hi[0])/2,hi[1]-.092,(lo[2]+hi[2])/2-.004],W=192,H=96,far=new Float32Array(W*H);
   for(let i=0;i<p.length/3;i++) {
     const v=[p[3*i]-mid[0],p[3*i+1]-mid[1],p[3*i+2]-mid[2]],l=Math.hypot(...v);
-    if(l>.19||kind(i,KIND.flush)>.8&&Math.abs(v[0])>.06)continue;
+    if(l>.16||p[3*i+1]<lo[1]+.012||kind(i,KIND.flush)>.8&&Math.abs(v[0])>.06)continue;
     const u=Math.floor((Math.atan2(v[2],v[1])/(2*Math.PI)+.5)*W)%W,e=Math.min(H-1,Math.floor((Math.asin(clamp(v[0]/l,-1,1))/Math.PI+.5)*H));
     far[e*W+u]=Math.max(far[e*W+u],l);
   }
@@ -98,16 +98,17 @@ function short(h,s,r,{lie,lift,long,thick,bend=0,tip=.25}) {
 // How each cut combs the hair. Given a place on the head, as a direction from
 // its middle, and the height above the eyes: the way, the length and the lift.
 const CUTS={
-  // Short at the sides, longer on top and swept to one side.
-  short:{count:95000,per:14,clumps:1500,
+  // Short at the sides, longer on top, combed over from a part on the left.
+  short:{count:95000,per:14,clumps:1100,
     comb(d,g,v) {
-      const whorl=unit([.10,.80,-.60]),away=flat(blend(-1,whorl),d),swirl=cross(d,away);
-      const top=smooth(.42,.80,d[1]),front=smooth(-.05,.62,d[2])*top;
-      const aside=flat([.80,.10,.45],d);
-      const way=flat(blend(1-.72*front,away,.28*(1-front),swirl,.95*front,aside,.30*v.long1,swirl),d);
-      const low=smooth(-.45,.45,d[1]);
-      const long=mix(mix(.004,.017,low),mix(.046,.058,front),top);
-      return {way,long:long*(1+.14*v.long2),lift:mix(mix(.75,.55,low),.62+.38*front,top),rise:top*(.010+.012*front),hold:mix(5,2.3,top)};
+      const whorl=unit([-.10,.80,-.60]),away=flat(blend(-1,whorl),d),swirl=cross(d,away);
+      const ahead=smooth(.15,.65,d[2]),edge=d[1]+.05*v.long1+.20*ahead,top=smooth(.46,.74,edge),back=smooth(.02,-.50,d[2]),front=smooth(.10,.66,d[2]),left=smooth(.30,.40,d[0]);
+      const down=flat([.10*Math.sign(d[0]),-1,-.32-1.1*ahead],d),over=flat([-.90,.10,-.34-.62*front],d);
+      const crown=unit(blend(1,away,.35,swirl)),comb=unit(blend(left,down,1-left,over));
+      const way=flat(blend(1-top,down,top*(1-back),comb,top*back,crown,.34*v.lock1,cross(d,comb)),d);
+      const low=smooth(-.55,.50,d[1]),long=mix(mix(.0035,.021,low),mix(mix(.044,.030,back),.062,front)*mix(1,.5,left),top);
+      return {way,long:long*(1+.20*v.long2+.16*v.lock2),lift:mix(mix(.50,.62,low),mix(.70,1.28,front*(1-left)),top)+.16*v.lock2*top,
+        rise:top*mix(mix(.014,.008,back),.030,front)*(1-.6*left)*(1+.45*v.lock2),hold:mix(5,2.1,top)};
     }},
   // Long, parted near the middle, falling behind the shoulders.
   long:{count:100000,per:26,clumps:1400,
@@ -120,11 +121,13 @@ const CUTS={
 function head(model,{cut,length=1,mess=1,seed=7}) {
   const g=ground(model),c=CUTS[cut];
   if(!c)throw Error('Unknown haircut '+cut+'. Try '+Object.keys(CUTS).join(', '));
-  const rnd=random(seed),area=field(g,i=>g.kind(i,KIND.scalp)**1.3),h=set(g,c.count,c.per),per=c.per;
+  const rnd=random(seed),area=field(g,i=>g.kind(i,KIND.scalp)**1.7),h=set(g,c.count,c.per),per=c.per;
   const grow=(r,own,into,at)=>{
     const v0=r.at.map((x,k)=>x-g.mid[k]),d0=unit(v0);
-    const look={long1:wave(r.at,.045,seed+1),long2:wave(r.at,.028,seed+2)};
-    const s=c.comb(d0,g,look),long=s.long*length*(1+.16*(own()-.5)),step=long/(per-1);
+    const look={long1:wave(r.at,.045,seed+1),long2:wave(r.at,.028,seed+2),lock1:wave(r.at,.011,seed+3),lock2:wave(r.at,.014,seed+4)};
+    // At the edge the hair is shorter and finer, and there is less of it.
+    const near=smooth(.15,.95,(g.kind(g.ix[3*r.t],KIND.scalp)+g.kind(g.ix[3*r.t+1],KIND.scalp))/2);
+    const s=c.comb(d0,g,look),long=s.long*length*(1+.16*(own()-.5))*mix(.45,1,near),step=long/(per-1);
     const twist=mess*.16*(own()+own()-1),layer=s.rise*own()**.8*Math.sqrt(length);
     let way=s.way,side=cross(d0,way),d=unit(blend(Math.sin(s.lift),r.up,Math.cos(s.lift),way,twist,side)),p=r.at.slice();
     for(let j=0;j<per;j++) {
@@ -162,8 +165,8 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
     let all=0;
     for(let k=0;k<3;k++){const w=best[k][0]<9?1/(1e-6+best[k][0]**2):0;h.near[3*s+k]=best[k][1];h.share[3*s+k]=w;all+=w;}
     for(let k=0;k<3;k++)h.share[3*s+k]=all?h.share[3*s+k]/all:k?0:1;
-    const i=best[0][1],a=lead[i].at,gather=best[0][0]<9?(.55+.35*rnd())*(1-.35*mess*rnd()):0,off=[0,1,2].map(k=>r.at[k]-a[k]);
-    const thick=.0000375*(.82+.36*rnd()),stray=rnd()<.05*mess?1:0,curl=[rnd()*6.283,rnd()*6.283],amp=mess*(.0005+.0011*rnd()+.004*stray*rnd());
+    const i=best[0][1],a=lead[i].at,gather=best[0][0]<9?(.62+.36*rnd())*(1-.30*mess*rnd()):0,off=[0,1,2].map(k=>r.at[k]-a[k]);
+    const edge=g.kind(g.ix[3*r.t],KIND.scalp),thick=.0000375*(.82+.36*rnd())*mix(.55,1,smooth(.1,.9,edge)),stray=rnd()<.05*mess?1:0,curl=[rnd()*6.283,rnd()*6.283],amp=mess*(.0005+.0011*rnd()+.004*stray*rnd());
     for(let j=0;j<per;j++) {
       const x=j/(per-1),o=4*(s*per+j),b=3*(i*per+j),w=gather*(1-stray)*smooth(.05,.95,x);
       for(let k=0;k<3;k++) {
@@ -191,7 +194,7 @@ function brows(model,{seed=3,thick=1}={}) {
     // above and below lean toward the line between them.
     const rise=mix(1.25,-.25,smooth(0,.55,x))-.55*clamp(above,-1,1)*smooth(.08,.4,x)+.35*(rnd()-.5);
     const lie=flat([side*mix(.45,1,smooth(0,.25,x)),rise,0],r.up);
-    short(h,s,r,{lie,lift:.30+.22*rnd(),long:mix(.0085,.0060,x)*(.55+.6*rnd()),thick:.000034*(.8+.4*rnd()),bend:.55,tip:.18});
+    short(h,s,r,{lie,lift:mix(.16,.26,x)+.18*rnd(),long:mix(.0076,.0058,x)*(.5+.6*rnd()),thick:.000034*(.8+.4*rnd()),bend:.55,tip:.18});
   }
   return h;
 }
