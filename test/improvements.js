@@ -276,5 +276,6 @@ test('scheduled simulation and streams', () => require('./simulation'));
 test('Unicode and text migration', () => require('./unicode'));
 test('shared diagnostics and typed holes', () => require('./diagnostics'));
 test('handbook examples and host reference', () => require('./documentation'));
+test('target conformance', () => require('./conformance'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');

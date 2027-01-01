@@ -67,13 +67,19 @@ function buildLauncher(E, compiled, title) {
     'const playMod = { exports: {} };',
     '(function(module, exports, require, __dirname, __filename) {\n' + playSrc + '\n})(playMod, playMod.exports, require, root, __filename);',
     'const { parseArgs, findEngine, createLiveState, runLoop } = playMod.exports;',
+    'function start(options={}) {',
+    '  return E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, {folder:root,live:createLiveState(),...options});',
+    '}',
+    'module.exports = {start};',
+    'if (require.main === module) {',
     'const rawArgs = process.argv.slice(2);',
     'const opt = parseArgs(rawArgs);',
     'if (!opt.title) opt.title = ' + JSON.stringify(title) + ';',
     'const engineBin = findEngine(opt.engine, root);',
     'const live = createLiveState();',
-    'const game = E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, { folder: root, live, seed: opt.seed });',
-    'runLoop(game, live, opt, engineBin, root, E).then(code => { process.exitCode = code; }).catch(e => { console.error(e.message); process.exitCode = 1; });'
+    'const game = start({live,seed:opt.seed});',
+    'runLoop(game, live, opt, engineBin, root, E).then(code => { process.exitCode = code; }).catch(e => { console.error(e.message); process.exitCode = 1; });',
+    '}'
   ].join('\n');
 }
 
@@ -311,7 +317,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   };
 }
 
-module.exports = { buildGame };
+module.exports = { buildGame, buildLauncher };
 
 if (require.main === module) {
   const [file, out, ...rest] = process.argv.slice(2);

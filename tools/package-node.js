@@ -20,12 +20,16 @@ module.exports = function packageNode(E,compiled) {
     "const c = JSON.parse(Buffer.from('" + encoded + "','base64').toString('utf8'));",
     "c.wasm = Buffer.from('" + Buffer.from(wasm).toString('base64') + "','base64');",
     'c.sourceFiles = {};',
-    `try {
-  const cli = program(process.argv.slice(2), 'run', {folder:root}, true);
-  cli.run(opt => E.headless(room => {
+    `function start(opt={}) {
+  return E.headless(room => {
     if (room && room > c.max) throw new Error('Entity capacity exceeded in a fixed-size build');
     return c;
-  }, opt));
+  }, opt);
+}
+module.exports = {start};
+if (require.main === module) try {
+  const cli = program(process.argv.slice(2), 'run', {folder:root}, true);
+  cli.run(start);
 } catch (e) {
   console.error(e.line === undefined ? e.message : E.where(c, e.line) + ': ' + e.message);
   process.exitCode = 1;

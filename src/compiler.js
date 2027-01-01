@@ -113,8 +113,8 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const opt = { ...options, cache, reuse, edition, legacyWarnings:edition==='legacy' ? [] : null };
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
-  const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [opt.trace?.field, JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const used = Object.entries(libs).filter(([n]) => opt.checkLibraries || !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
+  const key = [!!opt.checkLibraries, opt.trace?.field, JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -1873,6 +1873,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     exp('test_' + i, [], () => body(test.b));
   });
   for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
+  if(opt.checkLibraries)for(const f of libraryFns.values())if(!f.state)need(f);
   // compile everything the program never calls too, so mistakes are still reported
   for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.pure || f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
   for (const f of allFns) if (!f.d.lib && !f.state && (f.d.ret || hasRet(f.d.b))) missingValue(f.d);
@@ -1940,7 +1941,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     wasm: image, hands, shares, pages: M.pages, title, letters, textLayout:2, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
     files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
-    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
+    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { libraryFunctions:[...libraryFns.values()].filter(f=>f.state===2).length, bounds, optimizations, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
   };
 };
 })(globalThis.EID ??= {});

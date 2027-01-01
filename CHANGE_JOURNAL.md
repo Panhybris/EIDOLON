@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Check the entire library and packaged simulation hosts
+
+- **What.** Compile every library function, example and benchmark. Run common cases against development, portable Node, web and desktop simulation packages. Add CI under the pinned Node version.
+- **Why.** An optimized and reference comparison alone could miss a shared bug or a packaging failure.
+- **Proof.** conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded. catalog.js: 31 programs and 471 library functions compiled. release.js: Two clean builds matched byte for byte and a changed output was identified.
+- **Proved by.** `test/conformance.js`, `test/catalog.js`, `test/release.js`.
+- **Files.** `src/compiler.js`, `test/improvements.js`, `tools/build-game.js`, `tools/eid.js`, `tools/package-node.js`.
+- **New files.** `test/catalog.js`, `test/conformance.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The same small programs now have to give the same numbers, warnings and failures in all four simulation hosts.
+
 ## 2027-01-01 · Compile the handbook and reproduce portable releases
 
 - **What.** Execute every eid block with outcome checks and generate reference signatures from editor data. Pin Node and compiler separately. Add doctor, sample, release and diff-release commands and include notices.

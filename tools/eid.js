@@ -183,7 +183,7 @@ function main() {
     }
     return run(options => E.run(src, options));
   }
-  const c = E.compile(src, E.LIBS, { ...opt, tests: cmd === 'check' });
+  const c = E.compile(src, E.LIBS, { ...opt, tests: cmd === 'check',checkLibraries:cmd==='check' && args.includes('--libraries') });
   new WebAssembly.Module(c.wasm);
   if (cmd === 'build') {
     if (args.length !== 1 || !/\.(wasm|cjs)$/.test(args[0])) throw new Error('Give an output .wasm or .cjs file');
