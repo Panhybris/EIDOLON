@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Measure the compiler and particle loops separately
+
+- **What.** Add matching EIDOLON and C++ oscillator workloads and a process-isolated benchmark with independent JavaScript verification. The native reference is benchmarks/particles.cpp.
+- **Why.** The previous comparison measured selected math calls without cold builds or nested streaming work.
+- **Proof.** particles.js: 32,769 positions, velocities and norms match after 384 steps.
+- **Proved by.** `test/particles.js`.
+- **New files.** `benchmarks/particles.eid`, `benchmarks/profile.js`, `test/particles.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A benchmark now checks every particle before accepting a timing.
+
 ## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
 
 - **What.** TODO.md holds 433 techniques in groups, each with what done means. `eid changes todo` shows and searches them, `--done` and `--begun` tick boxes, and docs/TODO.html is the page. --owner now needs a sentence. AGENTS.md asks every agent for its own branch and for licences that allow selling.

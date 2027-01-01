@@ -1,0 +1,27 @@
+// Independent damped oscillators. Each iteration reads its own updated velocity.
+array displacement: num[32769]
+array velocity: num[32769]
+array energy: num[32769]
+
+fn reset(n:int) {
+  for i in 0..n {
+    displacement[i] = i * 0.000125 - 2.0
+    velocity[i] = 0.5 - i * 0.00003125
+    energy[i] = 0.0
+  }
+}
+
+fn advance(n:int, steps:int, damping:num, gain:num) {
+  for frame in 0..steps {
+    for i in 0..n {
+      velocity[i] = velocity[i] * damping - displacement[i] * gain
+      displacement[i] += velocity[i] * 0.125
+    }
+  }
+}
+
+fn measure(n:int) {
+  for i in 0..n {
+    energy[i] = sqrt(displacement[i]^2 + velocity[i]^2)
+  }
+}

@@ -1,5 +1,7 @@
 34d2203eaa59 benchmarks/jobs.eid
 78d8c4ac14f6 benchmarks/jobs.js
+22078db0191e benchmarks/particles.eid
+d146248770df benchmarks/profile.js
 a4b07353e01c benchmarks/run.js
 0685c861b631 eid.cmd
 16a3655267aa examples/bodycam_courtyard.eid
@@ -158,6 +160,7 @@ e3ee37fd7708 test/improvements.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 ff8857efd96a test/materials.js
+7e78933cbf26 test/particles.js
 45bcc2328741 test/round.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
