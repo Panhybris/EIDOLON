@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Fuse independent array stages, simplify typed values and cache scalar leaves
+
+- **What.** Add constant propagation, common expression and dead value elimination in typed double blocks, hoist invariant splats, fuse proven same-index stages and key scalar leaf bodies by signature and expression. Verify source closures before exact cache hits. Parse trailing defaults and specialize one-parameter generics. Emit stable user function IDs.
+- **Why.** The animation workload loaded and stored the same point three times, and small edits discarded unrelated arithmetic helpers.
+- **Proof.** optimizer-cycle.js: typed arithmetic, fusion guards, cached functions, generic specializations and defaults passed. kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/optimizer-cycle.js`, `test/kernel.js`, `test/improvements.js`.
+- **What failed first.** The first fused loop lost its fixed binding proof and became slower. Carrying the proof into the replacement restored SIMD. Performance varies under concurrent load.
+- **Not good enough yet.** Caching is limited to typed scalar leaves with no relocations. Generic methods and waiting generics are unsupported.
+- **Files.** `src/compiler.js`, `src/parser.js`, `src/wasm.js`.
+- **New files.** `benchmarks/animation.eid`, `benchmarks/compiler-cycle.js`, `test/optimizer-cycle.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Repeated arithmetic and small edits can do less work, and shared functions can handle several data types.
+
 ## 2027-01-01 · Compile desktop game logic to machine code for the Vulkan launcher
 
 - **What.** Add build-game --native with dev and release profiles, shared linear storage in a Node-API add-on, full live commands, traps, isolated instances, package memory reports and renderer process statistics. New sources include native-addon.c and native-addon.js.

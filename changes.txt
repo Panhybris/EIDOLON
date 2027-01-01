@@ -1,3 +1,5 @@
+bc9d9edc2787 benchmarks/animation.eid
+18e6c430e051 benchmarks/compiler-cycle.js
 0f2b37242322 benchmarks/contact-pairs.js
 90f27f5db795 benchmarks/contact-yard.eid
 29e4f86047be benchmarks/dispatch.eid
@@ -135,17 +137,17 @@ bf98ba17a3d3 lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-0e4aa34965e2 src/compiler.js
+291aab0b84c5 src/compiler.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 f6af3208db25 src/keep.js
 ac5ab771bd98 src/node.js
-29065eee2c4a src/parser.js
+614a01ee4f1d src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
-3c6924c76e1a src/wasm.js
+a739f835ab88 src/wasm.js
 7c2734e1968e test/air.js
 c99e3c5b9576 test/authoring.js
 ef4bd896dd0b test/breaking.js
@@ -178,6 +180,7 @@ ff8857efd96a test/materials.js
 1bf2362f064b test/native-game.js
 506c56950525 test/native.js
 56f252fb8003 test/neighborhood.js
+a01192dba253 test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
 4376abd781f2 test/resources.js
 45bcc2328741 test/round.js

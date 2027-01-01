@@ -30,7 +30,7 @@ const packedOps = new Map([
 // instructions. Every value has one definition. Temporaries and array[i]
 // refer to the latest definition, so stores can be delayed to the end.
 // No other memory, calls, control flow, or writes to enclosing locals.
-function doubleBlock(code, f, plan) {
+function doubleBlock(code, f, plan, counts) {
   const { setup, addresses, first } = plan;
   const arrays = [...new Set(addresses.values())].sort((a,b) => a.addr - b.addr);
   const storage = [...new Set(arrays.map(a=>a.base || a))].sort((a,b)=>a.addr-b.addr);
@@ -88,8 +88,45 @@ function doubleBlock(code, f, plan) {
     return c.every(visit);
   }
   if (!visit(code) || stack.length || !outputs.size || values.length > 128) return null;
-  return { values, parameters, inputs, outputs:[...outputs], offsets:arrays.map(a=>a.addr),
+  const block = { values, parameters, inputs, outputs:[...outputs], offsets:arrays.map(a=>a.addr),
     length:plan.length, forwarded };
+  return counts ? simplifyDoubles(block,counts) : block;
+}
+
+// Pure f64 SSA only. Keep operand order, IEEE signed zeros and all stores.
+// Avoid folding NaNs, whose payload can depend on the execution target.
+function simplifyDoubles(block,counts) {
+  const values=[], remap=[], known=new Map(), live=new Set();
+  for (const original of block.values) {
+    let v=original;
+    if (v.op) {
+      const args=v.args.map(i=>remap[i]);
+      v={op:v.op,args};
+      if (args.every(i=>values[i].constant)) {
+        const [a,b]=args.map(i=>new DataView(Uint8Array.from(values[i].constant).buffer).getFloat64(1,true));
+        const result=v.op===O.fadd?a+b : v.op===O.fsub?a-b : v.op===O.fmul?a*b :
+          v.op===O.fdiv?a/b : v.op===O.fneg?-a : v.op===O.fabs?Math.abs(a) : NaN;
+        if (Number.isFinite(result)) { v={constant:O.f64(result)}; counts.folded++; }
+      }
+    }
+    const key=v.constant?'c'+v.constant : v.op?'o'+v.op+','+v.args :
+      v.array!==undefined?'a'+v.array : 'p'+v.param;
+    let id=known.get(key);
+    if (id===undefined) { id=values.length; known.set(key,id); values.push({...v,type:F64}); }
+    else counts.common++;
+    remap.push(id);
+  }
+  const mark=i=>{ if (!live.has(i)) { live.add(i); values[i].args?.forEach(mark); } };
+  for (const [,i] of block.outputs) mark(remap[i]);
+  const compact=[], next=[];
+  values.forEach((v,i)=>{
+    if (!live.has(i)) { counts.dead++; return; }
+    next[i]=compact.length;
+    if (v.args) v.args=v.args.map(j=>next[j]);
+    compact.push(v);
+  });
+  return {...block,values:compact,inputs:block.inputs.map(i=>next[remap[i]]),
+    outputs:block.outputs.map(([a,i])=>[a,next[remap[i]]])};
 }
 
 // Emit one or more independent pairs. With several time steps, loads and
@@ -97,12 +134,12 @@ function doubleBlock(code, f, plan) {
 // input, including for swaps or when one result feeds several arrays.
 function packDoubles(block, index, tmp, {pairs = 1, cursor = false, scalar = false} = {}) {
   const { values, parameters, inputs, outputs, offsets } = block;
-  const load = [], step = [], store = [], carry = [];
+  const load = [], step = [], store = [], carry = [], invariant = [];
   const slot = () => tmp(scalar ? F64 : 0x7b); // f64 or v128
   const constants = values.map(v => {
     if (!v.constant && v.param === undefined) return;
     const id = slot();
-    load.push(v.constant || O.get(parameters[v.param]), scalar ? [] : [0xfd,20], O.set(id));
+    invariant.push(v.constant || O.get(parameters[v.param]), scalar ? [] : [0xfd,20], O.set(id));
     return id;
   });
   const offset = cursor ? index : [index, O.i32(3), O.shl];
@@ -119,7 +156,7 @@ function packDoubles(block, index, tmp, {pairs = 1, cursor = false, scalar = fal
       store.push(offset, O.get(ids[k]), scalar ? 0x39 : [0xfd,11], 3, addr(a));
     }
   }
-  return { load, step, store, carry:[carry.map(([,src])=>O.get(src)),
+  return { invariant, load, step, store, carry:[carry.map(([,src])=>O.get(src)),
     carry.reverse().map(([dest])=>O.set(dest))] };
 }
 function flatten(code) {
@@ -148,9 +185,12 @@ class Module {
     const str = s => { const b = [...new TextEncoder().encode(s)]; return [...uleb(b.length), ...b]; };
     const sec = (id, items) => { if (!items.length) return; const n = uleb(items.length); let len = n.length; for (const x of items) len += x.length; out.push(id, ...uleb(len), ...n); for (const x of items) for (let i = 0; i < x.length; i++) out.push(x[i]); };
     const bodies = this.funcs.map(f => {
+      if (f.encoded) return f.encoded;
       const loc = []; for (const t of f.locals) { const l = loc[loc.length - 1]; if (l && l[1] === t) l[0]++; else loc.push([1, t]); }
       const code = flatten(f.code); const head = [...uleb(loc.length), ...loc.flatMap(([n, t]) => [...uleb(n), t])];
-      const L = head.length + code.length + 1; const r = [...uleb(L), ...head]; for (let i = 0; i < code.length; i++) r.push(code[i]); r.push(0x0b); return r;
+      const L = head.length + code.length + 1; const r = [...uleb(L), ...head]; for (let i = 0; i < code.length; i++) r.push(code[i]); r.push(0x0b);
+      f.remember?.(r);
+      return r;
     });
     const ti = this.funcs.map(f => uleb(this.type(f.ps, f.rs)));
     sec(1, this.types.map(([p, r]) => [0x60, ...uleb(p.length), ...p, ...uleb(r.length), ...r]));

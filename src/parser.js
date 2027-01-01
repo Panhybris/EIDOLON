@@ -361,9 +361,17 @@ function parse(src, lib, file, base = 0) {
 
   // ------------------------------------------------------------ declarations
   function fnDecl(t, foreign = false) {
-    const nt = peek(), n = ident('a function name'); need('('); depth++; const ps = [];
+    const nt = peek(), n = ident('a function name');
+    let generic;
+    if (!foreign && eat('<')) {
+      generic=ident('a type parameter');
+      if (!/^[A-Z][A-Za-z0-9_]*$/.test(generic)) fail('Use a capitalized type parameter',nt);
+      need('>');
+    }
+    const parameterType=q=>foreign || generic && is(generic) ? typeName() : quantityType(q);
+    need('('); depth++; const ps = [];
     while (!is(')')) {
-      const pn = ident('a parameter name'), q = {}, ty = eat(':') ? (foreign ? typeName() : quantityType(q)) : null;
+      const pn = ident('a parameter name'), q = {}, ty = eat(':') ? parameterType(q) : null;
       let bounds = null;
       if (eat('[')) {
         if (foreign || ty !== 'int') fail('Only EIDOLON int parameters accept a range');
@@ -377,10 +385,21 @@ function parse(src, lib, file, base = 0) {
         bounds = [lo, hi];
       }
       if (ps.some(p => p.n === pn)) fail('Repeated parameter "' + pn + '"', nt);
+      if (!foreign && eat('=')) {
+        const value=expr();
+        if (!['num','bool','str','color'].includes(value.k) && !(value.k==='neg' && value.a.k==='num'))
+          fail('Use a literal default value',value);
+        q.defaultValue=value;
+      } else if (ps.at(-1)?.defaultValue) fail('Parameters after a default also need a default',nt);
       ps.push({ n: pn, ty, bounds, ...q });
       if (!eat(',')) break;
     }
-    need(')'); depth--; const rq = {}, ret = eat('->') ? (foreign ? typeName() : quantityType(rq)) : null;
+    need(')'); depth--; const rq = {}, ret = eat('->') ? parameterType(rq) : null;
+    if (generic) {
+      if (!ps.some(p=>p.ty===generic)) fail('A type parameter must appear in an argument',nt);
+      if (ps.some(p=>!p.ty)) fail('Give every generic parameter a type',nt);
+      rq.generic=generic;
+    }
     if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;
