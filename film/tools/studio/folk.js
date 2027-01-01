@@ -7,23 +7,27 @@ function text(s) {
   return out;
 }
 function pack(scene) {
-  const {objects,frames,fps,curve}=scene,people=scene.people??[],hair=objects.filter(o=>o.strands);
+  const {objects,frames,fps}=scene,people=scene.people??[],hair=objects.filter(o=>o.strands);
   if(!people.length&&!hair.length)return [];
   const {sample}=require('./packet');
-  const track=(keys,width,still)=>{
-    const out=new Float32Array(frames*width);
-    for(let f=0;f<frames;f++)out.set(keys?.length?sample(keys,f/fps,curve):still,f*width);
-    return out;
-  };
   // A clip runs evenly, whatever curve the camera follows.
   const line=keys=>Float32Array.from({length:frames},(_,f)=>keys.length?sample(keys,f/fps)[0]:0);
   const parts=[words(0x4B4C4F46,1,fps),new Float32Array([...(scene.breeze??[0,0,0,0])]),words(people.length)];
-  for(const p of people) {
+  for(const [number,p] of people.entries()) {
+    // What the film asks for, and the small movements of someone alive.
+    // Turns always start and end softly, whatever curve the camera follows.
+    const own=require('./alive').live(p,scene,number),both=(keys,map,name,width,join)=>{
+      const out=new Float32Array(frames*width),add=map?.get(name);
+      for(let f=0;f<frames;f++)if(keys?.length)out.set(sample(keys,f/fps,'smooth'),f*width);
+      if(add)for(let i=0;i<out.length;i++)out[i]=join(out[i],add[i]);
+      return out;
+    },names=(a,b)=>[...new Set([...a.keys(),...b?.keys()??[]])];
+    const turns=names(p.turns,own?.turns),shapes=names(p.shapes,own?.shapes);
     parts.push(text(p.file),new Float32Array([p.height]),words(objects.indexOf(p.objects[0]),p.objects.length),new Float32Array(p.look),
-      text(p.clip),line(p.clipKeys),words(p.turns.size));
-    for(const [joint,keys] of p.turns)parts.push(text(joint),track(keys,3,[0,0,0]));
-    parts.push(words(p.shapes.size));
-    for(const [shape,keys] of p.shapes)parts.push(text(shape),track(keys,1,[0]));
+      text(p.clip),line(p.clipKeys),words(turns.length));
+    for(const joint of turns)parts.push(text(joint),both(p.turns.get(joint),own?.turns,joint,3,(a,b)=>a+b));
+    parts.push(words(shapes.length));
+    for(const shape of shapes)parts.push(text(shape),both(p.shapes.get(shape),own?.shapes,shape,1,(a,b)=>1-(1-a)*(1-b)));
   }
   parts.push(words(hair.length));
   for(const o of hair) {

@@ -50,7 +50,7 @@ function plan(dir){
     if(t===0 || (t>5.36 && t<7.06) || i===frames.length-1)g.push([t,...goal]);
     c.push([t,tx+Math.sin(track)*dist,cy,tz+Math.cos(track)*dist,tx,ty,tz,49+5*close+17*portrait,focus,4.2+1.4*close+1.8*portrait]);
   }
-  return {actor:a,glass:g,cameras:c,hz:header.hz,frames};
+  return {dir,actor:a,glass:g,cameras:c,hz:header.hz,frames};
 }
 function stage(dir){
   const {actor,glass,cameras}=plan(dir);

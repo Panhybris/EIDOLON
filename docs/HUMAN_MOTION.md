@@ -14,14 +14,14 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 -
 python -B tools/film_actor.py
 node tools/motion.js --stage
 node test/motion.js film/out/take
-node tools/eid.js studio bake film/out/take/intermission.eid --size 1280x720 --spp 12 --out film/out/intermission.eid3
+node tools/eid.js studio bake film/out/take/intermission.eid --size 1280x720 --spp 10 --out film/out/intermission.eid3
 film/build/bin/eidolon-film.exe packet --in film/out/intermission.eid3 --out film/out/frames --shutter 130 --samples 2 --profile film/out/intermission-timing.json
 node tools/finish_motion.js
-node test/film_take.js
+node test/film_take.js film/out
 node test/human_bio.js
 ```
 
-The generated scene is beside the GLB in `film/out/take`. The stage command inserts the actor, glass and lens tracks into [the lighting and set template](../examples/intermission.eid). The baked packet references that local model. Re-bake if it moves. The finished movie, review board, measurements and source frames are local build outputs under `film/out`. For the delivered render, frames 352, 145, 211 and 295 were inspected first with the renderer's picks option. The strand solver uses a finite warm-up on seeks, so rendering in strict order can change fine hair detail.
+The generated scene is beside the GLB in `film/out/take`. The stage command inserts the actor, glass and lens tracks into [the lighting and set template](../examples/intermission.eid). The baked packet references that local model. Re-bake if it moves. The finished movie, review board, measurements and source frames are local build outputs under `film/out`. This workstation retains the earlier 12-sample version in that directory. The revised 10-sample edition is under `film/out/second`, using the same poses. Its final 30 frames were rendered first. The strand solver uses a finite warm-up on seeks, so rendering in strict order can change fine hair detail.
 
 Open `film/out/Intermission.html` to play the same MP4 with frame stepping, action markers, scopes and a toggle for joint and glass centres. The points are projected from the 3D take at the frame centre. They stay visible through intervening objects. The MP4 has no markers baked into its pixels.
 
@@ -30,6 +30,8 @@ Open `film/out/Intermission.html` to play the same MP4 with frame stepping, acti
 [The playable take](../examples/motion_take.eid) calls the human library and sends the live actor, contact and movement commands through the same stream used by the native player. The offline recorder steps at 120 Hz, retaining the final endpoint. The 54-joint rig solves the limbs in actor space, including articulated fingers. Each foot stores its support-relative location during a plant. Speed, turn rate and the current support phase choose among a small set of original stride profiles. The solver predicts landing, rolls about the heel and toe and dampens changes in posture. A forward disturbance drives a recovery step and an upper-body brace.
 
 The mesh comes from the Studio portrait work in commits `db70129` and `ac09374`. The head and eyes retain the original geometry after a fixed translation into bind space. The exporter fits and weights the rest of the clothed body, writes joint-local rotations and translations and attaches lid, expression, breathing and shirt shapes. The 120 Hz local animation is evaluated inside the shutter. The global transform, glass and lens come from the same clock. Strand guides integrate independently. Two samples across a 130-degree shutter share 12 rays per pixel. The finish suppresses isolated bright samples, applies a mild grade and encodes H.264 with 48 kHz stereo. Foot plants, hand contact, glass placement and seating drive synthesized effects.
+
+The revised take incorporates Claude's `db57eb9` layer for hair, dynamic eyelids and a final gaze cue at 14.03 s. It uses 10 rays per pixel across the same two shutter samples. The cornea radius is measured in eye space using the inverse bind transform. The renderer combines the authored blink with the gaze cue on each eye and damps relative movement between the head and the free lengths of hair. In the review player, the eye, head and arm markers follow the extra rotations from the staged gaze cue.
 
 ## Checks and boundaries
 

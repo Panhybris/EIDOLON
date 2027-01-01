@@ -48,6 +48,7 @@ public sealed class Sway {
     /// The way a place on the head at rest goes to the film, at a moment in frames.
     public Func<float,Matrix4x4> head;
     public int fps;
+    V previousCentre;
     const int Steps=5;            // steps of work for each frame at 60 a second
     const float Runup=3;          // seconds that decide how the hair moves now
     const int Beside=4;
@@ -119,6 +120,7 @@ public sealed class Sway {
         done=first;
         float at=Math.Max(0,done)/(float)sub;
         var m=head(at);
+        previousCentre=V.Transform(middle,m);
         foreach(var b in solids) b.m=b.place(at);
         for(int i=0;i<n;i++) x[i]=V.Transform(rest[i],m);
         Array.Clear(v);Array.Clear(before);Array.Clear(after);Array.Clear(clear);
@@ -139,6 +141,11 @@ public sealed class Sway {
         float h=1f/(fps*sub),time=done*h,at=Math.Max(0,done)/(float)sub,drag=1-MathF.Exp(-air*h);
         var m=head(at);
         Matrix4x4.Invert(m,out var back);
+        // The inner locks pull on the free lengths as the head translates.
+        // Dissipate their relative motion, keeping the separate wind response.
+        V centre=V.Transform(middle,m),carry=(centre-previousCentre)/h;
+        previousCentre=centre;
+        float friction=1-MathF.Exp(-5.4f*hang*h);
         // A cut that already hangs as it should gets weight only from a tilted head.
         V lean=(new V(0,-9.81f,0)+V.Normalize(V.TransformNormal(V.UnitY,m))*(9.81f*(1-hang)))*h;
         foreach(var b in solids){b.was=b.m;b.m=b.place(at);Matrix4x4.Invert(b.m,out b.back);}
@@ -163,6 +170,7 @@ public sealed class Sway {
                 V near=V.Zero;for(int k=0;k<Beside;k++) near+=v[beside[Beside*g+k]*per+j];
                 own+=(near/Beside-own)*.06f;
                 own+=lean;own+=(blow*shelter[o+j]-own)*drag;
+                own+=(carry-own)*friction;
                 V next=x[o+j]+own*h;
                 q[j]=next+(goal[j]-next)*soft[o+j];
             }

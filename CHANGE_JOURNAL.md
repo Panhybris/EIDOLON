@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Make eyelids follow the eye on a moving full-body character
+
+- **What.** Integrate Claude db57eb9 with the skinned take. Measure corneal shape in eye space, combine the clip and glance blinks, and damp movement of long hair relative to the head. Project the eyes, head and arms in the review player.
+- **Why.** The full-body GLB stores eye vertices high above the feet. Reading them as eye-centred coordinates left the lid correction inactive.
+- **Proof.** At the end of the shot the lids close, the eyes lead and the head turns toward the camera. The two skinned lids moved by 0.748 and 0.976 mm in the eye rotation test. film_take.js: Optional MP4 absent, skipped decode.
+- **Proved by.** `test/film_take.js`.
+- **Not good enough yet.** Large shoulder and head accelerations can still throw the hair up. The full-body solve remains an approximation.
+- **Files.** `examples/intermission.eid`, `film/shaders/people.glsl`, `film/shaders/post.comp`, `film/shaders/studio.comp`, `film/src/People.cs`, `film/src/Render.cs`, `film/src/Sway.cs`, `film/tools/studio/build.js`, `film/tools/studio/folk.js`, `film/tools/studio/glb.js`, `film/tools/studio/groom.js`, `film/tools/studio/motionReview.js`, `src/standard.js`, `test/film_take.js`, `test/motion/FilmTake.cs`, `tools/film_person.py`, `tools/motion.js`.
+- **New files.** `film/tools/studio/alive.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The woman now glances toward the camera, with cleaner hair and lids that move over the eyes.
+
 ## 2027-01-01 · Render Intermission with the long-haired Studio actor and verify contact through the shutter
 
 - **What.** Fit the female portrait to the 54-joint take, add plant-driven sound and a shot player with projected joints. Check heel and toe support, grip and acceleration on the exported model at 24, 30 and 60 fps. Include asset provenance, a repeatable bake and a decoded movie check.

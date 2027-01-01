@@ -1336,6 +1336,16 @@ ivec2 lampsFor(int k,uint dim){
 }
 // Keep one lucky bounce from burning a dot into a night exposure.
 vec3 calm(vec3 add){return add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));}
+#ifdef PEOPLE
+// The first strand that a ray meets: which way it runs across the picture,
+// as a doubled angle so that both ends count the same, 1, and how far it is.
+vec4 firstStrand;
+vec2 strandWay(vec3 along,vec3 d){
+  float ahead=dot(along,F.fwd)/dot(d,F.fwd);
+  vec2 q=vec2(dot(along,F.right)-dot(d,F.right)*ahead,dot(d,F.up)*ahead-dot(along,F.up));
+  return vec2(q.x*q.x-q.y*q.y,2.*q.x*q.y)/max(.02,length(q));
+}
+#endif
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1424,7 +1434,13 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       Fibre f;
       if(s.strand)f=fibreAt(s.fibreAxis,s.h,v,s.pigment,s.roughAlong,s.roughAround,s.scales);
       uint dim=4u+uint(k)*40u;
-      if(k==0){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),strandTone(f)),.6);}
+      // Many strands share a pixel, so what one pixel sees is their average
+      // over the whole width of a strand.
+      bool many=k==0&&s.strand&&s.t*F.lens/float(F.W)>2.*s.radius;
+      if(k==0){
+        geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.strand?vec3(.5):strandTone(f)),.6);
+        if(s.strand)firstStrand=vec4(strandWay(s.fibreAxis,d),1.,s.t);
+      }
       nearest=.00001;
       ivec2 lit=lampsFor(k,dim);
       for(int j=lit.x;j<lit.y;j++){
@@ -1432,7 +1448,17 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         Lr+=k==0?add:calm(add);
       }
       if(fine++<24)most++;
-      if(F.nGlow>0)Lr+=T*fineGlow(s,f,k+1>=most,sequence(dim+32u),sequence(dim+33u));
+      if(F.nGlow>0){
+        // Most of the grain starts where the eye meets hair, and where light
+        // comes out of the skin. Look at the lights four times from there.
+        int looks=k==0||k==1&&comesOut?4:1;vec3 glow=vec3(0);
+        for(int j=0;j<looks;j++){
+          uint at=j==0?dim+32u:dim+32u+uint(2*j);
+          vec2 xi=sequence(at);xi.x=(xi.x+float(j))/float(looks);
+          glow+=fineGlow(s,f,k+1>=most,many,xi,sequence(at+1u));
+        }
+        Lr+=T*glow/float(looks);
+      }
       vec3 l=fineTurn(s,f,sequence(dim+28u),sequence(dim+29u));
       float chance;
       vec3 share=fineShare(s,f,l,chance);
@@ -1500,8 +1526,15 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     float wd=peak(body*(1.-kept))*(1.-coat);
     float sum=ws+wd+coat;
     if(F.nGlow>0&&s.eta<=0.){
-      vec3 add=T*glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1>=MOST,sequence(dim+32u),sequence(dim+33u));
-      Lr+=add;
+      vec3 add=glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1>=MOST,sequence(dim+32u),sequence(dim+33u));
+#ifdef PEOPLE
+      if(k==0){
+        for(uint j=1u;j<4u;j++)
+          add+=glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),false,sequence(dim+32u+2u*j),sequence(dim+33u+2u*j));
+        add*=.25;
+      }
+#endif
+      Lr+=T*add;
     }
     if(k+1>=MOST)break;
     if(s.eta>0.){
@@ -1625,6 +1658,9 @@ void main(){
   if(L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
 #endif
   vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
+#ifdef PEOPLE
+  vec4 hair=vec4(0),way=vec4(0);
+#endif
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
     vec2 jitter=sequence(0u);
@@ -1695,6 +1731,9 @@ void main(){
       }
     }
 #else
+#ifdef PEOPLE
+    firstStrand=vec4(0);
+#endif
     vec3 c=path(o,rd,g,al);
     if(F.fog>0.)c=air(c,o,rd,g.w);
     if(F.rain>0.)c=rainfall(c,o,rd,g.w);
@@ -1703,8 +1742,18 @@ void main(){
     // Last guard against a single runaway sample. High enough to leave any
     // light source in view, the sun and its glints too, untouched.
     c*=min(1.,200000./max(.0001,peak(abs(c))));
-    sum+=vec4(c,sq(dot(Y,c)));geo+=g;guide+=al;
+    sum+=vec4(c,sq(dot(Y,c)));
+#ifdef PEOPLE
+    // Hair is kept apart from what is behind it. Each is cleaned in its own way.
+    if(firstStrand.z>0.){hair+=vec4(c,sq(dot(Y,c)));way+=firstStrand;continue;}
+#endif
+    geo+=g;guide+=al;
   }
+#ifdef PEOPLE
+  int rest=F.W*F.H+id;
+  if(s0==0){prevAcc[id]=hair;prevAcc[rest]=way;}
+  else {prevAcc[id]+=hair;prevAcc[rest]+=way;}
+#endif
   if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
   else {acc[id]+=sum;aux[id]+=geo;aux2[id]+=guide;}
 #endif
