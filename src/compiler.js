@@ -1662,11 +1662,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
             !(x.b.length === 1 && byteWrite(x.b[0], x.n))) {
           F.versioning = v.proof = { length: Infinity, checks: new Set(), nested: false };
         }
-        const neighbors = opt.neighborhoods !== false && !nativeLoops && !sharedObservers;
+        const neighbors = opt.neighborhoods !== false && !sharedObservers;
         if ((opt.simd || nativeLoops || neighbors) && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
             !F.limit && simpleBlock(x.b, 24)) {
           v.lanes = { first:F.nl, setup:new Set(), addresses:new Map(), length:Infinity,
-            neighbors, low:first[0], streams:new Map() };
+            neighbors, native:!!nativeLoops, low:first[0], streams:new Map() };
         }
         const zeroStart = first && x.a.k === 'num' && x.a.v === 0;
         const repeat = (opt.simd || nativeLoops) && zeroStart && !expand && !F.share && !F.timed && !F.limit &&
@@ -1688,10 +1688,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           const block = v.lanes && (shifted ? neighbors : opt.simd || nativeLoops) &&
             E.wasm.doubleBlock(step.body, F.f, v.lanes, optimizations);
           if (shifted && !block) decision(x,'neighborhood','original',
-            neighbors ? 'dependency, effect or unproven offset' : 'disabled, shared or native target');
+            neighbors ? 'dependency, effect or unproven offset' : 'disabled or shared target');
           const canTile = !shifted && invariant && zeroStart && block && block.values.length <= 24 && block.offsets.length <= 4;
-          const packed = block && (shifted ? neighborhood(x,v,zr,block) :
-            nativeLoops ? nativePrefix(v, zr, block, canTile && parent, z) : vectorPrefix(v, zr, block));
+          const packed = block && (nativeLoops ? nativePrefix(v,zr,block,canTile && parent,z) :
+            shifted ? neighborhood(x,v,zr,block) : vectorPrefix(v,zr,block));
           if (repeat?.prefix) emit(repeat.prefix);
           if (packed) {
             if (canTile && !nativeLoops) {
@@ -1914,6 +1914,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // the generated C helper may access every array directly for [i, end).
   function nativePrefix(v, z, block, parent, bound) {
     if (block.parameters.length > 4 || block.offsets.some(n=>n%8) || nativeLoops.length >= 128) return null;
+    if (block.extents && v.lanes.low>=block.length) return null;
+    if (block.extents) {
+      optimizations.neighborhoods++;
+      optimizations.forwarded+=block.forwarded;
+    }
     const r = v.ref(), i = r.load().parts, id = nativeLoops.push(block)-1;
     const params = Array.from({length:4},(_,j)=>j < block.parameters.length ? O.get(block.parameters[j]) : O.f64(0));
     if (parent) {

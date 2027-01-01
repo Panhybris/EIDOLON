@@ -61,6 +61,27 @@ try {
     if(n>37) assert.match(r.stderr,/position 37/);
     else assert.equal(r.stderr,'');
   }
+  const smooth=`array height:num[67] array result:num[70]
+    fn smooth(n:int,factor:num) -> num {
+      for i in 0..67 { height[i] = i * 0.125 }
+      for i in 2..n {
+        result[i] = (height[i-2] + height[i+2]) * factor
+        result[i] += height[i] - height[i-1]
+      }
+      let total=0.0
+      for i in 0..70 { total += result[i] }
+      return total
+    }`;
+  fs.writeFileSync(local,smooth);
+  assert.equal(build(local,'smooth','--O3').nativeLoops,1);
+  const checked=E.compileKernel(smooth,['smooth'],{optimize:false});
+  for (const n of [-1,0,1,2,3,7,64,65,66,69,72]) {
+    const r=run(exe,String(n),'-1.375');
+    assert.equal(r.status,0,r.stderr);
+    assert.equal(Number(r.stdout),E.instantiateKernel(checked).x.smooth(n,-1.375));
+    if(n>65) assert.match(r.stderr,/position 67/);
+    else assert.equal(r.stderr,'');
+  }
   fs.writeFileSync(local,'fn f(x:num,k:int) -> num budget 3 { let y = x for i in 0..k { y = y * 0.5 } return y }');
   build(local,'f','--O0');
   assert.equal(Number(run(exe,'4.5','2').stdout),1.125);

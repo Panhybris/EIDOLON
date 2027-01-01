@@ -15,7 +15,7 @@ ab0b1ad6f655 benchmarks/overhaul.js
 1fb4206edd40 benchmarks/profile.js
 a4b07353e01c benchmarks/run.js
 71762f289e44 benchmarks/save-cycle.js
-af7533323d6a benchmarks/scene-work.js
+4f6cfb95c124 benchmarks/scene-work.js
 3fff7e992580 benchmarks/workloads.js
 0685c861b631 eid.cmd
 16a3655267aa examples/bodycam_courtyard.eid
@@ -74,7 +74,7 @@ fa49f32288bd film/src/Hud.cs
 1db05a2a1116 film/src/LiveHost.cs
 bb56607bbb71 film/src/LiveMeshes.cs
 d80c69edbb0c film/src/NativeBounds.cs
-87b8d0a787a5 film/src/NativeGame.cs
+e588e5e47469 film/src/NativeGame.cs
 c25533187cbe film/src/Program.cs
 d5714352cb31 film/src/Render.cs
 a9705eca1df5 film/src/ScenePacket.cs
@@ -148,7 +148,7 @@ ba00d390334d lib/gameplay.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-b0bf96a1ea86 src/compiler.js
+09903a487716 src/compiler.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 348530a37f14 src/keep.js
@@ -165,7 +165,7 @@ fd839e815909 src/solid.js
 c1b1c8022e0d src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
-07733dbf5819 src/wasm.js
+1d7f6accd375 src/wasm.js
 7c2734e1968e test/air.js
 c99e3c5b9576 test/authoring.js
 ef4bd896dd0b test/breaking.js
@@ -206,9 +206,9 @@ e3ee37fd7708 test/improvements.js
 91c3dd686974 test/loop-codegen.js
 ff8857efd96a test/materials.js
 87d029a16999 test/native-app.js
-3caaeb8acf23 test/native-game.js
-dfa450107b17 test/native-layout.js
-506c56950525 test/native.js
+cab0ce11083a test/native-game.js
+6d26976d2f0f test/native-layout.js
+f3bfa7c83c38 test/native.js
 56f252fb8003 test/neighborhood.js
 c0c6f0f1e09e test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
@@ -254,7 +254,7 @@ daff74cfa0a5 tools/editor.js
 41d2de8ddc45 tools/live-editor.js
 a77a6fd6707b tools/live-shared.js
 598e297e20fd tools/native-game.js
-c02dfba81987 tools/native-loops.js
+c0186217ad8a tools/native-loops.js
 f95192469f0d tools/native.js
 3362575f94e1 tools/package-node.js
 6b20b04047a8 tools/editor.js

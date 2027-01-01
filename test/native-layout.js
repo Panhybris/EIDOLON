@@ -15,6 +15,23 @@ assert.equal(make(ledger,{grouping:false}).nativeLoops.length,0);
 assert.equal(make(ledger.replace('receipts[depot] = daily','fare[depot] = daily')).nativeLoops.length,0);
 const emit=require('../tools/native-loops');
 assert.match(emit(grouped,E.wasm.O),/memset/);
+assert.match(emit(grouped,E.wasm.O),/unroll_count\(8\)/);
 grouped.nativeLoops[0].keys=grouped.nativeLoops[0].totals;
 assert.throws(()=>emit(grouped,E.wasm.O),/layout/);
+const filter=read('filter').split('on start')[0].replace(/^let changed.*$/m,'');
+const stencil=(s=filter,options={})=>E.compileKernel(s,['smooth'],{simd:false,nativeLoops:true,...options});
+const safe=stencil();
+assert.equal(safe.nativeLoops.length,1);
+const [block]=safe.nativeLoops;
+assert.equal(block.length,131073);
+assert.equal(block.offsets.length,2,'one restricted pointer for each physical column');
+assert.equal(safe.stats.optimizations.neighborhoods,1);
+assert.match(emit(safe,E.wasm.O),/i-2\]/);
+assert.match(emit(safe,E.wasm.O),/i\+2\]/);
+assert.equal(stencil(filter,{neighborhoods:false}).nativeLoops.length,0);
+for (const s of [filter.replace('2..','1..'),filter.replace('surface_y[i]','heights[i]'),
+  filter.replace('i+2','i+end_at'),filter.replace('surface_y[i]','surface_y[i+1]')])
+  assert.equal(stencil(s).nativeLoops.length,0);
+block.length++;
+assert.throws(()=>emit(safe,E.wasm.O),/layout/);
 console.log('Native columns aligned, ordered totals validated, collisions and unproven groups rejected');

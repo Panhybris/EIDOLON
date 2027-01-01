@@ -6,7 +6,7 @@ const E=require('../src/node'), {createLiveState}=require('../tools/play');
 const {mirrorKeys}=require('../tools/live-shared');
 const file=path.resolve(__dirname,'../examples/citadel_slice.eid');
 const source=fs.readFileSync(file,'utf8');
-const input=process.argv[2], build=!input || input==='--build';
+const input=process.argv[2], build=!input || input==='--build' || input==='--gpu';
 if (build && (process.platform!=='win32' || !process.env.WABT_ROOT)) {
   console.log('Skipped native game build, requires Windows x64, WABT_ROOT, Zig and the Film build');
   process.exit(0);
@@ -20,9 +20,35 @@ for(const name of ['game.wasm','game.node','play.cjs','node.exe'])
 for(const name of ['Play.exe','game.dll','THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt','licenses/native-runtime.txt','dependencies.json'])
   assert.ok(fs.existsSync(path.join(dir,name)),name);
 assert.doesNotMatch(fs.readFileSync(path.join(dir,'Play.cmd'),'utf8'),/node/i);
-assert.doesNotMatch(fs.readFileSync(path.join(dir,'game.dll'),'latin1'),/node\.exe|node\.dll|napi_create_/i);
+// Inspect the PE32+ import table without relying on an installed Visual Studio SDK.
+function dependencies(name) {
+  const b=fs.readFileSync(path.join(dir,name)), pe=b.readUInt32LE(60);
+  assert.equal(b.readUInt32LE(pe),0x4550);
+  assert.equal(b.readUInt16LE(pe+4),0x8664);
+  const opt=pe+24, sections=opt+b.readUInt16LE(pe+20);
+  assert.equal(b.readUInt16LE(opt),0x20b);
+  function offset(rva) {
+    for(let i=0;i<b.readUInt16LE(pe+6);i++) {
+      const p=sections+i*40, delta=rva-b.readUInt32LE(p+12);
+      if(delta>=0 && delta<b.readUInt32LE(p+16)) return b.readUInt32LE(p+20)+delta;
+    }
+    throw Error('Invalid PE section in '+name);
+  }
+  const dlls=[];
+  for(let p=offset(b.readUInt32LE(opt+120));b.readUInt32LE(p+12);p+=20) {
+    const start=offset(b.readUInt32LE(p+12));
+    dlls.push(b.toString('ascii',start,b.indexOf(0,start)));
+  }
+  assert.ok(dlls.length);
+  return dlls;
+}
+for(const name of ['game.dll','Play.exe']) {
+  const imports=dependencies(name);
+  assert.doesNotMatch(imports.join(' '),/node/i);
+  console.log(name+' imports '+imports.join(', '));
+}
 function play(args) {
-  return execFileSync(path.join(dir,'Play.exe'),args,{cwd:process.cwd(),encoding:'utf8',timeout:60000,
+  return execFileSync(path.join(dir,'Play.exe'),args,{cwd:process.cwd(),encoding:'utf8',timeout:args.includes('--headless')?180000:60000,
     env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^path$/i.test(k))),
       PATH:process.env.SystemRoot+'\\System32',NODE_PATH:'',NODE_OPTIONS:''},
     maxBuffer:48*1024*1024,windowsHide:true});
@@ -73,9 +99,31 @@ actual.set(expected);
 const packed=E.pack({c:g.c,mem:{buffer}});
 const reference=E.pack(g.game);
 assert.ok(Buffer.from(packed).equals(reference),'saved state mismatch');
+// Key transitions from the feedback-driven route in test/engine3d.js.
+const route='0:65:down,0:83:down,1:83:up,1:87:down,51:87:up,65:65:up,65:116:tap,'+
+  '67:68:down,118:68:up,118:87:down,272:65:down,282:87:up,282:65:up,282:120:tap';
+const trip=play(['--trace','--bench','284','--script',route]).trim().split(/\r?\n/).map(x=>JSON.parse(x));
+const hud=t=>trip[t].commands.filter(c=>c[0]==='hud_text').map(c=>c[1]).join(' ');
+assert.match(hud(64),/SANCTUM KEY ACQUIRED/);
+assert.ok(trip.some((_,i)=>hud(i).includes('GATE OPEN')));
+assert.match(hud(281),/SANCTUM CLEARED/);
+assert.equal(trip[283].loads,1);
+assert.match(hud(283),/KEY 1\/1.*CHECKPOINT SAVED/);
 const metrics=JSON.parse(play(['--logic-bench','90']));
 assert.ok(metrics.medianMs>0 && metrics.p95Ms>=metrics.medianMs && metrics.frames===90);
-console.log('Node-free Citadel agrees over 150 ticks with movement, jump, save/load, rendering and audio');
+assert.ok(metrics.allocatingFrames>=0 && metrics.allocatingFrames<=90 && metrics.elapsedMs>0);
+console.log('Native Citadel passed the parity replay and a 284-tick key, gate, victory and reload route');
+if (process.argv.includes('--gpu')) {
+  const out=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'eid-film-'));
+  const image=path.join(out,'citadel.png'),sound=path.join(out,'citadel.wav');
+  play(['--headless','--size','1280x720','--spp','1','--bench','60','--script',route,
+    '--capture','50:'+image,'--dump-audio',sound]);
+  assert.equal(fs.readFileSync(image).subarray(1,4).toString(),'PNG');
+  assert.ok(fs.statSync(image).size>10000);
+  assert.equal(fs.readFileSync(sound).subarray(0,4).toString(),'RIFF');
+  assert.ok(fs.statSync(sound).size>48000);
+  console.log('Rendered Citadel and captured a frame and one second of audio without Node on PATH');
+}
 
 if (build) {
   const probe=path.join(dir,'probe.eid');
