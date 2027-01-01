@@ -60,7 +60,10 @@ function createLiveState() {
     dt: 1 / 60,
     fps: 60,
     frame: 0,
-    buses: new Map()
+    buses: new Map(),
+    boxes: [],
+    meshes: new Map(),
+    boxMap: new Map()
   };
 }
 

@@ -27,8 +27,12 @@ function floater(rb,mesh,water,{drag=CD}={}){
   const list=panels(mesh),q=new T.Quaternion(),o=new T.Vector3(),v=[0,1,2].map(()=>new T.Vector3());
   const e=new T.Vector3(),f=new T.Vector3(),nn=new T.Vector3(),centre=new T.Vector3(),arm=new T.Vector3(),push=new T.Vector3();
   const force=new T.Vector3(),turn=new T.Vector3(),speed=new T.Vector3(),reach=Math.max(...list.flat().map(p=>p.length()));
+  // Exact closed-mesh rest volume for submergedFraction reporting.
+  let bodyVolume=0;
+  for(const [a,b,c] of list)bodyVolume+=e.copy(b).cross(c).dot(a)/6;
+  bodyVolume=Math.max(1e-6,Math.abs(bodyVolume));
   const N=5,grid=new Float64Array(N*N),was=new Float64Array(N*N);let before=null;
-  const info={volume:0,force,turn};
+  const info={volume:0,submergedFraction:0,force,turn};
   function wet(t,dt){
     o.copy(rb.translation());q.copy(rb.rotation());
     const c=rb.worldCom(),lv=rb.linvel(),av=rb.angvel(),mass=rb.mass(),cell=2*reach/(N-1);
@@ -77,7 +81,7 @@ function floater(rb,mesh,water,{drag=CD}={}){
     was.set(grid);before=t;
     const extra=.5*RHO*Math.max(0,volume),share=mass/(mass+extra);
     force.y-=mass*G;force.multiplyScalar(share);force.y+=mass*G;
-    info.volume=volume;info.share=share;
+    info.volume=volume;info.submergedFraction=Math.min(1,Math.max(0,volume/bodyVolume));info.share=share;
     rb.resetForces(false);rb.resetTorques(false);
     rb.addForce(force,true);rb.addTorque(turn.multiplyScalar(share),true);
     return info;

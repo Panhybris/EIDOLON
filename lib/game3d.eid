@@ -1,0 +1,525 @@
+// EIDOLON Real-Time 3D Collision, Swept Capsule Controller, Camera Rig & Game Feel (opt-in `g3d_`).
+// Fixed-step, zero-allocation SoA layout. Substeps fast motion to prevent wall tunnelling,
+// carries standing characters on moving platforms, smooths camera follow with 1 - exp(-rate*dt),
+// and handles trauma-squared shake + overlapping-safe real-time hit-stop.
+
+const G3D_MAX_BOX = 256
+const G3D_MAX_CHAR = 32
+
+// Static & kinematic 3D AABB colliders (layer bitmask: 1=world, 2=wall, 4=platform, 8=trigger, 16=door)
+array g3d_bx: num[G3D_MAX_BOX]
+array g3d_by: num[G3D_MAX_BOX]
+array g3d_bz: num[G3D_MAX_BOX]
+array g3d_bhx: num[G3D_MAX_BOX]
+array g3d_bhy: num[G3D_MAX_BOX]
+array g3d_bhz: num[G3D_MAX_BOX]
+array g3d_bdx: num[G3D_MAX_BOX]
+array g3d_bdy: num[G3D_MAX_BOX]
+array g3d_bdz: num[G3D_MAX_BOX]
+array g3d_blayer: int[G3D_MAX_BOX]
+array g3d_bsolid: int[G3D_MAX_BOX]
+array g3d_bactive: int[G3D_MAX_BOX]
+let g3d_bcount: int = 0
+
+// Last raycast result
+let g3d_last_hit: int = -1
+let g3d_last_nx: num = 0.0
+let g3d_last_ny: num = 0.0
+let g3d_last_nz: num = 0.0
+
+// 3D character controllers (feet position cx,cy,cz; capsule approximated as vertical cylinder AABB)
+array g3d_cx: num[G3D_MAX_CHAR]
+array g3d_cy: num[G3D_MAX_CHAR]
+array g3d_cz: num[G3D_MAX_CHAR]
+array g3d_cvx: num[G3D_MAX_CHAR]
+array g3d_cvy: num[G3D_MAX_CHAR]
+array g3d_cvz: num[G3D_MAX_CHAR]
+array g3d_crad: num[G3D_MAX_CHAR]
+array g3d_chgt: num[G3D_MAX_CHAR]
+array g3d_cwalk: num[G3D_MAX_CHAR]
+array g3d_csprint: num[G3D_MAX_CHAR]
+array g3d_cjump: num[G3D_MAX_CHAR]
+array g3d_cgrav: num[G3D_MAX_CHAR]
+array g3d_csteph: num[G3D_MAX_CHAR]
+array g3d_cground: int[G3D_MAX_CHAR]
+array g3d_csupport: int[G3D_MAX_CHAR]
+array g3d_ccoyote: num[G3D_MAX_CHAR]
+array g3d_cjbuf: num[G3D_MAX_CHAR]
+array g3d_cyaw: num[G3D_MAX_CHAR]
+array g3d_ccrouch: int[G3D_MAX_CHAR]
+let g3d_ccount: int = 0
+
+// Smooth 3rd-person follow/orbit camera state
+let g3d_cam_fx: num = 0.0
+let g3d_cam_fy: num = 1.5
+let g3d_cam_fz: num = 0.0
+let g3d_cam_px: num = 0.0
+let g3d_cam_py: num = 2.5
+let g3d_cam_pz: num = 6.0
+let g3d_cam_lx: num = 0.0
+let g3d_cam_ly: num = 1.5
+let g3d_cam_lz: num = 0.0
+let g3d_cam_dist: num = 6.0
+let g3d_cam_pitch: num = 0.25
+let g3d_cam_yaw: num = 0.0
+let g3d_cam_cur_dist: num = 6.0
+
+// Game feel: trauma-squared shake + overlapping-safe real-time hit-stop
+let g3d_trauma: num = 0.0
+let g3d_trauma_decay: num = 1.6
+let g3d_shake_strength: num = 1.0
+let g3d_shake_t: num = 0.0
+let g3d_hs_rem: num = 0.0
+let g3d_hs_slow: num = 0.05
+let g3d_time_scale: num = 1.0
+
+fn g3d_reset() {
+  g3d_bcount = 0
+  g3d_ccount = 0
+  g3d_last_hit = -1
+  g3d_trauma = 0.0
+  g3d_shake_t = 0.0
+  g3d_hs_rem = 0.0
+  g3d_time_scale = 1.0
+}
+
+fn g3d_add_box(cx: num, cy: num, cz: num, hx: num, hy: num, hz: num, layer: int, solid: int) -> int {
+  if g3d_bcount >= G3D_MAX_BOX { return G3D_MAX_BOX - 1 }
+  let id = g3d_bcount
+  g3d_bcount += 1
+  g3d_bx[id] = cx
+  g3d_by[id] = cy
+  g3d_bz[id] = cz
+  g3d_bhx[id] = max(0.001, hx)
+  g3d_bhy[id] = max(0.001, hy)
+  g3d_bhz[id] = max(0.001, hz)
+  g3d_bdx[id] = 0.0
+  g3d_bdy[id] = 0.0
+  g3d_bdz[id] = 0.0
+  g3d_blayer[id] = layer
+  g3d_bsolid[id] = solid
+  g3d_bactive[id] = 1
+  return id
+}
+
+fn g3d_set_box(id: int, cx: num, cy: num, cz: num, hx: num, hy: num, hz: num) {
+  let i = clamp(id, 0, G3D_MAX_BOX - 1)
+  g3d_bx[i] = cx
+  g3d_by[i] = cy
+  g3d_bz[i] = cz
+  g3d_bhx[i] = max(0.001, hx)
+  g3d_bhy[i] = max(0.001, hy)
+  g3d_bhz[i] = max(0.001, hz)
+}
+
+fn g3d_set_box_active(id: int, active: bool) {
+  let i = clamp(id, 0, G3D_MAX_BOX - 1)
+  g3d_bactive[i] = if active then 1 else 0
+}
+
+fn g3d_move_platform(id: int, cx: num, cy: num, cz: num) {
+  let i = clamp(id, 0, G3D_MAX_BOX - 1)
+  g3d_bdx[i] = cx - g3d_bx[i]
+  g3d_bdy[i] = cy - g3d_by[i]
+  g3d_bdz[i] = cz - g3d_bz[i]
+  g3d_bx[i] = cx
+  g3d_by[i] = cy
+  g3d_bz[i] = cz
+}
+
+fn g3d_clear_platform_deltas() {
+  for i in 0..g3d_bcount {
+    g3d_bdx[i] = 0.0
+    g3d_bdy[i] = 0.0
+    g3d_bdz[i] = 0.0
+  }
+}
+
+fn g3d_raycast(ox: num, oy: num, oz: num, dx: num, dy: num, dz: num, max_dist: num, mask: int) -> num {
+  g3d_last_hit = -1
+  g3d_last_nx = 0.0
+  g3d_last_ny = 0.0
+  g3d_last_nz = 0.0
+  let len = sqrt(dx * dx + dy * dy + dz * dz)
+  if len < 0.000001 { return -1.0 }
+  let rdx = dx / len
+  let rdy = dy / len
+  let rdz = dz / len
+  let ix = if abs(rdx) > 0.0000001 then 1.0 / rdx else 1e30
+  let iy = if abs(rdy) > 0.0000001 then 1.0 / rdy else 1e30
+  let iz = if abs(rdz) > 0.0000001 then 1.0 / rdz else 1e30
+  let best = max_dist
+  for i in 0..g3d_bcount {
+    if g3d_bactive[i] == 0 or g3d_bsolid[i] == 0 { continue }
+    if (g3d_blayer[i] & mask) == 0 { continue }
+    let bx = g3d_bx[i]
+    let by = g3d_by[i]
+    let bz = g3d_bz[i]
+    let hx = g3d_bhx[i]
+    let hy = g3d_bhy[i]
+    let hz = g3d_bhz[i]
+    let tx1 = (bx - hx - ox) * ix
+    let tx2 = (bx + hx - ox) * ix
+    let txmin = min(tx1, tx2)
+    let txmax = max(tx1, tx2)
+    let ty1 = (by - hy - oy) * iy
+    let ty2 = (by + hy - oy) * iy
+    let tymin = min(ty1, ty2)
+    let tymax = max(ty1, ty2)
+    let tz1 = (bz - hz - oz) * iz
+    let tz2 = (bz + hz - oz) * iz
+    let tzmin = min(tz1, tz2)
+    let tzmax = max(tz1, tz2)
+    let tmin = max(txmin, max(tymin, tzmin))
+    let tmax = min(txmax, min(tymax, tzmax))
+    if tmax >= 0.0 and tmin <= tmax and tmin >= 0.0 and tmin < best {
+      best = tmin
+      g3d_last_hit = i
+      if txmin >= tymin and txmin >= tzmin {
+        g3d_last_nx = if rdx > 0.0 then -1.0 else 1.0
+        g3d_last_ny = 0.0
+        g3d_last_nz = 0.0
+      } else if tymin >= tzmin {
+        g3d_last_nx = 0.0
+        g3d_last_ny = if rdy > 0.0 then -1.0 else 1.0
+        g3d_last_nz = 0.0
+      } else {
+        g3d_last_nx = 0.0
+        g3d_last_ny = 0.0
+        g3d_last_nz = if rdz > 0.0 then -1.0 else 1.0
+      }
+    }
+  }
+  return if g3d_last_hit >= 0 then best else -1.0
+}
+
+fn g3d_hit_id() -> int { return g3d_last_hit }
+
+fn g3d_char_spawn(x: num, y: num, z: num, radius: num, height: num) -> int {
+  if g3d_ccount >= G3D_MAX_CHAR { return G3D_MAX_CHAR - 1 }
+  let id = g3d_ccount
+  g3d_ccount += 1
+  g3d_cx[id] = x
+  g3d_cy[id] = y
+  g3d_cz[id] = z
+  g3d_cvx[id] = 0.0
+  g3d_cvy[id] = 0.0
+  g3d_cvz[id] = 0.0
+  g3d_crad[id] = max(0.15, radius)
+  g3d_chgt[id] = max(0.6, height)
+  g3d_cwalk[id] = 5.0
+  g3d_csprint[id] = 8.2
+  g3d_cjump[id] = 7.6
+  g3d_cgrav[id] = 20.0
+  g3d_csteph[id] = 0.48
+  g3d_cground[id] = 0
+  g3d_csupport[id] = -1
+  g3d_ccoyote[id] = 0.0
+  g3d_cjbuf[id] = 0.0
+  g3d_cyaw[id] = 0.0
+  g3d_ccrouch[id] = 0
+  return id
+}
+
+fn g3d_char_config(id: int, walk_spd: num, sprint_spd: num, jump_vel: num, gravity: num, step_h: num) {
+  let i = clamp(id, 0, G3D_MAX_CHAR - 1)
+  g3d_cwalk[i] = max(0.1, walk_spd)
+  g3d_csprint[i] = max(0.1, sprint_spd)
+  g3d_cjump[i] = max(0.0, jump_vel)
+  g3d_cgrav[i] = max(0.0, gravity)
+  g3d_csteph[i] = max(0.0, step_h)
+}
+
+fn g3d_char_set_pos(id: int, x: num, y: num, z: num) {
+  let i = clamp(id, 0, G3D_MAX_CHAR - 1)
+  g3d_cx[i] = x
+  g3d_cy[i] = y
+  g3d_cz[i] = z
+}
+
+fn g3d_char_set_vel(id: int, vx: num, vy: num, vz: num) {
+  let i = clamp(id, 0, G3D_MAX_CHAR - 1)
+  g3d_cvx[i] = vx
+  g3d_cvy[i] = vy
+  g3d_cvz[i] = vz
+}
+
+fn g3d_char_impulse(id: int, ix: num, iy: num, iz: num) {
+  let i = clamp(id, 0, G3D_MAX_CHAR - 1)
+  g3d_cvx[i] += ix
+  g3d_cvy[i] += iy
+  g3d_cvz[i] += iz
+  if iy > 0.5 {
+    g3d_cground[i] = 0
+    g3d_csupport[i] = -1
+  }
+}
+
+fn g3d_overlap_any(px: num, py: num, pz: num, rad: num, hgt: num, mask: int) -> bool {
+  let y0 = py + 0.002
+  let y1 = py + hgt - 0.002
+  for i in 0..g3d_bcount {
+    if g3d_bactive[i] == 0 or g3d_bsolid[i] == 0 { continue }
+    if (g3d_blayer[i] & mask) == 0 { continue }
+    if px + rad > g3d_bx[i] - g3d_bhx[i] and px - rad < g3d_bx[i] + g3d_bhx[i] and pz + rad > g3d_bz[i] - g3d_bhz[i] and pz - rad < g3d_bz[i] + g3d_bhz[i] and y1 > g3d_by[i] - g3d_bhy[i] and y0 < g3d_by[i] + g3d_bhy[i] {
+      return true
+    }
+  }
+  return false
+}
+
+fn g3d_char_step(id: int, move_x: num, move_z: num, sprint: bool, crouch: bool, jump_pressed: bool, dt: num, mask: int) {
+  let cid = clamp(id, 0, G3D_MAX_CHAR - 1)
+  if dt <= 0.0 { return }
+  let step_dt = min(dt, 0.1)
+  let px = g3d_cx[cid]
+  let py = g3d_cy[cid]
+  let pz = g3d_cz[cid]
+  let vx = g3d_cvx[cid]
+  let vy = g3d_cvy[cid]
+  let vz = g3d_cvz[cid]
+  let rad = g3d_crad[cid]
+  let hgt = if crouch then g3d_chgt[cid] * 0.65 else g3d_chgt[cid]
+  g3d_ccrouch[cid] = if crouch then 1 else 0
+
+  // Carry along moving platform that supported the character last step
+  let sup = g3d_csupport[cid]
+  if sup >= 0 and sup < g3d_bcount and g3d_bactive[sup] == 1 {
+    px += g3d_bdx[sup]
+    py += g3d_bdy[sup]
+    pz += g3d_bdz[sup]
+  }
+
+  // Coyote time & jump buffering
+  if g3d_cground[cid] == 1 { g3d_ccoyote[cid] = 0.12 } else { g3d_ccoyote[cid] = max(0.0, g3d_ccoyote[cid] - step_dt) }
+  if jump_pressed { g3d_cjbuf[cid] = 0.12 } else { g3d_cjbuf[cid] = max(0.0, g3d_cjbuf[cid] - step_dt) }
+
+  let mlen = sqrt(move_x * move_x + move_z * move_z)
+  let mx = if mlen > 1.0 then move_x / mlen else move_x
+  let mz = if mlen > 1.0 then move_z / mlen else move_z
+  let tgt_spd = if crouch then g3d_cwalk[cid] * 0.52 else if sprint then g3d_csprint[cid] else g3d_cwalk[cid]
+  let tvx = mx * tgt_spd
+  let tvz = mz * tgt_spd
+  let rate = if g3d_cground[cid] == 1 then 16.0 else 5.5
+  let blend = 1.0 - exp(-rate * step_dt)
+  vx += (tvx - vx) * blend
+  vz += (tvz - vz) * blend
+  if mlen > 0.05 {
+    g3d_cyaw[cid] = atan2(mx, mz) * 57.2957795
+  }
+
+  if g3d_cjbuf[cid] > 0.0 and g3d_ccoyote[cid] > 0.0 {
+    vy = g3d_cjump[cid]
+    g3d_cjbuf[cid] = 0.0
+    g3d_ccoyote[cid] = 0.0
+    g3d_cground[cid] = 0
+    g3d_csupport[cid] = -1
+  }
+
+  vy -= g3d_cgrav[cid] * step_dt
+
+  // Anti-tunnel substepping: keep per-substep displacement <= 0.4 * radius
+  let max_disp = max(max(abs(vx), abs(vz)), abs(vy)) * step_dt
+  let limit = max(0.05, rad * 0.4)
+  let subs = clamp(int(ceil(max_disp / limit)), 1, 64)
+  let h = step_dt / subs
+  let grounded = 0
+  let support = -1
+  let step_h = g3d_csteph[cid]
+
+  for s in 0..subs {
+    // 1. Horizontal X axis with stair/ledge step-up
+    let nx = px + vx * h
+    let hit_x = false
+    let res_x = nx
+    for i in 0..g3d_bcount {
+      if g3d_bactive[i] == 0 or g3d_bsolid[i] == 0 { continue }
+      if (g3d_blayer[i] & mask) == 0 { continue }
+      let bminx = g3d_bx[i] - g3d_bhx[i]
+      let bmaxx = g3d_bx[i] + g3d_bhx[i]
+      let bminy = g3d_by[i] - g3d_bhy[i]
+      let bmaxy = g3d_by[i] + g3d_bhy[i]
+      let bminz = g3d_bz[i] - g3d_bhz[i]
+      let bmaxz = g3d_bz[i] + g3d_bhz[i]
+      if res_x + rad > bminx and res_x - rad < bmaxx and pz + rad > bminz and pz - rad < bmaxz and py + hgt - 0.01 > bminy and py + 0.01 < bmaxy {
+        let rise = bmaxy - py
+        if rise > 0.0 and rise <= step_h and grounded == 1 and not g3d_overlap_any(res_x, bmaxy + 0.001, pz, rad, hgt, mask) {
+          py = bmaxy
+        } else {
+          if vx > 0.0 { res_x = min(res_x, bminx - rad - 0.0005) }
+          else if vx < 0.0 { res_x = max(res_x, bmaxx + rad + 0.0005) }
+          hit_x = true
+        }
+      }
+    }
+    px = res_x
+    if hit_x { vx = 0.0 }
+
+    // 2. Horizontal Z axis with stair/ledge step-up
+    let nz = pz + vz * h
+    let hit_z = false
+    let res_z = nz
+    for i in 0..g3d_bcount {
+      if g3d_bactive[i] == 0 or g3d_bsolid[i] == 0 { continue }
+      if (g3d_blayer[i] & mask) == 0 { continue }
+      let bminx = g3d_bx[i] - g3d_bhx[i]
+      let bmaxx = g3d_bx[i] + g3d_bhx[i]
+      let bminy = g3d_by[i] - g3d_bhy[i]
+      let bmaxy = g3d_by[i] + g3d_bhy[i]
+      let bminz = g3d_bz[i] - g3d_bhz[i]
+      let bmaxz = g3d_bz[i] + g3d_bhz[i]
+      if px + rad > bminx and px - rad < bmaxx and res_z + rad > bminz and res_z - rad < bmaxz and py + hgt - 0.01 > bminy and py + 0.01 < bmaxy {
+        let rise = bmaxy - py
+        if rise > 0.0 and rise <= step_h and grounded == 1 and not g3d_overlap_any(px, bmaxy + 0.001, res_z, rad, hgt, mask) {
+          py = bmaxy
+        } else {
+          if vz > 0.0 { res_z = min(res_z, bminz - rad - 0.0005) }
+          else if vz < 0.0 { res_z = max(res_z, bmaxz + rad + 0.0005) }
+          hit_z = true
+        }
+      }
+    }
+    pz = res_z
+    if hit_z { vz = 0.0 }
+
+    // 3. Vertical Y axis (floor & ceiling)
+    let ny = py + vy * h
+    grounded = 0
+    support = -1
+    for i in 0..g3d_bcount {
+      if g3d_bactive[i] == 0 or g3d_bsolid[i] == 0 { continue }
+      if (g3d_blayer[i] & mask) == 0 { continue }
+      let bminx = g3d_bx[i] - g3d_bhx[i]
+      let bmaxx = g3d_bx[i] + g3d_bhx[i]
+      let bminy = g3d_by[i] - g3d_bhy[i]
+      let bmaxy = g3d_by[i] + g3d_bhy[i]
+      let bminz = g3d_bz[i] - g3d_bhz[i]
+      let bmaxz = g3d_bz[i] + g3d_bhz[i]
+      if px + rad - 0.002 > bminx and px - rad + 0.002 < bmaxx and pz + rad - 0.002 > bminz and pz - rad + 0.002 < bmaxz {
+        if vy <= 0.0 and py >= bmaxy - 0.08 and ny <= bmaxy {
+          ny = bmaxy
+          vy = 0.0
+          grounded = 1
+          support = i
+        } else if vy > 0.0 and py + hgt <= bminy + 0.08 and ny + hgt >= bminy {
+          ny = bminy - hgt
+          vy = 0.0
+        }
+      }
+    }
+    py = ny
+  }
+
+  g3d_cx[cid] = px
+  g3d_cy[cid] = py
+  g3d_cz[cid] = pz
+  g3d_cvx[cid] = vx
+  g3d_cvy[cid] = vy
+  g3d_cvz[cid] = vz
+  g3d_cground[cid] = grounded
+  g3d_csupport[cid] = support
+}
+
+fn g3d_char_x(id: int) -> num { return g3d_cx[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+fn g3d_char_y(id: int) -> num { return g3d_cy[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+fn g3d_char_z(id: int) -> num { return g3d_cz[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+fn g3d_char_vx(id: int) -> num { return g3d_cvx[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+fn g3d_char_vy(id: int) -> num { return g3d_cvy[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+fn g3d_char_vz(id: int) -> num { return g3d_cvz[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+fn g3d_char_grounded(id: int) -> bool { return g3d_cground[clamp(id, 0, G3D_MAX_CHAR - 1)] == 1 }
+fn g3d_char_yaw(id: int) -> num { return g3d_cyaw[clamp(id, 0, G3D_MAX_CHAR - 1)] }
+
+// ---- Game Feel: trauma-squared shake + overlapping-safe real-time hit-stop
+fn g3d_feel_trauma(amount: num) {
+  g3d_trauma = clamp(g3d_trauma + max(0.0, amount), 0.0, 1.0)
+}
+
+fn g3d_feel_hitstop(duration: num, slow_scale: num) {
+  if duration <= 0.0 { return }
+  g3d_hs_rem = max(g3d_hs_rem, duration)
+  g3d_hs_slow = clamp(slow_scale, 0.01, 1.0)
+  g3d_time_scale = g3d_hs_slow
+}
+
+// Advances hit-stop and trauma using REAL frame delta; returns scaled simulation dt.
+fn g3d_feel_step(real_dt: num) -> num {
+  let rdt = max(0.0, min(real_dt, 0.1))
+  if g3d_hs_rem > 0.0 {
+    g3d_hs_rem -= rdt
+    if g3d_hs_rem <= 0.0 {
+      g3d_hs_rem = 0.0
+      g3d_time_scale = 1.0
+    } else {
+      g3d_time_scale = g3d_hs_slow
+    }
+  } else {
+    g3d_time_scale = 1.0
+  }
+  if g3d_trauma > 0.0 {
+    g3d_trauma = max(0.0, g3d_trauma - g3d_trauma_decay * rdt)
+    g3d_shake_t += rdt * 30.0
+  }
+  return rdt * g3d_time_scale
+}
+
+fn g3d_cam_init(tx: num, ty: num, tz: num, dist: num, pitch: num, yaw: num) {
+  g3d_cam_fx = tx
+  g3d_cam_fy = ty
+  g3d_cam_fz = tz
+  g3d_cam_dist = max(0.8, dist)
+  g3d_cam_cur_dist = g3d_cam_dist
+  g3d_cam_pitch = clamp(pitch, -1.15, 0.78)
+  g3d_cam_yaw = yaw
+  let cp = cos(g3d_cam_pitch)
+  let sp = sin(g3d_cam_pitch)
+  g3d_cam_px = tx + sin(yaw) * cp * g3d_cam_dist
+  g3d_cam_py = ty + sp * g3d_cam_dist
+  g3d_cam_pz = tz + cos(yaw) * cp * g3d_cam_dist
+  g3d_cam_lx = tx
+  g3d_cam_ly = ty
+  g3d_cam_lz = tz
+}
+
+// Frame-rate-independent follow camera (1 - exp(-rate * dt)) with pitch clamp, wall pull-in & shake offset
+fn g3d_cam_update(tx: num, ty: num, tz: num, tvx: num, tvz: num, yaw_delta: num, pitch_delta: num, rate: num, real_dt: num, mask: int) {
+  let dt = max(0.0, min(real_dt, 0.1))
+  g3d_cam_yaw += yaw_delta
+  g3d_cam_pitch = clamp(g3d_cam_pitch + pitch_delta, -1.15, 0.78)
+  let k = 1.0 - exp(-max(0.1, rate) * dt)
+  let gx = tx + tvx * 0.08
+  let gy = ty
+  let gz = tz + tvz * 0.08
+  g3d_cam_fx += (gx - g3d_cam_fx) * k
+  g3d_cam_fy += (gy - g3d_cam_fy) * k
+  g3d_cam_fz += (gz - g3d_cam_fz) * k
+
+  let cp = cos(g3d_cam_pitch)
+  let sp = sin(g3d_cam_pitch)
+  let ox = sin(g3d_cam_yaw) * cp
+  let oy = sp
+  let oz = cos(g3d_cam_yaw) * cp
+  let hit = g3d_raycast(g3d_cam_fx, g3d_cam_fy, g3d_cam_fz, ox, oy, oz, g3d_cam_dist, mask)
+  let want_d = if hit >= 0.0 then max(0.55, hit - 0.30) else g3d_cam_dist
+  let dk = if want_d < g3d_cam_cur_dist then 1.0 else 1.0 - exp(-10.0 * dt)
+  g3d_cam_cur_dist += (want_d - g3d_cam_cur_dist) * dk
+
+  let sh = g3d_trauma * g3d_trauma * g3d_shake_strength
+  let sx = if sh > 0.0 then 0.22 * sh * sin(g3d_shake_t * 1.7) else 0.0
+  let sy = if sh > 0.0 then 0.16 * sh * sin(g3d_shake_t * 2.3) else 0.0
+
+  g3d_cam_lx = g3d_cam_fx + sx * 0.35
+  g3d_cam_ly = g3d_cam_fy + sy * 0.35
+  g3d_cam_lz = g3d_cam_fz
+  g3d_cam_px = g3d_cam_fx + ox * g3d_cam_cur_dist + sx
+  g3d_cam_py = g3d_cam_fy + oy * g3d_cam_cur_dist + sy
+  g3d_cam_pz = g3d_cam_fz + oz * g3d_cam_cur_dist
+}
+
+fn g3d_cam_x() -> num { return g3d_cam_px }
+fn g3d_cam_y() -> num { return g3d_cam_py }
+fn g3d_cam_z() -> num { return g3d_cam_pz }
+fn g3d_cam_lx() -> num { return g3d_cam_lx }
+fn g3d_cam_ly() -> num { return g3d_cam_ly }
+fn g3d_cam_lz() -> num { return g3d_cam_lz }
+fn g3d_feel_get_trauma() -> num { return g3d_trauma }
+fn g3d_feel_get_scale() -> num { return g3d_time_scale }

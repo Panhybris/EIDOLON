@@ -99,7 +99,11 @@ on start {
   live_particle(0, 1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.4, 0.8)
   live_hud_anchor(1.0, 0.0, -240.0, 20.0, 220.0, 50.0, "08111a", 0.8, 8.0)
   let rhit = live_raycast(0.0, 1.0, -5.0, 0.0, 0.0, 1.0, 50.0)
-  assert rhit == -1.0
+  assert abs(rhit - 4.87868) < 0.01
+  assert live_raycast(0.0, 1.0, -5.0, 0.0, 0.0, -1.0, 50.0) == -1.0
+  live_hide(1, true)
+  assert live_raycast(0.0, 1.0, -5.0, 0.0, 0.0, 1.0, 50.0) == -1.0
+  live_hide(1, false)
   audio_bus_volume("music", 0.5)
   audio_bus_volume("sfx", 0.0)
   audio_duck("music", -12.0, 0.35)

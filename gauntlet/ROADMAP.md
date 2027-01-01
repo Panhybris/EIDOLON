@@ -50,7 +50,7 @@ Nothing moves to "tested" without its check.
 | Clear sky: Rayleigh, haze, ozone, many bounces | Tested | `studio_day`, `test/air.js`, 1% from random paths. Haze uses Henyey-Greenstein, not full Mie |
 | The sun's round disc, at true size and brightness | Tested | `studio_day`, `test/air.js --gpu`, light within 1.3%. Not flattened near the horizon |
 | Lamp reflections on metal and gloss | Tested | Gauntlet round Lamp reflections, 0.3% |
-| Clouds with volume | Partly | `studio_clouds`, `test/clouds.js`. Light through a flat layer within 2.5% of an exact count. The shapes are built puff on puff, not grown by moving air. Not in the live view |
+| Clouds with volume | Partly | `studio_clouds`, `test/clouds.js`. Light within 2.0% of an exact count; unbiased ratio tracking (sun bias -0.28%), 5-octave crisp cumulus edges + matte view-aligned denoise guide (5.38x cleaner belly at 64 spp, 1280x720). Shapes are puff on puff, not grown by air. Not in live view; render time grew on thick clouds |
 | Humidity | Planned | |
 | Sensor noise, colour fringes, rolling shutter, vignetting check, ACES | Planned | |
 | PSNR, SSIM, Delta E | Planned | LPIPS needs a download |
@@ -70,10 +70,10 @@ Nothing moves to "tested" without its check.
 | --- | --- | --- |
 | Falling, bouncing, sliding, rolling, collisions, stacks, fast bodies against thin walls | Tested | `test/forces.js`, 126 answers. Engine: Rapier, Apache-2.0 |
 | Floating, tilting, righting, sinking, extra water mass | Tested | `studio_float`, `test/floating.js` |
-| The body pushes the water back, wetness after leaving it | Planned | |
+| The body pushes the water back, wetness after leaving it | Tested | `studio_wake`, `wake.js`, `test/wake.js` (10/10). Shallow-water Arakawa-C wake: wave speed 2.000 vs 1.981 m/s (0.96%), exact volume conservation, symmetry 2.3e-15, 2-way radiation damping (-81.3%), exponential drying & optical wetness darkening |
 | Moving and turning platforms | Planned | |
 | Breaking by stress and strength | See section 6 | |
-| Soft bodies, cloth, ropes, hair | Planned | |
+| Soft bodies, cloth, ropes, hair | Partly | `studio_cloth`, `studio_soft`, `test/soft.js` (14/14). XPBD cloth (Hooke's law within 0.6%, sphere drape zero penetration, wind) + Stable Neo-Hookean tetrahedral soft bodies (volume err 2.49%, minDetF 0.726, momentum conserved). Ropes, hair strands, and cloth self-collision still planned |
 | Heat, melting, freezing, evaporation | Planned | |
 
 ## 5. Water and air
@@ -120,8 +120,8 @@ Nothing moves to "tested" without its check.
 
 1. Units in the compiler. Done.
 2. Irregular pieces. Done. Hard blows that punch through. Done. Dust and mortar. Done.
-3. Light through glass with a caustic round. Done. Ripple strength of windy seas set on purpose. Done. Clouds with volume, first version. Next: finer cloud edges, less grain.
-4. Soft bodies and cloth. Water that is pushed back.
+3. Light through glass with a caustic round. Done. Ripple strength of windy seas set on purpose. Done. Clouds with volume v2 (ratio tracking, finer edges, clean denoising). Done.
+4. Soft bodies and cloth. Done (`studio_cloth`, `studio_soft`). Water that is pushed back and wetness. Done (`studio_wake`). Next: item 5 (head from licensed scans, skin round, eyes).
 5. A head from licensed scans, skin round, eyes.
 6. Muscles and walking.
 7. Fitting from photos.

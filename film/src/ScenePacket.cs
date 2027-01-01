@@ -40,14 +40,110 @@ public static class ScenePacket {
         public unsafe void At(float t)=>*(HeapData*)head.map=new HeapData{grid=grid.addr,x=size.x,y=size.y,z=size.z,
             low=low+new V(windX*t,0,windZ*t),cell=cell,thick=thick,edge=edge,deep=deep,haze=haze};
     }
+    // Pre-baked deforming mesh positions (XPBD cloth / volumetric soft body), interpolated per shutter sample.
+    sealed class Deform(Thing item,int frames,float[] pos) {
+        Buf staging;
+        V[] normals;
+        float lastAt=-1;
+        public void Update(Renderer r,float at){
+            at=Math.Clamp(at,0,frames-1);
+            if(item.g!=null && at==lastAt)return;
+            lastAt=at;
+            var m=item.mesh;int nv=m.nv;int a=(int)at,b=Math.Min(a+1,frames-1);float f=at-a;
+            int oa=a*nv*3,ob=b*nv*3;
+            normals ??= new V[nv];
+            Array.Clear(normals);
+            for(int i=0;i<nv;i++){
+                int ia=oa+i*3,ib=ob+i*3;
+                m.v[i].p=new(
+                    pos[ia]+(pos[ib]-pos[ia])*f,
+                    pos[ia+1]+(pos[ib+1]-pos[ia+1])*f,
+                    pos[ia+2]+(pos[ib+2]-pos[ia+2])*f);
+            }
+            for(int t=0;t<m.nt;t++){
+                uint i0=m.ix[t*3],i1=m.ix[t*3+1],i2=m.ix[t*3+2];
+                V e1=m.v[i1].p-m.v[i0].p,e2=m.v[i2].p-m.v[i0].p;
+                V fn=V.Cross(e1,e2);
+                normals[i0]+=fn;normals[i1]+=fn;normals[i2]+=fn;
+            }
+            for(int i=0;i<nv;i++){
+                V n=normals[i];
+                m.v[i].n=Mesh.Pack(n.LengthSquared()>1e-16f?V.Normalize(n):V.UnitY);
+            }
+            var g=item.g;
+            if(g==null){
+                g=item.g=new GMesh{v=r.g.Make(16UL*(ulong)nv),ix=r.g.Upload<uint>(m.ix.AsSpan(0,m.nt*3)),nt=m.nt};
+                g.at=g.ix;
+            }
+            staging ??= r.g.Make(16UL*(ulong)nv,true);
+            m.v.AsSpan(0,nv).CopyTo(staging.Span<Vtx>());
+            r.g.Begin();
+            r.g.Copy(staging,g.v,16UL*(ulong)nv);
+            r.g.Barrier();
+            g.blas=r.g.Blas(g.v,nv,g.ix,m.nt,true,g.blas);
+            r.g.End();
+        }
+    }
+    // Pre-baked shallow-water wake elevation grid, C1 Catmull-Rom bicubic sampling with analytical gradients.
+    sealed class WakeField(int n,float cx,float cz,float span,int frames,float[] eta) {
+        readonly float x0=cx-span*0.5f,z0=cz-span*0.5f,invDx=n/span;
+        static void Weights(float t,out float w0,out float w1,out float w2,out float w3,out float dw0,out float dw1,out float dw2,out float dw3){
+            float t2=t*t;
+            w0=0.5f*t*(-1f+t*(2f-t));
+            w1=0.5f*(2f+t2*(-5f+3f*t));
+            w2=0.5f*t*(1f+t*(4f-3f*t));
+            w3=0.5f*t2*(-1f+t);
+            dw0=0.5f*(-1f+t*(4f-3f*t));
+            dw1=0.5f*t*(-10f+9f*t);
+            dw2=0.5f*(1f+t*(8f-9f*t));
+            dw3=0.5f*t*(-2f+3f*t);
+        }
+        public float Sample(float x,float z,float at,out float gx,out float gz){
+            gx=0f;gz=0f;
+            float fx=(x-x0)*invDx-0.5f,fz=(z-z0)*invDx-0.5f;
+            if(fx<0f||fz<0f||fx>n-1||fz>n-1)return 0f;
+            int i=Math.Clamp((int)fx,0,n-2),j=Math.Clamp((int)fz,0,n-2);
+            float tx=fx-i,tz=fz-j;
+            Weights(tx,out float wx0,out float wx1,out float wx2,out float wx3,out float dwx0,out float dwx1,out float dwx2,out float dwx3);
+            Weights(tz,out float wz0,out float wz1,out float wz2,out float wz3,out float dwz0,out float dwz1,out float dwz2,out float dwz3);
+            at=Math.Clamp(at,0,frames-1);int f0=(int)at,f1=Math.Min(f0+1,frames-1);float ft=at-f0;
+            int stride=n*n,b0=f0*stride,b1=f1*stride;
+            int ix0=Math.Clamp(i-1,0,n-1),ix1=i,ix2=i+1,ix3=Math.Clamp(i+2,0,n-1);
+            float val=0f,dtx=0f,dtz=0f;
+            for(int a=0;a<4;a++){
+                int iz=Math.Clamp(j+a-1,0,n-1)*n;
+                float s0=eta[b0+iz+ix0]+(eta[b1+iz+ix0]-eta[b0+iz+ix0])*ft;
+                float s1=eta[b0+iz+ix1]+(eta[b1+iz+ix1]-eta[b0+iz+ix1])*ft;
+                float s2=eta[b0+iz+ix2]+(eta[b1+iz+ix2]-eta[b0+iz+ix2])*ft;
+                float s3=eta[b0+iz+ix3]+(eta[b1+iz+ix3]-eta[b0+iz+ix3])*ft;
+                float row=wx0*s0+wx1*s1+wx2*s2+wx3*s3;
+                float drow=dwx0*s0+dwx1*s1+dwx2*s2+dwx3*s3;
+                float wz=a==0?wz0:a==1?wz1:a==2?wz2:wz3;
+                float dwz=a==0?dwz0:a==1?dwz1:a==2?dwz2:dwz3;
+                val+=wz*row;
+                dtx+=wz*drow;
+                dtz+=dwz*row;
+            }
+            gx=dtx*invDx;
+            gz=dtz*invDx;
+            float edge=MathF.Min(MathF.Min(fx,fz),MathF.Min(n-1-fx,n-1-fz));
+            if(edge<4f){
+                float s=Math.Clamp(edge*0.25f,0f,1f);
+                float fade=s*s*(3f-2f*s);
+                val*=fade;gx*=fade;gz*=fade;
+            }
+            return val;
+        }
+    }
     sealed class Sea(Thing item,float[] speed,Vector2[] phase,Vector2[] k,float[] height) {
+        public WakeField wake;
         readonly Vector2[] clock=new Vector2[speed.Length];
         Buf staging,foamB;
         Vector2[] rest;
         float[] lost;
         // Sharp crests: water moves sideways as well as up and down (Gerstner,
         // 1804). Where neighbours fold together the surface breaks into foam.
-        void Break(Renderer r,float t,float chop,float foam){
+        void Break(Renderer r,float t,float chop,float foam,float fps){
             var m=item.mesh;int n=speed.Length,side=(int)MathF.Round(MathF.Sqrt(m.nv));
             if(rest==null){
                 rest=new Vector2[m.nv];lost=new float[m.nv];
@@ -88,6 +184,10 @@ public static class ScenePacket {
                         xx=1+chop*xx;zz=1+chop*zz;xz*=chop;
                         most=MathF.Max(most,Math.Clamp((.30f+.45f*foam-(xx*zz-xz*xz))/.4f,0,1)*MathF.Exp(-ago[l]/1.5f));
                         if(l>0)continue;
+                        if(wake!=null){
+                            float we=wake.Sample(rest[i].X,rest[i].Y,t*fps,out float wgx,out float wgz);
+                            y+=we;slope.X+=wgx;slope.Y+=wgz;
+                        }
                         m.v[i].p=new(rest[i].X+chop*move.X,y,rest[i].Y+chop*move.Y);
                         var normal=new V(slope.Y*xz-zz*slope.X,MathF.Max(.05f,zz*xx-xz*xz),xz*slope.X-slope.Y*xx);
                         m.v[i].n=Mesh.Pack(V.Normalize(normal));
@@ -97,9 +197,9 @@ public static class ScenePacket {
             });
             white.CopyTo(foamB.Span<Vector4>());
         }
-        public void Update(Renderer r,float t,float chop,float foam) {
+        public void Update(Renderer r,float t,float chop,float foam,float fps=24f) {
             var m=item.mesh;
-            if(chop>0)Break(r,t,chop,foam);else{
+            if(chop>0)Break(r,t,chop,foam,fps);else{
             for(int j=0;j<speed.Length;j++) {
                 var (s,c)=MathF.SinCos(speed[j]*t);
                 clock[j]=new(c,-s);
@@ -113,6 +213,10 @@ public static class ScenePacket {
                         var a=phase[i*speed.Length+j]; var b=clock[j];
                         y+=Vector2.Dot(a,b);
                         slope+=k[j]*(a.Y*b.X-a.X*b.Y);
+                    }
+                    if(wake!=null){
+                        float we=wake.Sample(m.v[i].p.X,m.v[i].p.Z,t*fps,out float wgx,out float wgz);
+                        y+=we;slope.X+=wgx;slope.Y+=wgz;
                     }
                     m.v[i].p.Y=y;
                     m.v[i].n=Mesh.Pack(new(-slope.X,1,-slope.Y));
@@ -243,6 +347,9 @@ public static class ScenePacket {
         long start=stream.Position, stride=4L*(9+no*12);
         long motionEnd=checked(start+frames*stride);
         var seas=new Dictionary<Thing,Sea>();
+        var deforms=new Dictionary<Thing,Deform>();
+        (int seaIdx,WakeField field) wakeData=(-1,null);
+        var wetTracks=new List<(Thing item,Vector4 origSurf,float[] wet)>();
         var stocks=new List<(float span,uint[] samples)>();
         Half[] horizon=null;
         var fadeTracks=new List<(int kind,int index,float[] level)>();
@@ -290,6 +397,42 @@ public static class ScenePacket {
                 long cells=(long)sx*sy*sz,bytes=(cells/512+3)/4*4+cells;
                 Check(stream.Length-stream.Position>=bytes,"truncated clouds");
                 heaps.data=new byte[bytes];stream.ReadExactly(heaps.data);
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag==0x4D46444D){
+                // Deforming meshes (XPBD cloth & soft bodies): count, then per item (index, nv, frames*nv*3 floats).
+                int cnt=Count(1,no);
+                for(int i=0;i<cnt;i++){
+                    var o=objects[Count(0,no-1)];int nv=Count(1,1_000_000);
+                    Check(nv==o.mesh.nv&&!deforms.ContainsKey(o)&&objects.Count(q=>q.mesh==o.mesh)==1,"invalid or shared deforming mesh");
+                    long nFloats=(long)frames*nv*3;
+                    Check(nFloats<=200_000_000&&stream.Length-stream.Position>=nFloats*4L,"truncated deform stream");
+                    var data=new float[nFloats];
+                    stream.ReadExactly(MemoryMarshal.AsBytes(data.AsSpan()));
+                    foreach(float v in data)Check(float.IsFinite(v),"nonfinite deform coordinate");
+                    deforms.Add(o,new Deform(o,frames,data));
+                }
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag==0x454B4157){
+                // Two-way shallow-water wake & wetness: seaObjIdx, n, nWet, cx, cz, span, eta[frames*n*n], wet tracks.
+                int seaIdx=Count(0,no-1),wn=Count(16,256),nWet=Count(0,no);
+                float wcx=F(),wcz=F(),wspan=F();
+                Check(wspan>0&&float.IsFinite(wcx)&&float.IsFinite(wcz),"invalid wake domain");
+                long nEta=(long)frames*wn*wn;
+                Check(nEta<=200_000_000&&stream.Length-stream.Position>=nEta*4L,"truncated wake grid");
+                var eta=new float[nEta];
+                stream.ReadExactly(MemoryMarshal.AsBytes(eta.AsSpan()));
+                foreach(float v in eta)Check(float.IsFinite(v),"nonfinite wake height");
+                wakeData=(seaIdx,new WakeField(wn,wcx,wcz,wspan,frames,eta));
+                for(int i=0;i<nWet;i++){
+                    var o=objects[Count(0,no-1)];
+                    Check(stream.Length-stream.Position>=frames*4L,"truncated wetness track");
+                    var wt=new float[frames];
+                    stream.ReadExactly(MemoryMarshal.AsBytes(wt.AsSpan()));
+                    foreach(float v in wt)Check(float.IsFinite(v)&&v>=0&&v<=1,"invalid wetness");
+                    wetTracks.Add((o,o.surface,wt));
+                }
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
             if(tag==0x31455645){
@@ -419,7 +562,7 @@ public static class ScenePacket {
             r.F.fog=density;
             r.F.fogCol=new V(.048f,.088f,.148f);
         }
-        Upload(r,objects.Where(o=>!seas.ContainsKey(o)).ToList());
+        Upload(r,objects.Where(o=>!seas.ContainsKey(o)&&!deforms.ContainsKey(o)).ToList());
         if(horizon!=null){
             r.SetHorizon(horizon);
             r.F.boxB=new V(rotation,gain,chop>0?2:1);
@@ -492,8 +635,23 @@ public static class ScenePacket {
                 }
                 r.F.keyDir=lo-new V(.085f);
                 r.F.keyCol=hi+new V(.085f);
-                foreach(var ocean in seas.Values)ocean.Update(r,t,chop,foam);
+                foreach(var ocean in seas.Values)ocean.Update(r,t,chop,foam,fps);
             };
+        }
+        if(wakeData.field!=null&&seas.TryGetValue(objects[wakeData.seaIdx],out var targetSea)){
+            targetSea.wake=wakeData.field;
+            if(wetTracks.Count>0){
+                var before=r.UpdateWater;
+                r.UpdateWater=t=>{
+                    before?.Invoke(t);
+                    float at=Math.Clamp(t*fps,0,frames-1);int a=(int)at,b=Math.Min(a+1,frames-1);float f=at-a;
+                    foreach(var (item,orig,wt) in wetTracks){
+                        float w=wt[a]+(wt[b]-wt[a])*f;
+                        float dark=1f-0.35f*w;
+                        item.surface=new Vector4(orig.X*dark,orig.Y*dark,orig.Z*dark,orig.W+(0.12f-orig.W)*(0.75f*w));
+                    }
+                };
+            }
         }
         if(dust!=null){
             var before=r.UpdateWater;
@@ -504,6 +662,11 @@ public static class ScenePacket {
             var before=r.UpdateWater;
             heaps.Upload(r);
             r.UpdateWater=t=>{before?.Invoke(t);heaps.At(t);};
+        }
+        if(deforms.Count>0){
+            var before=r.UpdateWater;
+            var list=deforms.Values.ToArray();
+            r.UpdateWater=t=>{before?.Invoke(t);float at=t*fps;foreach(var df in list)df.Update(r,at);};
         }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
         (Shot shot,Matrix4x4[] poses) At(int frame) {
@@ -520,7 +683,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;
