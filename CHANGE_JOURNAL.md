@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Correct the count of scanner false alarms
+
+- **What.** Correction to the record before this one: of the scanner's 11 flags on the new skills, 9 were false alarms (the word curl as a variable or in a comment, a pattern match, a model set to reading mode) and 2 are real: the installer in 2d-character-sketch that downloads Rhubarb Lip Sync from its GitHub release page. That download was already known, is named in docs/SKILLS.md under rule 3, and runs only after the owner's yes.
+- **Why.** The record said all 11 flags were false alarms. Two are a real download, so the record must say so.
+- **By.** Claude.
+- **For the owner.** I corrected one sentence in the record: two of the scanner's warnings were about a real download, which needs your yes first.
+
 ## 2027-01-01 · Name the 18 anime and cartoon skills in the skills rule
 
 - **What.** The owner's plugin handpicked-skills is now version 2.1.0 with 113 skills: the 95 before, and 18 for anime and cartoon looks and motion. docs/SKILLS.md names all 113 by task and adds three cautions: never copy a named studio's characters or frames, ask before every download a skill wants, and keep flashing under three a second. Skills used: skill-scanner on the 18 new skills (11 flags, all false alarms, such as the word curl in a comment), fable-judge on the packed file (113 headers valid, the 95 old skills unchanged byte for byte, two dead links found and fixed).
