@@ -17,7 +17,8 @@ namespace EidolonFilm;
 public sealed class Flesh {
     public int[] tri;
     public V[] now, was, normal;
-    const float Cell=.02f, Margin=.016f;
+    const float Cell=.02f;
+    public float Margin=.016f;       // everything nearer than this is found
     V low;int nx,ny,nz;int[] first=[],list=[];
     public void Sort() {
         int nt=tri.Length/3;
@@ -63,6 +64,33 @@ public sealed class Flesh {
         float va=d3*d6-d5*d4;
         if(va<=0&&d4-d3>=0&&d5-d6>=0){float w=(d4-d3)/(d4-d3+d5-d6);u=1-w;v=w;return b+(c-b)*w;}
         float den=1/(va+vb+vc);u=vb*den;v=vc*den;return a+ab*u+ac*v;
+    }
+    Vector4[] ball;               // around each triangle
+    /// Balls around the triangles let a search for many places leave out most of them.
+    public void Wrap() {
+        ball??=new Vector4[tri.Length/3];
+        for(int t=0;t<ball.Length;t++) {
+            V a=now[tri[3*t]],b=now[tri[3*t+1]],c=now[tri[3*t+2]],m=(a+b+c)/3;
+            ball[t]=new(m,MathF.Sqrt(MathF.Max(V.DistanceSquared(a,m),MathF.Max(V.DistanceSquared(b,m),V.DistanceSquared(c,m))))+1e-6f);
+        }
+    }
+    /// The same as Near after Wrap, for one place after another. guess is the triangle
+    /// that was nearest to the last place, or -1.
+    public bool Near(V p,ref int guess,out V at,out V n) {
+        V q=(p-low)/Cell;at=n=V.Zero;
+        if(q.X<0||q.Y<0||q.Z<0||q.X>=nx||q.Y>=ny||q.Z>=nz) return false;
+        int c=((int)q.Z*ny+(int)q.Y)*nx+(int)q.X,best=-1;float near=1e9f,reach=1e4f,bu=0,bv=0;
+        if(first[c]==first[c+1]) return false;
+        for(int k=guess<0?first[c]:first[c]-1;k<first[c+1];k++) {
+            int t=k<first[c]?guess:list[k];var w=ball[t];float far=w.W+reach;
+            if(V.DistanceSquared(new V(w.X,w.Y,w.Z),p)>far*far) continue;
+            V s=Closest(p,now[tri[3*t]],now[tri[3*t+1]],now[tri[3*t+2]],out float u,out float v);
+            float d=V.DistanceSquared(s,p);
+            if(d<near){near=d;reach=MathF.Sqrt(d);best=t;at=s;bu=u;bv=v;}
+        }
+        guess=best;
+        n=V.Normalize(normal[tri[3*best]]*(1-bu-bv)+normal[tri[3*best+1]]*bu+normal[tri[3*best+2]]*bv);
+        return true;
     }
     /// The nearest place on the skin, the way out of it there, and how far the
     /// skin itself went since the step before.
@@ -255,8 +283,9 @@ public sealed class Cloth {
                 float gap=V.Dot(x[i]-at,n)-lift[i],next=gap+V.Dot(v[i],n)*h;
                 // The step is counted from the start, and the body already stands at its end.
                 if(Math.Min(gap,next)>=0){if(gap>.004f)load[i]=0;continue;}
-                // Out again gently when a point is deep inside.
-                float deep=Math.Max(gap,-.004f);
+                // Out again gently when a point is deep inside, but never slower than the
+                // body comes after it: a fast arm would overtake its sleeve.
+                float deep=Math.Max(gap,-.004f-Math.Max(0,V.Dot(went,n)));
                 away[i]=deep;pushed[i]=Firm;press[i]=n;
                 Outer(ref diag[i],n,n,Firm);aside[i]=n*(-deep*Firm);
                 float slip=(v[i]*h-went-n*V.Dot(v[i]*h-went,n)).Length();
@@ -267,6 +296,20 @@ public sealed class Cloth {
             }
         });
         Itself(h);
+    }
+    /// The cloth as it is drawn. A fast arm presses its sleeve a few millimetres into the
+    /// skin before the weave gives way. The work goes on from there, but no point is
+    /// shown under the skin. Where skin lies in skin, as in the armpit, there is no way out.
+    public void Show(V[] to) {
+        const float least=.0008f,most=.006f;
+        Each(count,(from,end)=>{
+            for(int i=from;i<end;i++) {
+                to[i]=x[i];
+                if(!body.Near(x[i],out V at,out V n,out _)) continue;
+                float gap=V.Dot(x[i]-at,n);
+                if(gap<least) to[i]+=n*Math.Min(least-gap,most);
+            }
+        });
     }
     // Cloth keeps off itself and off other clothes. Clothes have an order, so a shirt
     // that slipped into the trousers finds its way out again.
@@ -292,6 +335,7 @@ public sealed class Cloth {
             }
             if(turn==0){int sum=0;for(int c=0;c<buckets;c++){sum+=cellFirst[c];cellFirst[c]=sum;}cellFirst[buckets]=sum;if(cellList.Length<sum)cellList=new int[sum*5/4];}
         }
+        Untangle(h,cell,buckets);
         var gate=new object();
         Each(count,(from,to)=>{
             var found=new List<Touch>();
@@ -333,6 +377,80 @@ public sealed class Cloth {
             aside[t.i]+=push;aside[t.a]-=push*w;aside[t.b]-=push*t.u;aside[t.c]-=push*t.v;
             void Own(int i,float s,in Touch o){Outer(ref diag[i],o.n,o.n,(o.k-o.rub)*s*s);Even(ref diag[i],o.rub*s*s);}
             Own(t.i,1,t);Own(t.a,w,t);Own(t.b,t.u,t);Own(t.c,t.v,t);
+        }
+    }
+    struct Knot {public int p,q,a,b,c;public float s,u,v;public V way;}
+    /// How fast cloth is pulled out of itself, in metres a second.
+    public float pull=Gentle;
+    public const float Gentle=1;
+    int[] twin=[];V[] flank=[];float[] level=[];
+    // Keeping a distance cannot help cloth that has gone through itself. There the two
+    // pieces meet in a line, and each place where an edge goes through a triangle is moved
+    // so that the line gets shorter, until it is gone. The idea is that of Volino and
+    // Magnenat-Thalmann, "Resolving surface collisions through intersection contour
+    // minimization", 2006. The direction below is worked out from the geometry.
+    void Untangle(float h,float cell,int buckets) {
+        int nt=tri.Length/3;
+        if(twin.Length!=tri.Length) {
+            flank=new V[nt];level=new float[nt];
+            // The triangle on the other side of each edge, or -1 at a hem.
+            twin=new int[tri.Length];var half=new Dictionary<long,int>();Array.Fill(twin,-1);
+            for(int k=0;k<tri.Length;k++) {
+                int i=tri[k],j=tri[k/3*3+(k+1)%3];long key=i<j?(long)i*count+j:(long)j*count+i;
+                if(half.Remove(key,out int o)){twin[k]=o/3;twin[o]=k/3;}else half[key]=k;
+            }
+        }
+        Each(nt,(from,to)=>{
+            for(int t=from;t<to;t++){V a=x[tri[3*t]];flank[t]=V.Normalize(V.Cross(x[tri[3*t+1]]-a,x[tri[3*t+2]]-a));level[t]=V.Dot(flank[t],a);}
+        });
+        var all=new List<Knot>();var gate=new object();
+        static uint Key(int a,int b,int c)=>(uint)a*73856093u^(uint)b*19349663u^(uint)c*83492791u;
+        Each(nt,(from,to)=>{
+            var found=new List<Knot>();Span<int> seen=stackalloc int[64];
+            for(int s=from;s<to;s++) for(int e=0;e<3;e++) {
+                int k0=3*s+e,p=tri[k0],q=tri[3*s+(e+1)%3];
+                if(twin[k0]>=0&&twin[k0]<s) continue;
+                V a=x[p],way=x[q]-a,lo=V.Min(a,x[q])/cell,hi=V.Max(a,x[q])/cell;int many=0;
+                for(int k=(int)MathF.Floor(lo.Z);k<=(int)MathF.Floor(hi.Z);k++)for(int j=(int)MathF.Floor(lo.Y);j<=(int)MathF.Floor(hi.Y);j++)for(int i=(int)MathF.Floor(lo.X);i<=(int)MathF.Floor(hi.X);i++) {
+                    uint at=Key(i,j,k)&(uint)(buckets-1);
+                    for(int m=cellFirst[at];m<cellFirst[at+1];m++) {
+                        int t=cellList[m];
+                        // Most edges lie on one side of the triangle.
+                        if((V.Dot(flank[t],a)-level[t])*(V.Dot(flank[t],x[q])-level[t])>0) continue;
+                        int b=tri[3*t],c=tri[3*t+1],d=tri[3*t+2];
+                        if(b==p||c==p||d==p||b==q||c==q||d==q||coat[b]!=coat[p]) continue;
+                        // Moller and Trumbore, 1997.
+                        V f=x[c]-x[b],g=x[d]-x[b],n=V.Cross(way,g);float det=V.Dot(f,n);if(MathF.Abs(det)<1e-14f) continue;
+                        V o=a-x[b];float u=V.Dot(o,n)/det;if(u<0||u>1) continue;
+                        V r=V.Cross(o,f);float w=V.Dot(way,r)/det,z=V.Dot(g,r)/det;if(w<0||u+w>1||z<0||z>1) continue;
+                        if(seen[..many].Contains(t)) continue;
+                        if(many<seen.Length) seen[many++]=t;
+                        V N=flank[t],E=V.Normalize(way),sum=V.Zero;float along=V.Dot(E,N);
+                        // Into each triangle beside the edge runs a piece of the line.
+                        for(int side=0;side<2;side++) {
+                            int own=side==0?s:twin[k0];if(own<0) continue;
+                            int far=tri[3*own]!=p&&tri[3*own]!=q?tri[3*own]:tri[3*own+1]!=p&&tri[3*own+1]!=q?tri[3*own+1]:tri[3*own+2];
+                            V into=x[far]-a;into-=E*V.Dot(into,E);
+                            V line=V.Cross(N,V.Cross(way,x[far]-a));float l=line.Length();if(l<1e-12f) continue;
+                            line/=l;sum+=V.Dot(line,into)<0?-line:line;
+                        }
+                        // Moving the edge moves the meeting point along the triangle.
+                        V go=sum-N*(V.Dot(sum,E)/(MathF.Abs(along)<.05f?MathF.CopySign(.05f,along):along));
+                        float size=go.Length();
+                        go/=MathF.Sqrt(size*size+.04f);
+                        found.Add(new Knot{p=p,q=q,a=b,b=c,c=d,s=z,u=u,v=w,way=go});
+                    }
+                }
+            }
+            if(found.Count>0) lock(gate) all.AddRange(found);
+        });
+        // The same order every time, whichever thread was first.
+        all.Sort((a,b)=>a.p!=b.p?a.p.CompareTo(b.p):a.q!=b.q?a.q.CompareTo(b.q):a.a!=b.a?a.a.CompareTo(b.a):a.b.CompareTo(b.b));
+        const float Firm=12;             // newtons for each metre
+        void Pull(int i,V d,float w){aside[i]+=(v[i]*h+d)*(Firm*w);Even(ref diag[i],Firm*w);}
+        foreach(var k in all) {
+            V d=k.way*(pull*h*.5f);float w=1-k.u-k.v;
+            Pull(k.p,d,1-k.s);Pull(k.q,d,k.s);Pull(k.a,-d,w);Pull(k.b,-d,k.u);Pull(k.c,-d,k.v);
         }
     }
     void Apply(V[] q,V[] y) {
@@ -387,6 +505,34 @@ public sealed class Cloth {
             });
             double next=Sum();be=(float)(next/rz);rz=next;
         }
+    }
+    /// For tests: where an edge of the cloth goes right through a triangle of it. Gives
+    /// the places, and whether two different clothes cross there.
+    public List<(V at,bool two)> Crossings() {
+        const float cell=.012f;int nt=tri.Length/3;var grid=new Dictionary<(int,int,int),List<int>>();
+        static (int,int,int) Key(V q)=>((int)MathF.Floor(q.X/cell),(int)MathF.Floor(q.Y/cell),(int)MathF.Floor(q.Z/cell));
+        for(int t=0;t<nt;t++) {
+            V a=x[tri[3*t]],b=x[tri[3*t+1]],c=x[tri[3*t+2]];var (x0,y0,z0)=Key(V.Min(a,V.Min(b,c)));var (x1,y1,z1)=Key(V.Max(a,V.Max(b,c)));
+            for(int k=z0;k<=z1;k++)for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++){if(!grid.TryGetValue((i,j,k),out var l))grid[(i,j,k)]=l=[];l.Add(t);}
+        }
+        var found=new List<(V,bool)>();var gate=new object();
+        Parallel.For(0,nt,Half,s=>{
+            var seen=new HashSet<int>();
+            for(int e=0;e<3;e++) {
+                int p=tri[3*s+e],q=tri[3*s+(e+1)%3];if(p>q) continue;
+                V a=x[p],way=x[q]-a;var (x0,y0,z0)=Key(V.Min(a,x[q]));var (x1,y1,z1)=Key(V.Max(a,x[q]));seen.Clear();
+                for(int k=z0;k<=z1;k++)for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++) if(grid.TryGetValue((i,j,k),out var l)) foreach(int t in l) {
+                    int b=tri[3*t],c=tri[3*t+1],d=tri[3*t+2];
+                    if(b==p||c==p||d==p||b==q||c==q||d==q||!seen.Add(t)) continue;
+                    // Moller and Trumbore, 1997.
+                    V f=x[c]-x[b],g=x[d]-x[b],h=V.Cross(way,g);float det=V.Dot(f,h);if(MathF.Abs(det)<1e-14f) continue;
+                    V o=a-x[b];float u=V.Dot(o,h)/det;if(u<0||u>1) continue;
+                    V r=V.Cross(o,f);float w=V.Dot(way,r)/det,at=V.Dot(g,r)/det;if(w<0||u+w>1||at<0||at>1) continue;
+                    lock(gate) found.Add((a+way*at,coat[p]!=coat[b]));
+                }
+            }
+        });
+        return found;
     }
     /// For tests: the mean and the worst stretch along the threads, how deep the
     /// cloth is in the body at most, the middle and the top speed, and the

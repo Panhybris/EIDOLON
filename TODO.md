@@ -324,7 +324,12 @@ Done when one head under 2 ms in a game.
 - [ ] **P3.5** Simpler hair far away.
 - [~] **P3.6** Fur, feathers, beard, eyebrows, lashes.
 - [x] **P3.7** No stray hairs across the throat and the front of the shirt. Done 2027-01-01.
-- [ ] **P3.8** Small locks inside each big one, so that long hair does not hang like a curtain. Very messy hair (`mess` 3) keeps clear of the throat.
+- [x] **P3.8** Small locks inside each big one, so that long hair does not hang like a curtain. Done 2027-01-01.
+- [ ] **P3.12** Very messy hair (`mess` 3) keeps clear of the throat and does not bend sharply.
+- [x] **P3.13** Short hair covers the skin evenly, without tufts. Done 2027-01-01.
+- [x] **P3.9** Long hair lies on the shirt as it hangs, also when she turns and nods. Done 2027-01-01.
+- [ ] **P3.10** Hair longer than 60 cm lies on hips and trousers. Today the body that it feels ends at the waist, and 17 of 100 hairs of 80 cm sink in.
+- [ ] **P3.11** After a nod the hair falls back from the shoulders instead of standing out to the sides.
 
 ### P4 Skin and eyes
 
@@ -339,6 +344,10 @@ Done when a close-up holds beside a photograph.
 - [~] **P4.7** Eye: cornea, iris depth, wet edge, light patterns.
 - [ ] **P4.8** Teeth, gums, tongue.
 - [~] **P4.9** Peach fuzz.
+- [x] **P4.10** Veins on hands and arms, by anatomy, no two arms alike. Done 2027-01-01.
+- [ ] **P4.11** Veins on the face: temples, eyelids, sides of the nose. They fill and empty with warmth, effort and the height of the hand.
+- [x] **P4.12** Fine lines of the skin survive the noise filter of the picture. Done 2027-01-01.
+- [ ] **P4.13** Pores of the face deep enough to be seen from 40 cm. Even without the filter they hardly show today.
 
 ### P5 Faces and speech
 
@@ -364,6 +373,9 @@ Done when a coat folds and swings on a running body without passing through.
 - [ ] **P6.7** Tearing, wet and dirty cloth.
 - [ ] **P6.8** Belts, straps, buttons, armour plates.
 - [ ] **P6.9** A soft change under the arms of a shirt. Today it holds on to the side, and 3 mm further on to the arm.
+- [~] **P6.10** A shirt does not go through itself under the arms.
+- [x] **P6.11** No skin comes through the shirt when the arms go up and down, also fast. Done 2027-01-01.
+- [ ] **P6.12** Skin that is always covered is not drawn. Today a strip on her back is drawn under the shirt, because the cloth hangs more than 24 mm away there.
 
 ### P7 Many different people
 

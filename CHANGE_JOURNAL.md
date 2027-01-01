@@ -8,6 +8,116 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Why.** The owner asked that the skills are always used and that this is remembered. Agents do not remember between sessions, so the rule is in the file every agent reads first. The skills are other people's work and stay out of the product.
 - **By.** Claude.
 - **For the owner.** Every agent that works on EIDOLON is now told to use your checked skills whenever one fits, and to ask you before the ones that take hours.
+## 2027-01-01 · No white dots on skin that is far away
+
+- **What.** The split of the skin's fine shine fades out where a pixel is wider than the lines (studio.comp), and may change the light by half of it at most (post.comp). test/skin_lines.js also looks from five metres. Skills: compare-screenshots (near, far, three versions), fable-judge.
+- **Why.** The repair of the noise filter was proven from 50 cm only. From farther away the lines are smaller than a pixel, and the split carried pure grain around the filter.
+- **Proof.** Single white dots on a head from five metres with the lamp behind it: 19 with the mistake, 5 now. In another film 183, now 83, as before the filter was touched, 81. The fine lines on his hand stay, 61 percent of the true ones. skin_lines.js: Skin lines passed.
+- **Proved by.** `test/skin_lines.js`.
+- **Files.** `film/shaders/post.comp`, `film/shaders/studio.comp`, `test/skin_lines.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A mistake of this evening is repaired: faces seen from far away no longer sparkle with white dots.
+
+## 2027-01-01 · The noise filter leaves the fine lines of the skin
+
+- **What.** At the first hit on skin the same lamp points light it twice, with and without its relief (studio.comp, relief). The difference has hardly any grain. It is taken out before the noise filter and put back after it (post.comp, mode 12). New test/skin_lines.js. Skills: shader-programming, compare-screenshots (against the truth, not against the old picture), fable-judge.
+- **Why.** At 100 to 200 rays the grain of skin light is twice as strong as its fine lines, so the filter took them for grain.
+- **Proof.** Of the true fine lines on his hand, against 2048 rays without a filter: 40 to 83 percent from 11 cm away, likeness 0.60 to 0.82. In the test picture, where lines are smaller: 13 to 63 percent. The unfiltered picture is unchanged, error 0.008 of 255. Time for a picture 15.1 and 15.2 s old, 15.4 and 15.8 s new. Picture: gauntlet/pictures/2027-01-01-skin-lines.jpg. skin_lines.js: Skin lines passed. veins.js: Veins passed. They lie under 13% of the back of his hand, none in the palm, and no two of the four hands are the same.
+- **Proved by.** `test/skin_lines.js`, `test/veins.js`.
+- **What failed first.** Measuring how light depends on lean from the neighbouring pixels is patented (US 10,096,088), so it was not built.
+- **Not good enough yet.** The cheek hardly gains, 48 to 54 percent, with a little more grain: its pores are too shallow even in the truth (P4.13). Light from the sky alone still loses its fine lines.
+- **Files.** `film/shaders/post.comp`, `film/shaders/skin.glsl`, `film/shaders/studio.comp`, `film/src/Render.cs`.
+- **New files.** `test/skin_lines.js`.
+- **Done on the list.** P4.12.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Close up, the back of a hand now shows the fine net of lines that real skin has. Before, the picture smoothed it away.
+
+## 2027-01-01 · Veins on hands and arms
+
+- **What.** tools/film_veins.py lays the veins under the skin of both arms by anatomy and lifts the skin over them. film/shaders/skin.glsl colours them by the red light that they take away, and adds a net of fine lines and folds over the knuckles. New tools/people_lab/veins.py and test/veins.js. Skills: blender-pbr-materials (side light: hands like wax), screenshot-critique (edges like scars, teeth, pits, all repaired), fable-judge. The skill anatomy draws machines and did not fit.
+- **Why.** The owner asked for veins. Close up, hands and arms were as smooth as wax.
+- **Proof.** Under 13 percent of the back of his hand and none in the palm. No two of the four hands alike. Faces unchanged: 0.061 between old and new, 0.059 between two runs of the old one. Time for a picture 15.5 and 16.0 s old, 15.6 and 16.0 s new. The small people still build. Picture: gauntlet/pictures/2027-01-01-veins.jpg. veins.js: Veins passed. They lie under 13% of the back of his hand, none in the palm, and no two of the four hands are the same. people.js: People files passed.
+- **Proved by.** `test/veins.js`, `test/people.js`.
+- **What failed first.** Veins of 1.3 mm half width looked like scars and got teeth on the forearm, where the net of points is coarser. One pattern of luck for both people gave her his veins.
+- **Not good enough yet.** No veins on the face yet, and they do not fill or empty (P4.11). The fine lines and knuckle folds are in the skin, but the noise filter wipes them away (P4.12). How high and how blue the veins are was judged by eye, not beside a photograph. Games do not draw these people yet.
+- **Files.** `film/shaders/skin.glsl`, `tools/film_person.py`.
+- **New files.** `test/veins.js`, `tools/film_veins.py`, `tools/people_lab/veins.py`.
+- **Done on the list.** P4.10.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Hands and arms of both people now have veins: full on his hands, faint on hers, and bluish under the skin of the forearm.
+
+## 2027-01-01 · Short hair covers the skin, no longer in tufts
+
+- **What.** A short hair leans to its lock by 8 percent of its own length at most (groom.js, follow). test/hair.js counts the hairs over each cell of the scalp. Skills: screenshot-critique (argued against the close-ups, found it), blender-pbr-materials (shine and colour of the skin healthy, hands too smooth), fable-judge.
+- **Why.** Every tip was drawn toward its leading hair, however short it was. A hair of 5 mm leaned 3 mm sideways, and bare skin showed between the tufts at the temples and the nape.
+- **Proof.** Unevenness of hair under 8 mm: 42 to 30 percent with three seeds, 29 without any leaning. Long hair follows its own rule and is unchanged. Picture: gauntlet/pictures/2027-01-01-short-hair.jpg. hair.js: Hair passed.
+- **Proved by.** `test/hair.js`.
+- **Not good enough yet.** The edge at the nape is cut in a hard line. Real hair gets finer there.
+- **Files.** `film/tools/studio/groom.js`, `test/hair.js`.
+- **Done on the list.** P3.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The man's short hair at the temples and the neck is now an even short cut. Before, it stood in spots like an animal's coat.
+
+## 2027-01-01 · Her long hair falls in locks, no longer like a curtain
+
+- **What.** Leading hairs gather into 350 big locks with about four small ones in each, every one with its own grip, width and sway. A hair may leave its lock only by as much as the lock is thick. test/hair.js measures it. Begun by another session, finished here. Skills: scenario-maya-groom (the rule for locks), blender-hair-grooming (look from all sides), fable-judge (claims run again).
+- **Why.** A hair ran 9 mm beside its own leader, while the next leader was 4 mm away. So all locks melted into one sheet.
+- **Proof.** Hair beside its leader at two thirds of its length, old 9.1 mm, new 2.6 mm, with three seeds. Hairs bent past 90 degrees at 40 cm: 6 to 1, at 12 cm: 247 to 353, at 6 cm: 172 to 131. His short hair is the same to the last bit. Hairs under the shirt: 15, 207 and 338 of 100,000. Time for a picture the same. Pictures from front and back, at rest and in the turn, and short hair. Picture: gauntlet/pictures/2027-01-01-hair-locks.jpg. hair.js: Hair passed. hair_cloth.js: Hair on clothes passed.
+- **Proved by.** `test/hair.js`, `test/hair_cloth.js`.
+- **Not good enough yet.** Hair of 12 cm has a few more sharp bends than before. Very messy hair bends sharply, old code too (P3.12). Moving hair changes about 11 percent more from picture to picture, because locks show light and dark. Games do not grow this hair yet.
+- **Files.** `film/tools/studio/groom.js`, `test/hair.js`.
+- **Done on the list.** P3.8.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The woman's long hair now falls in single locks with uneven tips, as real hair does.
+
+## 2027-01-01 · No skin comes through the shirts when the arms move
+
+- **What.** The body that the clothes feel, and the points that hold them, now have their outward directions (GltfAsset.Outward), so they swell with a turning joint as the drawn skin does. The push out of the body keeps up with a fast body (Cloth.Touching). No point of the cloth is shown under the skin (Cloth.Show). The clothes measure also counts skin outside the cloth. Skills: systematic-debugging (the cause), blender-character-rigging (raised arms), blast-radius (only film clothes use it), fable-judge (claims run again).
+- **Why.** All directions of the felt body were zero, so it swelled upward while the skin swelled outward through the cloth. And a fast arm went up to 9 mm in a step, where the cloth was pushed out by 4 mm at most.
+- **Proof.** Points of the skin outside the cloth, old and new: her back 383 to 0 with arms up, his sleeves 680 to 0 in fast movement, 0 in nine moments each. 240 pictures a second: 0. Time for a picture the same within the scatter, 0.30 to 0.34 s for the clothes. Hair on the shirt unchanged. Picture: gauntlet/pictures/2027-01-01-skin-in-shirt.jpg. cloth_knots.js: Cloth knots passed. hair_cloth.js: Hair on clothes passed. people.js: People files passed.
+- **Proved by.** `test/cloth_knots.js`, `test/hair_cloth.js`, `test/people.js`.
+- **What failed first.** Contact three and eight times as firm: knots came back, 24 to 175 and 434 in his shirt, and points trembled.
+- **Not good enough yet.** Arms were lifted by 60 degrees only, not overhead. A few knots stay under the arms. Skin that is always covered is still drawn on her back (P6.12).
+- **Files.** `film/src/Cloth.cs`, `film/src/Dress.cs`, `film/src/GltfAsset.cs`, `film/src/People.cs`, `test/cloth_knots.js`.
+- **Done on the list.** P6.11.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** When she or he lifts the arms, no skin shows through the shirt any more.
+
+## 2027-01-01 · Shirts no longer go through themselves under the arms
+
+- **What.** Cloth.Untangle: where an edge of the cloth goes through a triangle of it, both are moved so that the line where they meet gets shorter. It pulls at 3 m/s before the film and at 1 m/s in it. New measure packet --clothes, new test/cloth_knots.js. Skills: blender-clothing (look from behind and in motion: found it), 3d-cloth-material (weave, hems and seams healthy), fable-judge (claims run again, the test fails on the old code).
+- **Why.** Cloth only kept a distance of 2.6 mm from itself. Once through, the same push held it there. The saved clothes were tangled from the first draping on, and more came when the arms went down.
+- **Proof.** Edges that go through the shirt, old and new: hers 178 to about 20, his 303 to about 30, standing. After lifting both arms: hers 88 to 15, his 311 to 45. Change between neighbouring pictures as before. 240 pictures a second: 70 in his. Time: 0.08 s more a picture, 3.3 s once at the start of a film. Picture: gauntlet/pictures/2027-01-01-underarm.jpg. cloth_knots.js: Cloth knots passed. hair_cloth.js: Hair on clothes passed. people.js: People files passed.
+- **Proved by.** `test/cloth_knots.js`, `test/hair_cloth.js`, `test/people.js`.
+- **What failed first.** Switching off the distance rule at a knot doubled the knots, 178 to 453. A pull of 0.06 m/s with 4 N/m did nothing. 3 m/s in the film makes single points tremble.
+- **Not good enough yet.** Skin of both shoulder blades comes through her shirt when the arms go up, old code too (P6.11). A few knots stay, his more than hers, because the skin of his arm goes into his side there. Cloth in games does not use this.
+- **Files.** `film/src/Cloth.cs`, `film/src/Dress.cs`, `film/src/People.cs`, `film/src/ScenePacket.cs`.
+- **New files.** `test/cloth_knots.js`.
+- **Begun on the list.** P6.10.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The crumpled, torn-looking seam under the arms of both shirts is smooth now.
+
+## 2027-01-01 · Her long hair lies on the shirt, no longer inside it
+
+- **What.** The leading hairs feel the cloth as it hangs at this moment (Sway.Wear, Actor.Brush), and no point of any hair may end inside the clothed body (Actor.Rise). Flesh.Near has a faster form for many places in a row. The hair measure also counts hairs under the cloth. New test/hair_cloth.js. Skills: blender-hair-grooming (look from all sides: found it), scenario-maya-groom (nothing new), fable-judge (every claim run again).
+- **Why.** The hair knew the shirt only as a stiff shape from the resting pose and kept 11 mm from it. In the film the shirt hangs up to 26 mm outside that shape. And a hair keeps its place beside its leader, which turns with the head, into the back.
+- **Proof.** Hairs under the cloth, of 100,000, old and new with the same measure: 62,894 to 67 at rest, 51,676 to about 220 in the turn, 65,848 to about 600 after the nod. 240 pictures a second: 113. Person moved, turned and taller: 216 and 611. Hair of 16 cm: 129. Seventeen pictures without a jump. Face and parting differ from before by less than two runs of the same code. Time for two pictures: 15.5 s old, 16.3 and 17.5 s new, about 0.4 s more a picture in the hair step. Picture: gauntlet/pictures/2027-01-01-hair-on-shirt.jpg. hair_cloth.js: Hair on clothes passed. hair.js: Hair passed. people.js: People files passed.
+- **Proved by.** `test/hair_cloth.js`, `test/hair.js`, `test/people.js`.
+- **Not good enough yet.** Hair of 80 cm still sinks in below the waist, 17 of 100 hairs. Very messy hair: 2 of 100. After a nod the hair stands out over the shoulders. Big locks still have no small ones inside. Games do not grow this hair yet. 20 pictures a second and wind were not tried.
+- **Files.** `film/src/Cloth.cs`, `film/src/People.cs`, `film/src/ScenePacket.cs`, `film/src/Sway.cs`.
+- **New files.** `test/hair_cloth.js`.
+- **Done on the list.** P3.9.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Seen from behind, the woman's long hair now lies on her shirt. Before, it sank into the cloth and came out again further down.
+
 ## 2027-01-01 · Film a counter and a rod that stay on a thin sheet
 
 - **What.** examples/thin_sheet.eid drops a square steel counter from 10.7 m and a rod from 12.5 m onto 2 mm of steel. test/thin-sheet.js builds that film with the real builder, once with the old rule and once with today's.

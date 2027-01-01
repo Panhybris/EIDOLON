@@ -126,6 +126,17 @@ public sealed partial class GltfAsset {
         var qt = new Q(m.M41, m.M42, m.M43, 0f);
         qd = (qt * qr) * 0.5f;
     }
+    /// The way out of a closed surface at each of its points. What is moved without it
+    /// swells upward where the skin swells outward.
+    static V[] Outward(V[] at, int[] tri) {
+        var n = new V[at.Length];
+        for (int k = 0; k < tri.Length; k += 3) {
+            V w = V.Cross(at[tri[k+1]] - at[tri[k]], at[tri[k+2]] - at[tri[k]]);
+            n[tri[k]] += w; n[tri[k+1]] += w; n[tri[k+2]] += w;
+        }
+        for (int i = 0; i < n.Length; i++) { float l = n[i].Length(); n[i] = l > 1e-12f ? n[i] / l : V.UnitY; }
+        return n;
+    }
     public void SkinInto(PbrPart part, Matrix4x4[] jointMats, Vtx[] dst, bool parallel = true, float[] morphOverride = null) {
         int nv = part.restPos.Length;
         float sc = normScale;
@@ -723,7 +734,7 @@ public sealed partial class GltfAsset {
                     var net = new Net { part = asset.parts.Count, tri = ReadIdx(ce.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray(), hold = Numbers("hold"), lift = ce.TryGetProperty("lift", out _) ? Numbers("lift") : null,
                         bind = ReadAcc(attrs.GetProperty("_BIND").GetInt32(), out _), share = ReadAcc(attrs.GetProperty("_SHARE").GetInt32(), out _) };
                     var at = Places("points");
-                    net.points = new PbrPart { skinned = true, skinIndex = nodeSkin, nodeIndex = i, restPos = at, restNorm = new V[at.Length],
+                    net.points = new PbrPart { skinned = true, skinIndex = nodeSkin, nodeIndex = i, restPos = at, restNorm = Outward(at, net.tri),
                         joints0 = Numbers("joints").Select(x => (ushort)x).ToArray(), weights0 = Numbers("weights") };
                     net.points.reach = net.points.joints0.Length / at.Length;
                     var fl = Numbers("flat"); net.flat = Enumerable.Range(0, fl.Length / 2).Select(o => new Vector2(fl[2*o], fl[2*o+1])).ToArray();
@@ -749,6 +760,7 @@ public sealed partial class GltfAsset {
             asset.under.reach = asset.under.joints0.Length / at.Length;
             asset.underCore = Places("core");
             asset.underTri = ReadIdx(ue.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray();
+            asset.under.restNorm = Outward(at, asset.underTri);
         }
         if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
         // A person without a body under the clothes still says how tall they stand.

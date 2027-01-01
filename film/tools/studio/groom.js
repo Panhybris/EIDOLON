@@ -249,7 +249,7 @@ const CUTS={
         rise:top*mix(mix(.014,.008,back),.030,front)*(1-.6*left)*(1+.45*v.lock2),hold:mix(5,2.1,top)};
     }},
   // Long, parted near the middle, falling behind the shoulders.
-  long:{count:100000,per:32,clumps:1500,swing:[11,.30,.26,1.6,1.2,1],body:true,
+  long:{count:100000,per:32,clumps:1500,locks:350,swing:[11,.30,.26,1.6,1.2,1],body:true,
     way(x,y,z,v,o) {
       // From the part outward and back, then down. Behind the crown it falls
       // away from the whorl on every side.
@@ -340,11 +340,44 @@ function apart(own,lines,i,per,step) {
   }
   return Math.sqrt(most);
 }
+// Leading hairs gather into big locks, three to five in each, no two alike. The
+// roots stay loose, or bald lines show on the scalp. A leader whose way parts
+// from that of its lock stays out, so no lock crosses a parting.
+function bundle(c,leads,ways,lines,bodies,seed) {
+  const per=c.per,rnd=random(seed*13+5),locks=[];
+  for(let k=0;k<c.locks;k++) {
+    const i=Math.min(c.clumps-1,Math.floor((k+rnd())*c.clumps/c.locks));
+    locks.push({i,grip:.60+.36*rnd(),full:.30+.45*rnd(),open:rnd()<.35?.25+.4*rnd():0,sway:.002+.006*rnd(),beat:3+4*rnd(),turn:6.283*rnd(),lean:6.283*rnd()});
+  }
+  const own=new Float64Array(3*per);
+  for(let i=0;i<c.clumps;i++) {
+    const b=3*i*per,step=Math.hypot(ways[b+3]-ways[b],ways[b+4]-ways[b+1],ways[b+5]-ways[b+2]);
+    for(let j=0;j<3*per;j++)own[j]=ways[b+j];
+    // Short hair has room for little sway, and leaves its lock sooner.
+    const size=Math.min(1,step*(per-1)/.36);
+    let lock=null,near=.03;
+    for(const k of locks) {
+      const l=Math.hypot(leads[3*k.i]-own[0],leads[3*k.i+1]-own[1],leads[3*k.i+2]-own[2]);
+      if(l<near&&apart(own,ways,k.i,per,step)<.05*size){near=l;lock=k;}
+    }
+    if(!lock)continue;
+    for(let j=1;j<per;j++) {
+      const x=j/(per-1),o=b+3*j,q=3*(lock.i*per+j),hold=lock.grip*smooth(.08,lock.full,x)*(1-lock.open*smooth(.7,1,x));
+      const aside=size*lock.sway*smooth(.15,.9,x)*Math.sin(lock.beat*x+lock.turn);
+      for(let k=0;k<3;k++)lines[o+k]=mix(ways[o+k],ways[q+k],hold);
+      lines[o]+=aside*Math.cos(lock.lean);lines[o+2]+=aside*Math.sin(lock.lean);
+      for(const s of bodies) {
+        const away=feel(s,lines[o],lines[o+1],lines[o+2]),was=Math.min(.0045,feel(s,ways[o],ways[o+1],ways[o+2]));
+        if(away<was){feel(s,lines[o],lines[o+1],lines[o+2]);for(let k=0;k<3;k++)lines[o+k]+=(was-away)*OUT[k];}
+      }
+    }
+  }
+}
 // The hairs of a head, a few thousand at a time. Each has its own luck, so it
 // does not matter which thread grows it.
 const BATCH=2500;
 function follow(job,from,to) {
-  const {g,cut,bodies,look,sums,list,leads,lines,h}=job,c=CUTS[cut],per=c.per,{mess,seed}=look,cell=.012;
+  const {g,cut,bodies,look,sums,list,leads,ways,lines,h}=job,c=CUTS[cut],per=c.per,{mess,seed}=look,cell=.012;
   if(!job.grid) {
     job.grid=new Map();
     for(let i=0;i<c.clumps;i++) {
@@ -368,7 +401,7 @@ function follow(job,from,to) {
       if(close)for(const i of close) {
         const l=Math.sqrt((leads[3*i]-at[0])**2+(leads[3*i+1]-at[1])**2+(leads[3*i+2]-at[2])**2);
         if(l<close0){close0=l;first=i;}
-        if(l>=dist[2]||(who[0]===i&&dist[0]<9)||(who[1]===i&&dist[1]<9)||apart(own,lines,i,per,long/(per-1))>far)continue;
+        if(l>=dist[2]||(who[0]===i&&dist[0]<9)||(who[1]===i&&dist[1]<9)||apart(own,ways,i,per,long/(per-1))>far)continue;
         let k=2;while(k>0&&dist[k-1]>l){dist[k]=dist[k-1];who[k]=who[k-1];k--;}
         dist[k]=l;who[k]=i;
       }
@@ -380,11 +413,24 @@ function follow(job,from,to) {
     for(let k=0;k<3;k++)h.share[3*s+k]=all?h.share[3*s+k]/all:k?0:1;
     const i=who[0],gather=dist[0]<9?(.62+.36*rnd())*(1-.30*mess*rnd()):0;
     const edge=g.kind(g.ix[3*r.t],KIND.scalp),thick=.0000375*(.82+.36*rnd())*mix(.55,1,smooth(.1,.9,edge)),stray=rnd()<.05*mess?1:0,c0=rnd()*6.283,c1=rnd()*6.283,amp=mess*(.0005+.0011*rnd()+.004*stray*rnd());
+    // A hair leans to its lock by a part of its own length at most. Hair of a few
+    // millimetres would else stand in tufts, with bare skin between them.
+    let aim=0;for(let k=0;k<3;k++)aim+=(own[3*(per-1)+k]-lines[3*(i*per+per-1)+k]-(at[k]-leads[3*i+k])*.28)**2;
+    const lean=c.locks?1:Math.min(1,.08*long/Math.max(1e-9,gather*Math.sqrt(aim)));
+    const thickLock=.0015+.0025*random(seed*17+i)();
     for(let j=0;j<per;j++) {
-      const x=j/(per-1),o=4*(s*per+j),b=3*(i*per+j),w=gather*(1-stray)*smooth(.05,.95,x);
+      const x=j/(per-1),o=4*(s*per+j),b=3*(i*per+j),w=gather*lean*(1-stray)*smooth(.05,.95,x);
+      // A hair may leave its lock by as much as the lock is thick. Without that
+      // limit it runs 9 mm beside its leader, with the next one 4 mm away, and all
+      // locks melt into one sheet.
+      let free=1;
+      if(c.locks&&gather&&!stray) {
+        let l=0;for(let k=0;k<3;k++)l+=(own[3*j+k]-ways[b+k]-(at[k]-leads[3*i+k])*mix(1,.28,x))**2;
+        free=1/(1+(1-w)*Math.sqrt(l)/mix(.008,thickLock,smooth(0,.45,x)));
+      }
       for(let k=0;k<3;k++) {
-        const led=lines[b+k]+(at[k]-leads[3*i+k])*mix(1,.28,x);
-        h.points[o+k]=mix(own[3*j+k],led,w)+amp*x*Math.sin((k&1?c1:c0)+k*2.1+x*(5+k));
+        const beside=(at[k]-leads[3*i+k])*mix(1,.28,x),led=(c.locks?free<1?lines[b+k]:ways[b+k]:lines[b+k])+beside;
+        h.points[o+k]=(c.locks?led+(1-w)*free*(own[3*j+k]-ways[b+k]-beside):mix(own[3*j+k],led,w))+amp*x*Math.sin((k&1?c1:c0)+k*2.1+x*(5+k));
       }
       h.points[o+3]=thick*mix(1,.72,x*x);
     }
@@ -410,8 +456,10 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
     const r=root(g,list[find(sums,(i+rnd())/c.clumps*area.total)],rnd);
     leads.set(r.at,3*i);grow(g,c,bodies,r,rnd,look,lines,3*per*i);
   }
+  const ways=c.locks?share(lines):lines;
+  if(c.locks)bundle(c,leads,ways,lines,bodies,seed);
   const n=c.count,h={count:n,per,points:common(Float32Array,4*per*n),part:common(Int32Array,n),tri:common(Int32Array,n),spot:common(Float32Array,2*n),near:common(Int32Array,3*n),share:common(Float32Array,3*n)};
-  const {part,p,n:out,ix,r0,r1,mid,wide,high,skull}=g,job={g:{part,p,n:out,ix,r0,r1,mid,wide,high,skull},cut,bodies,look,sums,list,leads,lines,h,state:common(Int32Array,Math.ceil(n/BATCH))};
+  const {part,p,n:out,ix,r0,r1,mid,wide,high,skull}=g,job={g:{part,p,n:out,ix,r0,r1,mid,wide,high,skull},cut,bodies,look,sums,list,leads,ways,lines,h,state:common(Int32Array,Math.ceil(n/BATCH))};
   // Half the processor helps. This thread works too, and finishes alone if it must.
   const hands=Math.max(0,Math.min(6,(require('node:os').cpus().length>>1)-1)),help=[];
   for(let i=0;i<hands;i++)try{const w=new Worker(__filename,{workerData:{groom:job}});w.on('error',()=>{});w.unref();help.push(w);}catch{break;}

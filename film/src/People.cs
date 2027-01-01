@@ -279,6 +279,100 @@ public sealed class Actor {
             turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll(Along(degrees,3,1,at)*rad,Along(degrees,3,0,at)*rad,Along(degrees,3,2,at)*rad));
         }
     }
+    /// Lets the leading hairs feel the clothes as they hang at the moment last drawn.
+    int[] weave;
+    public void Brush(Sway s) {
+        if(dress==null||s.solids.Count==0) return;
+        if(weave==null) {
+            var tri=new List<int>();int o=0;
+            foreach(var net in asset.nets){foreach(int i in net.tri)tri.Add(i+o);o+=net.points.restPos.Length;}
+            weave=[..tri];
+        }
+        s.Wear(cloth,weave,last);
+    }
+    // How fast the liveliest hundredth of the points goes, in metres a second.
+    static float Shake(Cloth c){var all=c.v.Select(k=>k.Length()).Order().ToArray();return all[all.Length*99/100];}
+    bool[] sleeves;
+    bool[] Sleeves() {
+        if(sleeves!=null) return sleeves;
+        var all=new List<bool>();
+        foreach(var net in asset.nets) {
+            var p=net.points;var names=asset.skins[p.skinIndex].joints.Select(j=>asset.nodes[j].name.StartsWith("UpperArm",StringComparison.Ordinal)).ToArray();
+            for(int i=0;i<p.restPos.Length;i++){float sum=0;for(int c=0;c<p.reach;c++)if(names[p.joints0[p.reach*i+c]])sum+=p.weights0[p.reach*i+c];all.Add(sum>.8f);}
+        }
+        return sleeves=[..all];
+    }
+    /// For tests: the points of the drawn skin that lie outside the cloth over them, and
+    /// how far the farthest sticks out. The skin beside a collar or a hem does not count.
+    (int count,float most,string where) Bare() {
+        Matrix4x4.Invert(place(last),out var back);
+        var skin=new Flesh{now=Array.ConvertAll(cloth,p=>V.Transform(p,back)),tri=dress.cloth.tri};skin.was=skin.now;skin.Sort();
+        var found=new List<(V at,float off,int part,float felt)>();
+        // The sleeves go with the arms: there a bare arm counts, beside the trunk it does not.
+        var arms=Sleeves();bool Sleeve(V at){float near=9;bool arm=false;for(int i=0;i<skin.now.Length;i+=1){float e=V.DistanceSquared(skin.now[i],at);if(e<near){near=e;arm=arms[i];}}return arm;}
+        for(int i=0;i<asset.parts.Count;i++) {
+            if(!asset.parts[i].name.StartsWith("Skin",StringComparison.Ordinal)) continue;
+            foreach(var q in shape[i]) {
+                if(!skin.Near(q.p,out V at,out V n,out _)) continue;
+                V off=q.p-at;float l=off.Length(),d=V.Dot(off,n);
+                if(d>.0005f&&l<skin.Margin&&d>.9f*l&&(asset.parts[i].name=="Skin"||Sleeve(at))){dress.cloth.body.Near(V.Transform(q.p,place(last)),out V on,out V up,out _);found.Add((q.p,d,i,V.Dot(V.Transform(q.p,place(last))-on,up)));}
+            }
+        }
+        string where=string.Join(" ",found.GroupBy(k=>(k.part,MathF.Round(k.at.X*10)*10,MathF.Round(k.at.Y*10)*10,MathF.Round(k.at.Z*10)*10)).OrderByDescending(g=>g.Count()).Take(8).Select(g=>FormattableString.Invariant($"p{g.Key.Item1}({g.Key.Item2} {g.Key.Item3} {g.Key.Item4}):{g.Count()} off {g.Max(k=>k.off)*1000:0.0} felt {g.Average(k=>k.felt)*1000:0.0}")));
+        return (found.Count,found.Count>0?found.Max(k=>k.off):0,where);
+    }
+    /// For tests: how the clothes do at a moment, as one line.
+    public string Clothes(Renderer r,float at) {
+        Update(r,at);if(dress==null) return "{}";
+        var c=dress.cloth;var l=c.Look();var bare=Bare();var cross=c.Crossings();int inside=0;
+        for(int i=0;i<c.count;i++) if(c.body.Near(c.x[i],out V on,out V n,out _)&&V.Dot(c.x[i]-on,n)<-.001f) inside++;
+        string Where(bool two)=>string.Join(" ",cross.Where(k=>k.two==two).GroupBy(k=>(MathF.Round(k.at.X*10)*10,MathF.Round(k.at.Y*10)*10,MathF.Round(k.at.Z*10)*10)).OrderByDescending(g=>g.Count()).Take(5).Select(g=>FormattableString.Invariant($"({g.Key.Item1} {g.Key.Item2} {g.Key.Item3}):{g.Count()}")));
+        return FormattableString.Invariant($"{{\"frame\":{at},\"points\":{c.count},\"stretch\":{l.stretch:0.0000},\"worst\":{l.worst:0.000},\"insideBody\":{inside},\"deepMm\":{l.deep*1000:0.0},\"skinOut\":{bare.count},\"skinOutMm\":{bare.most*1000:0.0},\"whereSkinCm\":\"{bare.where}\",\"fastest\":{l.fast:0.000},\"shake\":{Shake(c):0.0000},\"itself\":{cross.Count(k=>!k.two)},\"other\":{cross.Count(k=>k.two)},\"whereItselfCm\":\"{Where(false)}\",\"whereOtherCm\":\"{Where(true)}\"}}");
+    }
+    /// A hair keeps its place beside its leaders, and that place turns with the head, so
+    /// it can turn into the back. No point of a hair may end inside the clothed body.
+    public void Rise(Strands h) {
+        var body=h.sway.Body;if(body==null||body.cell<=0) return;
+        Matrix4x4.Invert(body.place(last),out var into);into=place(last)*into;
+        Matrix4x4.Invert(into,out var back);
+        Parallel.For(0,h.count,s=>{
+            // Hairs lie on each other, not all at one height.
+            float luck=(uint)(s*2654435761L)/4294967296f,least=.0008f+.0035f*luck*luck;
+            for(int j=s*h.per+1;j<(s+1)*h.per;j++) {
+                var q=h.now[j];V p=V.Transform(new V(q.X,q.Y,q.Z),into);
+                float away=body.Feel(p,out V way);
+                if(away>=least) continue;
+                // Where it was cut closer than that, as at the nape, it stays as close.
+                var r=h.rest[j];float keep=Math.Min(least,body.Rest(new V(r.X,r.Y,r.Z)));
+                if(away>=keep) continue;
+                p=V.Transform(p+way*(keep-away),back);h.now[j]=new(p.X,p.Y,p.Z,q.W);
+            }
+        });
+    }
+    /// For tests: how many hairs lie more than 1 mm under the cloth as it is drawn, how
+    /// many come near it, how deep the deepest lies, and how far most of the cloth on the
+    /// back hangs outside the place where it lay when the hair was cut.
+    public (int under,int near,float deep,float off) Sunk(Strands h) {
+        if(dress==null||h.sway.solids.Count==0) return default;
+        Matrix4x4.Invert(place(last),out var back);
+        var skin=new Flesh{now=Array.ConvertAll(cloth,p=>V.Transform(p,back)),tri=weave};skin.was=skin.now;skin.Sort();
+        var deep=new float[h.count];
+        Parallel.For(0,h.count,s=>{
+            deep[s]=-1;
+            for(int j=s*h.per;j<(s+1)*h.per;j++) {
+                var q=h.now[j];V p=new(q.X,q.Y,q.Z);
+                if(!skin.Near(p,out V at,out V n,out _)) continue;
+                float l=V.Distance(at,p),d=V.Dot(at-p,n);
+                // Beside an open edge, like the collar, there is no under and over.
+                if(l<skin.Margin&&MathF.Abs(d)>.5f*l) deep[s]=Math.Max(deep[s],d);
+            }
+        });
+        var solid=h.sway.Body;Matrix4x4.Invert(solid.place(last),out var own);
+        var gap=new List<float>();
+        for(int i=0;i<skin.now.Length;i++) if(skin.normal[i].Z<-.5f){float d=solid.Rest(V.Transform(cloth[i],own));if(d<1)gap.Add(d);}
+        gap.Sort();
+        return (deep.Count(d=>d>.001f),deep.Count(d=>d>-1),Math.Max(0,deep.Max()),gap.Count>0?gap[gap.Count*19/20]:0);
+    }
     /// Hair stands where its skin is now, turned as the skin is turned.
     public void Carry(Strands h,V[] swing=null) {
         h.now??=new Vector4[h.rest.Length];
@@ -424,22 +518,27 @@ public sealed class Folk {
     }
     /// Runs the swinging hair of some frames without a picture, measures it, and
     /// writes the leading hairs for a look.
-    public string Measure(IEnumerable<int> frames,string file) {
+    public string Measure(IEnumerable<int> frames,string file,Renderer r=null) {
         using var raw=File.Create(file);
         var lines=new List<string>();
         foreach(var h in hair) {
             if(h.sway==null) continue;
             var s=swing[h];var clock=new System.Diagnostics.Stopwatch();double worst=0,all=0,work=0;int many=0;float stretch=0,deep=0,fast=0,middle=0;
-            h.sway.At(0,s);
+            void Wear(float at){if(r!=null&&wearer.TryGetValue(h,out var a)){a.Update(r,at);a.Brush(h.sway);}}
+            Wear(0);h.sway.At(0,s);int under=0,near=0;float deepest=0,cloth=0;
             var me=System.Diagnostics.Process.GetCurrentProcess();
             foreach(int f in frames) {
-                me.Refresh();var busy=me.TotalProcessorTime;clock.Restart();h.sway.At(f,s);double t=clock.Elapsed.TotalMilliseconds;me.Refresh();if(f>0)work+=(me.TotalProcessorTime-busy).TotalMilliseconds;
+                Wear(f);me.Refresh();var busy=me.TotalProcessorTime;clock.Restart();h.sway.At(f,s);double t=clock.Elapsed.TotalMilliseconds;me.Refresh();if(f>0)work+=(me.TotalProcessorTime-busy).TotalMilliseconds;
                 if(f>0){worst=Math.Max(worst,t);all+=t;many++;}
                 var (a,b,c,d,now)=h.sway.Look();
                 stretch=Math.Max(stretch,a);deep=Math.Max(deep,b);fast=Math.Max(fast,c);middle=d;
                 raw.Write(MemoryMarshal.AsBytes(now.AsSpan()));
+                if(r!=null&&wearer.TryGetValue(h,out var who)) {
+                    Update(r,f);var (u,n,low,off)=who.Sunk(h);
+                    under=Math.Max(under,u);near=Math.Max(near,n);deepest=Math.Max(deepest,low);cloth=Math.Max(cloth,off);
+                }
             }
-            lines.Add(FormattableString.Invariant($"{{\"leaders\":{h.sway.count},\"points\":{h.sway.per},\"hairs\":{h.count},\"stretch\":{stretch:0.00000},\"inside\":{deep:0.00000},\"fastest\":{fast:0.000},\"speedAtEnd\":{middle:0.00000},\"frameMs\":{all/Math.Max(1,many):0.00},\"slowestMs\":{worst:0.00},\"processorMs\":{work/Math.Max(1,many):0.00}}}"));
+            lines.Add(FormattableString.Invariant($"{{\"leaders\":{h.sway.count},\"points\":{h.sway.per},\"hairs\":{h.count},\"stretch\":{stretch:0.00000},\"inside\":{deep:0.00000},\"fastest\":{fast:0.000},\"speedAtEnd\":{middle:0.00000},\"frameMs\":{all/Math.Max(1,many):0.00},\"slowestMs\":{worst:0.00},\"processorMs\":{work/Math.Max(1,many):0.00},\"atCloth\":{near},\"underCloth\":{under},\"deepestMm\":{deepest*1000:0.0},\"clothOffMm\":{cloth*1000:0.0}}}"));
         }
         return "["+string.Join(",",lines)+"]";
     }
@@ -461,11 +560,11 @@ public sealed class Folk {
             if(wearer.TryGetValue(h,out var a)){
                 if(h.sway!=null){
                     // The film's own ways, turned back into the person's.
-                    var s=swing[h];h.sway.At(at,s);hang+=Lap();
+                    var s=swing[h];if(moved.Contains(a))a.Brush(h.sway);h.sway.At(at,s);hang+=Lap();
                     int f=(int)at;var m=place(f,h.item);if(at>f)m=Matrix4x4.Lerp(m,place(f+1,h.item),at-f);
                     Matrix4x4.Invert(m,out var back);
                     for(int i=0;i<s.Length;i++)s[i]=V.TransformNormal(s[i],back);
-                    a.Carry(h,s);
+                    a.Carry(h,s);a.Rise(h);
                 }else{if(!moved.Contains(a))continue;a.Carry(h);}
             }
             else if(h.item.g!=null)continue;

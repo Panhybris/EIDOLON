@@ -410,10 +410,10 @@ def dressed(d,sex,size,renderer,drape=None):
         m=len(v['p']); parts.append(dict(name=k,p=xyz(v['p']),n=xyz(v['n']),j=v['j'],w=v['w'],rest=v['q']/100,t=v['t'],colour=look[k][0],weave=look[k][1],regions=np.c_[np.ones((m,2)),np.zeros((m,2)),np.clip(.5+v['seam']/.02,0,1),np.zeros((m,3))]))
     under['cut']=lambda s,m=C.MAN if sex=='male' else C.WOMAN,**k:[C.jeans(at,m['jeans'],size=s*1.1,feet=feet,**k),C.tshirt(at,m['shirt'],size=s,**k)]
     return joints,base,under,parts
-def limbs(d,base,joints,p,n,q,area):
+def limbs(d,base,joints,p,n,q,area,sex):
     """Arms and hands at the finest level: how they follow the joints, where blood
-    shows through, and the nails."""
-    import film_body as B
+    shows through, the veins and the nails."""
+    import film_body as B, film_veins as V
     w=B.twist(B.lift(d,3,base),p,joints); at={k:x for k,_,x in joints}; out=[]
     for s,k in (('L',1),('R',-1)):
         i=0 if s=='L' else 1; marks=[v[i] for v in B.FINGERS.values()]; nails=[m+3 for m in marks]; ids=[B.ARM[s],B.FOREARM[s],B.PALM[s]]+[m+j for m in marks for j in range(4)]
@@ -431,6 +431,16 @@ def limbs(d,base,joints,p,n,q,area):
         for x in B.FINGERS:
             # The white edge of a nail lies towards the tip of the finger.
             mark=B.FINGERS[x][i]+3; g=np.zeros(len(v),bool); g[f[part==mark].ravel()]=True; end=unit_(at[x+'3_'+s]-at[x+'2_'+s]); t=v[g]@end; z[g,4]=.75*smooth(t.max()-.0015,t.max()-.0006,t)
+        # Veins lift the skin. The light finds them, and the wrinkles over the knuckles, in
+        # places that mean lips and hair on a face: eye socket and beard together say arm.
+        vein=V.veins(v,m,at,s,palm,V.SEED[sex]+i)
+        # As soft as the net of points is fine, or a vein gets teeth on the forearm.
+        for _ in range(2): vein=.5*vein+.5*sum(np.bincount(f[:,k],vein[f].mean(1),len(v)) for k in range(4))/np.maximum(1,np.bincount(f.ravel(),minlength=len(v)))
+        old=normals(v,f); v=v+m*(vein*V.LIFT[sex])[:,None]; m=unit_rows(m+normals(v,f)-old)
+        fold=np.zeros(len(v)); above=np.clip(-(m@palm)+.25,0,1)
+        for x in B.FINGERS:
+            for j,much,size in ((1,.55,.0105),(2,1.,.0085),(3,.75,.0065)): fold=np.maximum(fold,much*ball(at[x+'%d_'%j+s]-palm*(.006 if x!='Thumb' else 0),size)*above)
+        bare_=~nail; z[:,0]=vein*bare_; z[bare_,4]=np.clip(fold[bare_]*1.5,0,1); z[:,3]=z[:,5]=1
         j,share=B.strongest(w[used]); out.append(dict(name='Skin arm '+s,ids=used,p=v,n=m,j=j,w=share,rest=gl(v),regions=z,t=tri(f)))
     return out
 def bared(part,cloth):
@@ -442,6 +452,7 @@ def bared(part,cloth):
     if 'shapes' in part: out['shapes']={k:v[used] for k,v in part['shapes'].items()}
     return out
 def unit_(v): return v/np.maximum(1e-12,np.linalg.norm(v))
+def unit_rows(v): return v/np.maximum(1e-12,np.linalg.norm(v,axis=1,keepdims=True))
 
 def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None):
     d=load(source,sex); M=MALE if sex=='male' else FEMALE
@@ -479,7 +490,7 @@ def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None):
         jj=np.zeros((len(bp),4),int); jj[:,0]=names.index('Eye_'+side); ww=np.zeros((len(bp),4)); ww[:,0]=1
         parts.append(dict(name='Eye_'+side,p=to(at)+d['eye'+side],n=to(un),j=jj,w=ww,rest=bp,t=tri(bq)))
     if whole:
-        parts+=limbs(d,body[1],joints,p,n,q,area); cloth=np.concatenate([x['p'] for x in body[3] if 'net' in x]); parts=[bared(x,cloth) if x['name'].startswith('Skin') else x for x in parts]+body[3]
+        parts+=limbs(d,body[1],joints,p,n,q,area,sex); cloth=np.concatenate([x['p'] for x in body[3] if 'net' in x]); parts=[bared(x,cloth) if x['name'].startswith('Skin') else x for x in parts]+body[3]
     for part in [] if whole else shirt(d,*((.055,.065,.085,.92),) if sex=='male' else ((.30,.27,.24,.92),dz,1398)):
         part['j'],part['w']=bones(part['p']); part['w'][:,1]*=.6; part['w']/=part['w'].sum(1,keepdims=True); parts.append(part)
     places=lambda v:np.round(gl(v),6).tolist()

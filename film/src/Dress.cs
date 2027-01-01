@@ -46,7 +46,7 @@ public sealed class Dress {
         PbrPart Of(int i,out int at){int k=first.Length-1;while(first[k]>i)k--;at=i-first[k];return a.nets[k].points;}
         int reach=a.nets[0].points.reach;
         holds=new PbrPart{skinned=true,skinIndex=0,mesh=new Mesh(),restPos=new V[holdAt.Length],restNorm=new V[holdAt.Length],reach=reach,joints0=new ushort[reach*holdAt.Length],weights0=new float[reach*holdAt.Length]};
-        for(int i=0;i<holdAt.Length;i++){var p=Of(holdAt[i],out int at);holds.restPos[i]=p.restPos[at];for(int c=0;c<reach;c++){holds.joints0[reach*i+c]=p.joints0[reach*at+c];holds.weights0[reach*i+c]=p.weights0[reach*at+c];}}
+        for(int i=0;i<holdAt.Length;i++){var p=Of(holdAt[i],out int at);holds.restPos[i]=p.restPos[at];holds.restNorm[i]=p.restNorm[at];for(int c=0;c<reach;c++){holds.joints0[reach*i+c]=p.joints0[reach*at+c];holds.weights0[reach*i+c]=p.weights0[reach*at+c];}}
         held=new Vtx[holdAt.Length];
         before=new V[x.Count];after=new V[x.Count];
     }
@@ -90,8 +90,11 @@ public sealed class Dress {
             done++;
             Stand(done/(float)sub,Rest(done));cloth.body.Sort();
             (before,after)=(after,before);
+            // Knots come out fast while nobody looks yet, and gently in the film.
+            cloth.pull=Math.Clamp((-done/(float)(fps*sub)-.25f)*4,0,1)*(3-Cloth.Gentle)+Cloth.Gentle;
             cloth.Step(1f/(fps*sub));
-            cloth.x.CopyTo(after,0);
+            // Only the last two steps are ever drawn.
+            if(done>=want-1) cloth.Show(after);else cloth.x.CopyTo(after,0);
         }
         float part=Math.Clamp(at*sub-(done-1),0,1);
         for(int i=0;i<x.Length;i++) x[i]=V.Lerp(before[i],after[i],part);

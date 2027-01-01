@@ -6,16 +6,25 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 
 | | |
 | --- | --- |
-| Rounds done | 4 |
+| Rounds done | 12 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
-| Claims we had to take back | 3 |
+| Claims we had to take back | 4 |
 | Rounds on the prompt itself | 3 |
 
 The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, near and far: the repair of the noise filter was proven at 50 cm only. From five metres it strewed white dots over faces, and it was already on GitHub. Rule: look at every change of the light from near, from the middle and from far before it is pushed.
+- 2027-01-01, patents: the first good idea for the noise filter belonged to Disney. One search of a minute found it before a line was written. Rule: search the patent before the code, not after.
+- 2027-01-01, scripts that stay silent: a typing mistake in a film left the old picture in place, and I nearly judged it. Rule: a script that draws deletes the old picture first and stops with the reason.
+- 2027-01-01, two people: her veins were the same as his, because both had the same luck. Rule: give every person their own seed, and test that no two are alike.
+- 2027-01-01, half-done work: the small locks were good for an hour before anyone saw them, because the pictures came last and were cut off. Rule: draw the first picture as soon as the code runs, then check the rest.
+- 2027-01-01, twins that differ: skin and felt body agreed to 0.06 mm at rest, and by 2.3 mm in movement. My first guess, a switch in the call, was wrong. Reading the whole function showed the swelling. Rule: two things that must agree are compared in movement, never only at rest.
+- 2027-01-01, movement: the clothes looked healthy standing still from every side. One lift of the arms showed two holes in her shirt. Rule: move a person to the end of each joint before you call the clothes good.
+- 2027-01-01, two at once: another launch worked in the same folder, and the owner had stopped the loop meanwhile. Rule: read NOW.md again before you save, not only at the start.
+- 2027-01-01, looking: her hair sank into the back of the shirt in every film, and nobody knew, because every picture was taken from the front. Rule: look at a person from behind and from both sides before you work on detail.
 - 2027-01-01, causes: NOW.md offered two causes for the hairs on her throat, strays or the collar, and both were wrong. Printing the path of six of those hairs beside their leader showed the third in one minute. Rule: follow a few faulty ones by number before you choose between guesses.
 - 2027-01-01, speed: twice a new picture took double the time, once while other work ran and once alone. Five more in turn showed no difference. Rule: one slow run is neither proof nor noise, repeat it in turn.
 - 2027-01-01, causes: for two red marks on her neck I named two wrong causes, the cut under the collar and the seam to the arm. A picture with the cut switched off showed the same marks. Rule: before you name a cause, switch it off and look.
