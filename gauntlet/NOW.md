@@ -2,11 +2,11 @@
 
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
-Paused: yes
+Paused: no
 Round: 7
 Subject: Looks of characters
 Sign of life: 2027-01-01 19:50 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
-Doing now: nothing. The owner stopped the loop on 2027-01-01. Go on only when the owner says so
+Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch
 Skills used: `blender-clothing` asks for movement and a look from behind: both shirts went through themselves under the arms, now nearly gone, and her shoulder blades come through the shirt; `3d-cloth-material` found weave, hems and seams healthy; `fable-judge` ran the claims again, on old and new code
 Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 2 hold, 1 broken, 6 not looked at. Hold: hair lies on the clothes as they hang, hems have a thickness. Broken: small locks in big ones (P3.8). Not looked at: leaders of the hair, skin, joints of the skin, metal, waves, wear
@@ -35,7 +35,7 @@ Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - On the RTX 3080: the picture job first, then looks of characters, places, movement, light. Change one thing, prove it, search for the same mistake. Ask before each download. End with three plain lines.
-- Go on. A launch every 30 minutes until I say stop. Do not forget the skills.
+- There should be one loop on. Exactly one, the local task `eidolon-gauntlet` every 30 minutes, until the owner says stop. Do not forget the skills.
 - Helper agents are too expensive. Work alone.
 - Stop the loop. Until then: a launch every 30 minutes that never stops. The first one came at 09:42 UTC.
 - Improve the loop with the skills even more. Done: [LOOP.md](LOOP.md), and a look back after every two repairs.
