@@ -24,7 +24,7 @@ Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Living body a
 3. Control: `test/look.js`, `test/cloth_knots.js`, `test/veins.js`, and the two old people stay the same to the last bit.
 
 **Then, in this order:**
-- The invented woman again, from her sheet with four sides, `private/melinoe/gen/sheet.png`, only on this computer: front and side fitted together (P10.13), fuller hair, drawstrings and pocket (P6.14). Then a style by one word (D2.11), then a man in a wheelchair, in `private/`, then animals, plants and monsters (P8, W2.6, T1.4).
+- The invented woman again, from her sheet with four sides, in `private/`, only on this computer: front and side fitted together (P10.13), fuller hair, drawstrings and pocket (P6.14). Then a style by one word (D2.11), then a man in a wheelchair, in `private/`, then animals, plants and monsters (P8, W2.6, T1.4).
 - P3.11, after a nod the hair falls back from the shoulders. The body that the hair feels still holds its arms as in the resting pose, which may be the cause. Not proven.
 - G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.
 - P6.9, the shirt under the arms. G7.17, pieces of a broken wall on a thin sheet.
