@@ -110,7 +110,8 @@ public unsafe class Renderer {
         // Pick a lamp and a piece of glass by the light the one sends the other.
         int n=glass.Count;var chance=new float[24*64];double sum=0;float* lamp=(float*)lampB.map;
         for(int j=0;j<F.nLamps;j++)for(int i=0;i<n;i++){
-            float* l=lamp+8*j;float power=MathF.Max(l[4],MathF.Max(l[5],l[6])),r=glass[i].W+l[3];
+            // The sun (3) is aimed straight at the glass. Its own width does not count.
+            float* l=lamp+8*j;float power=MathF.Max(l[4],MathF.Max(l[5],l[6])),r=glass[i].W+(l[7]==3?0:l[3]);
             double d2=V.DistanceSquared(new(l[0],l[1],l[2]),new(glass[i].X,glass[i].Y,glass[i].Z));
             sum+=power*(d2<=r*r?2:1-Math.Sqrt(Math.Max(0,1-(double)r*r/d2)));chance[j*n+i]=(float)sum;
             if(!(sum>=0))return;

@@ -39,6 +39,20 @@ float aimChance(Shots shots,vec3 from,float wider,vec3 d,int j){
   }
   return sum;
 }
+// The same question for the sun: how many of its rays cross one square metre.
+// The sun is far wider than the glass. Aiming at a ball as wide as the sun
+// would miss nearly every time, so a ray runs from a spot on the sun's face to
+// a spot on the glass. All numbers stay near the glass, where they are exact.
+float sunChance(Shots shots,vec3 o,vec3 d,int j){
+  FBuf chance=FBuf(shots.chance);float sum=0.;
+  for(int i=0;i<shots.nTargets;i++){
+    int at=j*shots.nTargets+i;float own=chance.f[at]-(at>0?chance.f[at-1]:0.);
+    if(own<=0.)continue;
+    vec3 off=cross(d,shots.target[i].xyz-o);float R2=sq(shots.target[i].w);
+    if(dot(off,off)<=R2*1.0001)sum+=own/(PI*R2);
+  }
+  return sum;
+}
 void shoot(){
   uint index=gl_GlobalInvocationID.y*2048u+gl_GlobalInvocationID.x;
   if(index>=uint(total))return;
@@ -55,6 +69,15 @@ void shoot(){
     T*=softEdge(spot-.5);facing=normalize(cross(edges.p,edges.c));wider=0.;
   }
   vec3 to=target.xyz-o,d;float far=length(to),R=target.w+wider;
+  if(lamp.spare==3.){
+    vec3 in_=to/far;float a=TAU*spot.y,b=TAU*u.y;
+    vec3 from=basis(in_,vec3(cos(a),sin(a),0.))*(lamp.r*sqrt(spot.x));
+    vec3 near=basis(in_,vec3(cos(b),sin(b),0.))*(target.w*sqrt(u.x));
+    d=normalize(to+near-from);o=target.xyz+near-d*(target.w+min(200.,.5*far));
+    float p=sunChance(shots,near+target.xyz,d,j);
+    if(!(p>0.))return;
+    T/=far*far*p*float(total);
+  }else{
   if(far<=R*1.001){float z=1.-2.*u.x,a=TAU*u.y,s=sqrt(max(0.,1.-z*z));d=vec3(s*cos(a),s*sin(a),z);}
   else{
     float s2=sq(R/far),k=u.x*s2/(1.+sqrt(1.-s2)),s=sqrt(k*(2.-k)),a=TAU*u.y;
@@ -72,6 +95,7 @@ void shoot(){
   // Far lamps: start just before the glass, where numbers are still exact.
   float skip=far-R-1.;
   if(skip>200.)o+=d*skip;
+  }
   float medium=1.,wave=0.;vec3 extinction=vec3(0);
   for(int k=0;k<32;k++){
     Surface s;

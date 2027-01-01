@@ -1281,6 +1281,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #ifdef GLASS
   // The last matte surface has counted the light thrown by glass.
   bool caught=false;
+  // The last face of glass has counted the lamp that it mirrors.
+  bool mirrored=false;
 #endif
   float medium=1.,travel=0.;
   // Chance of the last bounce direction, or -1 when only a bounce can find it.
@@ -1335,7 +1337,19 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #endif
     if(!solid){
       vec3 sky = Lr + T * environment(d);
+#ifdef GLASS
+      if(clear&&!mirrored){
+        vec3 add=T*sunFace(o,d);
+        // A blurred piece of glass shows the sun to one ray in thousands. Each
+        // would burn a dot, so the more blur there is, the less one ray may add.
+        // Sharp glass, seen straight through, keeps the whole sun and its star.
+        float blur=F.aperture*abs(1./primaryDist-1./F.focus)/F.lens;
+        if(k>0)add*=min(1.,40.*(k<3?max(1.,sq(.00625/max(1e-5,blur))):1.)/F.exposure/max(1e-6,peak(add)));
+        sky+=add;
+      }
+#else
       if(clear)sky+=T*sunFace(o,d);
+#endif
       if(F.set_==4 && k==0){
         geo=vec4(0,0,0,900.);
         guide=vec4(1,1,1,-1);
@@ -1479,7 +1493,13 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       float rp=(nextMedium*nv-medium*ct)/(nextMedium*nv+medium*ct);
       if(ct2<=0.||sequence(dim+28u).x<.5*(rs*rs+rp*rp)){
         d=reflect(-v,s.n);
+#ifdef GLASS
+        mirrored=medium<=1.;
+#endif
       }else{
+#ifdef GLASS
+        mirrored=false;
+#endif
         if(drift>0.&&wave==0.){
           vec2 u=sequence(dim+34u);
           int k=0;while(k<33&&bandPick[k]<=u.x)k++;
