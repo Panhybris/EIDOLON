@@ -2,7 +2,8 @@
 // The noise filter of the picture must leave the fine lines of the skin. Draws the back
 // of his hand in side light, once with very many rays and no filter, which is as good as
 // the truth, and once as films are drawn. Then it counts how much of the true fine
-// detail is left. Needs the film renderer, a graphics card and film/people/man.glb.
+// detail is left. From farther away the lines are smaller than a pixel. There they may
+// not turn into white dots on the skin. Needs the film renderer, a graphics card and film/people/man.glb.
 // A path to another renderer tests that one instead.
 const {spawnSync}=require('node:child_process'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),zlib=require('node:zlib'),assert=require('node:assert/strict');
 const root=path.join(__dirname,'..'),people=path.join(root,'film/people'),W=320,H=400;
@@ -37,5 +38,21 @@ try {
   const kept=ab/aa,like=ab/Math.sqrt(aa*bb);
   console.log(`The picture keeps ${(100*kept).toFixed(0)}% of the true fine lines of his hand, likeness ${like.toFixed(2)}.`);
   assert(kept>.45&&kept<1.25,`only ${(100*kept).toFixed(0)}% of the fine lines are left`);assert(like>.5,'what is left is not like the truth: '+like.toFixed(2));
+  // His head from the side, five metres away, with the lamp behind him.
+  fs.writeFileSync(film,`film "far" 1s at 24 fps size ${W}x${H} {
+  sky(#3a4048, exposure:1.55, bloom:0, spp:48, bounces:8)
+  lens(0, 5,1.62,.10, 0,1.62,.10, 150,5,8)
+  paint(#dfe8ff, .8, 0, 0, 7)
+  box(0,0,0, .5,1.6,.01)
+  key(0, -1.6,2.0,2.1, 0,143,0)
+  actor("man.glb",0,0,0,1.8,0)
+  skin(.15,0,.25,0,1)
+}
+`);
+  r=spawnSync(process.execPath,['tools/eid.js','studio','bake',film,'--out',packet],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(r.status,0,r.stderr);
+  const far=draw('far',48).y;let dots=0,lit=0;
+  for(let i=W+1;i<W*(H-1)-1;i++){if(i%W<1||i%W>W-2)continue;const near=[i-W-1,i-W,i-W+1,i-1,i+1,i+W-1,i+W,i+W+1].map(k=>far[k]).sort((a,b)=>a-b);if(near[4]>60)lit++;if(far[i]-near[6]>12)dots++;}
+  console.log(`From five metres: ${dots} single white dots among ${lit} lit places.`);
+  assert(lit>3000,'the measure is blind, '+lit+' lit places');assert(dots<12,`${dots} white dots on the skin`);
   console.log('Skin lines passed.');
 }catch(e){console.error(e.message);process.exitCode=1;}finally{fs.rmSync(film,{force:true});fs.rmSync(temp,{recursive:true,force:true});}

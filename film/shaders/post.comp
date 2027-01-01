@@ -575,7 +575,11 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
     }
     if(mode==6){pyr[F.W*F.H+id]=vec4(compactCore(uv),0);return;}
     if(mode==7){pyr[F.W*F.H+s.x*s.y+id]=vec4(diffraction(p,s),0);return;}
-    if(mode==12){pyr[F.W*F.H+id].rgb+=prevAcc[3*F.W*F.H+id].rgb/float(n);return;}
+    if(mode==12){
+      // Lines change the shine by a part of the light that is there, never by more.
+      vec3 add=prevAcc[3*F.W*F.H+id].rgb/float(n);int at=F.W*F.H+id;
+      pyr[at].rgb=max(vec3(0),pyr[at].rgb+add*min(1.,.5*energy(pyr[at].rgb)/max(1e-6,abs(energy(add)))));return;
+    }
     if(mode==10){combHair(p,id);return;}
     if(mode==11){joinHair(p,id);return;}
     if(mode==4){

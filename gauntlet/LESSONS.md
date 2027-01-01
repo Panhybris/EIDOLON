@@ -9,13 +9,14 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 | Rounds done | 12 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
-| Claims we had to take back | 3 |
+| Claims we had to take back | 4 |
 | Rounds on the prompt itself | 3 |
 
 The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, near and far: the repair of the noise filter was proven at 50 cm only. From five metres it strewed white dots over faces, and it was already on GitHub. Rule: look at every change of the light from near, from the middle and from far before it is pushed.
 - 2027-01-01, patents: the first good idea for the noise filter belonged to Disney. One search of a minute found it before a line was written. Rule: search the patent before the code, not after.
 - 2027-01-01, scripts that stay silent: a typing mistake in a film left the old picture in place, and I nearly judged it. Rule: a script that draws deletes the old picture first and stops with the reason.
 - 2027-01-01, two people: her veins were the same as his, because both had the same luck. Rule: give every person their own seed, and test that no two are alike.

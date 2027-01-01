@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · No white dots on skin that is far away
+
+- **What.** The split of the skin's fine shine fades out where a pixel is wider than the lines (studio.comp), and may change the light by half of it at most (post.comp). test/skin_lines.js also looks from five metres. Skills: compare-screenshots (near, far, three versions), fable-judge.
+- **Why.** The repair of the noise filter was proven from 50 cm only. From farther away the lines are smaller than a pixel, and the split carried pure grain around the filter.
+- **Proof.** Single white dots on a head from five metres with the lamp behind it: 19 with the mistake, 5 now. In another film 183, now 83, as before the filter was touched, 81. The fine lines on his hand stay, 61 percent of the true ones. skin_lines.js: Skin lines passed.
+- **Proved by.** `test/skin_lines.js`.
+- **Files.** `film/shaders/post.comp`, `film/shaders/studio.comp`, `test/skin_lines.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A mistake of this evening is repaired: faces seen from far away no longer sparkle with white dots.
+
 ## 2027-01-01 · The noise filter leaves the fine lines of the skin
 
 - **What.** At the first hit on skin the same lamp points light it twice, with and without its relief (studio.comp, relief). The difference has hardly any grain. It is taken out before the noise filter and put back after it (post.comp, mode 12). New test/skin_lines.js. Skills: shader-programming, compare-screenshots (against the truth, not against the old picture), fable-judge.

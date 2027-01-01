@@ -1592,7 +1592,11 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     vec3 body=s.diffuse;
     if(s.flesh!=0.){s.diffuse=vec3(0);nearest=.00001;o=s.p+s.g*.00002;}
     // Wet rims and nails mirror a lamp as a point. Two looks would miss it.
-    if(k==0&&s.flesh>0.&&s.coatR>.03)fineShine=relief(s,v,o,dim);
+    // From farther away the lines are smaller than a pixel. There they are grain, not form.
+    if(k==0&&s.flesh>0.&&s.coatR>.03){
+      float seen=1.-smoothstep(.00025,.0008,s.t*F.lens/float(F.W));
+      if(seen>0.)fineShine=seen*relief(s,v,o,dim);
+    }
 #else
 #define body s.diffuse
 #endif
