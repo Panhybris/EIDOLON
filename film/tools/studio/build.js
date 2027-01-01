@@ -24,7 +24,7 @@ function compile(file,params=new Map(),options={}) {
   game.game.team?.stop();
   for (const k of params.keys()) if (!film.used.has(k)) throw Error('Unknown control '+k);
   const scene={sky:color('171a27'),exposure:1,bloom:0,spp:8,bounces:3,cameras:[],lights:[],objects:[],tracks:new Map(),guards:[],focus:[],curve:"linear"};
-  const turning=require('./turn'),profile=new turning.Profile();
+  const turning=require('./turn'),profile=new turning.Profile(),plates=require('./plate'),cutter=new plates.Cutter();
   const surfaces=require('./surfaces'),waves=[];
   let water,lit;
   const cache=new Map(),actors=new Map(),beats=[],pending=[],profiles=new Map();
@@ -79,6 +79,9 @@ function compile(file,params=new Map(),options={}) {
         case 'section':profile.point(x,y);break;
         case 'arc':profile.arc(...v);break;
         case 'lathe':add(pose(x,y,z),[{mesh:profile.turn(a)}]);break;
+        case 'outline':cutter.point(x,y,z);break;
+        case 'plate':add(pose(x,y,z),[{mesh:cutter.cut(a,b)}]);break;
+        case 'machined':paint=plates.machined(paint,x,y,z);break;
         case 'cove':add(pose(0,0,0),[{mesh:turning.cove(...v)}]);break;
         case 'facet':
           add(pose(0,0,0),[{mesh:geometry((paint.finish===7?'sheet':'facet')+v.join(','),()=>surfaces.facet(v,paint.finish===7))}]);break;
@@ -467,6 +470,7 @@ function compile(file,params=new Map(),options={}) {
     } catch (e) { throw Error(file+':'+line+' studio_'+kind+' — '+e.message); }
   }
   if(profile.points.length)throw Error('Finish the profile with studio_lathe');
+  if(cutter.loops.size)throw Error('Finish the outline with studio_plate');
   if(waves.length)throw Error('Finish the wave components with studio_sea');
   const oceans=scene.objects.filter(o=>!o.child&&o.owner.water);
   if(oceans.length>64||oceans.reduce((sum,o)=>sum+o.mesh.attributes.position.count*o.owner.water.waves.length,0)>12000000)

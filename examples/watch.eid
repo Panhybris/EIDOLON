@@ -1,0 +1,300 @@
+// WATCH | the going train of a mechanical watch, seen through a macro lens.
+// Sizes are in millimetres of a real movement. U shows one millimetre as five
+// centimetres, so that light rays have room between the teeth.
+const U = 0.05
+const TAU = 6.283185307
+
+fn deg(a: num) -> num { return a*57.29577951 }
+fn arcsine(s: num) -> num { return atan2(s,sqrt(1-s*s)) }
+
+fn brass() needs { film } {
+  studio_linear(0.88,0.61,0.25,0.21,1,0,0)
+  studio_machined("turned",0.0012,0.075)
+}
+fn gold() needs { film } {
+  studio_paint("ffffff",0.16,1,0,0)
+  studio_surface("gold")
+}
+fn polished() needs { film } { studio_linear(0.70,0.70,0.71,0.13,1,0,0) }
+
+// One toothed edge. The flank runs to the centre and the tip is rounded, the
+// shape watchmakers use. full is the share of the pitch that the tooth fills.
+fn teeth(z: int, module: num, full: num, head: num, root: num) needs { film } {
+  let pitch = module*z*0.5
+  for i in 0..z {
+    let a = TAU*i/z
+    let half = TAU/z*full*0.5
+    studio_outline(U*(pitch-root*module)*cos(a-half*1.12),U*(pitch-root*module)*sin(a-half*1.12),0)
+    for k in 0..11 {
+      let s = (k-5)/5.0
+      let t = 1-abs(s)
+      let r = pitch+head*module*sqrt(max(0,1-pow(abs(s),2.6)))
+      let w = a+half*s
+      if k == 0 { w = a-half }
+      studio_outline(U*r*cos(w),U*r*sin(w),0)
+    }
+    studio_outline(U*(pitch-root*module)*cos(a+half*1.12),U*(pitch-root*module)*sin(a+half*1.12),0)
+  }
+}
+
+// The open window between two spokes, with rounded corners.
+fn window(n: int, k: int, rim: num, hub: num, spoke: num) needs { film } {
+  let from = TAU*k/n
+  let f = 0.22
+  for i in 0..33 {
+    let side = arcsine((spoke*0.42)/rim)
+    let u = 0.5-0.5*cos(3.14159265*i/32.0)
+    let a = from+side+(TAU/n-2*side)*u
+    let s = min(u,1-u)*(TAU/n-2*side)*rim
+    let r = rim
+    if s < f { r = rim-f+sqrt(max(0,f*f-(f-s)*(f-s))) }
+    studio_outline(U*r*cos(a),U*r*sin(a),k+1)
+  }
+  for i in 0..17 {
+    let side = arcsine((spoke*0.58)/hub)
+    let u = 0.5+0.5*cos(3.14159265*i/16.0)
+    let a = from+side+(TAU/n-2*side)*u
+    let s = min(u,1-u)*(TAU/n-2*side)*hub
+    let r = hub
+    if s < f { r = hub+f-sqrt(max(0,f*f-(f-s)*(f-s))) }
+    studio_outline(U*r*cos(a),U*r*sin(a),k+1)
+  }
+}
+
+fn wheel(x: num, y: num, z: num, count: int, module: num, thick: num, hub: num, angle: num) needs { film } {
+  let pitch = module*count*0.5
+  brass()
+  teeth(count,module,0.47,1.15,1.45)
+  for k in 0..5 { window(5,k,pitch-module*1.45-0.56,hub,0.70) }
+  studio_plate(U*x,U*y,U*z,U*thick,U*0.022)
+  studio_turn(0,0-deg(angle),0)
+}
+
+fn rod(x: num, z: num, low: num, high: num, r: num) needs { film } {
+  polished()
+  let c = 0.03
+  studio_section(0,U*low)
+  studio_section(U*(r-c),U*low)
+  studio_section(U*r,U*(low+c))
+  studio_section(U*r,U*(high-c))
+  studio_section(U*(r-c),U*high)
+  studio_section(0,U*high)
+  studio_lathe(U*x,0,U*z,64)
+}
+fn collar(x: num, z: num, low: num, high: num, r: num) needs { film } {
+  brass()
+  let c = 0.05
+  for i in 0..96 { studio_outline(U*r*cos(TAU*i/96),U*r*sin(TAU*i/96),0) }
+  studio_plate(U*x,U*(low+high)*0.5,U*z,U*(high-low),U*c)
+}
+fn pinion(x: num, y: num, z: num, leaves: int, module: num, tall: num, angle: num) needs { film } {
+  polished()
+  teeth(leaves,module,0.38,0.95,1.55)
+  studio_plate(U*x,U*y,U*z,U*tall,U*0.02)
+  studio_turn(0,0-deg(angle),0)
+}
+
+// A finger bridge: a round head, a neck with two fillets and a long arm.
+fn bridge(x: num, z: num, footX: num, footZ: num, y: num) needs { film } {
+  let head = 1.25
+  let w = 0.52
+  let f = 0.9
+  let long = sqrt((footX-x)*(footX-x)+(footZ-z)*(footZ-z))
+  let aim = atan2(footZ-z,footX-x)
+  let cx = sqrt((head+f)*(head+f)-(w+f)*(w+f))
+  let a = atan2(w+f,cx)
+  studio_linear(0.47,0.48,0.50,0.25,1,0,0)
+  studio_machined("brushed",0.0005,0.06)
+  for i in 0..129 {
+    let b = a+(TAU-2*a)*i/128.0
+    studio_outline(U*head*cos(b),U*head*sin(b),0)
+  }
+  for i in 1..17 {
+    let b = (3.14159265-a)-(1.570796327-a)*i/16.0
+    studio_outline(U*(cx+f*cos(b)),U*(0-w-f+f*sin(b)),0)
+  }
+  studio_outline(U*long,U*(0-w*1.25),0)
+  studio_outline(U*long,U*w*1.25,0)
+  for i in 0..16 {
+    let b = 1.570796327+(1.570796327-a)*i/16.0
+    studio_outline(U*(cx+f*cos(b)),U*(w+f-f*sin(b)),0)
+  }
+  for i in 0..96 { studio_outline(U*0.84*cos(TAU*i/96),U*0.84*sin(TAU*i/96),1) }
+  studio_plate(U*x,U*y,U*z,U*0.72,U*0.055)
+  studio_turn(0,0-deg(aim),0)
+  jewel(x,z,y+0.36)
+}
+
+// A ruby in its gold setting. The cup around the hole holds the oil.
+fn jewel(x: num, z: num, top: num) needs { film } {
+  studio_paint("ffffff",0.34,1,0,0)
+  studio_surface("gold")
+  studio_section(0,U*-0.31)
+  studio_section(U*0.63,U*-0.31)
+  studio_section(U*0.63,U*-0.33)
+  studio_section(0,U*-0.33)
+  studio_lathe(U*x,U*top,U*z,64)
+  gold()
+  studio_section(0,U*-0.60)
+  studio_section(U*0.835,U*-0.60)
+  studio_section(U*0.835,U*0.02)
+  studio_arc(U*0.835,U*0.065,U*0.80,U*0.07,U*0.77,U*0.07)
+  studio_arc(U*0.70,U*0.07,U*0.66,U*0.05,U*0.64,U*-0.01)
+  studio_section(U*0.63,U*-0.44)
+  studio_section(0,U*-0.46)
+  studio_lathe(U*x,U*top,U*z,128)
+  studio_paint("ff2a48",0.02,0,0,0)
+  if film_num("stones",1) > 0.5 { studio_glass(1.76,U*0.8) }
+  studio_section(U*0.13,U*-0.30)
+  studio_section(U*0.60,U*-0.30)
+  studio_section(U*0.62,U*-0.27)
+  studio_section(U*0.62,U*-0.10)
+  studio_arc(U*0.62,U*0.0,U*0.55,U*0.05,U*0.45,U*0.05)
+  studio_arc(U*0.36,U*0.05,U*0.33,U*-0.16,U*0.13,U*-0.18)
+  studio_section(U*0.13,U*-0.30)
+  studio_lathe(U*x,U*top,U*z,128)
+  polished()
+  studio_section(0,U*-0.50)
+  studio_section(U*0.115,U*-0.50)
+  studio_section(U*0.115,U*-0.06)
+  studio_arc(U*0.115,U*-0.01,U*0.07,U*0.03,0,U*0.03)
+  studio_lathe(U*x,U*top,U*z,48)
+}
+
+// Where the next wheel must stand so that a tooth meets a gap.
+fn mesh(angle: num, count: int, toward: num, next: int) -> num {
+  return toward+TAU*0.5+TAU/next*((toward-angle)*count/TAU-0.5)
+}
+
+fn balance(x: num, y: num, z: num, angle: num) needs { film } {
+  studio_linear(0.94,0.70,0.36,0.17,1,0,0)
+  studio_machined("turned",0.0015,0.04)
+  for i in 0..160 { studio_outline(U*3.5*cos(TAU*i/160),U*3.5*sin(TAU*i/160),0) }
+  for k in 0..3 { window(3,k,3.05,0.62,0.5) }
+  studio_plate(U*x,U*y,U*z,U*0.42,U*0.05)
+  studio_turn(0,0-deg(angle),0)
+  gold()
+  for i in 0..18 {
+    let a = angle+TAU*(i+0.5)/18
+    studio_section(0,0)
+    studio_section(U*0.09,0)
+    studio_section(U*0.09,U*0.10)
+    studio_section(U*0.19,U*0.11)
+    studio_section(U*0.19,U*0.34)
+    studio_section(U*0.16,U*0.38)
+    studio_section(0,U*0.38)
+    studio_lathe(U*(x+3.48*cos(a)),U*y,U*(z+3.48*sin(a)),40)
+    studio_turn(0,0-deg(a),-90)
+  }
+  // The blue hairspring, eleven turns of steel ribbon.
+  studio_linear(0.012,0.032,0.20,0.16,1,0,0)
+  let turns = 11
+  for i in 0..661 {
+    let a = TAU*turns*i/660.0
+    let r = 0.45+1.55*i/660.0+0.02
+    studio_outline(U*r*cos(a),U*r*sin(a),0)
+  }
+  for i in 0..661 {
+    let j = 660-i
+    let a = TAU*turns*j/660.0
+    let r = 0.45+1.55*j/660.0-0.02
+    studio_outline(U*r*cos(a),U*r*sin(a),0)
+  }
+  studio_plate(U*x,U*(y+0.55),U*z,U*0.22,0)
+}
+
+// A glowing card. Unlike an area lamp it can be seen through the rubies.
+fn softbox(x: num, y: num, z: num, toX: num, toY: num, toZ: num, width: num, height: num, red: num, green: num, blue: num) needs { film } {
+  let top = max(red,max(green,blue))
+  studio_linear(red/top,green/top,blue/top,0.6,0,0,top)
+  studio_box(x,y,z,width,height,0.01,0)
+  let flat = sqrt((toX-x)*(toX-x)+(toZ-z)*(toZ-z))
+  studio_turn(0-deg(atan2(toY-y,flat)),deg(atan2(toX-x,toZ-z)),0)
+}
+
+film "Watch" 1s at 24 size 1920x1080 {
+  sky(#0c0e12,exposure:1.15,bloom:0.045,spp:option("rays",256),bounces:9)
+  grade(1.30,1.05,0.03,0.26,0.02)
+  let ex = option("ex",2.3)
+  let ey = option("ey",16.4)
+  let ez = option("ez",18.2)
+  camera(0, U*ex,U*ey,U*ez, U*option("tx",2.55),U*option("ty",1.5),U*option("tz",-0.75), option("fov",22.5), U*option("focus",21.6), U*option("iris",0.38))
+  // A slim key behind the movement draws the streaks. The two sides shape the
+  // rims, and the high front panel comes back from the polished edges.
+  softbox(-0.25,1.50,-0.80,0.15,0.1,0.0, 0.95,0.16, 24.6,23.5,21.6)
+  softbox(-1.35,0.55,-0.10,0,0.1,0, 0.14,0.95, 12.3,9.92,6.97)
+  softbox(1.55,0.80,-0.75,0.3,0.1,0, 0.16,0.95, 10.3,12,14.5)
+  softbox(0.35,1.35,1.55,0.2,0.1,0, 0.95,0.18, 8.76,8.34,7.71)
+  // Tall windows far behind. The dark plate mirrors them as soft pale bars.
+  for i in 0..4 { softbox(0.55+0.42*i,1.05,-2.3, 0.3,0,0, 0.07,0.9, 7.6,7.9,8.4) }
+  softbox(-1.1,1.25,-1.5,-0.2,0,-0.7, 0.6,0.35, 11,8.4,5.6)
+
+  // Dark main plate, spotted by hand, in a gilt case ring.
+  linear(0.20,0.195,0.20,0.24,1,0,0)
+  machined("spotted",0.0009,0.032)
+  for i in 0..256 { outline(U*16*cos(TAU*i/256),U*16*sin(TAU*i/256)) }
+  plate(U*5,U*-0.6,U*3.4,U*1.2,U*0.12)
+  linear(0.40,0.27,0.15,0.42,0.55,0,0)
+  section(U*16.9,U*-1.6)
+  section(U*20,U*-1.6)
+  section(U*20,U*3.2)
+  section(U*17.4,U*3.2)
+  section(U*16.9,U*2.7)
+  section(U*16.9,U*-1.6)
+  lathe(U*5,0,U*3.4,256)
+
+  let run = option("run",0.11)
+  let barrelAt = atan2(-4.9,5.5)
+  let barrel = 0.02-run/6.6
+  let centre = mesh(barrel,80,barrelAt,12)
+  let third = mesh(centre,80,0.2094,10)
+  let tx = 5.85*cos(0.2094)
+  let tz = 5.85*sin(0.2094)
+  let fa = -1.6208
+  let fx = tx+4.675*cos(fa)
+  let fz = tz+4.675*sin(fa)
+  let fourth = mesh(third,75,fa,10)
+  let ea = 0.10
+  let px = fx+4.4*cos(ea)
+  let pz = fz+4.4*sin(ea)
+  let escape = mesh(fourth,80,ea,8)
+
+  wheel(-7.36*cos(barrelAt),0.55,0-7.36*sin(barrelAt),80,0.16,0.36,1.6,barrel)
+  rod(-7.36*cos(barrelAt),0-7.36*sin(barrelAt),0,1.9,0.32)
+  collar(-7.36*cos(barrelAt),0-7.36*sin(barrelAt),0.7,1.05,0.75)
+
+  pinion(0,0.62,0,12,0.16,0.8,centre)
+  wheel(0,1.55,0,80,0.13,0.32,1.42,centre)
+  collar(0,0,1.65,2.08,0.68)
+  rod(0,0,0,3.6,0.22)
+  bridge(0,0,-7.2,-8.2,3.62)
+
+  pinion(tx,1.55,tz,10,0.13,1.1,third)
+  wheel(tx,2.45,tz,75,0.11,0.30,1.25,third)
+  collar(tx,tz,2.55,2.88,0.58)
+  rod(tx,tz,0,3.6,0.20)
+  bridge(tx,tz,14.5,6.4,3.62)
+
+  pinion(fx,2.45,fz,10,0.11,0.95,fourth)
+  wheel(fx,0.60,fz,80,0.10,0.28,1.05,fourth)
+  rod(fx,fz,0,3.6,0.18)
+  bridge(fx,fz,4.6,-13.5,3.62)
+
+  pinion(px,0.60,pz,8,0.10,0.8,escape)
+  rod(px,pz,0,3.6,0.16)
+  polished()
+  for i in 0..15 {
+    let a = escape+TAU*i/15
+    outline(U*1.95*cos(a-0.05),U*1.95*sin(a-0.05))
+    outline(U*2.62*cos(a+0.13),U*2.62*sin(a+0.13))
+    outline(U*2.66*cos(a+0.20),U*2.66*sin(a+0.20))
+    outline(U*2.45*cos(a+0.20),U*2.45*sin(a+0.20))
+    outline(U*1.95*cos(a+0.10),U*1.95*sin(a+0.10))
+  }
+  for k in 0..4 { window(4,k,1.6,0.5,0.34) }
+  plate(U*px,U*1.5,U*pz,U*0.22,U*0.02)
+  turn(0,0-deg(escape),0)
+  bridge(px,pz,17.5,-0.6,3.62)
+  rod(13.6,-7.2,0,3.6,0.18)
+  balance(13.6,2.3,-7.2,0.4)
+}

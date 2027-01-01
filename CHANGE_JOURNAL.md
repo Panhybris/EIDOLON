@@ -2,6 +2,42 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Join the watch with the people, clothes and sea work
+
+- **What.** outline, plate, machined and examples/watch.eid are now in the main version. Tool marks use material numbers 21 to 23, because eyes, hair and cloth already use 18 to 20. media/watch.jpg is the finished still, 1920 x 1080 with 2048 rays.
+- **Why.** The owner asked for everything done on the watch to be on GitHub, so that work can continue on another computer. Git joined the two uses of the same numbers without a warning.
+- **Proof.** All 70 test files passed, the two native ones with the WABT and Zig tools. Tide and Breakthrough are identical to the version before the join. Eclipse, Still life and a whole person differ no more between the versions than two runs of one version do. watch.js: White metal in a white room (truth 1): turned 1.0002, brushed 1.0002, spotted 1.0002, glare across the lines 6.5 times as strong as along them.
+- **Proved by.** `test/watch.js --gpu`.
+- **What failed first.** A review was stopped half way at the owner's wish. Geometry was reviewed and checked a second time, metal was reviewed once, language and merge were not finished.
+- **Not good enough yet.** 1. plate accepts a bevel wider than half of a narrow part and turns it inside out. Refuse it in plate.js when an inset edge reverses. 2. plate accepts holes outside the part and crossing holes. Compare the cap area with the signed area of the loops. 3. Turned parts have a fine radial cut at their own -X, in studio.comp use turn=abs(atan(pos.z,pos.x)). 4. machined marks only faces that point along the part's own Y, and brushed makes the others shinier. The handbook does not say so. 5. machined drops the measured edge colour of gold and other real metals. 6. The true slope is about 0.83 of the value given for turned and spotted, 0.70 for brushed. 7. The gears have not been filmed moving.
+- **Files.** `film/shaders/studio.comp`, `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `film/tools/studio/plate.js`, `src/standard.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The watch is in the main version, people and older films look the same as before, and the faults still to fix are written down.
+
+## 2027-01-01 · Parts cut from sheet, and metal with tool marks
+
+- **What.** New film words outline, plate and machined. outline and plate cut a flat part with any edge, holes and a polished bevel. machined gives metal the grooves of turning, brushing or spotting. examples/watch.eid builds the going train of a watch with them: 80, 75 and 80 teeth on pinions of 10, 10 and 8, rubies in gold settings, steel bridges and a balance.
+- **Why.** The owner asked for the watch from a Bloodshot video in EIDOLON. Gears could not be made, and metal had no tool marks.
+- **Proof.** Eclipse, Still life, Tide and Breakthrough were rendered by the version before and after. Tide and Breakthrough are identical. The two films with glass differ by at most 7 of 255 steps in single pixels. Eclipse also differs between two runs of the old version, by 1 step. watch.js: White metal in a white room (truth 1): turned 1.0002, brushed 1.0002, spotted 1.0002, glare across the lines 6.5 times as strong as along them.
+- **Proved by.** `test/watch.js --gpu`.
+- **What failed first.** Area lamps over the rubies: they are not seen through glass, so the gold under the stones stayed black. Glowing cards work. Noise cleaning smeared the grooves, so the still uses --raw.
+- **Not good enough yet.** Only a still was made, the train has not been filmed. The grooves were judged by eye and not measured on real brass. The background is emptier than in the video.
+- **Files.** `film/shaders/studio.comp`, `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `src/standard.js`.
+- **New files.** `examples/watch.eid`, `film/tools/studio/plate.js`, `test/watch.js`.
+- **Begun on the list.** F2.4.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** EIDOLON can now make gears and machined metal, and the watch close-up stands beside the one in the video.
+## 2027-01-01 · Plan a low-level mode
+
+- **What.** A low-level mode gets files of its own. Ordinary films and games stay as they are. docs/LOW-LEVEL-PLAN.md has seven steps, and the work can stop after any of them.
+- **Why.** The owner asked whether EIDOLON can become a systems language. Films and games should stay simple and safe.
+- **Proof.** documentation.js: 15 executable documentation blocks and 217 host signatures passed.
+- **Proved by.** `test/documentation.js`.
+- **By.** Claude.
+- **For the owner.** There is a plan for a low-level mode. Nothing in EIDOLON works differently yet.
+
 ## 2027-01-01 · Join people, clothes and human motion with native games, glass and the faster sea
 
 - **What.** Bring Claude's people, hair and draped clothes, Codex's human motion and the faster sea together with the published native games and glass work. The human movement commands now read the shared frame command, so they work in live games and in recorded takes.

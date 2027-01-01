@@ -148,7 +148,7 @@ Done when each surface matches a measured one within 2%.
 - [x] **F2.1** Measured metals, glass, soap film.
 - [x] **F2.2** Rough surfaces keep their light after many bounces.
 - [x] **F2.3** Colour splitting and absorption in glass.
-- [ ] **F2.4** Brushed metal (anisotropic GGX).
+- [~] **F2.4** Brushed metal (anisotropic GGX).
 - [ ] **F2.5** OpenPBR: one material for all programs. Blood.
 - [ ] **F2.6** Clear coat, car paint, metal flakes.
 - [ ] **F2.7** Cloth fibres and velvet (sheen, woven yarn). Blood.
