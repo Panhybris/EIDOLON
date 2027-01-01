@@ -1,0 +1,36 @@
+# What the skills found
+
+The owner's skills, laid beside our own work. A look is one time that a skill was held against EIDOLON, line by line. A find is a real fault, proven. [CRAFT.md](CRAFT.md#the-owners-skills-by-job) says which skill belongs to which job.
+
+A skill with many finds comes first for its job. Three looks in a row without a find: take another one.
+
+## Looks and finds
+
+| Skill | Looks | Finds | What it found |
+| --- | --- | --- | --- |
+| `fable-judge` | 4 | 2 | The contact meter tested a copy of the film code. A promise about photos was wrong |
+| `physics-tuning` | 2 | 1 | Coins and rods that only fall went through thin sheets in films |
+| `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
+| `systematic-debugging` | 1 | 1 | Why a wide floor in a flat game is a ghost |
+| `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
+| `who-said-that` | 1 | 1 | A rule of the loop that the owner never asked for |
+| `audit-decisions` | 1 | 1 | The loop put contact before the looks of characters. The owner had named looks first |
+| `aaa-realism-persistence` | 1 | 1 | The loop never asked whether a repair reaches the finished program |
+| `scenario-maya-lookdev` | 1 | 0 | Five of six metals agree. Titanium differs, and ours follows a published measurement |
+| `scenario-maya-groom` | 1 | 0 | The way light bends in our hair is healthy |
+| `3d-ultra-realistic-water` | 1 | 0 | Waves smaller than a pixel fade out as they must |
+| `dotnet-pinvoke` | 1 | 0 | The calls to the window system are healthy |
+
+## Never looked at our work
+
+For the look back. In the order of the owner's first wish, and the first one that this computer can prove comes next.
+
+1. **Looks of characters:** `blender-hair-grooming`, `blender-pbr-materials`, `3d-cloth-material`, `blender-clothing`, `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa`
+2. **Places:** `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design`
+3. **Movement:** `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys`
+4. **Light and finish:** `scenario-blender-lighting-rendering`, `game-visuals`, `shader-art-coding`, `scenario-video-color-grade`
+5. **Forces, chemistry, body, mathematics:** `blender-simulation`, `paper-to-claim-verifier`, `scientific-critical-thinking`, `medical-research-literature-reader-pro`, `nature-paper-xray`
+6. **Sound:** `sound-studio`, `audio-design`, `author-game-foley`
+7. **Memory and speed:** `csharp-unsafe-code`, `vectorization`, `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems`
+8. **Film and play:** `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`, `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue`, `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems`
+9. **Any code and any words:** `karpathy-guidelines`, `blast-radius`, `test-evidence`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `compare-screenshots`, `implementation-brief`, `skill-creator`

@@ -115,7 +115,7 @@ A skill holds what somebody else learned the hard way. The owner chose 95 of the
 
 Your memory can be cut at any moment. The files are your memory, so leave them true.
 
-1. Read [NOW.md](NOW.md). It says where the last round stopped. `Paused: yes` means: say so in one line and stop.
+1. A launch needs only [LOOP.md](LOOP.md). Read [NOW.md](NOW.md). `Paused: yes` means: say so in one line and stop.
 2. Is this file not in front of you in this conversation, or did it change? Read it, then [AGENTS.md](../AGENTS.md), [LESSONS.md](LESSONS.md) and [CHART.md](CHART.md).
 3. Run `git fetch`, `node tools/eid.js changes` and `node tools/eid.js changes todo`.
 4. Choose the work in this order: what the owner said last, the next action in NOW.md, the subject the owner named, the first step below that is not finished. It must be something this computer can prove.
@@ -267,7 +267,7 @@ The owner wants work that goes on by itself at a price that can be borne. So a l
 - **A long job is still running?** Do something beside it that needs no computing: read, write or judge.
 - **Two sessions at once?** After `git fetch`, read NOW.md on the other branches. Did one of them show a sign of life in the last 30 minutes? Then take another step than theirs.
 - **Pause** means: finish the line you are writing, save, write `Paused: yes`, remove every launch and say so in one line. "Go on" sets them again.
-- **Cheap by default.** The owner said "too expensive" on 1 January 2027, when nine helpers ran at once. So you work alone: no helper agents, no fresh judges and no fan-out, unless the owner asks for them in that very message. A launch reads NOW.md, does one small step, saves and ends. It opens only the section of this file that the step needs. Meters and tests come before reading, and a long file is read once. Each round ends in a picture, a clip, a number, a test or a recorded failure. If nothing is left that this computer can prove, say in one line what you wait for.
+- **Cheap by default.** The owner said "too expensive" on 1 January 2027, when nine helpers ran at once. So you work alone: no helper agents, no fresh judges and no fan-out, unless the owner asks for them in that very message. A launch follows [LOOP.md](LOOP.md), does one small step, saves and ends. It opens only the section of this file that the step needs. Each round ends in a picture, a clip, a number, a test or a recorded failure. If nothing is left that this computer can prove, say in one line what you wait for.
 
 | You run in | Launches every 30 minutes |
 | --- | --- |

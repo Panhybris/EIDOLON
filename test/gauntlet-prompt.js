@@ -148,6 +148,18 @@ for(const [what,n,p] of [['no used skill',now.replace(/^Skills used: .+$/m,''),p
   ['no next skill',now.replace(/^Skills: .+$/m,''),prompt],['a moment without a skill',now,prompt.replace('| `fable-judge` |','| |')]])
   assert.throws(()=>skillRules(n,p),undefined,`The skill rule does not notice ${what}`);
 
+// The short page that every launch follows, and the count of what the skills found.
+const loop=read('gauntlet/LOOP.md'),ledger=read('gauntlet/SKILLS.md'),words=t=>(t.match(/\S+/g)||[]).length;
+assert.ok(words(loop)<=750,`LOOP.md has ${words(loop)} words. A launch has to stay cheap`);
+for(const need of ['`Paused: yes`','Show the fault','what you would see if you are wrong','control','Change one thing','real code','Find its twins','fails on the old code','`fable-judge`','Look back','owner\'s order','three plain lines','Helper agents'])assert.ok(loop.includes(need),`LOOP.md lost: ${need}`);
+assert.match(read('.claude/skills/gauntlet/SKILL.md'),/gauntlet\/LOOP\.md/,'/gauntlet does not open the loop');
+const counted=new Map(rows(part(ledger,'Looks and finds')).map(r=>[r[0].replace(/`/g,''),[+r[1],+r[2],r[3]]])),untried=[...part(ledger,'Never looked at our work').matchAll(SKILL)].map(m=>m[1]);
+for(const [n,[looks,finds,what]] of counted)assert.ok(looks>=1&&finds>=0&&finds<=looks&&what.length>10&&!untried.includes(n),`SKILLS.md: ${n}`);
+assert.equal(new Set(untried).size,untried.length,'SKILLS.md names a skill twice');
+for(const n of new Set([...[...craftSkills.values()].flat(),...rows(part(prompt,'Skills first')).flatMap(r=>[...r[1].matchAll(SKILL)].map(m=>m[1]))]))if(n!=='anatomy')assert.ok(counted.has(n)||untried.includes(n),`SKILLS.md forgets ${n}`);
+for(const u of /^Skills used: (.+)$/m.exec(now)[1].split(/;\s*/)){const n=/^`([a-z0-9-]+)`/.exec(u)[1];assert.ok(counted.has(n),`SKILLS.md does not count ${n}, which the last round used`);}
+assert.match(part(now,'Next action'),/^Kind: (repair, [12] of 2|look back|loop)$/m,'NOW.md does not say which kind of step comes next');
+
 // 7. Links lead somewhere, boxes and commands exist.
 const slug=h=>h.toLowerCase().replace(/[`*]/g,'').replace(/[^\p{L}\p{N}\- _]/gu,'').trim().replace(/ /g,'-');
 const anchors=f=>read(f).replace(/^```[\s\S]*?^```/gm,'').split('\n').filter(l=>/^#+ /.test(l)).map(l=>slug(l.replace(/^#+ /,'')));

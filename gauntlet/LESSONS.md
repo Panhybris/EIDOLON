@@ -10,12 +10,13 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
 | Claims we had to take back | 1 |
-| Rounds on the prompt itself | 2 |
+| Rounds on the prompt itself | 3 |
 
 The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, order: the owner named looks of characters first. The prompt put contact before them, and nobody had told the owner. Rule: an order that we choose ourselves is shown to the owner on the same day.
 - 2027-01-01, limits: the note said "a very wide floor is not felt". Trying the other side of the limit found a worse fault: a floor that just fits takes all the room, and 34 of 40 balls fall. Rule: test just below a limit too.
 - 2027-01-01, meters: two comparisons of old and new were wrong before the third was right. One hashed nothing, one measured the new code twice. Rule: a meter first has to show the fault in the old code.
 - 2027-01-01, rules: CRAFT.md said "never swap the edges of `smoothstep`", and our own pictures did it in 12 places. Rule: search the whole project for a mistake on the day you write it down, and leave a test behind.

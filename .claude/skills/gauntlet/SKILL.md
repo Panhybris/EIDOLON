@@ -9,7 +9,7 @@ argument-hint: '[a subject | once | pause | go on | improve yourself]'
 The owner's words for this launch: $ARGUMENTS
 
 1. Read [gauntlet/NOW.md](../../../gauntlet/NOW.md). It says where the last round stopped.
-2. Read [gauntlet/PROMPT.md](../../../gauntlet/PROMPT.md) and work exactly as it says, unless it is already in front of you in this conversation and has not changed. Its order, limits and rules are the work. This file is only the door to it.
+2. Read [gauntlet/LOOP.md](../../../gauntlet/LOOP.md) and work exactly as it says. It is short, and it is all that one launch needs. [gauntlet/PROMPT.md](../../../gauntlet/PROMPT.md) holds the goal, the order, the limits and the rules. Open only the section that your step needs, and section 15 the first time you work here. This file is only the door to both.
 3. Act on the owner's words:
 
 | Words | What to do |

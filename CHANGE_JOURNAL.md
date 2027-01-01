@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · A short loop for every launch, a look back, and a count of what each skill finds
+
+- **What.** gauntlet/LOOP.md is the one page a launch follows, in 13 points. After two repairs comes one look back at finished work with a skill that never looked at it. gauntlet/SKILLS.md counts looks and finds of every skill. On a computer with a graphics card, what people see comes first, in the owner's order.
+- **Why.** The owner asked for a better loop. A launch in a fresh chat had to read a prompt of 6,800 words for one small step, nothing made the owner's wish for a review come back, and the loop put contact before the looks of characters without telling the owner.
+- **Proof.** LOOP.md has 585 words. The test notices a missing kind of step, a skill that is not counted, a skill that is forgotten, a lost point of the loop and more finds than looks. Skills: aaa-realism-persistence, audit-decisions, fable-judge. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 99 links, 6780 words. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/documentation.js`.
+- **Not good enough yet.** No launch has run with this page yet, because the loop is paused.
+- **Files.** `test/gauntlet-prompt.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The loop is now one short page. It uses your skills, looks back at finished work again and again, counts which skill finds the most, and puts the looks of characters first when a graphics card is there.
+
 ## 2027-01-01 · The Craft is part of every round of the gauntlet
 
 - **What.** Each line of CRAFT.md is a check that holds, is broken or was not looked at. NOW.md names the part to read for the next step and the result of the last one. New parts for chemistry and heat, living body and anatomy, mathematics and the language, which had none. The table of skills also says what to read. The guard now runs in eid test and on GitHub.

@@ -15,14 +15,13 @@ Craft used: [Forces and contact](CRAFT.md#forces-and-contact), 3 hold, 3 broken,
 
 G7.18, lists that run full without a word. In flat games 1,100 ropes were made and only 1,024 exist. The other 76 weights fall.
 
+Kind: repair, 2 of 2
 Skills: `systematic-debugging`, `blast-radius`, `fable-judge`
 Craft: [Forces and contact](CRAFT.md#forces-and-contact), [The language](CRAFT.md#the-language)
 
 1. Before: 1,100 weights, each on its own rope from a fixed beam, capacity 4096, 60 steps: 1,024 hang, 76 fall, no message. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`.
 2. Expected after: 1,100 hang, or a message names the number to raise. Control: `test/wide.js`, and a small game takes no more memory than now.
 3. Then G7.17, the pieces of a broken wall on a thin sheet, in `film/tools/studio/breaking.js`.
-
-Both can be proven without a graphics card.
 
 **On the RTX 3080 this comes first.** The owner said yes on 2027-01-01. Skills: `compare-screenshots`, `fable-judge`
 
@@ -36,8 +35,8 @@ Both can be proven without a graphics card.
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - Helper agents are too expensive. Work alone.
-- It must never stop, and launch every 30 minutes (first wish 10, then "every 30 minutes is ok"). Proof wanted: launches that really came, seen in this file.
-- Stop the loop.
+- Stop the loop. Until then: a launch every 30 minutes that never stops. The first one came at 09:42 UTC.
+- Improve the loop with the skills even more. Done: [LOOP.md](LOOP.md), and a look back after every two repairs.
 - Use my RTX 3080 computer for the 3D pictures.
 - Put the Craft into the loop, and start the loop now. Done in round 2: `test/gauntlet-prompt.js` fails without it.
 - Always use the skills, in the prompt too, and look through the finished work with them for mistakes. All 95 are installed.
@@ -45,6 +44,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 - Put in a sheet of a character, for example photos of me from all sides, and make me a character.
 - 2D, 2.5D and 3D, films and games: everything must get better in all of them.
 - Nothing passes through anything.
+- The very first wish, in this order: looks of characters, places, movement of people, light, physics, chemistry, anatomy, mathematics, breaking, sound, memory.
 
 ## Waiting for
 
