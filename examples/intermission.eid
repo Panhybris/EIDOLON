@@ -73,9 +73,9 @@ film "Intermission" 15s at 24 fps size 1280 x 720 {
 
   actor("intermission.glb",0,0,0,1.78)
   act("Take",0,1)
-  skin(0.285,0.035,0.26,0.035,1)
-  eyes("#51604d",3.9)
-  groom("short",0.67,0.09,1.2,0.87,0.82,17)
+  skin(0.24,0,0.25,0,1)
+  eyes("#4f5a4a",3.6)
+  groom("long",0.38,0.24,0)
   // @actor
   // @camera
 }

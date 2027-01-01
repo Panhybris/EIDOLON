@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Render Intermission with the long-haired Studio actor and verify contact through the shutter
+
+- **What.** Fit the female portrait to the 54-joint take, add plant-driven sound and a shot player with projected joints. Check heel and toe support, grip and acceleration on the exported model at 24, 30 and 60 fps. Include asset provenance, a repeatable bake and a decoded movie check.
+- **Why.** A correct centre-frame pose can still slip between frames when the film interpolates root motion on a different clock. The previous performance also used the earlier portrait.
+- **Proof.** The 15-second shot shows the walk, pivot, pickup, seat, run and recovery. The 24 fps shutter test measured 0.517 mm of planted drift and a 0.244 mm nearest hand gap. film_take.js: Verified decoded pictures 360. human_bio.js: human_bio tests passed (21/21 groups)
+- **Proved by.** `test/film_take.js`, `test/human_bio.js`.
+- **Not good enough yet.** Hair sometimes lifts too far. The hands and shoulders can look stiff. The largest floor intrusion in the three shutter tests is 0.644 mm. The full physics and patent reviews are still open.
+- **Files.** `examples/intermission.eid`, `film/src/People.cs`, `film/src/ScenePacket.cs`, `film/src/Sway.cs`, `film/tools/studio/foley.js`, `film/tools/studio/groom.js`, `test/motion/FilmTake.cs`, `tools/film_actor.py`, `tools/motion.js`.
+- **New files.** `film/tools/studio/footfalls.js`, `film/tools/studio/motionReview.js`, `test/film_take.js`, `tools/extract_actor.py`, `tools/finish_motion.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** You can watch the whole new character performance and check each action in slow motion.
+
 ## 2027-01-01 · Animate Studio portraits with the native take and keep skin, eyes and hair materials
 
 - **What.** Export a clothed full-body GLB with local joint keys and face and shirt shapes. Use the same actor and glass tracks in a moving Studio camera. Keep the surface trailer from painting a person with a prop finish.

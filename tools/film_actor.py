@@ -38,42 +38,46 @@ def around(p,a,b):
     forward=np.cross(down,out)
     return (p-a)@np.array([out,down,forward]).T
 
-def arm_space(v):
+def arm_space(v,female):
     side=np.where(v[:,0]>0,1,-1)
     right=v.copy()
     right[:,0]*=side
-    shoulder=[.18,1.337,-.004]
-    elbow=[.295,1.076,-.008]
-    wrist=[.375,.876,.068]
+    shoulder=[.151,1.304,-.009] if female else [.18,1.337,-.004]
+    elbow=[.234,1.056,-.026] if female else [.295,1.076,-.008]
+    wrist=[.348,.858,.029] if female else [.375,.876,.068]
     up=around(right,shoulder,elbow)
     low=around(right,elbow,wrist)
-    a=np.stack([.209+up[:,0],1.423-up[:,1]*1.155,up[:,2]],1)
-    b=np.stack([.209+low[:,0],1.092-low[:,1]*1.16,low[:,2]],1)
+    a=np.stack([.209+up[:,0],1.423-up[:,1]*.331/np.linalg.norm(np.subtract(elbow,shoulder)),up[:,2]],1)
+    b=np.stack([.209+low[:,0],1.092-low[:,1]*.268/np.linalg.norm(np.subtract(wrist,elbow)),low[:,2]],1)
     fore=smooth(-.04,.04,low[:,1])
     fit=mix(a,b,fore)
     fit[:,0]*=side
     return fit,fore,low[:,1],np.where(side==1,30,6)
 
-def shirt(part):
+def shirt(part,female,offset):
     v=gl(part['p'])
+    seam=.151 if female else .179
+    dy=.0393 if female else 0
     if part['name']=='Shirt':
         # Cut at the same distance down the arm on either side. The portrait
         # garment originally ended at the boundary of a chest-up shot.
-        upper=arm_space(v)[0]
-        keep=(np.abs(v[:,0])<.179) | (upper[:,1]>1.234)
+        upper=arm_space(v,female)[0]
+        keep=(np.abs(v[:,0])<seam) | (upper[:,1]>1.234)
         used,part['t']=cut(v,part['t'],keep[part['t']].all(1))
         v=v[used]
     x,y,z=v.T
-    arm,elbow,_,base=arm_space(v)
-    sleeve=smooth(.126,.206,np.abs(x)-.185*np.maximum(0,1.33-y))
+    y=y+dy
+    arm,elbow,_,base=arm_space(v,female)
+    sideX=np.abs(x)+(.029 if female else 0)
+    sleeve=smooth(.126,.206,sideX-.185*np.maximum(0,1.33-y))
     sleeve*=smooth(1.41,1.32,y)
     # Keep the sewn collar and neckline together. Let the lower edge follow the belt.
-    body=v+[0,.085,-.026]
+    body=v+offset
     body[:,1]-=.072*smooth(1.245,.97,y)
     body[:,2]+=.018*smooth(1.25,1,y)
     # Ease around the waist and the biceps. Leave the neckline unaltered.
     ease=smooth(1.359,1.15,y)
-    body[:,0]*=1+.168*ease
+    body[:,0]*=1+.168*ease+(.09 if female else 0)*smooth(1.38,1.29,y)
     body[:,2]*=1+.175*ease
     body[:,2]+=.003*ease*np.sin(x*109+z*38+y*4)
     arm[:,0]+=.17*(arm[:,0]-.209*np.sign(x))
@@ -87,13 +91,13 @@ def shirt(part):
         edge,count=np.unique(edges,axis=0,return_counts=True)
         edge=edge[count==1]
         rim=np.unique(edge)
-        cuff=rim[(abs(x[rim])>.18)&(y[rim]<1.28)]
+        cuff=rim[(abs(x[rim])>seam)&(y[rim]<1.28)]
         fit[cuff,1]=1.216
         fit[cuff,0]=.209*np.sign(x[cuff])+.92*(fit[cuff,0]-.209*np.sign(x[cuff]))
         fit[cuff,2]*=.92
     hem=smooth(1.16,.975,y)
     mid=smooth(1.29,1.06,y)
-    flex=smooth(.125,.222,np.abs(x)-.15*np.maximum(0,1.33-y))*(1-smooth(1.32,1.405,y))
+    flex=smooth(.125,.222,sideX-.15*np.maximum(0,1.33-y))*(1-smooth(1.32,1.405,y))
     part['p']=xyz(fit)
     part['rest']=fit
     if part['name']=='Shirt':
@@ -106,26 +110,27 @@ def shirt(part):
         billow=np.zeros_like(v)
         billow[:,2]=hem*(1-sleeve)*.023
         part['shapes']={'breathing':xyz(delta),'hem':xyz(billow)}
-    part['colour']=(.024,.129,.149,.81) if part['name']=='Shirt' else (.012,.054,.06,.91)
+    if not female:
+        part['colour']=(.024,.129,.149,.81) if part['name']=='Shirt' else (.012,.054,.06,.91)
     return skin(part,[(2,(1-mid)*(1-flex)),(1,mid*(1-hem)*(1-flex)),(0,mid*hem*(1-flex)),(base+3,flex)])
 
-def hands(d,bind):
+def hands(d,bind,female):
     # The body mesh has marked face sets for the phalanges. Follow each finger's
     # centreline into the rest hand and feather the blend at each knuckle.
     q=d['lv2'].reshape(-1,4)
     area=sets_at(d,2)
     raw=gl(d['p2'])
     keep=np.isin(area,(9,10,11,12,20,21))|(area>=64)
-    used,quads=cut(raw,q,keep & (raw[q,1]<1.274).all(1))
+    used,quads=cut(raw,q,keep & (raw[q,1]<(1.235 if female else 1.274)).all(1))
     v=raw[used]
-    fit,fore,along,base=arm_space(v)
+    fit,fore,along,base=arm_space(v,female)
     taper=1-.28*smooth(1.195,1.31,fit[:,1])
     fit[:,0]=np.sign(v[:,0])*.209+(fit[:,0]-np.sign(v[:,0])*.209)*taper
     fit[:,2]*=taper
     side=np.sign(v[:,0])
     right=v.copy()
     right[:,0]*=side
-    wrist=np.array([.375,.876,.068])
+    wrist=np.array([.348,.858,.029] if female else [.375,.876,.068])
     forward=unit(np.array([.37,-.86,.34]))
     across=unit(np.cross([1,0,0],forward))*-1
     out=np.cross(across,forward)
@@ -168,7 +173,7 @@ def hands(d,bind):
     item['regions']=np.zeros((len(fit),8))
     return item
 
-def trousers(d):
+def trousers(d,female):
     raw=gl(d['p2'])
     q=d['lv2'].reshape(-1,4)
     area=sets_at(d,2)
@@ -177,9 +182,10 @@ def trousers(d):
     x,y,z=p.T
     u=p.copy()
     # Rest knees and ankles directly under the socket in the native rig.
-    u[:,0]-=np.sign(x)*np.interp(y,[.06,.25,.45,.73,.92],[.094,.067,.044,0,0])
+    shift=[.034,.025,.016,0,0] if female else [.094,.067,.044,0,0]
+    u[:,0]-=np.sign(x)*np.interp(y,[.06,.25,.45,.73,.92],shift)
     u[:,1]=np.interp(y,[.07,.445,.829,1],[.093,.504,.886,1.043])
-    u[:,2]+=np.interp(y,[.07,.24,.445,.8,1],[.051,.045,.009,-.016,-.025])
+    u[:,2]+=np.interp(y,[.07,.24,.445,.8,1],[.042,.035,.01,-.016,-.025])
     w=smooth(.125,.24,y)*smooth(.49,.34,y)
     folds=np.sin(160*y+24*z+35*x)*.0019+np.sin(93*y-30*x)*.002
     loose=.013+w*.004+folds*(.22+.78*smooth(.72,.49,y))
@@ -270,14 +276,15 @@ def animate(stream,doc,poses,hz,bind,parents,parts):
         weights=np.stack([weight(k) for k in part['shapes']],1)
         channel(len(bind)+i,'weights',weights.ravel(),'SCALAR')
 
-def export(directory,source):
+def export(directory,source,sex):
     with (directory/'poses.jsonl').open() as f:
         header=json.loads(next(f))
         poses=[json.loads(line) for line in f]
     bind=np.array(header['bind'])
-    features,original,extra,d=person(str(source),'male',None)
+    female=sex=='female'
+    features,original,extra,d=person(str(source),sex,None)
     names,parents=skeleton()
-    offset=np.array([0,.085,-.026])
+    offset=np.array([0,.1243 if female else .085,-.026])
     for k in [4,5]:
         bind[names.index(original[k][0])]=gl(original[k][2])+offset
     for part in features[:3]:
@@ -286,13 +293,13 @@ def export(directory,source):
     head=features[0]
     px,py,pz=head['rest'].T
     # A subtle asymmetric pull at the mouth, with the original lid shapes kept intact.
-    corner=np.exp(-((abs(px)-.023)/.015)**2-((py-1.505)/.014)**2-((pz-.137)/.028)**2)
+    corner=np.exp(-((abs(px)-.023)/.015)**2-((py-(1.468 if female else 1.505))/.014)**2-((pz-.137)/.028)**2)
     head['shapes']['expression']=xyz(np.stack([.003*np.sign(px),.005+.001*np.sign(px),-.001*np.ones(len(px))],1)*corner[:,None])
     for pair in extra['lids'].values():
         for lid in pair: lid['edge']=(np.array(lid['edge'])+offset).tolist()
     extra['standing']=1.78
-    parts=features[:3]+[shirt(part) for part in features[3:]]
-    parts.extend([hands(d,bind),trousers(d),*footwear(header['parts'])])
+    parts=features[:3]+[shirt(part,female,offset) for part in features[3:]]
+    parts.extend([hands(d,bind,female),trousers(d,female),*footwear(header['parts'])])
     joints=[(name,names[parent] if parent>=0 else None,xyz(bind[i])) for i,(name,parent) in enumerate(zip(names,parents))]
     for part in parts:
         if not np.allclose(part['w'].sum(1),1) or not np.isfinite(part['p']).all():
@@ -305,5 +312,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path,nargs='?',default=Path('film/out/take'))
     parser.add_argument('--source',type=Path)
+    parser.add_argument('--sex',choices=['female','male'],default='female')
     args=parser.parse_args()
-    export(args.directory,args.source or args.directory)
+    export(args.directory,args.source or args.directory,args.sex)
