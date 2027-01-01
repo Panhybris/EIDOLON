@@ -5,8 +5,8 @@ The next launch reads this first and goes on exactly here. Newest facts only, ne
 Paused: no
 Round: 9
 Subject: Looks of characters
-Sign of life: 2027-01-01 20:32 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
-Doing now: nothing. The launch of 20:13 UTC ended without doing the look back below, so the next launch may take it
+Sign of life: 2027-01-01 21:05 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Doing now: the look back below, faces and hands, by the session of 18:14 UTC. Another launch takes the next point after it, in its own worktree
 Best version so far: the one in this branch
 Skills used: `scenario-maya-groom` asks for small locks in each big one, now they are there; `blender-hair-grooming` asks for a look from all sides, front and back are drawn; `fable-judge` found a comment in my test that the numbers did not bear out, now corrected
 Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 4 hold, 0 broken, 7 not looked at. Hold: flow before locks before hairs, a lock can be seen, a hair follows a leader that goes its way, hair lies on the clothes. Not looked at: what cloth feels, knots, skin, joints of the skin, cloth, metal, waves
@@ -35,6 +35,7 @@ Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - On the RTX 3080: the picture job first, then looks of characters, places, movement, light. Change one thing, prove it, search for the same mistake. Ask before each download. End with three plain lines.
+- Do not forget veins and the like: what lies under the skin has to be seen on hands, arms and faces.
 - There should be one loop on. Exactly one, the local task `eidolon-gauntlet` every 15 minutes, until the owner says stop. Do not forget the skills.
 - Helper agents are too expensive. Work alone.
 - Stop the loop. Until then: a launch every 30 minutes that never stops. The first one came at 09:42 UTC.

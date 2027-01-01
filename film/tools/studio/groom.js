@@ -413,9 +413,13 @@ function follow(job,from,to) {
     for(let k=0;k<3;k++)h.share[3*s+k]=all?h.share[3*s+k]/all:k?0:1;
     const i=who[0],gather=dist[0]<9?(.62+.36*rnd())*(1-.30*mess*rnd()):0;
     const edge=g.kind(g.ix[3*r.t],KIND.scalp),thick=.0000375*(.82+.36*rnd())*mix(.55,1,smooth(.1,.9,edge)),stray=rnd()<.05*mess?1:0,c0=rnd()*6.283,c1=rnd()*6.283,amp=mess*(.0005+.0011*rnd()+.004*stray*rnd());
+    // A hair leans to its lock by a part of its own length at most. Hair of a few
+    // millimetres would else stand in tufts, with bare skin between them.
+    let aim=0;for(let k=0;k<3;k++)aim+=(own[3*(per-1)+k]-lines[3*(i*per+per-1)+k]-(at[k]-leads[3*i+k])*.28)**2;
+    const lean=c.locks?1:Math.min(1,.08*long/Math.max(1e-9,gather*Math.sqrt(aim)));
     const thickLock=.0015+.0025*random(seed*17+i)();
     for(let j=0;j<per;j++) {
-      const x=j/(per-1),o=4*(s*per+j),b=3*(i*per+j),w=gather*(1-stray)*smooth(.05,.95,x);
+      const x=j/(per-1),o=4*(s*per+j),b=3*(i*per+j),w=gather*lean*(1-stray)*smooth(.05,.95,x);
       // A hair may leave its lock by as much as the lock is thick. Without that
       // limit it runs 9 mm beside its leader, with the next one 4 mm away, and all
       // locks melt into one sheet.

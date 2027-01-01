@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Short hair covers the skin, no longer in tufts
+
+- **What.** A short hair leans to its lock by 8 percent of its own length at most (groom.js, follow). test/hair.js counts the hairs over each cell of the scalp. Skills: screenshot-critique (argued against the close-ups, found it), blender-pbr-materials (shine and colour of the skin healthy, hands too smooth), fable-judge.
+- **Why.** Every tip was drawn toward its leading hair, however short it was. A hair of 5 mm leaned 3 mm sideways, and bare skin showed between the tufts at the temples and the nape.
+- **Proof.** Unevenness of hair under 8 mm: 42 to 30 percent with three seeds, 29 without any leaning. Long hair follows its own rule and is unchanged. Picture: gauntlet/pictures/2027-01-01-short-hair.jpg. hair.js: Hair passed.
+- **Proved by.** `test/hair.js`.
+- **Not good enough yet.** The edge at the nape is cut in a hard line. Real hair gets finer there.
+- **Files.** `film/tools/studio/groom.js`, `test/hair.js`.
+- **Done on the list.** P3.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The man's short hair at the temples and the neck is now an even short cut. Before, it stood in spots like an animal's coat.
+
 ## 2027-01-01 · Her long hair falls in locks, no longer like a curtain
 
 - **What.** Leading hairs gather into 350 big locks with about four small ones in each, every one with its own grip, width and sway. A hair may leave its lock only by as much as the lock is thick. test/hair.js measures it. Begun by another session, finished here. Skills: scenario-maya-groom (the rule for locks), blender-hair-grooming (look from all sides), fable-judge (claims run again).

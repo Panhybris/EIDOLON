@@ -49,5 +49,25 @@ for(const seed of [7,1,99]) {
   assert.equal(r.cross,0,`seed ${seed}: ${r.cross} hairs cross the throat and the shirt`);
   console.log(`Seed ${seed}: ${r.front} hairs fall in front of her, none crosses the throat. A hair runs ${l.own.toFixed(1)} mm beside its leader, the next one is ${l.next.toFixed(1)} mm away.`);
 }
-const short=look(groom.head(her,{cut:'short'}));assert.equal(short.odd,0);
+// Short hair covers the skin evenly. Hair of a few millimetres that leans to its
+// lock like long hair stands in tufts, with bare skin between them, like a spotted
+// coat. Counts the hairs over each cell of 2 mm where hair under 8 mm grows.
+function tufts(h) {
+  const per=h.per,P=h.points,mid=h.lead.mid,cell=.002/.095,many=new Map(),roots=new Map();
+  const at=(o,f,q)=>{const x=P[o]+(P[q]-P[o])*f-mid[0],y=P[o+1]+(P[q+1]-P[o+1])*f-mid[1],z=P[o+2]+(P[q+2]-P[o+2])*f-mid[2];return Math.floor((Math.atan2(z,y)+4)/cell)*4096+Math.floor((Math.asin(x/Math.hypot(x,y,z))+2)/cell);};
+  for(let s=0;s<h.count;s++) {
+    const o=4*s*per,over=new Set();let long=0;
+    for(let j=1;j<per;j++){const q=o+4*j;long+=Math.hypot(P[q]-P[q-4],P[q+1]-P[q-3],P[q+2]-P[q-2]);for(let k=0;k<4;k++)over.add(at(q-4,(k+1)/4,q));}
+    for(const k of over)many.set(k,(many.get(k)||0)+1);
+    const k=at(o,0,o),r=roots.get(k)||{n:0,long:0};r.n++;r.long+=long;roots.set(k,r);
+  }
+  const full=[...roots.values()].map(r=>r.n).sort((a,b)=>a-b),dense=.6*full[full.length>>1],c=[];
+  for(const [k,r] of roots)if(r.n>=dense&&r.long/r.n<.008)c.push(many.get(k)||0);
+  const mean=c.reduce((a,b)=>a+b,0)/c.length;return {cells:c.length,uneven:100*Math.sqrt(c.reduce((a,b)=>a+(b-mean)**2,0)/c.length)/mean};
+}
+for(const seed of [7,1,99]) {
+  const h=groom.head(her,{cut:'short',seed}),t=tufts(h);assert.equal(look(h).odd,0);
+  assert(t.cells>500,'the measure is blind, it sees '+t.cells+' cells');assert(t.uneven<37,`seed ${seed}: short hair stands in tufts, ${t.uneven.toFixed(0)}% uneven`);
+  console.log(`Seed ${seed}: short hair covers the skin, ${t.uneven.toFixed(0)}% uneven.`);
+}
 console.log('Hair passed.');
