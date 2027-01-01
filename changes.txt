@@ -59,7 +59,7 @@ eea7cf02a473 film/shaders/dust.glsl
 948a48f0570f film/shaders/photons.glsl
 d0c27f0bd2ad film/shaders/post.comp
 bedb7d79db7f film/shaders/sihtir.glsl
-56a89414311a film/shaders/studio.comp
+60ba4b95c6ed film/shaders/studio.comp
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
 eb5c7c7430c9 film/src/ClipPlayer.cs
@@ -216,7 +216,7 @@ c54f4c09b3c7 test/simulation.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
-c1952e741af8 test/sunglass.js
+32b94bf153cd test/sunglass.js
 0f4cbd1fe3e1 test/timeline.js
 75473b84e4e0 test/trace.js
 a7f62aa0b103 test/unicode.js

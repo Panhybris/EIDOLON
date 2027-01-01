@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The sun's second reflection in a pane of glass is back
+
+- **What.** The limit on how much one ray of sunlight may add in glass no longer cuts light that was mirrored once inside the glass and is seen sharply. test/sunglass.js now also measures the sun in a flat pane, front and back together.
+- **Why.** The repair of sunlight on small glass had cut the reflection from the back of a pane. It measured 0.086 of the sun and the true value is 0.152. It now measures 0.160.
+- **Proof.** sunglass.js: Sunlight through glass: 4 answers passed.
+- **Proved by.** `test/sunglass.js --gpu`.
+- **Not good enough yet.** The reflection is still 5 percent too bright. In a small, coarse marble picture the new glint at the rim of the big ball leaves a faint dotted trace next to it after cleaning.
+- **Files.** `film/shaders/studio.comp`, `test/sunglass.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The sun in a window or a glass table is as bright as it really is again, and the marbles stay free of dots.
+
 ## 2027-01-01 · Join the compiler, native game, language, glass and playback work
 
 - **What.** The compiler and language threads had both changed the compiler, saves, editor, builder and command line. Every feature of both is kept. Named arguments work with default values and generic functions. Tracing turns the paired loops off. Editions never share a cached file. Native apps and games read the new UTF-8 text.

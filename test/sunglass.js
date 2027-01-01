@@ -51,6 +51,16 @@ async function light(){
     // A glass ball the size of a marble, seen past its focus.
     const near=[.3,.2,.02],plain=await shot('plain',90,'',near,.3);
     results.push(check('marble',await shot('marble',90,'studio_glass(1.5, 1)\n  studio_ball(0, 0.06, 0, 0.02)',near,.3),plain,marble(1.5,.02,.06,.0005),.04));
+    // The sun itself in a pane lying flat. The front mirrors it, the back does too,
+    // and light goes back and forth between them. All of that has to be there once.
+    const sun=require('../film/tools/studio/air').day(30,0,0).toward;
+    const face=async(name,body,from,to)=>{
+      const {images:[{data}]}=await render(bin,`game "Sun" { size ${N} x ${N} }\non start {\n  studio_begin(${N}, ${N}, 1, 1)\n  studio_sky("000000", 1, 0, 1024, 12)\n  studio_day(30, 0, 0, 0.34)\n  studio_linear(1, 1, 1, 0.02, 0, 0, 0)\n  ${body}\n  studio_camera(0, ${from.join(', ')}, ${to.join(', ')}, 3, 5, 0)\n}`,name,dir,{});
+      let sum=0;for(let i=0;i<N*N;i++)sum+=data[4*i+1];return sum;
+    };
+    const got=await face('mirrored','studio_glass(1.5, 1)\n  studio_box(0, -0.05, 0, 3, 0.1, 3, 0)',sun.map((v,i)=>i===1?v*2:-v*2),[0,0,0])/await face('straight','studio_ball(0, -50, 0, 0.1)',[0,0,0],sun.map(v=>v*5));
+    const want=1-pane(1.5,60*rad);
+    said.push(`the sun in a pane ${got.toFixed(3)}, truth ${want.toFixed(3)}`);results.push([Math.abs(got/want-1)<=.08,'the sun in a pane']);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
   console.log('  '+said.join('\n  '));
   for(const [ok,name] of results)assert(ok,name+': wrong amount of light, or too grainy');

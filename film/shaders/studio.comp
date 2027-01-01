@@ -1344,7 +1344,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         // would burn a dot, so the more blur there is, the less one ray may add.
         // Sharp glass, seen straight through, keeps the whole sun and its star.
         float blur=F.aperture*abs(1./primaryDist-1./F.focus)/F.lens;
-        if(k>0)add*=min(1.,40.*(k<3?max(1.,sq(.00625/max(1e-5,blur))):1.)/F.exposure/max(1e-6,peak(add)));
+        if(k>0)add*=min(1.,40.*(k<4?max(1.,sq(.00625/max(1e-5,blur))):1.)/F.exposure/max(1e-6,peak(add)));
         sky+=add;
       }
 #else
