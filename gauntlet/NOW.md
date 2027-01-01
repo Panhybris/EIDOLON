@@ -3,14 +3,14 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 8
+Round: 9
 Subject: Looks of characters
-Sign of life: 2027-01-01 20:15 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
-Doing now: nothing. The next launch may begin
+Sign of life: 2027-01-01 20:32 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Doing now: nothing here. The launch of 20:13 UTC waits for a permission and has the look back below. Another launch takes the next point after it
 Best version so far: the one in this branch
-Skills used: `systematic-debugging` found why skin came through her shirt: the body that the shirt feels swelled upward, the skin outward; `blender-character-rigging` asks for raised arms, and his arm overtook its sleeve; `blast-radius` showed that only film clothes use this; `fable-judge` ran every claim again, on old and new code
-Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 3 hold, 1 broken, 6 not looked at. Hold: hair lies on the clothes, cloth feels what is drawn, hems have a thickness. Broken: small locks in big ones (P3.8). Not looked at: leaders of the hair, shine of the skin, joints of the skin, metal, waves, wear
-Still wrong: some knots under the arms (P6.10), her hair hangs like a curtain (P3.8), covered skin is drawn on her back (P6.12)
+Skills used: `scenario-maya-groom` asks for small locks in each big one, now they are there; `blender-hair-grooming` asks for a look from all sides, front and back are drawn; `fable-judge` found a comment in my test that the numbers did not bear out, now corrected
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 4 hold, 0 broken, 7 not looked at. Hold: flow before locks before hairs, a lock can be seen, a hair follows a leader that goes its way, hair lies on the clothes. Not looked at: what cloth feels, knots, skin, joints of the skin, cloth, metal, waves
+Still wrong: some knots under the arms (P6.10), very messy hair bends sharply (P3.12), after a nod the hair stands out over the shoulders (P3.11)
 
 ## Next action
 
@@ -24,7 +24,7 @@ Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which
 3. Control: `test/people.js` and `test/cloth_knots.js` pass.
 
 **Then, in this order:**
-- P3.8, small locks in each big one. Another launch began it: branch `claude/hair-locks`, only on this computer, unfinished. Ask there first.
+- P3.11, after a nod the hair falls back from the shoulders. The body that the hair feels still holds its arms as in the resting pose, which may be the cause. Not proven.
 - G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.
 - P6.9, the shirt under the arms. G7.17, pieces of a broken wall on a thin sheet.
 

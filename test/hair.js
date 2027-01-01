@@ -34,11 +34,20 @@ function look(h) {
   for(let i=0;i<h.lead.count;i++)for(let j=0;j<per;j++){const q=3*(i*per+j);if(lines[q+1]<mid[1]-.10&&lines[q+2]>mid[2]-.02&&Math.abs(lines[q]-mid[0])<.04){lead++;break;}}
   return {front,cross,odd,lead};
 }
+// Long hair falls in locks. At two thirds of its length a hair keeps within a few
+// millimetres of its own leader. At 9 mm all locks melted into one curtain.
+function locks(h) {
+  const per=h.per,lines=h.lead.points,n=h.lead.count,j=Math.round(.66*(per-1)),own=[],next=[],far=(a,i,b,k)=>Math.hypot(a[i]-b[k],a[i+1]-b[k+1],a[i+2]-b[k+2]);
+  for(let s=0;s<h.count;s+=7)own.push(far(h.points,4*(s*per+j),lines,3*(h.near[3*s]*per+j)));
+  for(let i=0;i<n;i+=3){let near=9;for(let o=0;o<n;o++)if(o!==i)near=Math.min(near,far(lines,3*(i*per+j),lines,3*(o*per+j)));next.push(near);}
+  const middle=a=>1000*a.sort((x,y)=>x-y)[a.length>>1];return {own:middle(own),next:middle(next)};
+}
 for(const seed of [7,1,99]) {
-  const r=look(groom.head(her,{cut:'long',seed}));
+  const h=groom.head(her,{cut:'long',seed}),r=look(h),l=locks(h);
+  assert(l.own<4,`seed ${seed}: a hair runs ${l.own.toFixed(1)} mm beside its own lock, so no lock can be seen`);
   assert.equal(r.odd,0,'a hair has no place');assert(r.front>20000,'the measure is blind, it sees '+r.front+' hairs in front');assert.equal(r.lead,0,'a leading hair crosses the throat');
   assert.equal(r.cross,0,`seed ${seed}: ${r.cross} hairs cross the throat and the shirt`);
-  console.log(`Seed ${seed}: ${r.front} hairs fall in front of her, none crosses the throat.`);
+  console.log(`Seed ${seed}: ${r.front} hairs fall in front of her, none crosses the throat. A hair runs ${l.own.toFixed(1)} mm beside its leader, the next one is ${l.next.toFixed(1)} mm away.`);
 }
 const short=look(groom.head(her,{cut:'short'}));assert.equal(short.odd,0);
 console.log('Hair passed.');

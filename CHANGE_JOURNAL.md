@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Her long hair falls in locks, no longer like a curtain
+
+- **What.** Leading hairs gather into 350 big locks with about four small ones in each, every one with its own grip, width and sway. A hair may leave its lock only by as much as the lock is thick. test/hair.js measures it. Begun by another session, finished here. Skills: scenario-maya-groom (the rule for locks), blender-hair-grooming (look from all sides), fable-judge (claims run again).
+- **Why.** A hair ran 9 mm beside its own leader, while the next leader was 4 mm away. So all locks melted into one sheet.
+- **Proof.** Hair beside its leader at two thirds of its length, old 9.1 mm, new 2.6 mm, with three seeds. Hairs bent past 90 degrees at 40 cm: 6 to 1, at 12 cm: 247 to 353, at 6 cm: 172 to 131. His short hair is the same to the last bit. Hairs under the shirt: 15, 207 and 338 of 100,000. Time for a picture the same. Pictures from front and back, at rest and in the turn, and short hair. Picture: gauntlet/pictures/2027-01-01-hair-locks.jpg. hair.js: Hair passed. hair_cloth.js: Hair on clothes passed.
+- **Proved by.** `test/hair.js`, `test/hair_cloth.js`.
+- **Not good enough yet.** Hair of 12 cm has a few more sharp bends than before. Very messy hair bends sharply, old code too (P3.12). Moving hair changes about 11 percent more from picture to picture, because locks show light and dark. Games do not grow this hair yet.
+- **Files.** `film/tools/studio/groom.js`, `test/hair.js`.
+- **Done on the list.** P3.8.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The woman's long hair now falls in single locks with uneven tips, as real hair does.
+
 ## 2027-01-01 · No skin comes through the shirts when the arms move
 
 - **What.** The body that the clothes feel, and the points that hold them, now have their outward directions (GltfAsset.Outward), so they swell with a turning joint as the drawn skin does. The push out of the body keeps up with a fast body (Cloth.Touching). No point of the cloth is shown under the skin (Cloth.Show). The clothes measure also counts skin outside the cloth. Skills: systematic-debugging (the cause), blender-character-rigging (raised arms), blast-radius (only film clothes use it), fable-judge (claims run again).

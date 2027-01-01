@@ -8,7 +8,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 10 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 11 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
 | `systematic-debugging` | 3 | 3 | Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
@@ -19,7 +19,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 | `audit-decisions` | 1 | 1 | The loop put contact before the looks of characters. The owner had named looks first |
 | `aaa-realism-persistence` | 1 | 1 | The loop never asked whether a repair reaches the finished program |
 | `scenario-maya-lookdev` | 1 | 0 | Five of six metals agree. Titanium differs, and ours follows a published measurement |
-| `scenario-maya-groom` | 2 | 0 | The way light bends in our hair is healthy. Small locks inside big ones are missing, which we knew |
+| `scenario-maya-groom` | 3 | 1 | "Loose roots, three to five small locks in each big one, no two alike": ours had none that could be seen |
 | `3d-ultra-realistic-water` | 1 | 0 | Waves smaller than a pixel fade out as they must |
 | `blender-clothing` | 1 | 1 | "Check it in motion, and from behind": both shirts go through themselves under the arms, and her shoulder blades come through the shirt when the arms go up |
 | `3d-cloth-material` | 1 | 0 | Weave, hems and seams hold. Backlit cloth and wear were not looked at |
