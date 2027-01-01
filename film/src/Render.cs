@@ -8,7 +8,7 @@ record struct Push(int a, int b, int c, int d);
 [StructLayout(LayoutKind.Sequential, Pack = 4)] struct GlowData { public float upTo; public uint thing, triangles; public ulong areas; public V x, y, z, at; }
 public class GMesh { public Buf areas; public float area; public Buf v, ix, at; public Accel blas; public int nt, cap; }
 // Each material instance references one uploaded mesh.
-public class Thing { public bool hidden;
+public class Thing { public bool hidden, flesh; public int kind=3;
     public ulong textureAddress;
     public float[] splats;
     public Vector4 surface, finish;
@@ -30,7 +30,8 @@ public unsafe class Renderer {
     public Action<float> UpdateWater;
     public readonly Gpu g=new();
     readonly Pipe trace, post;
-    Pipe shoot, glassy, cloudy;
+    Pipe shoot, glassy, cloudy, folk;
+    public bool people; double perRow=8;
     Buf frameB, instB, tinst, horizonB, lampB, acc, aux, aux2, outp, pyr;
     Accel tlas;
     int W,H,tcap,instanceCapacity=256;
@@ -67,8 +68,8 @@ public unsafe class Renderer {
             Add(t.m,t.g.blas.addr,new InstData {
                 vtx=t.g.v.addr,idx=t.g.ix.addr,
                 att=t.textureAddress!=0?t.textureAddress:t.g.at.addr,
-                tint=t.tint,seed=t.seed,kind=3,who=k,surface=t.surface,finish=t.finish
-            },t.hidden?0u:t.splats!=null?0x80u:wet?0x50u:0x40u);
+                tint=t.tint,seed=t.seed,kind=t.kind,who=k,surface=t.surface,finish=t.finish
+            },t.hidden?0u:t.splats!=null?0x80u:wet?0x50u:t.flesh?0x44u:0x40u);
         }
         Glows();
         if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End(); g.Bind(tlas);
@@ -198,8 +199,9 @@ public unsafe class Renderer {
             UpdateWater?.Invoke(ms[i].time);
             Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;
             if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
+            if (people || Environment.GetEnvironmentVariable("EIDOLON_PEOPLE") == "1") { Patient(i * per, per, spp, w, h); continue; }
             int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
-        g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
+        g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, people?23:22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
         if ((it & 1) == 1) { } int lv = 1; while ((Math.Min(w, h) >> (lv + 1)) > 6 && lv < 8) lv++; g.Begin(); for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); }
         // Diffraction reads the untouched highlight pyramid before upsampling.
         // Reuse the denoiser's spare ping-pong plane for both quarter-size maps.
@@ -215,6 +217,23 @@ public unsafe class Renderer {
             Pass(7,qw,qh);                 // diffraction in affected tiles
         }
         for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); } g.Dispatch(post, new Push(2, 0, spp, 0), G8(w), G8(h)); g.End(); var o = new byte[w * h * 4]; g.Read<byte>(outp, o); return o; }
+    // Light in skin and hair takes many steps. Keep each piece of work far below
+    // the two seconds after which Windows restarts the graphics card.
+    void Patient(int from, int per, int spp, int w, int h) {
+        folk ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "people" + (g.roundStrands ? "_round" : "") + (F.clouds != 0 ? "_clouds" : "") + ".spv"));
+        for (int s = 0; s < per;) {
+            int n = Math.Clamp((int)(250 / Math.Max(.001, perRow * 64)), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s));
+            if (F.shots != 0) Shoot(from + s);
+            for (int y = 0, rows = 32; y < h; y += rows) {
+                rows = Math.Clamp((int)(250 / Math.Max(.0001, perRow * n)) / 8 * 8, 8, Math.Min(rows * 4, (h + 7) / 8 * 8));
+                g.Begin(); g.Dispatch(folk, new Push(from + s, n, y, spp), (w + 7) / 8, (rows + 7) / 8); g.Barrier(); g.End();
+                double cost = g.lastMs / (rows * n);
+                if (Environment.GetEnvironmentVariable("EIDOLON_TIMES") != null) Console.Error.WriteLine($"sample {from + s}+{n} row {y}+{rows}: {g.lastMs:0.0} ms");
+                perRow = cost > perRow ? cost : perRow * .8 + cost * .2;
+            }
+            s += n;
+        }
+    }
     public static void Png(string path, byte[] rgba, int w, int h, bool fast=false) { // written by hand so no imaging library is involved
         var raw = new byte[h * (w * 3 + 1)]; for (int y = 0; y < h; y++) { int o = y * (w * 3 + 1); raw[o++] = 1; int pr = 0, pg = 0, pb = 0; for (int x = 0; x < w; x++) { int i = (y * w + x) * 4; int r = rgba[i], gg = rgba[i + 1], b = rgba[i + 2]; raw[o++] = (byte)(r - pr); raw[o++] = (byte)(gg - pg); raw[o++] = (byte)(b - pb); pr = r; pg = gg; pb = b; } } using var ms = new MemoryStream(); using (var z = new System.IO.Compression.ZLibStream(ms, fast ? System.IO.Compression.CompressionLevel.Fastest : System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(raw);
         using var fs = File.Create(path); fs.Write([137, 80, 78, 71, 13, 10, 26, 10]); void Chunk(string n, byte[] d) { var t = System.Text.Encoding.ASCII.GetBytes(n); Span<byte> b = stackalloc byte[4]; System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(b, d.Length); fs.Write(b); fs.Write(t); fs.Write(d); uint c = 0xffffffff; foreach (var q in t) c = Tab[(c ^ q) & 255] ^ c >> 8; foreach (var q in d) c = Tab[(c ^ q) & 255] ^ c >> 8; System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(b, ~c); fs.Write(b); } var hd = new byte[13]; System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(hd, w); System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(hd.AsSpan(4), h); hd[8] = 8; hd[9] = 2; Chunk("IHDR", hd); Chunk("IDAT", ms.ToArray()); Chunk("IEND", []); }

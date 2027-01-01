@@ -56,6 +56,8 @@ public sealed class PbrPart {
     public V[][] morphPos;
     public V[][] morphNorm;
     public float[] morphWeights;
+    public string[] morphNames;
+    public bool hasRest; // the model says where each point lies at rest, such as in an eye
 }
 
 public sealed partial class GltfAsset {
@@ -299,7 +301,7 @@ public sealed partial class GltfAsset {
         return tab;
     }
 
-    public static GltfAsset Load(string path, float targetHeight = 0f) {
+    public static GltfAsset Load(string path, float targetHeight = 0f, bool body = false) {
         if (!File.Exists(path)) throw new FileNotFoundException("Asset not found: " + path);
         string ext = Path.GetExtension(path).ToLowerInvariant();
         string baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
@@ -651,10 +653,38 @@ public sealed partial class GltfAsset {
                 part.tw = alb?.w ?? 1;
                 part.th = alb?.h ?? 1;
                 part.table = PackPbrTable(uvs, alb, orm, nrm, emi);
+                if (meshes[mi].TryGetProperty("extras", out var exEl) && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("targetNames", out var tnames))
+                    part.morphNames = tnames.EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
+                part.hasRest = attrs.TryGetProperty("_REST", out _);
+                if (body && (part.flesh || part.hasRest)) {
+                    // Where each point lies at rest, and which kind of skin it is, so that
+                    // pores and colour stay on the skin while the body moves.
+                    float[] Extra(string k, out int per) { per = 0; return attrs.TryGetProperty(k, out var el) ? ReadAcc(el.GetInt32(), out per) : null; }
+                    var still = Extra("_REST", out _);
+                    var kinds = new[] { Extra("_REGION0", out int p0), Extra("_REGION1", out int p1) };
+                    int at = part.table.Length;
+                    var big = new uint[at + n * 5];
+                    part.table.CopyTo(big, 0);
+                    big[14] |= 16; big[15] = (uint)at;
+                    for (int k = 0; k < n; k++) {
+                        for (int c = 0; c < 3; c++) big[at + k * 5 + c] = BitConverter.SingleToUInt32Bits(still != null ? still[k * 3 + c] : posArr[k * 3 + c]);
+                        for (int b = 0; b < 2; b++) {
+                            int per = b == 0 ? p0 : p1; uint word = 0;
+                            for (int c = 0; c < per && c < 4; c++) word |= (uint)Math.Clamp((int)MathF.Round(kinds[b][k * per + c] * 255f), 0, 255) << 8 * c;
+                            big[at + k * 5 + 3 + b] = word;
+                        }
+                    }
+                    part.table = big;
+                }
                 asset.parts.Add(part);
             }
         }
         if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
+        // A person without a body under the clothes still says how tall they stand.
+        if (body && root.TryGetProperty("extras", out var rx) && rx.ValueKind == JsonValueKind.Object && rx.TryGetProperty("standing", out var st)) {
+            asset.boundsMin = V.Zero;
+            asset.boundsMax = new V(0, st.GetSingle(), 0);
+        }
         float h0 = asset.boundsMax.Y - asset.boundsMin.Y;
         float s0 = targetHeight > 0 && h0 > 1e-5f ? targetHeight / h0 : 1f;
         var mid = new V((asset.boundsMin.X + asset.boundsMax.X) * 0.5f, asset.boundsMin.Y, (asset.boundsMin.Z + asset.boundsMax.Z) * 0.5f);

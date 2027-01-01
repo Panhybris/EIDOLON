@@ -185,6 +185,12 @@ void filterStudio(ivec2 p,ivec2 s,int id) {
   float glossy=(1.-smoothstep(.105,.22,water?guide.a-2.:guide.a))*smoothstep(8.,40.,float(n));
   float floorVar=.001*mix(1.,.18,glossy)*sq(.045+center);
   gain*=mix(1.,.71,glossy);
+  // Pores and single hairs are as faint as grain. With people in the picture
+  // the filter steps back as the rays add up.
+  if(lv==23){
+    gain*=mix(1.,.40,smoothstep(40.,200.,float(n)));
+    floorVar*=mix(1.,.05,smoothstep(24.,128.,float(n)));
+  }
   float outer=adaptive?smoothstep(.23,.33,noise):1.;
   int span=outer>0.?2:1;
   for(int y=-span;y<=span;y++)for(int x=-span;x<=span;x++) {

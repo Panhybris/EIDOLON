@@ -161,10 +161,10 @@ public static unsafe class LiveHost {
             }
         }
 
-        // Open Vulkan hardware RT compute pipeline (using studio.spv + post.spv)
+        // Open Vulkan hardware RT compute pipeline (using live.spv + post.spv)
         var g = new Gpu(!headless);
         string sh = Path.Combine(AppContext.BaseDirectory, "shaders");
-        var trace = g.Shader(Path.Combine(sh, "studio.spv"));
+        var trace = g.Shader(Path.Combine(sh, "live.spv"));
         var post = g.Shader(Path.Combine(sh, "post.spv"));
 
         var frameB = g.Make((ulong)sizeof(FrameData), true);

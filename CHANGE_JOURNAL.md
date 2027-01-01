@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Animate the native human from physiology, contacts and measured travel
+
+- **What.** Send human.eid anatomy and live signals to a 54-joint skin, plan steps in support coordinates and bake a fixed-rate motion take for film.
+- **Why.** The static preset and unsynchronised cycles hid the calculations. The first run forecast also left the heel behind and pulled the hips down.
+- **Proof.** motion.js: Pose + skin 4858 vertices: 1.179 ms, 1064 B managed allocation per frame.
+- **Proved by.** `test/motion.js`.
+- **Not good enough yet.** The movement library is procedural. Balance and loads are estimates. Film and further interaction validation are pending.
+- **Files.** `examples/human_bio_demo.eid`, `film/src/ClipPlayer.cs`, `film/src/LiveHost.cs`, `film/src/Program.cs`, `lib/human.eid`, `src/standard.js`, `test/motion/Program.cs`.
+- **New files.** `examples/motion_take.eid`, `film/src/HumanMotion.cs`, `film/src/HumanRig.cs`, `film/src/HumanSkin.cs`, `film/src/MotionFilm.cs`, `test/motion/Humans.cs`, `tools/motion.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Watch the same person walk, turn, lift a glass, sit, stand and stumble during a run.
+
 ## 2027-01-01 · Smooth native skeletal playback and glTF cubic tracks
 
 - **What.** Sample translation, rotation, scale and morph channels. Share local poses at distance, interpolate before skinning, keep each actor's weights and fade separate and use reusable buffers.

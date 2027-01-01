@@ -1,0 +1,319 @@
+// People and hair for films. A person is loaded once, posed anew for every
+// instant the shutter is open, and lit by the same light as everything else.
+using System.Numerics;
+using System.Runtime.InteropServices;
+using V = System.Numerics.Vector3;
+using Q = System.Numerics.Quaternion;
+
+namespace EidolonFilm;
+
+/// A set of strands: hair, fur, grass or thread. Each point is x, y, z and radius.
+public sealed class Strands {
+    public Vector4[] rest, now;
+    public int count, per;
+    public int[] part, tri;      // where each strand is rooted on a person
+    public Vector2[] spot;
+    public Sway sway;            // leading hairs that swing, when it moves on its own
+    public Thing item;
+    Buf points, index, info, staging, strip, stripIndex, stripStaging;
+    Accel blas;
+    public int Segments => count*(per-1);
+    void Prepare(Renderer r) {
+        int np=count*per, ns=Segments;
+        var ix=new uint[ns]; var tell=new uint[ns];
+        Parallel.For(0,count,s=>{
+            for(int j=0;j<per-1;j++) {
+                int k=s*(per-1)+j;
+                ix[k]=(uint)(s*per+j);
+                // strand number, how far along it is, and whether it has neighbours
+                tell[k]=(uint)s&0x3fffffu|(uint)(255*j/Math.Max(1,per-2))<<22|(j>0?0x40000000u:0)|(j<per-2?0x80000000u:0);
+            }
+        });
+        index=r.g.Upload<uint>(ix); info=r.g.Upload<uint>(tell);
+        points=r.g.Make(16UL*(ulong)np); staging=r.g.Make(16UL*(ulong)np,true);
+        if(r.g.roundStrands) return;
+        // Two crossed flat strips stand in for each round strand.
+        var si=new uint[ns*12];
+        Parallel.For(0,ns,k=>{
+            uint a=ix[k]*4,b=a+4;int o=k*12;
+            si[o]=a;si[o+1]=a+1;si[o+2]=b;si[o+3]=b;si[o+4]=a+1;si[o+5]=b+1;
+            si[o+6]=a+2;si[o+7]=a+3;si[o+8]=b+2;si[o+9]=b+2;si[o+10]=a+3;si[o+11]=b+3;
+        });
+        stripIndex=r.g.Upload<uint>(si);
+        strip=r.g.Make(64UL*(ulong)np); stripStaging=r.g.Make(64UL*(ulong)np,true);
+    }
+    public void Update(Renderer r) {
+        if(points==null) Prepare(r);
+        int np=count*per;
+        now.AsSpan(0,np).CopyTo(staging.Span<Vector4>());
+        if(!r.g.roundStrands) {
+            var v=new Vtx[np*4];
+            Parallel.For(0,count,s=>{
+                for(int j=0;j<per;j++) {
+                    int k=s*per+j;
+                    var a=now[s*per+Math.Max(0,j-1)];var b=now[s*per+Math.Min(per-1,j+1)];var c=now[k];
+                    V run=new(b.X-a.X,b.Y-a.Y,b.Z-a.Z),p=new(c.X,c.Y,c.Z);
+                    V t=run.LengthSquared()>1e-18f?V.Normalize(run):V.UnitY;
+                    V u=V.Normalize(V.Cross(MathF.Abs(t.Y)>.9f?V.UnitX:V.UnitY,t))*c.W,w=V.Normalize(V.Cross(t,u))*c.W;
+                    v[k*4].p=p-u;v[k*4+1].p=p+u;v[k*4+2].p=p-w;v[k*4+3].p=p+w;
+                }
+            });
+            v.AsSpan().CopyTo(stripStaging.Span<Vtx>());
+        }
+        r.g.Begin();
+        r.g.Copy(staging,points,16UL*(ulong)np);
+        if(!r.g.roundStrands) r.g.Copy(stripStaging,strip,64UL*(ulong)np);
+        r.g.Barrier();
+        blas=r.g.roundStrands?r.g.StrandBlas(points,index,Segments,blas):r.g.Blas(strip,np*4,stripIndex,Segments*4,true,blas);
+        r.g.End();
+        item.g=new GMesh{v=points,ix=index,at=info,blas=blas,nt=Segments};
+        item.seed=item.seed&0x00ffffffu|(r.g.roundStrands?0:0x08000000u);
+    }
+}
+
+/// One person in a film: a rigged model, the clip it plays and what is added on top.
+public sealed class Actor {
+    public GltfAsset asset;
+    public Thing[] parts;
+    public string clip="";
+    public float[] clipTime;
+    public (string joint,float[] degrees)[] turns=[];
+    public (string shape,float[] weight)[] shapes=[];
+    public Vtx[][] shape;
+    Buf[] staging;
+    float last=float.NaN;
+    Matrix4x4[] local,world;V[] st,ss;Q[] sr;
+    static float Along(float[] track,int stride,int k,float at) {
+        int n=track.Length/stride,a=Math.Clamp((int)at,0,n-1),b=Math.Min(a+1,n-1);
+        float x=track[a*stride+k];
+        return x+(track[b*stride+k]-x)*Math.Clamp(at-a,0,1);
+    }
+    public bool Update(Renderer r,float at) {
+        if(at==last) return false;
+        last=at;
+        int nodes=asset.nodes.Count;
+        local??=new Matrix4x4[nodes];world??=new Matrix4x4[nodes];st??=new V[nodes];ss??=new V[nodes];sr??=new Q[nodes];
+        staging??=new Buf[parts.Length];shape??=new Vtx[parts.Length][];
+        var poses=new Dictionary<int,Matrix4x4[]>();
+        for(int i=0;i<parts.Length;i++) {
+            var p=asset.parts[i];var t=parts[i];var m=p.mesh;
+            if(shape[i]==null) {
+                shape[i]=new Vtx[m.nv];
+                Array.Copy(m.v,shape[i],m.nv);
+            } else if(!p.skinned) continue;
+            if(p.skinned) {
+                if(!poses.TryGetValue(p.skinIndex,out var joints)) {
+                    joints=poses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
+                    asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,joints,local,world,st,sr,ss,adjust:(_,turn,_)=>Turn(turn,at));
+                }
+                float[] weights=null;
+                if(p.morphPos!=null) {
+                    weights=new float[p.morphPos.Length];
+                    foreach(var (name,weight) in shapes) {
+                        int j=Array.IndexOf(p.morphNames??[],name),half=Array.IndexOf(p.morphNames??[],name+"_half");
+                        float w=Along(weight,1,0,at);
+                        // A lid travels around the eye. A shape for half the way keeps it off the ball.
+                        if(half>=0){w=Math.Clamp(w,0,1);weights[half]=1-MathF.Abs(2*w-1);w=Math.Max(0,2*w-1);}
+                        if(j>=0) weights[j]=w;
+                    }
+                }
+                asset.SkinInto(p,joints,shape[i],true,weights);
+            }
+            var g=t.g;
+            if(g==null) {
+                g=t.g=new GMesh{v=r.g.Make(16UL*(ulong)m.nv),ix=r.g.Upload<uint>(m.ix.AsSpan(0,m.nt*3)),nt=m.nt};
+                g.at=g.ix;
+            }
+            staging[i]??=r.g.Make(16UL*(ulong)m.nv,true);
+            shape[i].AsSpan(0,m.nv).CopyTo(staging[i].Span<Vtx>());
+            r.g.Begin();
+            r.g.Copy(staging[i],g.v,16UL*(ulong)m.nv);
+            r.g.Barrier();
+            g.blas=r.g.Blas(g.v,m.nv,g.ix,m.nt,true,g.blas);
+            r.g.End();
+        }
+        return true;
+    }
+    static Matrix4x4 Frame(V a,V b,V c,out V e1,out V e2) {
+        e1=b-a;e2=c-a;
+        V n=V.Normalize(V.Cross(e1,e2)),t=V.Normalize(e1),u=V.Cross(n,t);
+        return new(t.X,t.Y,t.Z,0,u.X,u.Y,u.Z,0,n.X,n.Y,n.Z,0,0,0,0,1);
+    }
+    Matrix4x4[] headLocal,headWorld,headJoints;V[] headT,headS;Q[] headR;
+    /// How the skin around a point of the model moves as one piece, at a moment in frames.
+    public Matrix4x4 Joint(int part,int point,float at) {
+        var p=asset.parts[part];
+        var own=Matrix4x4.CreateTranslation(-asset.normOffset)*Matrix4x4.CreateScale(asset.normScale);
+        if(!p.skinned) return own;
+        int nodes=asset.nodes.Count,best=0;
+        for(int k=1;k<4;k++)if(p.weights0[4*point+k]>p.weights0[4*point+best])best=k;
+        headLocal??=new Matrix4x4[nodes];headWorld??=new Matrix4x4[nodes];headT??=new V[nodes];headS??=new V[nodes];headR??=new Q[nodes];
+        headJoints??=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
+        asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,headJoints,headLocal,headWorld,headT,headR,headS,adjust:(_,turn,_)=>Turn(turn,at));
+        return headJoints[p.joints0[4*point+best]]*own;
+    }
+    void Turn(Q[] turn,float at) {
+        foreach(var (joint,degrees) in turns) {
+            int j=asset.nodes.FindIndex(n=>n.name.Equals(joint,StringComparison.OrdinalIgnoreCase));
+            if(j<0) throw new InvalidDataException("No joint named "+joint);
+            const float rad=MathF.PI/180;
+            turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll(Along(degrees,3,1,at)*rad,Along(degrees,3,0,at)*rad,Along(degrees,3,2,at)*rad));
+        }
+    }
+    /// Hair stands where its skin is now, turned as the skin is turned.
+    public void Carry(Strands h,V[] swing=null) {
+        h.now??=new Vector4[h.rest.Length];
+        float scale=asset.normScale;
+        Parallel.For(0,h.count,s=>{
+            int i=h.part[s];var p=asset.parts[i];var m=p.mesh;int k=h.tri[s]*3;
+            uint a=m.ix[k],b=m.ix[k+1],c=m.ix[k+2];
+            V ra,rb,rc;
+            if(p.restPos!=null){ra=p.restPos[a];rb=p.restPos[b];rc=p.restPos[c];}
+            else{ra=m.v[a].p/scale+asset.normOffset;rb=m.v[b].p/scale+asset.normOffset;rc=m.v[c].p/scale+asset.normOffset;}
+            V na=shape[i][a].p,nb=shape[i][b].p,nc=shape[i][c].p;
+            var before=Frame(ra,rb,rc,out V e1,out V e2);
+            var after=Frame(na,nb,nc,out V f1,out V f2);
+            var turn=Matrix4x4.Transpose(before)*after;
+            V root=ra+e1*h.spot[s].X+e2*h.spot[s].Y,place=na+f1*h.spot[s].X+f2*h.spot[s].Y;
+            for(int j=s*h.per;j<(s+1)*h.per;j++) {
+                var q=h.rest[j];
+                V moved=place+V.TransformNormal(new V(q.X,q.Y,q.Z)-root,turn)*scale;
+                if(swing!=null) for(int of=0;of<3;of++)
+                    moved+=swing[h.sway.near[3*s+of]*h.per+j-s*h.per]*h.sway.share[3*s+of];
+                h.now[j]=new(moved,q.W*scale);
+            }
+        });
+    }
+}
+
+/// Everyone in the film and all their hair, read from the end of a film packet.
+public sealed class Folk {
+    public readonly List<Actor> actors=[];
+    public readonly List<Strands> hair=[];
+    public readonly HashSet<Thing> things=[];
+    readonly Dictionary<Strands,Actor> wearer=[];
+    readonly Dictionary<Strands,V[]> swing=[];
+    /// Where an object of the film is at a whole frame.
+    public Func<int,Thing,Matrix4x4> place;
+    public const uint Tag=0x4B4C4F46;
+    public static Folk Read(BinaryReader rdr,Stream stream,List<Thing> objects,int frames) {
+        var folk=new Folk();
+        static void Check(bool ok,string reason){if(!ok)throw new InvalidDataException("EID1: "+reason);}
+        int Count(int min,int max){int n=rdr.ReadInt32();Check(n>=min&&n<=max,$"value {n} outside {min}..{max}");return n;}
+        float F(){float x=rdr.ReadSingle();Check(float.IsFinite(x),"nonfinite person");return x;}
+        float[] Row(long n){
+            Check(n<=400_000_000&&stream.Length-stream.Position>=n*4,"truncated person");
+            var a=new float[n];stream.ReadExactly(MemoryMarshal.AsBytes(a.AsSpan()));
+            foreach(float x in a)Check(float.IsFinite(x),"nonfinite person");
+            return a;
+        }
+        string Text(){
+            int n=Count(0,4096);var b=new byte[(n+3)/4*4];stream.ReadExactly(b);
+            return System.Text.Encoding.UTF8.GetString(b,0,n);
+        }
+        Check(Count(1,1)==1,"unknown people version");
+        int fps=Count(1,1000);V wind=new(F(),F(),F());float gust=F();
+        int people=Count(0,64);
+        for(int i=0;i<people;i++){
+            string file=Text();float height=F();
+            int first=Count(0,objects.Count-1),parts=Count(1,objects.Count-first);
+            var look=Row(16);
+            var a=new Actor{asset=GltfAsset.Load(file,height,body:true),clip=Text(),clipTime=Row(frames)};
+            Check(a.asset.parts.Count==parts,$"{file} has {a.asset.parts.Count} parts, the film expects {parts}");
+            a.turns=new (string,float[])[Count(0,256)];
+            for(int j=0;j<a.turns.Length;j++)a.turns[j]=(Text(),Row(3L*frames));
+            a.shapes=new (string,float[])[Count(0,256)];
+            for(int j=0;j<a.shapes.Length;j++)a.shapes[j]=(Text(),Row(frames));
+            a.parts=new Thing[parts];
+            for(int j=0;j<parts;j++){
+                var t=a.parts[j]=objects[first+j];var p=a.asset.parts[j];
+                t.kind=4;t.mesh=p.mesh;t.seed=0;t.tint=1;
+                string name=p.name.ToLowerInvariant();
+                if(p.flesh){
+                    t.flesh=true;
+                    t.surface=new(look[0],look[1],look[2],look[3]);
+                    t.finish=new(look[4],look[5],0,2);
+                    t.tint=look[6];
+                }else if(name.Contains("eye")&&p.hasRest){
+                    t.surface=new(look[8],look[9],look[10],look[11]);
+                    t.finish=new(look[12],look[13],0,18);
+                }else{
+                    t.surface=new(p.baseColor.X,p.baseColor.Y,p.baseColor.Z,p.roughness);
+                    t.finish=new(p.metallic,p.clearcoat,p.emission,0);
+                }
+                folk.things.Add(t);
+            }
+            folk.actors.Add(a);
+        }
+        int sets=Count(0,256);
+        for(int i=0;i<sets;i++){
+            var t=objects[Count(0,objects.Count-1)];int actor=Count(-1,people-1);
+            int n=Count(1,4_000_000),per=Count(2,256);
+            var s=Row(8);
+            t.kind=5;t.surface=new(s[4],s[5],s[6],s[0]);t.finish=new(s[1],s[2],0,19);t.tint=s[3];t.seed=(uint)(i*7919+13)&0xffffffu;t.mesh=null;
+            var h=new Strands{item=t,count=n,per=per,rest=new Vector4[checked(n*per)]};
+            Check(stream.Length-stream.Position>=16L*n*per,"truncated strands");
+            stream.ReadExactly(MemoryMarshal.AsBytes(h.rest.AsSpan()));
+            foreach(var q in h.rest)Check(float.IsFinite(q.X+q.Y+q.Z+q.W)&&q.W>=0,"invalid strand");
+            if(actor>=0){
+                h.part=new int[n];h.tri=new int[n];h.spot=new Vector2[n];
+                stream.ReadExactly(MemoryMarshal.AsBytes(h.part.AsSpan()));
+                stream.ReadExactly(MemoryMarshal.AsBytes(h.tri.AsSpan()));
+                stream.ReadExactly(MemoryMarshal.AsBytes(h.spot.AsSpan()));
+                var parts=folk.actors[actor].asset.parts;
+                for(int j=0;j<n;j++)Check((uint)h.part[j]<(uint)parts.Count&&(uint)h.tri[j]<(uint)parts[h.part[j]].mesh.nt,"strand without a root");
+                folk.wearer[h]=folk.actors[actor];
+                int lead=Count(0,20000);
+                if(lead>0){
+                    V[] Points(int many){var a=Row(3L*many);var v=new V[many];for(int j=0;j<many;j++)v[j]=new(a[3*j],a[3*j+1],a[3*j+2]);return v;}
+                    var how=Row(6);
+                    var w=h.sway=new Sway{count=lead,per=per,fps=fps,wind=wind,gust=gust,rootHertz=how[0],tipHertz=how[1],bend=how[2],air=how[3],settle=how[4],hang=how[5],rest=Points(lead*per)};
+                    w.near=new int[3*n];stream.ReadExactly(MemoryMarshal.AsBytes(w.near.AsSpan()));
+                    w.share=Row(3L*n);
+                    foreach(int j in w.near)Check((uint)j<(uint)lead,"hair follows no leader");
+                    w.middle=new(F(),F(),F());w.wide=Count(8,4096);w.high=Count(8,4096);w.skull=Row((long)w.wide*w.high);
+                    var who=folk.actors[actor];int part=h.part[0],point=(int)parts[part].mesh.ix[3*h.tri[0]];
+                    Func<float,Matrix4x4> Along(int piece,int spot)=>at=>{
+                        int f=(int)at;float u=at-f;
+                        var a=folk.place(f,t);var m=u>0?Matrix4x4.Lerp(a,folk.place(f+1,t),u):a;
+                        return who.Joint(piece,spot,at)*m;
+                    };
+                    w.head=Along(part,point);
+                    int bodies=Count(0,16);
+                    for(int j=0;j<bodies;j++){
+                        int piece=Count(0,parts.Count-1),spot=Count(0,parts[piece].mesh.nv-1);
+                        var b=new Solid{x=Count(2,1024),y=Count(2,1024),z=Count(2,1024)};
+                        b.low=new(F(),F(),F());b.cell=F();b.far=Row((long)b.x*b.y*b.z);b.place=Along(piece,spot);
+                        w.solids.Add(b);
+                    }
+                    folk.swing[h]=new V[lead*per];
+                }
+            }else h.now=h.rest;
+            folk.hair.Add(h);folk.things.Add(t);
+        }
+        return folk;
+    }
+    public void Upload(Renderer r) {
+        r.people=true;
+        foreach(var a in actors)for(int i=0;i<a.parts.Length;i++)
+            a.parts[i].textureAddress=r.g.Upload<uint>(a.asset.parts[i].table).addr;
+    }
+    public void Update(Renderer r,float at) {
+        var moved=new HashSet<Actor>();
+        foreach(var a in actors)if(a.Update(r,at))moved.Add(a);
+        foreach(var h in hair){
+            if(wearer.TryGetValue(h,out var a)){
+                if(h.sway!=null){
+                    // The film's own ways, turned back into the person's.
+                    var s=swing[h];h.sway.At(at,s);
+                    int f=(int)at;var m=place(f,h.item);if(at>f)m=Matrix4x4.Lerp(m,place(f+1,h.item),at-f);
+                    Matrix4x4.Invert(m,out var back);
+                    for(int i=0;i<s.Length;i++)s[i]=V.TransformNormal(s[i],back);
+                    a.Carry(h,s);
+                }else{if(!moved.Contains(a))continue;a.Carry(h);}
+            }
+            else if(h.item.g!=null)continue;
+            h.Update(r);
+        }
+    }
+}

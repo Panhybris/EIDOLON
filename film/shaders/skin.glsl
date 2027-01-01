@@ -1,0 +1,241 @@
+// Skin. Light enters, wanders between the cells and comes out somewhere else,
+// so skin glows softly where it is thin. The walk follows Chiang, Kutz and
+// Burley, "Practical and controllable subsurface scattering for production
+// path tracing", 2016. Colour comes from melanin and blood. Written from the
+// papers; the numbers are measured ones.
+
+// Chance-driven numbers for the long walk, after the even ones are used up.
+uint walkSeed;
+float walk(){walkSeed=hash(walkSeed+0x9e3779b9u);return r01(walkSeed);}
+// Colour of skin, as light lost: bare skin, melanin, extra blood.
+vec3 skinLoss(float melanin,float blood){
+  return vec3(.216,.736,1.029)+melanin*vec3(1.148,1.289,1.347)+blood*vec3(.05,.28,.20);
+}
+vec3 cellPoint(ivec3 c,uint salt){
+  uint h=hash(uint(c.x)*73856093u^uint(c.y)*19349663u^uint(c.z)*83492791u^salt);
+  return vec3(r01(h),r01(h+1u),r01(h+2u));
+}
+// Distance to the nearest two points of an uneven grid, in cells.
+vec2 nearestTwo(vec3 p,uint salt){
+  ivec3 base=ivec3(floor(p));vec2 best=vec2(9);
+  for(int k=0;k<27;k++){
+    ivec3 c=base+ivec3(k%3,(k/3)%3,k/9)-1;
+    vec3 away=vec3(c)+.15+.7*cellPoint(c,salt)-p;
+    float d=dot(away,away);
+    if(d<best.x)best=vec2(d,best.x);else best.y=min(best.y,d);
+  }
+  return sqrt(best);
+}
+float softNoise(vec3 p,uint salt){
+  vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
+  float sum=0.;
+  for(int k=0;k<8;k++){
+    vec3 c=vec3(k&1,(k>>1)&1,k>>2);
+    vec3 w=mix(1.-f,f,c);
+    sum+=w.x*w.y*w.z*r01(hash(uint(int(i.x+c.x))*73856093u^uint(int(i.y+c.y))*19349663u^uint(int(i.z+c.z))*83492791u^salt));
+  }
+  return sum;
+}
+struct Zones { float lips,flush,oily,socket,scalp,beard,brow,wet; };
+// Height of the skin in metres, at a place on the resting body. Loops instead
+// of repeated calls: a driver copies a function to every place that calls it.
+float skinHeight(vec3 q,Zones z){
+  // Broad waves, then creases that cross each other and leave small islands
+  // between them, then pores: widest on the nose and the cheeks beside it.
+  const vec3 waves[3]=vec3[3](vec3(170),vec3(420),vec3(1150,130,420));
+  const float cells[3]=float[3](.00062,.00027,.00125);
+  float h=0.,wide=mix(.000045,.000085,z.oily)/.00125;
+  for(int k=0;k<3;k++){
+    float n=softNoise(q*waves[k],3u+uint(k));
+    h+=k==0?.00004*n:k==1?.000025*n:-z.lips*.00009*pow(1.-abs(2.*n-1.),3.);
+    vec2 a=nearestTwo(q/cells[k],11u+uint(k));
+    h-=k==0?(1.-.75*z.lips)*.000024*exp(-(a.y-a.x)*7.)
+      :k==1?(1.-.75*z.lips)*.000010*exp(-(a.y-a.x)*6.)
+      :(1.-z.lips)*mix(.000018,.000065,z.oily)*exp(-sq(a.x/wide)*.5);
+  }
+  return h;
+}
+// Everything the light needs to know about a place on the skin.
+void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bounce,inout Surface s){
+  U32Buf tab=U32Buf(obj.att);
+  vec3 w=vec3(1.-uv.x-uv.y,uv);
+  uint flags=tab.d[14];
+  s.flesh=max(.05,obj.finish.y);
+  s.f0=vec3(.028);s.law=CLEAR;
+  s.alpha=sq(obj.surface.a);
+  s.coat=obj.finish.x;s.coatR=.075;s.coatF0=.028;
+  if((flags&1u)!=0u){
+    // A painted model keeps its own colours.
+    vec2 st=vec2(0);
+    for(int k=0;k<3;k++)st+=w[k]*vec2(uintBitsToFloat(tab.d[tab.d[1]+i[k]*2u]),uintBitsToFloat(tab.d[tab.d[1]+i[k]*2u+1u]));
+    s.diffuse=srgbToLin(sampleRgbaBilinear(tab,tab.d[2],tab.d[3],tab.d[4],st).rgb);
+    return;
+  }
+  vec3 q=vec3(0),r[3];vec4 z0=vec4(0),z1=vec4(0);
+  for(int k=0;k<3;k++){
+    uint at=tab.d[15]+i[k]*5u;
+    r[k]=vec3(uintBitsToFloat(tab.d[at]),uintBitsToFloat(tab.d[at+1u]),uintBitsToFloat(tab.d[at+2u]));
+    q+=w[k]*r[k];
+    z0+=w[k]*unpackUnorm4x8(tab.d[at+3u]);z1+=w[k]*unpackUnorm4x8(tab.d[at+4u]);
+  }
+  Zones z=Zones(z0.x,z0.y,z0.z,z0.w,z1.x,z1.y,z1.z,z1.w);
+  // No skin has one colour. Blood gathers in patches, melanin in freckles.
+  const float sizes[5]=float[5](55.,160.,520.,38.,900.);
+  float tone[5];
+  for(int k=0;k<5;k++)tone[k]=softNoise(q*sizes[k],21u+uint(k));
+  float patches=tone[0]+.6*tone[1]+.35*tone[2]-.975;
+  float melanin=obj.surface.x*(1.+.22*(tone[3]-.5)+.16*(tone[4]-.5));
+  float blood=obj.surface.y+.9*z.flush*(1.+patches)+.55*patches;
+  if(obj.surface.z>0.){
+    vec2 spot=nearestTwo(q/.0042,26u);
+    ivec3 cell=ivec3(floor(q/.0042));
+    float there=step(r01(hash(uint(cell.x)*92821u^uint(cell.y)*68917u^uint(cell.z)*28657u)),.55*obj.surface.z);
+    melanin+=there*.55*smoothstep(.26,.12,spot.x+.06*(tone[4]+tone[2]-.5))*(.4+z.flush+z.oily);
+  }
+  vec3 loss=skinLoss(melanin,blood)+z.socket*vec3(.08,.12,.05);
+  loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2),z.lips);
+  loss=mix(loss,vec3(.42,1.25,1.15),.8*z.wet);
+  if(z.beard*obj.tint>.02){
+    // Shaved hair shows through as a grey shadow, and close up as dark points.
+    float point=smoothstep(.30,.10,nearestTwo(q/.00115,28u).x);
+    loss+=z.beard*obj.tint*(vec3(.15,.085,.03)*(1.+.5*patches)+.42*point);
+  }
+  s.diffuse=exp(-loss);
+  // Oil makes the middle of the face shine, water the rims of the eyes.
+  s.coat=clamp(obj.finish.x*(.55+.9*z.oily)+.35*z.lips*obj.finish.x+z.wet,0.,1.);
+  s.coatR=mix(mix(.10,.065,z.oily),.0036,z.wet);
+  s.alpha=mix(s.alpha,sq(.36),.6*z.lips);
+  if(bounce>0)return;
+  // Lean the surface with its relief, found from three nearby heights.
+  vec3 e1=r[1]-r[0],e2=r[2]-r[0],up=cross(e1,e2);
+  float area=length(up);
+  if(area<1e-12)return;
+  up/=area;
+  const float step_=.000018;
+  vec3 u=normalize(e1),v=cross(up,u);
+  float h[3];
+  for(int k=0;k<3;k++)h[k]=skinHeight(q+(k==1?u:k==2?v:vec3(0))*step_,z);
+  float gu=(h[1]-h[0])/step_,gv=(h[2]-h[0])/step_;
+  // The slope along both edges, carried to where those edges are now.
+  float s1=gu*dot(e1,u)+gv*dot(e1,v),s2=gu*dot(e2,u)+gv*dot(e2,v);
+  vec3 f1=m*(b.p-a.p),f2=m*(c.p-a.p),n=s.g;
+  float size=length(f1)/max(1e-9,length(e1));
+  vec3 slope=size*(s1*cross(f2,n)+s2*cross(n,f1))/dot(n,cross(f1,f2));
+  slope-=s.n*dot(slope,s.n);
+  vec3 turned=normalize(s.n-slope*(1.-.8*z.wet));
+  if(dot(turned,d)<-.002&&dot(turned,s.g)>.2)s.n=turned;
+}
+// How far light gets before it meets something, in metres: red goes furthest.
+const vec3 SKIN_REACH=vec3(.00071,.000243,.000167);
+// From the place where light enters to the place where it leaves. False when
+// it is lost inside.
+bool wander(vec3 colour,float deep,vec2 first,inout vec3 T,inout Surface s){
+  vec3 A=clamp(colour,vec3(.002),vec3(.985));
+  vec3 albedo=1.-exp(A*(-5.09406+A*(2.61188-A*4.31805))),dense=1./(SKIN_REACH*deep);
+  vec3 W=vec3(1),p=s.p-s.g*.00001;
+  float turn=TAU*first.x;
+  vec3 d=basis(-s.n,vec3(vec2(cos(turn),sin(turn))*sqrt(first.y),sqrt(1.-first.y)));
+  if(dot(d,s.g)>-.001)d-=(dot(d,s.g)+.001)*s.g;
+  for(int k=0;k<256;k++){
+    // Walk as far as one colour would, and weigh the others by their chance.
+    vec3 pick=W*albedo+1e-6;pick/=pick.x+pick.y+pick.z;
+    float u=walk();
+    float reach=-log(max(1e-7,1.-walk()))/(u<pick.x?dense.x:u<pick.x+pick.y?dense.y:dense.z);
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,0x04,p,.0000005,d,reach);
+    while(rayQueryProceedEXT(q)){}
+    if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT){
+      float t=rayQueryGetIntersectionTEXT(q,true);
+      vec3 left=exp(-dense*t);
+      T*=W*left/dot(pick,left);
+      Inst obj=inst[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)];
+      int j=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)*3;
+      VBuf verts=VBuf(obj.vtx);IBuf ix=IBuf(obj.idx);
+      Vtx a=verts.v[ix.i[j]],b=verts.v[ix.i[j+1]],c=verts.v[ix.i[j+2]];
+      vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
+      mat3 m=mat3(rayQueryGetIntersectionObjectToWorldEXT(q,true));
+      s.p=p+d*t;
+      s.g=normalize(m*cross(b.p-a.p,c.p-a.p));
+      if(dot(s.g,d)<0.)s.g=-s.g;
+      s.n=normalize(m*(unpackN(a.n)*(1.-uv.x-uv.y)+unpackN(b.n)*uv.x+unpackN(c.n)*uv.y));
+      if(dot(s.n,s.g)<0.)s.n=-s.n;
+      return true;
+    }
+    vec3 left=dense*exp(-dense*reach);
+    W*=albedo*left/dot(pick,left);
+    p+=d*reach;
+    float z=1.-2.*walk(),a=TAU*walk(),r=sqrt(max(0.,1.-z*z));
+    d=vec3(r*cos(a),r*sin(a),z);
+    if(k>6){
+      float stay=clamp(peak(W),.05,1.);
+      if(walk()>stay)return false;
+      W/=stay;
+    }
+  }
+  return false;
+}
+// An eye: a white ball with a clear dome, and the iris behind the dome. Places
+// are measured from the middle of the ball, in metres. It looks along z.
+const float EYE_BALL=.012,EYE_RIM=.00585,EYE_DOME=.0078,IRIS_AT=.0098,IRIS_WIDE=.0059;
+void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout Surface s){
+  U32Buf tab=U32Buf(obj.att);
+  vec3 w=vec3(1.-uv.x-uv.y,uv),q=vec3(0),r[3];
+  for(int k=0;k<3;k++){
+    uint at=tab.d[15]+i[k]*5u;
+    r[k]=vec3(uintBitsToFloat(tab.d[at]),uintBitsToFloat(tab.d[at+1u]),uintBitsToFloat(tab.d[at+2u]));
+    q+=w[k]*r[k];
+  }
+  // The turn from the eye as it is now to the eye at rest.
+  mat3 still,now;
+  still[0]=normalize(r[1]-r[0]);still[2]=normalize(cross(still[0],r[2]-r[0]));still[1]=cross(still[2],still[0]);
+  now[0]=normalize(m*(b.p-a.p));now[2]=normalize(cross(now[0],m*(c.p-a.p)));now[1]=cross(now[2],now[0]);
+  mat3 back=now*transpose(still);
+  float far=length(q.xy),dome=q.z>0.?smoothstep(.0061,.0051,far):0.;
+  float middle=sqrt(EYE_BALL*EYE_BALL-EYE_RIM*EYE_RIM)-sqrt(EYE_DOME*EYE_DOME-EYE_RIM*EYE_RIM);
+  vec3 n=s.n*back;
+  if(dome>0.)n=normalize(mix(n,normalize(q-vec3(0,0,middle)),dome));
+  s.n=back*n;
+  s.law=CLEAR;s.f0=vec3(.022);s.alpha=.0012;s.coat=0.;s.flesh=-1.;
+  // White of the eye: faintly yellow, pinker and with fine veins to the sides.
+  float side=smoothstep(.0055,.0115,abs(q.x)+.25*abs(q.y));
+  float vein=0.;
+  vec3 wave=vec3(softNoise(q*420.,31u),softNoise(q*420.,32u),softNoise(q*420.,33u))-.5;
+  for(int k=0;k<2;k++){
+    float x=softNoise((q+wave*.0016)*vec3(260,620,500)*(1.+.9*float(k)),34u+uint(k));
+    vein+=(k==0?.6:.4)*pow(1.-abs(2.*x-1.),k==0?22.:14.);
+  }
+  vec3 white=mix(vec3(.70,.655,.60),vec3(.66,.47,.41),.55*side);
+  white*=1.-vec3(.10,.46,.44)*vein*(.25+.75*side);
+  vec3 body=white,inner=n;
+  if(dome>0.){
+    // What lies behind the dome is seen along a bent way.
+    vec3 into=refract(d*back,n,1./1.336);
+    float t=(IRIS_AT-q.z)/min(into.z,-.05);
+    vec2 p=q.xy+into.xy*max(0.,t);
+    float from=length(p),hole=obj.surface.a,x=(from-hole)/(IRIS_WIDE-hole);
+    vec2 turn=p/max(from,1e-6);
+    // Fibres run from the pupil outward, in layers.
+    float bend=.16*(softNoise(vec3(turn*3.,x*3.),41u)-.5);
+    vec2 bent=vec2(turn.x-bend*turn.y,turn.y+bend*turn.x);
+    const float many[4]=float[4](5.,13.,31.,64.);
+    float fibre=0.,ridge=0.;
+    for(int k=0;k<4;k++){
+      float f=softNoise(vec3(bent*many[k],x*(1.4+1.3*float(k))),42u+uint(k));
+      fibre+=f*(k==0?.25:k==1?.30:k==2?.27:.18);
+      if(k==2)ridge=pow(1.-abs(2.*f-1.),3.);
+    }
+    float ring=.30+.07*(softNoise(vec3(turn*4.,2.),47u)-.5);
+    float crypt=smoothstep(.34,.12,nearestTwo(vec3(bent*7.,x*3.2),48u).x)*smoothstep(ring-.04,ring+.05,x)*smoothstep(.85,.6,x);
+    vec3 iris=obj.surface.rgb*(.30+1.15*fibre+.45*ridge*smoothstep(.95,.5,x));
+    iris=mix(iris,iris*vec3(1.55,1.02,.55),.75*smoothstep(ring+.16,ring-.10,x));
+    iris*=1.+.35*exp(-sq((x-ring)/.05));
+    iris*=1.-.55*crypt;
+    iris*=mix(1.,.30,smoothstep(.72,1.,x))*smoothstep(-.02,.06,x);
+    iris=mix(iris,white*.8,smoothstep(.97,1.06,x));
+    body=mix(white,iris,dome);
+    // The bowl of the iris catches light on the side across from the lamp.
+    inner=normalize(mix(n,vec3(-.62*p/IRIS_WIDE+.20*(ridge-.4)*vec2(-turn.y,turn.x),1),dome));
+  }
+  s.diffuse=max(body,vec3(.0005));
+  s.axis=back*inner;
+}

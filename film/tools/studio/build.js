@@ -155,6 +155,9 @@ function compile(file,params=new Map(),options={}) {
           if(lit?.kind!==0||lit.light.axes)throw Error('Use beam right after a lamp');
           range(x,-3600,3600,'Heading');range(y,-3600,3600,'Turning speed');range(z,-89,89,'Pitch');range(a,.2,80,'Beam width');
           (scene.beams??=[]).push({light:lit.light,heading:x,rate:y,pitch:z,width:a});break;
+        case 'breeze':
+          range(x,0,40,'Wind speed');range(y,-360,360,'Heading');range(z,0,1,'Gusts');
+          scene.breeze=[x*Math.sin(y*Math.PI/180),0,x*Math.cos(y*Math.PI/180),z];break;
         case 'mist':scene.mist=color(x);break;
         case 'rain':range(x,0,1,'Rain');scene.rain=x;break;
         case 'clouds':
@@ -174,6 +177,64 @@ function compile(file,params=new Map(),options={}) {
           range(d,100,1e9,'Young modulus');range(v[7],0,.48,'Poisson ratio');range(v[8],0,20,'Damping');
           const sim=require('./soft').createSoftBody({x,y,z,radius:a,detail:b,density:c,youngs:d,poisson:v[7],damping:v[8]});
           add(pose(0,0,0),[{mesh:sim.mesh}]);current.deform=sim;break;
+        }
+        case 'actor':{
+          // A person from a .glb model, feet on the given spot.
+          if(!/^[a-zA-Z0-9_-]+\.glb$/.test(x))throw Error('Keep a named .glb model beside the film');
+          range(b,.01,100,'Height');
+          const model=require('./glb').read(path.join(path.dirname(path.resolve(file)),x));
+          const from=scene.objects.length,speck=geometry('speck',()=>new T.BoxGeometry(.001,.001,.001));
+          add(pose(y,z,a,0,c,0),model.parts.map(()=>({mesh:speck})));
+          current.person={file:model.file,model,height:b,objects:scene.objects.slice(from),clip:'',clipKeys:[],turns:new Map(),shapes:new Map(),
+            look:[.35,0,0,.42,.35,1,0,0,.13,.07,.035,.0017,0,0,0,0]};
+          for(const o of current.person.objects)o.person=current.person;
+          (scene.people??=[]).push(current.person);break;
+        }
+        case 'act':case 'joint':case 'face':case 'skin':case 'eyes':{
+          const who=last().person;
+          if(!who)throw Error('Use '+kind+' after studio_actor');
+          const named=(list,word)=>{if(!list.includes(x))throw Error(`This model has no ${word} "${x}". It has ${list.join(', ')||'none'}`);};
+          const track=(map,keys)=>{if(!map.has(x))map.set(x,[]);key(map.get(x),keys);};
+          if(kind==='act'){named(who.model.clips,'clip');range(z,0,20,'Speed');who.clip=x;who.clipKeys=[[0,y],[scene.frames/scene.fps+1,y+z*(scene.frames/scene.fps+1)]];}
+          else if(kind==='joint'){named(who.model.joints,'joint');for(const n of [z,a,b])range(n,-360,360,'Turn');track(who.turns,[y,z,a,b]);}
+          else if(kind==='face'){named(who.model.shapes,'face shape');range(z,-2,2,'Weight');track(who.shapes,[y,z]);}
+          else if(kind==='eyes'){range(y,1,9,'Pupil in millimetres');who.look.splice(8,4,...color(x),y*.0005);}
+          else{range(x,0,2,'Melanin');range(y,-1,2,'Blood');range(z,0,1,'Oil');range(a,0,1,'Freckles');range(b,.1,4,'Depth');
+            who.look.splice(0,3,x,y,a);who.look.splice(4,2,z,b);}
+          break;
+        }
+        case 'groom':{
+          // Hair, brows, lashes, beard and down on the latest person.
+          const who=last().person,grow=require('./groom');
+          if(!who||who.groomed)throw Error('Use groom once after studio_actor');
+          if(x!=='none'&&!grow.cuts.includes(x))throw Error('Unknown haircut '+x+'. Try none, '+grow.cuts.join(', '));
+          range(y,0,1,'Melanin');range(z,0,1,'Red');range(a,0,60,'Beard in millimetres');range(b,.2,3,'Length');range(c,0,3,'Mess');
+          who.groomed=true;
+          // Shaved hair still shows under the skin.
+          who.look[6]=x==='none'&&!a?0:Math.min(1,.15+.85*y)*(a>0?1:.45);
+          const wear=(strands,dark,red,look)=>{
+            if(strands)scene.objects.push({owner:current,child:true,person:who,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),strands:{...strands,pigment:grow.pigment(Math.min(1,dark),red),...look}});
+          };
+          if(x!=='none')wear(grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7}),y,z);
+          wear(grow.brows(who.model),y*1.1+.06,z);
+          wear(grow.lashes(who.model),Math.max(.8,y),0);
+          if(a>0)wear(grow.beard(who.model,{millimetres:a}),y*.95+.05,Math.min(1,z+.12));
+          wear(grow.down(who.model),.10,.05,{along:.25,around:.35});
+          break;
+        }
+        case 'pigment':
+          range(x,0,1,'Melanin');range(y,0,1,'Red');
+          paint=Object.assign([...paint],{pigment:require('./strands').pigment(x,y)});break;
+        case 'fur':{
+          // Strands on the latest object. They move with it.
+          const strands=require('./strands'),on=scene.objects.filter(o=>o.owner===last()&&!o.strands);
+          if(!on.length||current.deform||current.body)throw Error('Grow fur on an object that keeps its shape');
+          range(x,1,4000000,'Strands');range(y,.0001,100,'Length');range(z,.001,100,'Width in millimetres');
+          range(a,0,3,'Lean');range(b,0,2,'Mess');
+          const colour=paint.pigment??strands.colored(paint.slice(0,3));
+          scene.objects.push({owner:current,child:true,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),
+            strands:{...strands.fur(on[0].mesh,{count:x,length:y,width:z,lean:a,mess:b,seed:c}),pigment:colour}});
+          break;
         }
         case 'dust':range(x,0,20,'Dust');scene.dust=x;break;
         case 'chop':
