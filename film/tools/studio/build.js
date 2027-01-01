@@ -190,6 +190,15 @@ function compile(file,params=new Map(),options={}) {
           for(const o of current.person.objects)o.person=current.person;
           (scene.people??=[]).push(current.person);break;
         }
+        case 'look':case 'alive':{
+          const who=last().person;
+          if(!who)throw Error('Use '+kind+' after studio_actor');
+          if(kind==='alive'){range(x,0,2,'Life');who.alive=x;break;}
+          for(const n of [y,z,a])range(n,-1e5,1e5,'Place');range(b,.2,4,'Hurry');
+          const looks=who.looks??=[];
+          if(x<0||looks.length&&looks.at(-1).second>=x)throw Error('Looks need increasing times starting at or after 0');
+          looks.push({second:x,x:y,y:z,z:a,hurry:b});break;
+        }
         case 'act':case 'joint':case 'face':case 'skin':case 'eyes':{
           const who=last().person;
           if(!who)throw Error('Use '+kind+' after studio_actor');

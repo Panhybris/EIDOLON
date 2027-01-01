@@ -71,6 +71,59 @@ public sealed class Strands {
     }
 }
 
+/// The skin around one eye. The clear front of an eye stands out from the ball,
+/// and the lids ride over it wherever the eye looks.
+sealed class Lid {
+    public int part;
+    int eye;int[] points;float[] share;float[] bulge;
+    const int Steps=96;
+    static float Smooth(float a,float b,float x){x=Math.Clamp((x-a)/(b-a),0,1);return x*x*(3-2*x);}
+    public static Lid[] Find(GltfAsset asset) {
+        var found=new List<Lid>();
+        foreach(var ball in asset.parts) {
+            if(!ball.hasRest||ball.flesh||!ball.skinned||!ball.name.Contains("eye",StringComparison.OrdinalIgnoreCase)) continue;
+            int node=asset.skins[ball.skinIndex].joints[ball.joints0[0]];
+            // How far the front stands out from the ball, by the angle from where the eye looks.
+            float round=0;
+            foreach(var p in ball.restPos)if(p.Z<0)round=MathF.Max(round,p.Length());
+            var bulge=new float[Steps+1];
+            foreach(var p in ball.restPos)if(p.Z>0){
+                float l=p.Length();int k=(int)MathF.Round(MathF.Acos(Math.Clamp(p.Z/l,-1,1))/(MathF.PI/2)*Steps);
+                bulge[k]=MathF.Max(bulge[k],l-round);
+            }
+            for(int k=Steps-1;k>0;k--)if(bulge[k]==0&&bulge[k+1]>0)bulge[k]=.5f*(bulge[k-1]+bulge[k+1]);
+            V mid=default;for(int n=node;n>=0;n=asset.nodes[n].parent)mid=V.Transform(mid*asset.nodes[n].s,asset.nodes[n].r)+asset.nodes[n].t;
+            for(int i=0;i<asset.parts.Count;i++) {
+                var skin=asset.parts[i];
+                if(!skin.flesh||!skin.hasRest) continue;
+                var at=new List<int>();var much=new List<float>();
+                for(int k=0;k<skin.restPos.Length;k++) {
+                    V d=skin.restPos[k]-mid;float l=d.Length()/round;
+                    if(l>1.62f||d.Z<-.2f*round) continue;
+                    at.Add(k);much.Add(1-Smooth(1.22f,1.62f,l));
+                }
+                if(at.Count>0)found.Add(new Lid{part=i,eye=node,points=[..at],share=[..much],bulge=bulge});
+            }
+        }
+        return [..found];
+    }
+    float Out(float cos) {
+        float x=MathF.Acos(Math.Clamp(cos,-1,1))/(MathF.PI/2)*Steps;int k=(int)x;
+        return k>=Steps?0:bulge[k]+(bulge[k+1]-bulge[k])*(x-k);
+    }
+    public void Ride(GltfAsset asset,Matrix4x4[] world,Vtx[] shape) {
+        int up=asset.nodes[eye].parent;
+        V mid=world[eye].Translation,now=V.Normalize(V.TransformNormal(V.UnitZ,world[eye])),rest=V.Transform(V.UnitZ,asset.nodes[eye].r);
+        if(up>=0)rest=V.Normalize(V.TransformNormal(rest,world[up]));
+        if(V.Dot(now,rest)>.99999f) return;
+        for(int i=0;i<points.Length;i++) {
+            ref var v=ref shape[points[i]];
+            V d=v.p/asset.normScale+asset.normOffset-mid;d/=MathF.Max(1e-6f,d.Length());
+            v.p+=d*(share[i]*(Out(V.Dot(d,now))-Out(V.Dot(d,rest)))*asset.normScale);
+        }
+    }
+}
+
 /// One person in a film: a rigged model, the clip it plays and what is added on top.
 public sealed class Actor {
     public GltfAsset asset;
@@ -81,12 +134,17 @@ public sealed class Actor {
     public (string shape,float[] weight)[] shapes=[];
     public Vtx[][] shape;
     Buf[] staging;
+    Lid[] lids;
     float last=float.NaN;
     Matrix4x4[] local,world;V[] st,ss;Q[] sr;
     static float Along(float[] track,int stride,int k,float at) {
-        int n=track.Length/stride,a=Math.Clamp((int)at,0,n-1),b=Math.Min(a+1,n-1);
-        float x=track[a*stride+k];
-        return x+(track[b*stride+k]-x)*Math.Clamp(at-a,0,1);
+        // A smooth curve through the pictures, so that nothing jerks between them.
+        int n=track.Length/stride,i=Math.Clamp((int)at,0,n-1);
+        float f=Math.Clamp(at-i,0,1);
+        if(n<3) return track[i*stride+k]+(track[Math.Min(i+1,n-1)*stride+k]-track[i*stride+k])*f;
+        float P(int j)=>j<0?2*P(0)-P(1):j>=n?2*P(n-1)-P(n-2):track[j*stride+k];
+        float a=P(i-1),b=P(i),c=P(i+1),d=P(i+2);
+        return b+.5f*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)));
     }
     public bool Update(Renderer r,float at) {
         if(at==last) return false;
@@ -118,6 +176,8 @@ public sealed class Actor {
                     }
                 }
                 asset.SkinInto(p,joints,shape[i],true,weights);
+                lids??=Lid.Find(asset);
+                foreach(var lid in lids)if(lid.part==i)lid.Ride(asset,world,shape[i]);
             }
             var g=t.g;
             if(g==null) {

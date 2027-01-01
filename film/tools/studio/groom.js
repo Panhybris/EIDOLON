@@ -255,7 +255,9 @@ const CUTS={
       const side=x>.12?1:-1,behind=smooth(-.12,-.42,z),top=smooth(.30,.80,y),front=smooth(.25,.80,z);
       lay(OVER,side,.05,-.30-.55*front,x,y,z);
       lay(AWAY,-.05,-.86,.50,x,y,z);
-      lay(DOWN,side*.12*(1-behind),-1,-.10-.25*front,x,y,z);
+      // Hair from the forehead is swept to the temples, clear of the eyes.
+      const clear=smooth(.30,.62,z)*smooth(.84,.60,Math.abs(x));
+      lay(DOWN,side*(.12*(1-behind)+1.5*clear),-1,-.10-.25*front-.35*clear,x,y,z);
       const a=top*(1-behind),b=top*behind,c=1-top,t=.16*(v.long1+v.lock1);
       lay(o,a*OVER[0]+b*AWAY[0]+c*DOWN[0]+t*(y*DOWN[2]-z*DOWN[1]),a*OVER[1]+b*AWAY[1]+c*DOWN[1]+t*(z*DOWN[0]-x*DOWN[2]),a*OVER[2]+b*AWAY[2]+c*DOWN[2]+t*(x*DOWN[1]-y*DOWN[0]),x,y,z);
     },

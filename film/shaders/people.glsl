@@ -61,7 +61,7 @@ vec3 fineLit(Surface s,Fibre f,int index,vec2 xi){
   return openTo(fineStart(s,l),to,gap)?share*power:vec3(0);
 }
 // Light from a glowing object, shared with the rays that bounce.
-vec3 fineGlow(Surface s,Fibre f,bool last,vec2 xi,vec2 spot){
+vec3 fineGlow(Surface s,Fibre f,bool last,bool many,vec2 xi,vec2 spot){
   GBuf list=GBuf(F.glowList);
   int lo=0,hi=F.nGlow-1;
   while(lo<hi){int mid=(lo+hi)>>1;if(list.g[mid].upTo>xi.x)hi=mid;else lo=mid+1;}
@@ -82,8 +82,20 @@ vec3 fineGlow(Surface s,Fibre f,bool last,vec2 xi,vec2 spot){
   if(d2<1e-8||turned<1e-5)return vec3(0);
   vec3 l=normalize(delta);
   float chance=FBuf(F.glowDensity).f[glow.object]*length(cross(e1,e2))/size*d2/turned,other;
-  vec3 share=fineShare(s,f,l,other);
-  if(!last)share*=weight(chance,other);
+  vec3 share=vec3(0);
+  if(many){
+    // Four places across the strand, one of them where the ray came in.
+    float part=fract(2.*s.h+2.);
+    vec3 v=f.along*f.sinO+f.facing*f.cosO;
+    for(int j=0;j<4;j++){
+      Fibre g=fibreAt(f.along,.5*(part+float(j))-1.,v,s.pigment,s.roughAlong,s.roughAround,s.scales);
+      vec3 one=strandShare(g,l,other);
+      share+=.25*(last?one:one*weight(chance,other));
+    }
+  }else{
+    share=fineShare(s,f,l,other);
+    if(!last)share*=weight(chance,other);
+  }
   if(peak(share)<1e-6||!openTo(fineStart(s,l),target,0.))return vec3(0);
   return share*obj.surface.rgb*(obj.finish.z/chance);
 }

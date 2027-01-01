@@ -32,7 +32,19 @@ function read(file) {
         attributes:p.attributes,indices:p.indices,shapes:mesh.extras?.targetNames??[],numbers});
   }
   if(!parts.length)throw Error(path.basename(file)+' has no surface');
-  return {file,parts,extras:json.extras,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
+  // Where a joint is at rest, in the model's own places.
+  const up=new Map();(json.nodes??[]).forEach((n,i)=>n.children?.forEach(c=>up.set(c,i)));
+  const place=name=>{
+    let i=json.nodes.findIndex(n=>n.name===name),p=[0,0,0];
+    for(;i>=0;i=up.get(i)??-1) {
+      const {translation:t=[0,0,0],rotation:q=[0,0,0,1],scale:s=[1,1,1]}=json.nodes[i],v=p.map((x,c)=>x*s[c]);
+      const a=[2*(q[1]*v[2]-q[2]*v[1]),2*(q[2]*v[0]-q[0]*v[2]),2*(q[0]*v[1]-q[1]*v[0])];
+      p=[v[0]+q[3]*a[0]+q[1]*a[2]-q[2]*a[1]+t[0],v[1]+q[3]*a[1]+q[2]*a[0]-q[0]*a[2]+t[1],v[2]+q[3]*a[2]+q[0]*a[1]-q[1]*a[0]+t[2]];
+    }
+    return p;
+  };
+  const standing=json.extras?.standing??Math.max(...parts.map(p=>json.accessors[p.attributes.POSITION].max?.[1]??0),.01);
+  return {file,parts,extras:json.extras,place,standing,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
     clips:(json.animations??[]).map((a,i)=>a.name??'clip'+i),shapes:[...new Set(parts.flatMap(p=>p.shapes))].filter(s=>!s.endsWith('_half'))};
 }
 module.exports={read};
