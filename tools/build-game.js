@@ -298,7 +298,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   if (native) {
     if (fs.existsSync(path.join(out,'game.wasm'))) throw Error('Choose a fresh output directory for the native game.');
     aot = require('./native').link(E,compiled,path.join(out,'game.node'),dev?'O0':'O3',require('./native-addon').glue,true);
-    for (const name of ['THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt']) {
+    for (const name of ['THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt','licenses/native-runtime.txt','dependencies.json','docs/COMMERCIAL-REVIEW.md']) {
       if (!copyIfExists(path.join(rootDir,name),path.join(out,name))) throw Error('Missing redistribution notice '+name);
     }
   } else fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);

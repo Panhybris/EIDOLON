@@ -14,6 +14,8 @@ if (build && (!process.env.NODE_INCLUDE || !process.env.WABT_ROOT)) {
 const dir=build ? fs.mkdtempSync(path.join(require('node:os').tmpdir(),'eid-game-')) : path.resolve(input);
 if (build) require('../tools/build-game').buildGame(file,dir,E,['--native','--dev']);
 assert.ok(!fs.existsSync(path.join(dir,'game.wasm')));
+for(const name of ['THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt','licenses/native-runtime.txt','dependencies.json'])
+  assert.ok(fs.existsSync(path.join(dir,name)),name);
 const addon=require(path.join(dir,'game.node'));
 const create=instantiate(addon);
 assert.throws(()=>addon.step(new ArrayBuffer(16),{}));

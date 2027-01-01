@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Pin the reviewed package graph and include native redistribution notices
+
+- **What.** Add dependencies.json, licenses/native-runtime.txt, docs/COMMERCIAL-REVIEW.md and a fail-closed check for the Studio lock, introduced dependency edges and renderer references. Native desktop builds copy required notices.
+- **Why.** The graphical target links a runtime and must carry its attribution. A transitive package or archive change needs a separate review.
+- **Proof.** Re-downloaded the five pinned Studio tarballs and verified their SHA-512 digests and manifest versions. Verified the Node SDK against published SHA-256 values. dependencies.js: Pinned Studio package graph, notices, transitive licenses and rejection cases passed. native-game.js: Native Citadel agrees over 150 ticks, movement, jumping, save/load, rendering, traps and multiple instances.
+- **Proved by.** `test/dependencies.js`, `test/native-game.js`.
+- **Not good enough yet.** A full patent opinion, the historical Vulkan header, static object provenance and embedded Rust dependency evidence remain outside this check.
+- **Files.** `test/native-game.js`, `tools/build-game.js`.
+- **New files.** `test/dependencies.js`, `tools/audit-dependencies.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The desktop build includes its notices and changes to reviewed software packages are flagged.
+
 ## 2027-01-01 · Share temporary frames with lifetime checks and accelerate compatible saves
 
 - **What.** Add scratch name:type[length] buffers with call lifetime, nonescape checks, exclusive frame placement and zero initialization. Report reusable bytes. Scan save blocks by words and copy contiguous nonzero runs with the original occupancy bitmap.

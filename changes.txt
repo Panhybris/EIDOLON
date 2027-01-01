@@ -158,6 +158,7 @@ c49b08801342 test/cinema.js
 a71fe952c358 test/clouds.js
 f2e132963e37 test/contact-layout.js
 a0e1f93ae9f1 test/crowd_and_hints.js
+a9ab01a4b19c test/dependencies.js
 860d84e7b6ee test/drops.js
 16480f3ee392 test/dust.js
 ef8db007bccb test/eclipse.js
@@ -179,7 +180,7 @@ e3ee37fd7708 test/improvements.js
 91c3dd686974 test/loop-codegen.js
 ff8857efd96a test/materials.js
 87d029a16999 test/native-app.js
-1bf2362f064b test/native-game.js
+bea9f24a6baa test/native-game.js
 dfa450107b17 test/native-layout.js
 506c56950525 test/native.js
 56f252fb8003 test/neighborhood.js
@@ -198,10 +199,11 @@ c3924847f629 test/soft.js
 b9c4dfbc7bc0 test/weather.js
 dd724be45e18 test/workloads.js
 5be92db3d6bb test/workshop.js
+6a35503779e1 tools/audit-dependencies.js
 3b9781a9a65a tools/bake_characters.py
 60f14c1ccfdd tools/bake_human_cc0.py
 c4fdc91f1ce1 tools/brief.js
-ac2cd31bed8e tools/build-game.js
+d05535458bbb tools/build-game.js
 bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 b62892db2659 tools/compile-service.js
