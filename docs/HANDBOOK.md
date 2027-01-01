@@ -94,6 +94,8 @@ For a bigger reflection, increase the area light's width or height. To show curv
 
 Each of the specialized surface treatments replaces the previous one. The plain, wool, skin, steel and leather presets support the older wear controls. Keep the samples high when evaluating bright reflections and defocus. A higher number of pixels alone does not remove noise. Use `--raw` when you want to inspect noise before coverage reconstruction and denoising. Display mapping and bloom still apply. For linear values use the [plate workflow](ECLIPSE.md#linear-output).
 
+Add `--smart` to a final render to send the rays where the grain is. The renderer looks at the whole picture with a quarter of the rays, then gives glass, blur and soft shadow more and plain sky fewer. It stops when the picture holds no more grain than `spp` rays in every pixel would leave. With the same grain, a sunset at sea took about 15 percent less time in 4K with 64 samples, and about 30 percent less in full HD with 256. Marbles in the sun took about 13 percent less and a dusty wall 6 percent less, both in full HD with 256. Small or quick pictures gain nothing, and neither do films with clouds, or films with glass and fewer than 16 samples for each moment of the shutter. There the option does nothing.
+
 ### Teach EIDOLON a surface
 
 Use an evenly lit, front-facing photo of one surface you own or can use. Crop out shadows, writing, borders and other objects. Supply a non-interlaced 8-bit PNG at least 1024 pixels wide and tall. For wood with vertical grain add `--turn` so it runs along local X. The physical width belongs to the entire image. A separate matching roughness map is optional.

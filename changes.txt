@@ -59,7 +59,8 @@ eea7cf02a473 film/shaders/dust.glsl
 948a48f0570f film/shaders/photons.glsl
 d0c27f0bd2ad film/shaders/post.comp
 bedb7d79db7f film/shaders/sihtir.glsl
-60ba4b95c6ed film/shaders/studio.comp
+ad5e8f3aed17 film/shaders/smart.comp
+4f06c72b9af6 film/shaders/studio.comp
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
 eb5c7c7430c9 film/src/ClipPlayer.cs
@@ -74,8 +75,8 @@ bb56607bbb71 film/src/LiveMeshes.cs
 d80c69edbb0c film/src/NativeBounds.cs
 cdb5cec4a0c0 film/src/NativeGame.cs
 c25533187cbe film/src/Program.cs
-5bde69cb261d film/src/Render.cs
-7d979fb25af2 film/src/ScenePacket.cs
+dfa1a1fdf950 film/src/Render.cs
+5fc194316c01 film/src/ScenePacket.cs
 1ff5647d40a4 film/src/Vk.cs
 4aed320f64f3 film/tools/compose.js
 1a9a21a61c9d film/tools/edit.js
@@ -98,7 +99,7 @@ cc5bb67bd3fb film/tools/studio/forces.js
 8b17e0994fca film/tools/studio/fracture.js
 260fe0f63cc4 film/tools/studio/horizon.js
 da0d286f31e8 film/tools/studio/impact.js
-8f359915e70b film/tools/studio/index.js
+a4931f5329de film/tools/studio/index.js
 d4e9de4af026 film/tools/studio/kit.js
 02a89e8f1157 film/tools/studio/lettering.js
 3159cc7146b4 film/tools/studio/melee.js
@@ -214,6 +215,7 @@ dd1a5028846b test/scratch.js
 c38f9024bf03 test/sea.js
 4228a89adfd9 test/service.js
 c54f4c09b3c7 test/simulation.js
+47a9af3f06d0 test/smart.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
@@ -231,7 +233,7 @@ dd724be45e18 test/workloads.js
 60f14c1ccfdd tools/bake_human_cc0.py
 c4fdc91f1ce1 tools/brief.js
 d74f2770a186 tools/build-game.js
-bad38945ecb1 tools/build-studio.js
+3aa9296f84de tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 e058fd43e769 tools/compile-service.js
 bc0d57aa100f tools/easy.js

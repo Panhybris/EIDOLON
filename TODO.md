@@ -36,7 +36,7 @@ Done when the light of a room is within 5% of the film version at 60 pictures a 
 - [ ] **L1.9** Light trees over time: the same with moving lamps.
 - [ ] **L1.10** Specular reprojection: reflections that stay sharp while you move.
 - [ ] **L1.11** Separate cleaning of matte light, shine and shadows.
-- [ ] **L1.12** Adaptive sampling: more rays only where the picture is grainy.
+- [~] **L1.12** Adaptive sampling: more rays only where the picture is grainy.
 - [ ] **L1.13** Spatiotemporal blue noise: grain the eye does not see.
 - [ ] **L1.14** Variance-guided cleaning with a firefly check.
 

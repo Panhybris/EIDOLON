@@ -556,7 +556,7 @@ public static class ScenePacket {
         if(shutter==0)samples=1;
         var dir = opt("out","film/out/frames");
         Directory.CreateDirectory(dir);
-        var r = new Renderer() { things=objects, denoise=!has("raw") };
+        var r = new Renderer() { things=objects, denoise=!has("raw"), smart=has("smart") };
         r.F = new FrameData { seed=137, set=3, keyDir=V.UnitY, skyLow=env, skyHigh=env,
             exposure=exposure, bloom=bloom, bounces=depth, fogHeight=4 };
         r.F.vignette=float.Parse(opt("vignette","0"));
@@ -777,6 +777,6 @@ public static class ScenePacket {
             File.WriteAllText(opt("profile",""),System.Text.Json.JsonSerializer.Serialize(profile));
             return;
         }
-        Console.WriteLine($"EIDOLON {r.g.Name} | {w}x{h} {spp} spp | {no} instances | {selected.Length} frames ({held} held) | draw {draw:F3}s total {clock.Elapsed.TotalSeconds:F3}s");
+        Console.WriteLine($"EIDOLON {r.g.Name} | {w}x{h} {spp} spp | {no} instances | {selected.Length} frames ({held} held) {(r.raysUsed>0?$"| smart rays, {r.raysUsed/Math.Max(1,selected.Length-held):F1} a pixel ":"")}| draw {draw:F3}s total {clock.Elapsed.TotalSeconds:F3}s");
     }
 }

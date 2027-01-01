@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : enable
+#include "common.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+// 0 measures the grain in each block of 8 x 8 pixels after a first look, from
+// the difference between the pictures that its two halves make.
+// 1 puts every pixel on the same scale after blocks got different shares.
+layout(push_constant) uniform P { int mode,first,n,spare; };
+const vec3 Y=vec3(.2126,.7152,.0722);
+// Brightness as it is printed, so white that cannot get whiter holds no grain.
+float print(float v){v=max(0.,v)*F.exposure;return sqrt(v/(1.+v));}
+void main(){
+  ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=ivec2(F.W,F.H),blocks_=(s+7)>>3;
+  if(mode==0){
+    if(any(greaterThanEqual(p,blocks_)))return;
+    float sum=0.,seen=0.,cost=0.,one=float(first/2),two=float(first-first/2);
+    for(int y=p.y*8;y<min(s.y,p.y*8+8);y++)for(int x=p.x*8;x<min(s.x,p.x*8+8);x++){
+      int id=y*s.x+x;
+      sum+=sq(print(pyr[id].x/one)-print((dot(Y,acc[id].rgb)-pyr[id].x)/two));
+      cost+=pyr[id].y/float(first);seen++;
+    }
+    sum/=1./one+1./two; // what one ray alone would leave
+    int at=p.y*blocks_.x+p.x;
+    count[at]=floatBitsToUint(sum/max(1.,seen));
+    count[blocks_.x*blocks_.y+at]=floatBitsToUint(cost/max(1.,seen));
+    return;
+  }
+  if(any(greaterThanEqual(p,s)))return;
+  int id=p.y*s.x+p.x;
+  float c=float(first)+float(count[(p.y>>3)*blocks_.x+(p.x>>3)]),full=float(n);
+  vec4 a=acc[id]/c;
+  // The steps after this one expect `n` rays in every pixel. Keep the average,
+  // and keep the doubt about it that the true number of rays gives.
+  float l=dot(Y,a.rgb),v=max(0.,a.a-l*l);
+  a.a=l*l+v*(full-1.)/max(1.,c-1.);
+  acc[id]=a*full;aux[id]*=full/c;aux2[id]*=full/c;
+}

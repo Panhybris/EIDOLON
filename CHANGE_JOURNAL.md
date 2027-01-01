@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Send film rays where the grain is (--smart)
+
+- **What.** With --smart the renderer looks at the picture with a quarter of the rays, measures the grain in each block of 8 x 8 pixels, and shares out the rest by grain and by what a ray costs there. It stays off for small or quick pictures, for clouds, and for glass with fewer than 16 rays a moment. Without --smart nothing changes.
+- **Why.** Plain sky got as many rays as glass. With the same grain, a sunset took about 15 percent less time in 4K with 64 rays and about 30 percent less in full HD with 256. Marbles took about 13 percent less and a dusty wall 6 percent less, in full HD with 256. Marbles in 4K with 64 rays looked 18 percent faster, but only because half as many batches of sunlight went through the glass, and the floor got 27 percent grainier. Clouds gained no time.
+- **Proof.** smart.js: Smart rays: 13 checks passed.
+- **Proved by.** `test/smart.js --gpu`.
+- **Files.** `film/shaders/studio.comp`, `film/src/Render.cs`, `film/src/ScenePacket.cs`, `film/tools/studio/index.js`, `tools/build-studio.js`.
+- **New files.** `film/shaders/smart.comp`, `test/smart.js`.
+- **Begun on the list.** L1.12.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Big final renders can take less time and look just as clean. Add --smart.
+
 ## 2027-01-01 · Work out a choppy sea eight points at a time
 
 - **What.** Sea.Break adds up the waves for eight grid points at once, and looks into the past for foam only when the sea has foam. Every picture is the same to the last bit: three film frames without foam and one with foam were compared with the old renderer. A new test checks the waterline on a board against Gerstner's formula.
