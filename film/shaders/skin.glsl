@@ -61,6 +61,8 @@ float skinHeight(vec3 q,Zones z){
   }
   return h;
 }
+// The skin without its relief, at the place last asked for.
+vec3 evenSkin=vec3(0);
 // Everything the light needs to know about a place on the skin.
 void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bounce,inout Surface s){
   U32Buf tab=U32Buf(obj.att);
@@ -122,6 +124,7 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
   s.coatR=mix(mix(.10,.065,z.oily),.0036,z.wet);
   s.alpha=mix(s.alpha,sq(.36),.6*z.lips);
   s.coat=mix(s.coat,.75,nail);s.coatR=mix(s.coatR,.022,nail);
+  evenSkin=s.n;
   if(bounce>0)return;
   // Lean the surface with its relief, found from three nearby heights.
   vec3 e1=r[1]-r[0],e2=r[2]-r[0],up=cross(e1,e2);

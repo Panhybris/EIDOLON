@@ -1394,6 +1394,29 @@ vec2 strandWay(vec3 along,vec3 d){
   return vec2(q.x*q.x-q.y*q.y,2.*q.x*q.y)/max(.02,length(q));
 }
 #endif
+#ifdef PEOPLE
+// What the fine relief of the skin adds to its shine and takes from it. The same points
+// of the same lamps light the skin twice, once with its pores and lines and once without.
+// Chance falls alike in both, so the difference has hardly any grain. It goes around the
+// filter, which could not tell it from grain.
+vec3 fineShine=vec3(0);
+vec3 relief(Surface s,vec3 v,vec3 o,uint dim){
+  Surface e=s;e.n=evenSkin;
+  float ns=max(.0001,sat(dot(s.n,v))),ne=max(.0001,sat(dot(e.n,v)));
+  float cs=coatShare(s,ns),ce=coatShare(e,ne);
+  vec2 bs=bounceAt(ns,s.alpha),be=bounceAt(ne,e.alpha);
+  vec3 ks=keptBy(s,ns,bs),ke=keptBy(e,ne,be),sum=vec3(0);
+  for(int j=0;j<F.nLamps;j++){
+    vec2 xi=sequence(dim+uint(j));
+    sum+=illuminate(s,v,o,ns,j,xi)-illuminate(e,v,o,ne,j,xi);
+  }
+  if(F.nGlow>0)for(uint j=0u;j<2u;j++){
+    vec2 xi=sequence(dim+32u+2u*j),at=sequence(dim+33u+2u*j);
+    sum+=.5*(glowing(s,v,o,ns,bs,ks,cs,Chances(0.,0.,0.),true,xi,at)-glowing(e,v,o,ne,be,ke,ce,Chances(0.,0.,0.),true,xi,at));
+  }
+  return sum;
+}
+#endif
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1568,6 +1591,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     // Only the shine of skin leaves where the light came in. The rest walks.
     vec3 body=s.diffuse;
     if(s.flesh!=0.){s.diffuse=vec3(0);nearest=.00001;o=s.p+s.g*.00002;}
+    // Wet rims and nails mirror a lamp as a point. Two looks would miss it.
+    if(k==0&&s.flesh>0.&&s.coatR>.03)fineShine=relief(s,v,o,dim);
 #else
 #define body s.diffuse
 #endif
@@ -1727,7 +1752,7 @@ void main(){
 #endif
   vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
 #ifdef PEOPLE
-  vec4 hair=vec4(0),way=vec4(0);
+  vec4 hair=vec4(0),way=vec4(0),shine=vec4(0);
 #endif
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
@@ -1800,7 +1825,7 @@ void main(){
     }
 #else
 #ifdef PEOPLE
-    firstStrand=vec4(0);
+    firstStrand=vec4(0);fineShine=vec3(0);
 #endif
     vec3 c=path(o,rd,g,al);
     if(F.fog>0.)c=air(c,o,rd,g.w);
@@ -1814,6 +1839,7 @@ void main(){
 #ifdef PEOPLE
     // Hair is kept apart from what is behind it. Each is cleaned in its own way.
     if(firstStrand.z>0.){hair+=vec4(c,sq(dot(Y,c)));way+=firstStrand;continue;}
+    if(!any(isnan(fineShine))&&!any(isinf(fineShine)))shine.rgb+=fineShine*(F.fog>0.?exp(-F.fog*min(g.w,100.)):1.);
 #endif
     geo+=g;guide+=al;
   }
@@ -1821,6 +1847,8 @@ void main(){
   int rest=F.W*F.H+id;
   if(s0==0){prevAcc[id]=hair;prevAcc[rest]=way;}
   else {prevAcc[id]+=hair;prevAcc[rest]+=way;}
+  int fourth=3*F.W*F.H+id;
+  if(s0==0)prevAcc[fourth]=shine;else prevAcc[fourth]+=shine;
 #endif
   if(s0==0){acc[id]=sum;aux[id]=geo;aux2[id]=guide;}
   else {acc[id]+=sum;aux[id]+=geo;aux2[id]+=guide;}

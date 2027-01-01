@@ -8,11 +8,11 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 13 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 14 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
-| `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
+| `shader-programming` | 2 | 2 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake The noise filter ate the fine lines of the skin. They are now carried around it |
 | `systematic-debugging` | 3 | 3 | Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
-| `compare-screenshots` | 3 | 1 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck |
+| `compare-screenshots` | 4 | 2 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck Against the truth of 2048 rays the picture kept only 40% of the fine lines |
 | `blender-hair-grooming` | 2 | 2 | Hairs at the parting followed a guide on the other side, across the throat. "Inspect from all sides" showed the back: her hair sank into the shirt |
 | `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
 | `who-said-that` | 1 | 1 | A rule of the loop that the owner never asked for |

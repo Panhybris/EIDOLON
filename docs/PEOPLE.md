@@ -75,7 +75,7 @@ The movement must stay calm. The owner saw an early version and found it too fas
 - A few pale hairs stand off beside her left shoulder while she turns. With `mess` 3 some hairs still cross the throat. Hair of 80 cm still sinks into the clothes below the waist. After a nod it stands out over the shoulders. A small dark triangle lies on his shoulder beside the collar.
 - Under the arms the shirt holds on to the side in one place and to the arm 3 mm further on, so it can crease there sharply when an arm lifts.
 - Jeans have no pockets, fly, belt loops or buttons. His forearms have no hair.
-- Pores and fine lines are in the skin, but the noise filter of the picture wipes most of them away, even at 200 rays. So hands look smoother than they are.
+- The pores of the face are too shallow to be seen from 40 cm, also without the noise filter.
 - Veins are on hands and arms only, not yet on the face. They do not fill or empty.
 - Faces can only blink. No smile, speech, teeth or tear line yet.
 - A small lump at the outer corner of her left eyelid. A star-shaped crease on the toes of the shoes.

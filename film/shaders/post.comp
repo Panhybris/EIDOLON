@@ -148,7 +148,9 @@ vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
 }
 // People films keep hair in a layer of its own, in three planes: its light,
 // then the way it runs, how much of the pixel it covers and how far it is,
-// then room to work. Skin behind hair is cleaned as skin, hair as hair.
+// then room to work. Skin behind hair is cleaned as skin, hair as hair. The fourth
+// plane holds what the relief of the skin does to its shine. It is taken out before
+// the filter and put back after it.
 vec4 settle(vec4 sum,float count){
   vec3 mean=max(vec3(0),sum.rgb/count);float l=energy(mean);
   float noise=max(0.,sum.a/count-l*l)/max(1.,count-1.);
@@ -161,6 +163,7 @@ bool splitHair(int id){
   vec4 hair=prevAcc[id];float rest=float(n)-way.z;
   prevAcc[id]=settle(hair,way.z);
   prevAcc[area+id]=vec4(way.xy/way.z,way.z/float(n),way.w/way.z);
+  if(rest>=.5)prevAcc[3*area+id]*=float(n)/rest;
   if(rest<.5){aux[id]=vec4(0,0,0,way.w/way.z)*float(n);aux2[id]=vec4(.06,.06,.06,.6)*float(n);pyr[id]=vec4(0);return true;}
   aux[id]*=float(n)/rest;aux2[id]*=float(n)/rest;
   pyr[id]=settle(acc[id]-hair,rest);
@@ -572,13 +575,15 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
     }
     if(mode==6){pyr[F.W*F.H+id]=vec4(compactCore(uv),0);return;}
     if(mode==7){pyr[F.W*F.H+s.x*s.y+id]=vec4(diffraction(p,s),0);return;}
+    if(mode==12){pyr[F.W*F.H+id].rgb+=prevAcc[3*F.W*F.H+id].rgb/float(n);return;}
     if(mode==10){combHair(p,id);return;}
     if(mode==11){joinHair(p,id);return;}
     if(mode==4){
-      if(lv==23&&step_==0&&splitHair(id))return;
+      if(lv==23&&step_==0&&splitHair(id)){pyr[id].rgb-=prevAcc[3*F.W*F.H+id].rgb/float(n);return;}
       vec4 a=acc[id]/float(n);
       vec4 c=vec4(a.rgb,max(0.,a.a-sq(energy(a.rgb)))/float(max(n-1,1)));
       pyr[id]=step_==0?resolveCoverage(p,s,id,c):c;
+      if(lv==23&&step_==0)pyr[id].rgb-=prevAcc[3*F.W*F.H+id].rgb/float(n);
       return;
     }
     if(mode==3){ filterStudio(p,s,id);return; }

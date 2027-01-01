@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The noise filter leaves the fine lines of the skin
+
+- **What.** At the first hit on skin the same lamp points light it twice, with and without its relief (studio.comp, relief). The difference has hardly any grain. It is taken out before the noise filter and put back after it (post.comp, mode 12). New test/skin_lines.js. Skills: shader-programming, compare-screenshots (against the truth, not against the old picture), fable-judge.
+- **Why.** At 100 to 200 rays the grain of skin light is twice as strong as its fine lines, so the filter took them for grain.
+- **Proof.** Of the true fine lines on his hand, against 2048 rays without a filter: 40 to 83 percent from 11 cm away, likeness 0.60 to 0.82. In the test picture, where lines are smaller: 13 to 63 percent. The unfiltered picture is unchanged, error 0.008 of 255. Time for a picture 15.1 and 15.2 s old, 15.4 and 15.8 s new. Picture: gauntlet/pictures/2027-01-01-skin-lines.jpg. skin_lines.js: Skin lines passed. veins.js: Veins passed. They lie under 13% of the back of his hand, none in the palm, and no two of the four hands are the same.
+- **Proved by.** `test/skin_lines.js`, `test/veins.js`.
+- **What failed first.** Measuring how light depends on lean from the neighbouring pixels is patented (US 10,096,088), so it was not built.
+- **Not good enough yet.** The cheek hardly gains, 48 to 54 percent, with a little more grain: its pores are too shallow even in the truth (P4.13). Light from the sky alone still loses its fine lines.
+- **Files.** `film/shaders/post.comp`, `film/shaders/skin.glsl`, `film/shaders/studio.comp`, `film/src/Render.cs`.
+- **New files.** `test/skin_lines.js`.
+- **Done on the list.** P4.12.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Close up, the back of a hand now shows the fine net of lines that real skin has. Before, the picture smoothed it away.
+
 ## 2027-01-01 · Veins on hands and arms
 
 - **What.** tools/film_veins.py lays the veins under the skin of both arms by anatomy and lifts the skin over them. film/shaders/skin.glsl colours them by the red light that they take away, and adds a net of fine lines and folds over the knuckles. New tools/people_lab/veins.py and test/veins.js. Skills: blender-pbr-materials (side light: hands like wax), screenshot-critique (edges like scars, teeth, pits, all repaired), fable-judge. The skill anatomy draws machines and did not fit.
