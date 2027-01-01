@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Share temporary frames with lifetime checks and accelerate compatible saves
+
+- **What.** Add scratch name:type[length] buffers with call lifetime, nonescape checks, exclusive frame placement and zero initialization. Report reusable bytes. Scan save blocks by words and copy contiguous nonzero runs with the original occupancy bitmap.
+- **Why.** Disjoint temporary workspaces do not need separate persistent storage. Per-byte callbacks and many short views dominated save packing.
+- **Proof.** Contact yard after 120 ticks serialized into 115432 identical bytes on the previous and current compilers. Forty samples measured 19.185/22.138 and 3.878/5.505 ms median/p95. scratch.js: Function-scoped scratch is zeroed, reused only across disjoint calls and excluded from saves. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed. contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree.
+- **Proved by.** `test/scratch.js`, `test/resources.js`, `test/contact-layout.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/parser.js`.
+- **New files.** `benchmarks/save-cycle.js`, `test/scratch.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Short-lived work buffers can share space, and existing saves keep their format.
+
 ## 2027-01-01 · Lower checked ordered reductions and separate large native streams
 
 - **What.** Reuse the ordered-sum safety proof to emit native group accumulation in input order. Space large AOT double columns on 512-byte offsets. Compare identical point animation and fare aggregation inputs in scene-work.js and scene-work.cpp.

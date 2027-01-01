@@ -355,6 +355,49 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const constant = d => d.lib && limits.has(d.n) ? limits.get(d.n) : cev(d.v);
   for (const d of ast) if (d.k === 'const') consts.set(d.n, constant(d));
   for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
+  // Scratch belongs to a single non-suspending leaf activation. Whole
+  // arrays cannot escape, and two owners cannot be live simultaneously.
+  // Materialize the largest frame once, before the saved state boundary.
+  const scratchOwners=new Map();
+  const scratchBase=Math.ceil(mem/8)*8;
+  let scratchBytes=0, scratchTotal=0;
+  const temporaries=user.filter(d=>d.k==='array' && d.scratch);
+  if (temporaries.length) {
+    const definitions=new Map(temporaries.map(d=>[d.n,d]));
+    const simple=new Set('let for if set return num bool id index cond bin neg not logic'.split(' '));
+    const owners=new Map();
+    for (const d of user) {
+      let leaf=d.k==='fn' && !d.generic;
+      const used=new Set();
+      function scan(x,parent) {
+        if (!x || typeof x!=='object') return;
+        if (x!==d && x.k && !simple.has(x.k)) leaf=false;
+        if (x.k==='id' && definitions.has(x.n)) {
+          if (parent?.k!=='index' || parent.o!==x) die('A scratch buffer cannot escape through a reference',x);
+          used.add(x.n);
+        }
+        for (const v of Object.values(x)) scan(v,x);
+      }
+      scan(d);
+      for (const n of used) {
+        if (!leaf || sharedObservers || owners.has(n)) die('A scratch buffer needs one non-shared leaf function without calls or waits',d);
+        owners.set(n,d);
+      }
+    }
+    for (const d of temporaries) {
+      const owner=owners.get(d.n), n=cev(d.z);
+      if (!owner || ast.some(a=>a.lib && a.n===d.n) || !['num','f32','int','byte','bool'].includes(d.ty) ||
+          !Number.isSafeInteger(n) || n<=0 || n>0x7fffffff)
+        die('Use a positive numeric scratch buffer inside one leaf function',d);
+      const offset=Math.ceil((scratchOwners.get(owner)||0)/8)*8;
+      const bytes=elSize(d.ty)*(n+1);
+      arrays.set(d.n,{n:d.n,t:d.ty,len:n,addr:scratchBase+offset,u:d.u,owner:owner.n});
+      scratchOwners.set(owner,offset+bytes);
+      scratchBytes=Math.max(scratchBytes,offset+bytes);
+    }
+    for (const bytes of scratchOwners.values()) scratchTotal+=bytes;
+    alloc(scratchBytes);
+  }
   const stateStart = mem = (mem + 4095) & ~4095;
   for (const d of ast) if (d.k === 'enum') {
     claim(d.n, d, 'an enum');
@@ -1115,6 +1158,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       end(); f.state=2; return f;
     }
     const warningCount=warnings.length;
+    if (scratchOwners.has(d)) emit(O.i32(scratchBase),O.i32(0),O.i32(scratchOwners.get(d)),0xfc,11,0);
     let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
     for (const p of d.ps) {
       if (!p.bounds) continue;
@@ -2184,13 +2228,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         const elements = kind === 'array' ? v.len : kind === 'property' ? MAX : 1;
         regions.push({ name, kind, type:v.t, offset:v.addr, elements,
           bytes:elSize(v.t) * (elements + (kind === 'array' ? 1 : 0)),
-          lifetime:v.addr < stateStart ? 'temporary' : 'persistent' });
+          lifetime:v.owner ? 'call' : v.addr < stateStart ? 'temporary' : 'persistent', owner:v.owner });
       }
     }
     regions.sort((a,b)=>a.offset-b.offset);
     return { scope:'linear memory', reservedBytes, budgetBytes, committedBytes:null, peakBytes:null,
       temporaryBytes:stateStart, persistentBytes:end-stateStart, staticBytes:mem-end, slackBytes:reservedBytes-mem,
-      regions };
+      scratch:{bytes:scratchBytes,reusedBytes:scratchTotal-scratchBytes}, regions };
   }
   const total = mem; M.pages = Math.ceil((total + 65536) / 65536); M.data = mark;
   const memory = memoryPlan(stateEnd);

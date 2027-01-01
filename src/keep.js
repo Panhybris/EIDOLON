@@ -31,7 +31,39 @@ function intern(G, s) { // the same steps as str_keep in lib/core.eid
 const trim = u => { let n = u.length; if (n > 64) { const w = new Uint32Array(u.buffer, u.byteOffset, n >> 2); let k = n % 4 ? -1 : w.length; if (k >= 0) { while (k > 0 && !w[k - 1]) k--; return u.subarray(0, k * 4); } } while (n && !u[n - 1]) n--; return u.subarray(0, n); };
 
 // a game's memory is mostly empty: pieces of 64 bytes that hold nothing are only marked, not written
-const squeeze = u => { const n = u.length + 63 >> 6, map = new Uint8Array(n + 7 >> 3), keep = []; for (let i = 0; i < n; i++) { const q = u.subarray(i * 64, i * 64 + 64); if (q.some(v => v)) { map[i >> 3] |= 1 << (i & 7); keep.push(q); } } const r = new Uint8Array(4 + map.length + keep.reduce((s, q) => s + q.length, 0)); new DataView(r.buffer).setUint32(0, u.length, true); r.set(map, 4); let o = 4 + map.length; for (const q of keep) { r.set(q, o); o += q.length; } return r; };
+const squeeze = u => {
+  // The input is an owned, aligned save image. Scan words directly and
+  // keep one bit per non-empty 64-byte block in the existing EIDSAVE1 map.
+  const n=Math.ceil(u.length/64), map=new Uint8Array(Math.ceil(n/8));
+  const words=new Uint32Array(u.buffer,u.byteOffset,Math.floor(u.length/4));
+  let bytes=0;
+  for (let i=0;i<n;i++) {
+    const stop=Math.min(words.length,(i+1)*16);
+    let at=i*16;
+    while (at<stop && words[at]===0) at++;
+    if (at===stop) {
+      let tail=at*4;
+      const end=Math.min(u.length,(i+1)*64);
+      while (tail<end && !u[tail]) tail++;
+      if (tail===end) continue;
+    }
+    map[i>>3] |= 1<<(i&7);
+    bytes+=Math.min(64,u.length-i*64);
+  }
+  const r=new Uint8Array(4+map.length+bytes);
+  new DataView(r.buffer).setUint32(0,u.length,true);
+  r.set(map,4);
+  let offset=4+map.length;
+  for (let i=0;i<n;i++) {
+    if (!(map[i>>3] & (1<<(i&7)))) continue;
+    const start=i;
+    while (i+1<n && (map[(i+1)>>3] & (1<<((i+1)&7)))) i++;
+    const chunk=u.subarray(start*64,(i+1)*64);
+    r.set(chunk,offset);
+    offset+=chunk.length;
+  }
+  return r;
+};
 const swell = r => { const len = new DataView(r.buffer, r.byteOffset).getUint32(0, true), n = len + 63 >> 6, u = new Uint8Array(len); let o = 4 + (n + 7 >> 3); for (let i = 0; i < n; i++) if (r[4 + (i >> 3)] >> (i & 7) & 1) { const k = Math.min(64, len - i * 64); u.set(r.subarray(o, o + k), i * 64); o += k; } return u; };
 E.pack = function (G, first) {
   const c = G.c, B = new Uint8Array(G.mem.buffer), top = i32(G, 'top_slot')[0], parts = [], dir = { g: {}, p: {}, a: {} }, texts = [], tix = new Map(); let at = 0;

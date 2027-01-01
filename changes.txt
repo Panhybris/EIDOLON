@@ -13,6 +13,7 @@ b4b264020734 benchmarks/overhaul.js
 22078db0191e benchmarks/particles.eid
 1fb4206edd40 benchmarks/profile.js
 a4b07353e01c benchmarks/run.js
+71762f289e44 benchmarks/save-cycle.js
 af7533323d6a benchmarks/scene-work.js
 3fff7e992580 benchmarks/workloads.js
 0685c861b631 eid.cmd
@@ -138,12 +139,12 @@ bf98ba17a3d3 lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-19fb99101a69 src/compiler.js
+c206468b46a7 src/compiler.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
-f6af3208db25 src/keep.js
+6ae059dcbb94 src/keep.js
 ac5ab771bd98 src/node.js
-614a01ee4f1d src/parser.js
+ee2bb5138fe1 src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
@@ -186,6 +187,7 @@ caaed0cd4ca0 test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
 4376abd781f2 test/resources.js
 45bcc2328741 test/round.js
+dd1a5028846b test/scratch.js
 26aa3d063c3c test/service.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
