@@ -5,7 +5,7 @@ The next launch reads this first and goes on exactly here. Newest facts only, ne
 Paused: no
 Round: 2
 Subject: Contact
-Sign of life: 2027-01-01 09:55 UTC, a cloud session without a graphics card
+Sign of life: 2027-01-01 10:01 UTC, a cloud session without a graphics card
 Doing now: nothing. Two hourly tasks launch the next step every 30 minutes, at minute 12 and 42. The first launch came at 09:42 and did G7.2
 Best version so far: the one in this branch
 Skills used: `systematic-debugging` proved the cause before the repair, because the width at which a floor turns into a ghost came out as predicted for four sizes; `physics-tuning` asked for 20 and 240 pictures a second, and both hold; `benchmark-checklist` showed that the first comparison had measured the new code twice; `fable-judge` ran the new test on the old code, and there it fails
@@ -24,12 +24,20 @@ Craft: [Forces and contact](CRAFT.md#forces-and-contact), [The language](CRAFT.m
 
 Both can be proven without a graphics card.
 
+**On the RTX 3080 this comes first.** The owner said yes on 2027-01-01. Skills: `compare-screenshots`, `fable-judge`
+
+1. Build twice: commit `4a66981` (old) in its own worktree, and this branch (new). Set `GLSLC`, or an old light program stays in use without a word.
+2. The woman of [CONTINUE.md](../docs/CONTINUE.md) at 800x1200, once more close to one eye, `examples/cloth_drop.eid` at frame 41, and a live sea with a moving ship. Each one old and new.
+3. Expected: no difference that the eye can see, because the formulas give the same value on a card that drew them right. A difference means the old picture was luck. Control: `examples/splash_wake.eid`, which uses none of the 12 lines.
+4. Then the coin and the rod of `gauntlet/contact.js` as a short film, and after that step 1 of the prompt.
+
 ## The owner said
 
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - Helper agents are too expensive. Work alone.
 - It must never stop, and launch every 30 minutes (first wish 10, then "every 30 minutes is ok"). Proof wanted: launches that really came, seen in this file.
+- Use my RTX 3080 computer for the 3D pictures.
 - Put the Craft into the loop, and start the loop now. Done in round 2: `test/gauntlet-prompt.js` fails without it.
 - Always use the skills, in the prompt too, and look through the finished work with them for mistakes. All 95 are installed.
 - Make the prompt improve itself.
@@ -39,7 +47,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 ## Waiting for
 
-- The owner's computer with the RTX 3080: step 1, every 3D picture, and one look at skin, cloth, iris and the wake of a ship after the repair of the swapped edges. They must look as before.
+- The owner's computer with the RTX 3080, for the picture job above. At 10:00 UTC on 2027-01-01 it was not connected. Look again when the owner says it is.
 - The owner's computer: look into the older EIDOLON folder for `likeness`, `marks`, `scene`, `drop`, `hair`, `mend` and a flat player. Read only, it stays private.
 - The owner: a licence for EIDOLON before it is sold.
 
