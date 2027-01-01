@@ -21,6 +21,7 @@ tools/bin/
 !media/eclipse-4k.mp4
 !media/eclipse.webp
 !media/eclipse.jpg
+!media/watch.jpg
 # Machine-local settings
 .env
 .env.*
