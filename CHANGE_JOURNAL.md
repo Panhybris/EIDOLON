@@ -8,6 +8,155 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Why.** The owner asked that the skills are always used and that this is remembered. Agents do not remember between sessions, so the rule is in the file every agent reads first. The skills are other people's work and stay out of the product.
 - **By.** Claude.
 - **For the owner.** Every agent that works on EIDOLON is now told to use your checked skills whenever one fits, and to ask you before the ones that take hours.
+## 2027-01-01 · Film a counter and a rod that stay on a thin sheet
+
+- **What.** examples/thin_sheet.eid drops a square steel counter from 10.7 m and a rod from 12.5 m onto 2 mm of steel. test/thin-sheet.js builds that film with the real builder, once with the old rule and once with today's.
+- **Why.** The repair of 3a0ea59 was proven in numbers only. The picture job still lacked a film of it.
+- **Proof.** 800 falls from 10 to 21 m through the real film builder: old rule 51 counters and 5 rods through, today's rule 0 and 0. Both films were rendered on the RTX 3080 and looked at side by side. Skills: physics-tuning (same start, only the rule differs), compare-screenshots (nine moments side by side), fable-judge (the video ran at life speed although its notes said ten times slower, now corrected). thin-sheet.js: Thin sheet: both stay on top of 2 mm of steel, and with the old rule both go through.
+- **Proved by.** `test/thin-sheet.js`.
+- **Not good enough yet.** Solid things in films are boxes or balls, so the counter is square and a round coin is not proven. A rod sinks 1.27 mm for an instant and 0.32 mm in a shown picture. The depth limits of the test were set after measuring. The film has no sound.
+- **New files.** `examples/thin_sheet.eid`, `test/thin-sheet.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** You can now see it in a film: a metal counter and a rod fall onto a thin sheet and stay on top, where before both fell through.
+## 2027-01-01 · No hair crosses her throat any more
+
+- **What.** groom.js: a hair only follows leading hairs that go its way, at most 8 cm apart over the first 40 cm. With none it keeps its own way. New test/hair.js. Skills: blender-hair-grooming (found the guides across the parting), compare-screenshots (throat clean, parting and locks unchanged), fable-judge (claims run again).
+- **Why.** At the parting, and where hair divides over the shoulder, the nearest leading hair may fall to the other side. 237 hairs were drawn across the throat by it. They were neither strays nor pushed by the collar.
+- **Proof.** Old code: 237, 341 and 359 crossing hairs with three seeds, new code: 0. All leading hairs are identical to the last bit, 97 of 100 hairs too. Pictures from the front, above, turned both ways and 8 in a row at the fastest turn. Time for a picture in turn: old 15.0 and 16.2 s, new 15.5, 15.5 and 16.9 s. Picture: gauntlet/pictures/2027-01-01-hair-throat.jpg. hair.js: Hair passed. people.js: People files passed.
+- **Proved by.** `test/hair.js`, `test/people.js`.
+- **Not good enough yet.** Very messy hair (mess 3): 119 of 298 still cross. A few pale hairs stand off beside her left shoulder. Big locks have no small ones inside. Games do not grow this hair yet.
+- **Files.** `film/tools/studio/groom.js`.
+- **New files.** `test/hair.js`.
+- **Done on the list.** P3.7.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The fine hairs that lay across the woman's throat and shirt are gone, also when she turns her head.
+
+## 2027-01-01 · Picture job on the RTX 3080: old and new light look the same
+
+- **What.** The light programs changed on 2027-01-01 stay. On an RTX 3080 the woman, her eye and a live sea with a ship look the same as with commit 4a66981.
+- **Why.** Twelve soft edges had swapped numbers. The woman differs by 0.10 of 255 levels on average, two runs of the same version by 0.03. The eye and the sea differ no more than two runs do. cloth_drop proves nothing, because it never runs the changed lines. The coin and the rod as a film are still to be looked at.
+- **By.** Claude.
+- **For the owner.** On your RTX 3080 the repaired light looks the same as before, so nothing got worse.
+
+## 2027-01-01 · The skin of the film people no longer tears at the neck
+
+- **What.** Each point of skin and clothes now follows its eight strongest joints, where it kept four. All of them lose the share of the ninth, so a joint stands at zero when another takes its place (strongest in tools/film_body.py, before: four). The files carry JOINTS_1 and WEIGHTS_1, and the renderer reads them: PbrPart.reach is 4 or 8. Files with four joints draw as before. The two Blender bakers made the same mistake with three bones and lose the fourth in the same way. New meter: tools/people_lab/tears.py.
+- **Why.** Two jagged red marks stood on both sides of her neck, and a strip of his skin came through his collar. At the neck five and more joints pull. Where the fifth took the place of the fourth, neighbours stood up to 12 mm apart.
+- **Proof.** Neck and turning head, old and new, drawn on an RTX 3080 and looked at: the tears are gone in her and in him, her face is the same. Sudden changes in the skin: her 266 places to 0, his 277 to 2. The soldier figure: 27.1% to 11.5%. 24 pictures take as long as before, 20.6 to 20.8 s. Skills: compare-screenshots found the marks, systematic-debugging the cause, fable-judge ran every claim again. people.js: People files passed. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 99 links, 6780 words. shaders.js: Shaders: 122 soft edges in 15 files, and none of them is swapped.
+- **Proved by.** `test/people.js --gpu --blender`, `test/gauntlet-prompt.js`, `test/shaders.js`.
+- **What failed first.** Keeping four joints and taking off the fifth: still steps of 4 mm in the skin and 8 mm in the shirt. Switching off the cut under the collar: the marks stayed, so that was not the cause.
+- **Not good enough yet.** Under the arms the shirt still changes its hold sharply (P6.9). The baked figures still differ by 11% at hard lines (P1.14). tools/bake_human_cc0.py was not run, because its source model is not on this computer. Files of people are 15% larger and have to be built again.
+- **Files.** `film/src/Dress.cs`, `film/src/GltfAsset.cs`, `film/src/People.cs`, `test/people.js`, `tools/bake_characters.py`, `tools/bake_human_cc0.py`, `tools/film_body.py`, `tools/film_person.py`.
+- **New files.** `tools/people_lab/tears.py`.
+- **Done on the list.** P1.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The red tears in the necks of the woman and the man are gone, also when they turn their heads.
+
+## 2027-01-01 · A short loop for every launch, a look back, and a count of what each skill finds
+
+- **What.** gauntlet/LOOP.md is the one page a launch follows, in 13 points. After two repairs comes one look back at finished work with a skill that never looked at it. gauntlet/SKILLS.md counts looks and finds of every skill. On a computer with a graphics card, what people see comes first, in the owner's order.
+- **Why.** The owner asked for a better loop. A launch in a fresh chat had to read a prompt of 6,800 words for one small step, nothing made the owner's wish for a review come back, and the loop put contact before the looks of characters without telling the owner.
+- **Proof.** LOOP.md has 585 words. The test notices a missing kind of step, a skill that is not counted, a skill that is forgotten, a lost point of the loop and more finds than looks. Skills: aaa-realism-persistence, audit-decisions, fable-judge. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 99 links, 6780 words. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/documentation.js`.
+- **Not good enough yet.** No launch has run with this page yet, because the loop is paused.
+- **Files.** `test/gauntlet-prompt.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The loop is now one short page. It uses your skills, looks back at finished work again and again, counts which skill finds the most, and puts the looks of characters first when a graphics card is there.
+
+## 2027-01-01 · The Craft is part of every round of the gauntlet
+
+- **What.** Each line of CRAFT.md is a check that holds, is broken or was not looked at. NOW.md names the part to read for the next step and the result of the last one. New parts for chemistry and heat, living body and anatomy, mathematics and the language, which had none. The table of skills also says what to read. The guard now runs in eid test and on GitHub.
+- **Why.** The owner asked for it. The craft was a page that an agent could read or forget.
+- **Proof.** The test refuses a round without a craft result, a next step without a part to read, and a subject with fewer than four lines. The first round that used it found 76 missing ropes. Skills: simple-english, who-said-that, fable-judge. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 87 links, 6795 words. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/documentation.js`.
+- **Not good enough yet.** The medical values are textbook values without a source and wait for paper-to-claim-verifier.
+- **Files.** `test/gauntlet-prompt.js`, `test/improvements.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The Craft page is now a checklist that every round must answer, and four subjects that had no page have one: chemistry, the living body, mathematics and the language.
+
+## 2027-01-01 · Floors, walls and ground of any size are felt in flat games
+
+- **What.** broad_phase in lib/physics.eid sorts things into squares. A thing with too many squares now goes into the list tmp_wide and is held against every other thing. Every thing still to come keeps room for 4 squares. The squares are counted as num. test/wide.js and test/shaders.js now run in eid test.
+- **Why.** A wide thing was given an outline without corners and no message, so everything fell through it. With capacity 64 and balls of 10 points that began at 8,577 points, with balls of 3 points at 1,721. A floor that only just fit took all the room, and 34 of 40 balls behind it fell.
+- **Proof.** Old code: test/wide.js fails at its first case. New code: 12 cases hold, at 20, 60 and 240 pictures a second. benchmarks/contact-yard.eid, benchmarks/jobs.eid and examples/verification.eid end identical to the last bit after 600 steps. 2,000 balls on a floor of 60,000 points: 1.80 ms a step before, 1.75 after, five turns each, ranges 1.73 to 1.89 and 1.71 to 1.88. Skills: systematic-debugging, physics-tuning, benchmark-checklist, fable-judge. wide.js: Wide things: 12 cases, nothing falls through and nothing is counted twice. contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed.
+- **Proved by.** `test/wide.js`, `test/contact-layout.js`, `test/resources.js`.
+- **What failed first.** The first two comparisons of old and new were worthless. One hashed nothing, the other loaded the new library twice.
+- **Not good enough yet.** A world in which everything is wide costs more: 2,000 planks of 2,000 points took 1.5 ms a step with some of them missing and take 5.8 ms now. Ropes still run full in silence at 1,024 (G7.18)
+- **Files.** `gauntlet/contact.js`, `lib/physics.eid`, `test/improvements.js`.
+- **New files.** `test/wide.js`.
+- **Done on the list.** G7.2.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** In flat games you can now stand on a floor of any width. Before, a wide floor could be a ghost, and nothing told you.
+
+## 2027-01-01 · The gauntlet loop uses the owner's 95 skills in every step
+
+- **What.** PROMPT.md: a skill for the craft and a skill for the moment, loaded before planning, held against the work line by line, with a note of what each one found. A control in every round, the law behind every repair, the bottleneck before any speed work, five turns for each measurement, nothing done without fable-judge. CRAFT.md: a skill for each of the 16 subjects, and new rules for hair, skin, cloth, metal, light and key poses. NOW.md names the skills used and the skills of the next step.
+- **Why.** The owner asked for it. The old list was written before the skills were installed, and nothing checked whether a round used one. who-said-that found a rule the owner never asked for, slowing the launches to one an hour, and it is gone.
+- **Proof.** The test refuses a round without a skill, a skill without a finding, a next step without skills and a moment without one. Skills: who-said-that, audit-decisions, aaa-realism-persistence, benchmark-checklist, simple-english, fable-judge. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 65 links, 6799 words. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/documentation.js`.
+- **Not good enough yet.** No round has run with the new text yet.
+- **Files.** `test/gauntlet-prompt.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Every step of the work that runs by itself must now use your skills and write down what each one found. A test stops it when it does not.
+
+## 2027-01-01 · Soft edges in skin, cloth, iris and ship wake are safe on every graphics card
+
+- **What.** 12 falls of smoothstep had the larger number first. Each one is now 1 minus the same fall with the smaller number first, which gives the same value. test/shaders.js reads all 122 soft edges and refuses a swapped one.
+- **Why.** With swapped numbers the shader language promises nothing. One graphics card draws it, the next may not, and no compiler warns. CRAFT.md already had this rule, but nobody had looked at our own code.
+- **Proof.** The test names the old places when the old shaders are put back. Six of eight kinds of the main kernel compile with glslang here; the two with round hair need a newer compiler. Skills: shader-programming, test-evidence. shaders.js: Shaders: 122 soft edges in 15 files, and none of them is swapped.
+- **Proved by.** `test/shaders.js`.
+- **Not good enough yet.** No picture was made, because this computer has no graphics card. Look once at skin, cloth, iris and the wake of a ship.
+- **Files.** `film/shaders/cloth.glsl`, `film/shaders/skin.glsl`, `film/shaders/studio.comp`.
+- **New files.** `test/shaders.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Skin spots, cloth, the iris of the eye and the foam behind a ship now look the same on every graphics card. They no longer depend on luck.
+
+## 2027-01-01 · Falling things no longer go through thin sheets in films
+
+- **What.** forces.body makes every body of a film. A body that can move always follows its path, also when it starts at rest. build.js, the contact meter and test/forces.js use this one function.
+- **Why.** Only things that started with a speed were protected, so a dropped coin went through a 2 mm sheet in 5 of 50 falls and a rod in 2 of 50. The contact meter tested a copy of the film code, so a repair could not show.
+- **Proof.** node gauntlet/contact.js: coin 5 of 50 to 0, rod 2 of 50 to 0, both also spinning at 40 rad/s. 200 bodies: 0.764 ms a step before, 0.776 after, seven turns each, ranges 0.750 to 0.781 and 0.763 to 0.783. Skills: physics-tuning, benchmark-checklist, fable-judge. forces.js: 131 physics answers match the textbook. studio.js: studio tests passed. floating.js: 15 floating answers match.
+- **Proved by.** `test/forces.js`, `test/studio.js`, `test/floating.js`.
+- **Not good enough yet.** Pieces of a broken wall have no path test yet (G7.17). Flat games and lib/solid.eid still let some coins through (G7.4, G7.5)
+- **Files.** `film/tools/studio/build.js`, `film/tools/studio/forces.js`, `gauntlet/contact.js`, `test/forces.js`.
+- **Done on the list.** G7.3.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A coin or a rod that falls in a film now stops on a thin metal sheet. Before, one coin in ten went through it.
+
+## 2027-01-01 · The gauntlet launches every 30 minutes and does one small step each time
+
+- **What.** PROMPT.md, the /gauntlet skill, CONTINUE.md and the guard test say 30 minutes instead of 10. Each launch does one step, proves it, saves and ends.
+- **Why.** Ten minutes and helper agents were too expensive for the owner, who chose 30 minutes.
+- **Proof.** gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 65 links, 6568 words.
+- **Proved by.** `test/gauntlet-prompt.js`.
+- **Files.** `test/gauntlet-prompt.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** EIDOLON works on by itself every half hour, one small step at a time.
+
+## 2027-01-01 · The gauntlet: one prompt that says what comes next and how good is good enough
+
+- **What.** gauntlet/PROMPT.md holds the goal, sixteen subjects, eight stations, contact rules for 2D, 2.5D and 3D, a character from a sheet, the way of working without a stop and the way the prompt improves itself. JURY.md, EYE-TEST.md, CHART.md, CRAFT.md, LESSONS.md, NOW.md and RIVALS.md belong to it. /gauntlet and /jury start it in Claude Code. contact.js counts what passes through walls. Two tests guard the limits and the chemistry. TODO.md has the new boxes. The change record skips the folder private.
+- **Why.** The owner asked for one prompt that makes EIDOLON better than Blood and Bloodshot in every subject, never stops, always uses skills and improves itself. Helper agents run only when the owner asks, because they cost too much.
+- **Proof.** gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 65 links, 6542 words. chemistry.js: Chemistry: heat 56.7 kJ/mol, pH 1.30, atoms kept, 3 fuels right. Known fault, still open: water reaches 156 °C and stays liquid. changes.js: Change record: 57 answers passed. contact.js: Contact: 10 cases hold, 8 known faults are open.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/chemistry.js`, `test/changes.js`, `gauntlet/contact.js`.
+- **Not good enough yet.** Eight known contact faults, and the trial of the prompt with fresh agents was stopped early because of its cost.
+- **Files.** `test/changes.js`, `tools/changes.js`.
+- **New files.** `gauntlet/contact.js`, `test/chemistry.js`, `test/gauntlet-prompt.js`.
+- **Done on the list.** H1.1, H1.2.
+- **Begun on the list.** G7.1.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Type /gauntlet and EIDOLON keeps getting better by fixed, strict rules. Your photos can never reach GitHub.
 
 ## 2027-01-01 · The source of the showcase film, and the last loose work
 

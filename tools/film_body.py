@@ -137,9 +137,12 @@ def halved(d):
     q=[np.stack([G[:,i,j],G[:,i+2,j],G[:,i+2,j+2],G[:,i,j+2]],1) for i in (0,2) for j in (0,2)]; own=[quad]*4
     for g in np.where(lt==3)[0]: q.append(f[first[g]:first[g]+12]); own.append(np.full(12,g))
     return np.concatenate(q),np.concatenate(own)
-def four(w):
-    """The four strongest joints of every point, and their shares."""
-    j=np.argsort(-w,axis=1)[:,:4]; x=np.take_along_axis(w,j,1); x[x<.004]=0; return j,x/x.sum(1,keepdims=True)
+def strongest(w,keep=8):
+    """The strongest joints of every point, and their shares. All of them lose what the
+    first joint left out has. So a joint stands at zero when another takes its place,
+    and the skin cannot tear between two neighbours. test/people.js measures it."""
+    j=np.argsort(-w,axis=1)[:,:keep+1]; x=np.take_along_axis(w,j,1); y=np.maximum(0,x[:,:keep]-x[:,keep:]); none=y.sum(1)<1e-9; y[none]=x[none,:keep]
+    return j[:,:keep],y/y.sum(1,keepdims=True)
 def twist(w,p,joints):
     """The lower half of a forearm turns with the hand."""
     names=[j[0] for j in joints]; at={n:x for n,_,x in joints}; w=w.copy()

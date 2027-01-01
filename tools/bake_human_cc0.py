@@ -966,7 +966,11 @@ def bake_human_cc0(args):
             cands = [(seg_dist(p, hd, tl), bn) for bn, hd, tl in bones_info]
         cands.sort()
         top = cands[:3]
-        ws = [1.0 / ((d + 0.035) ** 2.6) for d, _ in top]
+        # All three lose what the fourth has, so a bone stands at zero when another
+        # takes its place and the skin cannot tear between two neighbours.
+        last = 1.0 / ((cands[3][0] + 0.035) ** 2.6) if len(cands) > 3 else 0.0
+        ws = [1.0 / ((d + 0.035) ** 2.6) - last for d, _ in top]
+        if sum(ws) < 1e-9: ws = [1.0, 0.0, 0.0][:len(top)]
         ssum = sum(ws)
         for (_, bn), w in zip(top, ws):
             vgroups[bn].add([v.index], w / ssum, "REPLACE")

@@ -34,7 +34,7 @@ function home(from=process.cwd()){
 // Source files, by kind. Built, downloaded and private folders do not count,
 // and a folder with a record of its own looks after itself.
 const KINDS=/\.(eid|eidmat|js|mjs|ts|cs|csproj|glsl|comp|py|cmd|html)$/i;
-const SKIP=new Set(['node_modules','.git','build','bin','obj','out','dist','licenses','copies','venv','.venv','__pycache__']);
+const SKIP=new Set(['node_modules','.git','build','bin','obj','out','dist','licenses','copies','private','venv','.venv','__pycache__']);
 function files(root,skip=skipped(root)){
   const list=[],walk=(dir,rel)=>{
     for(const e of fs.readdirSync(dir,{withFileTypes:true})){

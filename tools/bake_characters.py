@@ -609,7 +609,11 @@ def build_character(style, out_path, height=1.78, build="average", age=30, seed=
             cands = [(seg_dist(p, hd, tl), bn) for bn, hd, tl in bones_info]
         cands.sort()
         top = cands[:3]
-        ws = [1.0 / ((d + 0.045) ** 2.6) for d, _ in top]
+        # All three lose what the fourth has, so a bone stands at zero when another
+        # takes its place and the skin cannot tear between two neighbours.
+        last = 1.0 / ((cands[3][0] + 0.045) ** 2.6) if len(cands) > 3 else 0.0
+        ws = [1.0 / ((d + 0.045) ** 2.6) - last for d, _ in top]
+        if sum(ws) < 1e-9: ws = [1.0, 0.0, 0.0][:len(top)]
         s = sum(ws)
         for (_, bn), w in zip(top, ws):
             vgroups[bn].add([v.index], w / s, "REPLACE")

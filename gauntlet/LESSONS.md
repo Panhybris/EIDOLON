@@ -1,0 +1,39 @@
+# Lessons
+
+What the rounds taught, so that nobody pays for the same mistake twice. One line for each lesson, newest first: what surprised us, then the rule that would have prevented it. How a lesson becomes a rule stands in [PROMPT.md](PROMPT.md#14-this-prompt-improves-itself).
+
+## Vital signs
+
+| | |
+| --- | --- |
+| Rounds done | 4 |
+| Rounds that raised a lowest line | 0 |
+| Faults the owner found before we did | 3 |
+| Claims we had to take back | 3 |
+| Rounds on the prompt itself | 3 |
+
+The third and the fourth number must stop growing.
+
+## Lessons
+
+- 2027-01-01, causes: NOW.md offered two causes for the hairs on her throat, strays or the collar, and both were wrong. Printing the path of six of those hairs beside their leader showed the third in one minute. Rule: follow a few faulty ones by number before you choose between guesses.
+- 2027-01-01, speed: twice a new picture took double the time, once while other work ran and once alone. Five more in turn showed no difference. Rule: one slow run is neither proof nor noise, repeat it in turn.
+- 2027-01-01, causes: for two red marks on her neck I named two wrong causes, the cut under the collar and the seam to the arm. A picture with the cut switched off showed the same marks. Rule: before you name a cause, switch it off and look.
+- 2027-01-01, looking: the picture job asked only for differences between old and new. The tear at the neck was in both, and nobody had written it down. Rule: after comparing two pictures, look at one of them alone.
+- 2027-01-01, controls: `cloth_drop` came out identical, byte for byte, but it never uses the changed lines. Rule: first ask whether a scene runs the code it has to test.
+- 2027-01-01, order: the owner named looks of characters first. The prompt put contact before them, and nobody had told the owner. Rule: an order that we choose ourselves is shown to the owner on the same day.
+- 2027-01-01, limits: the note said "a very wide floor is not felt". Trying the other side of the limit found a worse fault: a floor that just fits takes all the room, and 34 of 40 balls fall. Rule: test just below a limit too.
+- 2027-01-01, meters: two comparisons of old and new were wrong before the third was right. One hashed nothing, one measured the new code twice. Rule: a meter first has to show the fault in the old code.
+- 2027-01-01, films: a film at 240 pictures a second was called ten times slower than life, but the finished video ran at life speed and lasted one second. Rule: read the length of the finished video before you say how fast it is.
+- 2027-01-01, rules: CRAFT.md said "never swap the edges of `smoothstep`", and our own pictures did it in 12 places. Rule: search the whole project for a mistake on the day you write it down, and leave a test behind.
+- 2027-01-01, meters: the film cases of `contact.js` tested a copy of the film code, so no repair could ever show there. Rule: test the real code, never a copy.
+- 2027-01-01, honesty: this page said "0 claims taken back". There was one: pictures of a person do not stay on the computer when an AI opens them, its provider receives them. Rule: count your own mistakes in the same hour.
+- 2027-01-01, skills: a skill gives titanium another colour than ours. Ours was the published measurement. Rule: a skill and we disagree? Ask the source before changing anything.
+- 2027-01-01, owner: "too expensive". Nine helpers ran at once to test this prompt. Rule: work alone, and ask before anything that multiplies the cost.
+- 2027-01-01, privacy: our lock for pictures of people was tried with one .jpg only, which another line already blocked. Rule: try a lock with every kind of thing it has to stop, and once with the lock taken away.
+- 2027-01-01, jury: the answers of the eye test stood beside the questions. Rule: what a judge must not know yet belongs in another file.
+- 2027-01-01, limits: our limit for squash kept the area of a drawn body. A round body keeps its volume, so the limit was wrong. Rule: check a limit against the law behind it before anyone works for it.
+- 2027-01-01, meters: our counter first said "went through" about shots that only slid along a wall. Rule: try a meter on a case with a known answer before you believe it.
+- 2027-01-01, silence: a very wide floor in a flat game was not there at all, and no message said so. Rule: try every case also with something huge and something tiny.
+- 2027-01-01, owner: the first draft of the prompt spoke mostly of 3D. Rule: name all six worlds in every subject, every limit and every sheet.
+- 2027-01-01, owner: the prompt came late, because facts were checked for too long. Rule: show the first complete result early, then check and polish.

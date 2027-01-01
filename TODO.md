@@ -8,16 +8,18 @@ Tick a box with `node tools/eid.js changes add ... --done L1.6`. It works only w
 
 ## First, in this order
 
-1. Repair what got worse: clouds take 158 seconds a picture instead of 44 (F3.5), and live games stall at the start (L4).
-2. People who really walk (P1), in place of the puppets in the Citadel level.
-3. Real hair (P3), skin and eyes (P4).
-4. The film physics in live games: falling, breaking, cloth, water (G1, G2, G3).
-5. The film sky, clouds and sea in live games (L3).
-6. A clean and sharp picture while everything moves (L1, L2).
-7. Big worlds that load while you walk (W1).
-8. A language that fits large games (C1, C2).
-9. Sound that knows the room (S1), and an editor in the desktop engine (T3).
-10. Playing together (N1).
+1. Repair what got worse and join finished work: clouds take 158 seconds a picture instead of 44 (F3.5), live games stall at the start (L4), the branch `smart-rays` waits.
+2. Nothing passes through anything (G7).
+3. Flat and layered worlds on the screen, as games and as films (D1 to D4).
+4. People who really walk, with real skin, eyes, face, hair and clothes (P1 to P6), in place of the puppets in the Citadel level.
+5. The film techniques in live games: light, sky, sea, breaking, cloth (L1 to L6, G1 to G3).
+6. A character from a sheet of pictures (P10).
+7. The living body and chemistry in every world (P9, H1).
+8. Short words, good defaults and a guide, also for large games (C1, Q1.8).
+9. The low-level add-on, more memory, faster programs (C4, C2).
+10. Sound that knows the room (S1, S2), big worlds (W1 to W3), the editor in the desktop engine (T3), playing together (N1).
+
+What each step must show before the next one begins is in [gauntlet/PROMPT.md](gauntlet/PROMPT.md#5-start-here-every-time).
 
 ## L. Light and the live picture
 
@@ -156,6 +158,7 @@ Done when each surface matches a measured one within 2%.
 - [ ] **F2.9** Scratches, fingerprints, edge wear.
 - [ ] **F2.10** Wet and drying surfaces per spot. Now a whole object.
 - [ ] **F2.11** Materials read from photographs.
+- [ ] **F2.12** Brass, steel, chrome and nickel as measured metals, like gold and copper.
 
 ### F3 Air, clouds and weather
 
@@ -171,6 +174,7 @@ Done when compared with a measured sky and real photographs.
 - [ ] **F3.8** Rainbow, lightning that lights clouds.
 - [ ] **F3.9** Snow, hail, sandstorm.
 - [ ] **F3.10** Night sky: stars by catalogue, moon, aurora.
+- [ ] **F3.11** The horizon is one level line. In `gauntlet/pictures/2026-12-31-clouds.jpg` the sea ends in a corner that bends by 1.1 degrees (measured by one judge).
 
 ### F4 Water
 
@@ -224,6 +228,60 @@ Done when a photographed room is rebuilt and lit again.
 - [ ] **F7.4** Differentiable rendering: material and light found from photographs.
 - [ ] **F7.5** Photograph to mesh.
 
+## D. Drawn and layered worlds
+
+### D1 Flat games on the screen
+
+Done when The Room as a flat game runs at 60 pictures a second, and 10,000 moving sprites take 4 ms at 1920x1080.
+
+- [ ] **D1.1** A desktop window for flat games: `sprite`, `map`, `paint`, `layer`, `light` and `particles` are drawn. Today they only calculate.
+- [ ] **D1.2** Flat pictures and clips without a screen, for tests and for the jury.
+- [ ] **D1.3** Sharp lines and letters at every size: drawn from their outline.
+- [ ] **D1.4** Pixel pictures that stay whole: one pixel size in a picture, no shimmer while the camera moves.
+- [ ] **D1.5** Flat lamps: soft shadows from every solid outline, light that bounces from walls.
+- [ ] **D1.6** Bump pictures on drawings: a lamp shapes a drawn face.
+- [ ] **D1.7** Tiles that join by themselves, without a repeat on one screen.
+- [ ] **D1.8** Flat rain, water, wind and smoke that share one weather with the drawing.
+- [ ] **D1.9** Flat pictures in the light exam, with a known right answer.
+- [ ] **D1.10** Ten thousand moving sprites drawn in one go.
+
+### D2 Drawn people
+
+Done when The Walk in 2D passes a fresh jury, and the same person is known from every drawn side.
+
+- [ ] **D2.1** Bones inside a drawing: no seam at elbow and knee.
+- [ ] **D2.2** Drawn sides that turn without a jump: front, three quarter, side, back.
+- [ ] **D2.3** Faces and mouths from the same feelings and sounds as the deep face.
+- [ ] **D2.4** Squash that keeps the volume.
+- [ ] **D2.5** Movement drawn on ones, twos and threes, without sliding feet.
+- [ ] **D2.6** Never frozen: breath, blink and sway, each with its own beat.
+- [ ] **D2.7** Lines that swell and thin, steady from picture to picture.
+- [ ] **D2.8** Styles: ink, pencil, watercolour, flat colour, paper cut, pixel. One word changes the style and nothing else.
+- [ ] **D2.9** Pictures between two drawings, with the arcs kept.
+- [ ] **D2.10** Drawn hair and clothes that follow the same wind as deep ones.
+
+### D3 Between flat and deep
+
+Done when a drawn figure walks through a deep lit room and nobody finds the edge of the paper.
+
+- [ ] **D3.1** Layers at their true distance, with focus, mist and shadow between them.
+- [ ] **D3.2** Drawn figures in a deep room: they take its light, throw a shadow and get wet.
+- [ ] **D3.3** In front and behind, right in every picture, also for an arm that reaches past a table.
+- [ ] **D3.4** Deep worlds played from the side, from above or at a slant, with the laws in that plane.
+- [ ] **D3.5** Deep people shown as ink or paint: lines from the true shape, strokes that stay on the surface.
+- [ ] **D3.6** One camera for all: from a flat page into a deep room without a cut.
+
+### D4 Flat and layered films
+
+Done when one `.eid` file makes the same scene as a flat film, a layered film and a game.
+
+- [ ] **D4.1** The flat words in films. Today a flat film shows only cards, discs, titles and clips.
+- [ ] **D4.2** Drawn acting on a timeline: poses, holds and timing beside the sound.
+- [ ] **D4.3** A camera over layers: each distance moves at its true speed.
+- [ ] **D4.4** Flat, layered and deep shots in one film, with one colour and one grain.
+- [ ] **D4.5** Film and game from one file.
+- [ ] **D4.6** Flat films with the FFmpeg that people already have. Version 6 stops today.
+
 ## P. People and animals
 
 ### P1 Walking and moving
@@ -242,6 +300,8 @@ Done when a planted foot slides under 5 mm, 400 people walk at 60 pictures a sec
 - [ ] **P1.10** Movements from licensed recordings (retargeting).
 - [~] **P1.11** Dual quaternions: no thin wrists and elbows.
 - [ ] **P1.12** Pose correctives: knees and shoulders keep their shape.
+- [x] **P1.13** Skin that never tears: each point follows up to eight joints, and a joint fades out before another takes its place. Done 2027-01-01.
+- [ ] **P1.14** The baked simple figures: their bones stop at hard lines on the body, so neighbours still differ by 11%.
 
 ### P2 Falling and fighting bodies
 
@@ -263,6 +323,8 @@ Done when one head under 2 ms in a game.
 - [~] **P3.4** Strand shadows.
 - [ ] **P3.5** Simpler hair far away.
 - [~] **P3.6** Fur, feathers, beard, eyebrows, lashes.
+- [x] **P3.7** No stray hairs across the throat and the front of the shirt. Done 2027-01-01.
+- [ ] **P3.8** Small locks inside each big one, so that long hair does not hang like a curtain. Very messy hair (`mess` 3) keeps clear of the throat.
 
 ### P4 Skin and eyes
 
@@ -301,6 +363,7 @@ Done when a coat folds and swings on a running body without passing through.
 - [~] **P6.6** Cloth in games, far away simpler.
 - [ ] **P6.7** Tearing, wet and dirty cloth.
 - [ ] **P6.8** Belts, straps, buttons, armour plates.
+- [ ] **P6.9** A soft change under the arms of a shirt. Today it holds on to the side, and 3 mm further on to the arm.
 
 ### P7 Many different people
 
@@ -322,6 +385,40 @@ Done when a dog and a bird move like filmed ones.
 - [ ] **P8.2** Wings and flight.
 - [ ] **P8.3** Fish, snakes, insects.
 - [ ] **P8.4** Herds, flocks and swarms (boids).
+
+### P9 The living body
+
+Done when a physician examines The Walk after a sprint and finds no mistake.
+
+- [ ] **P9.1** One clock for heart, breath, sweat, pupils and tiredness, in flat worlds (`lib/human.eid`).
+- [ ] **P9.2** The same clock in films and 3D games. Today film people only breathe, blink and look around.
+- [ ] **P9.3** A pulse you can see, at the neck and in the colour of the skin.
+- [ ] **P9.4** Pressed skin turns pale and fills again in the right time.
+- [ ] **P9.5** Breath that moves chest, belly, shoulders and the cloth above them, and calms down slowly.
+- [ ] **P9.6** Blinks by situation: about 17 a minute at rest, 26 when talking, 4.5 when reading. Today always about 15.
+- [ ] **P9.7** Eye jumps at the right speed: near 500 degrees a second at most. Today 667 in the first millisecond.
+- [ ] **P9.8** Joint ranges by age and sex, which nothing may leave.
+- [ ] **P9.9** A body moved by muscles in 3D. Flat worlds have one that stands, walks and catches itself (`lib/body.eid`).
+- [ ] **P9.10** Muscles that swell when they work, and partners that let go.
+- [ ] **P9.11** Shivering, trembling, fever, fright and pain, seen in the whole body.
+- [ ] **P9.12** Wounds and bruises that change over days.
+- [ ] **P9.13** A check-up by itself: every value of a person beside the table of normal values.
+
+### P10 A character from a sheet
+
+Done when the best friend names the person in two seconds, in 2D, 2.5D and 3D.
+
+- [ ] **P10.1** Reading the sheet: every view, its side, size and camera, and what is missing.
+- [ ] **P10.2** Mirrored pictures found by a mark that exists on one side only.
+- [ ] **P10.3** Shape from all views at once: outlines within 1% of the height, face within 2 mm.
+- [ ] **P10.4** Colour without the light of the photograph.
+- [ ] **P10.5** Hair, beard, glasses, jewellery and clothes as parts of their own.
+- [ ] **P10.6** The person as a short `.eid` file that anyone can change.
+- [ ] **P10.7** One person in three forms: deep, layered and drawn.
+- [ ] **P10.8** Guessed parts are marked as guessed.
+- [ ] **P10.9** The likeness test with six made characters.
+- [ ] **P10.10** Pictures of people are read by EIDOLON itself, without the internet. They never reach GitHub, and a test fails if git would take one.
+- [ ] **P10.11** An invented person with known sizes, rebuilt from its own pictures, to measure the error before any real person is made.
 
 ## G. Physics
 
@@ -392,6 +489,45 @@ Done when bullet drop matches a printed table.
 - [ ] **G6.3** Armour and wounds by place.
 - [ ] **G6.4** Wind field shared by smoke, cloth, leaves and bullets.
 - [ ] **G6.5** Fire spread.
+
+### G7 Nothing passes through anything
+
+Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its limit, in all six worlds.
+
+- [~] **G7.1** The overlap meter: runs over any film or game and names the deepest overlap, both things and the picture.
+- [x] **G7.2** Floors, walls and ground of any size in flat games. Done 2027-01-01.
+- [x] **G7.3** Thin and fast things in films: coins, rods and balls, still or spinning, through a 2 mm sheet. Done 2027-01-01.
+- [ ] **G7.4** Thin and fast things in flat games. Today grazing shots at 10,000 points a second go through 28 times in 100.
+- [ ] **G7.5** Coins and rods among the solid things of `lib/solid.eid`. Today 3 of 40 go through.
+- [ ] **G7.6** Hair that feels arms, hands, thighs and clothes.
+- [ ] **G7.7** Clothes on skin in every pose of The Hug.
+- [ ] **G7.8** Cloth on itself and on other cloth, in every shown picture.
+- [ ] **G7.9** Hands that hold: pads flatten, gap and overlap under 1 mm.
+- [ ] **G7.10** People on people: hug, handshake, a crowd in a doorway.
+- [ ] **G7.11** Feet on stairs, slopes, cobbles and moving platforms.
+- [ ] **G7.12** Held things, weapons and the camera never inside a wall.
+- [ ] **G7.13** Water, rain, smoke, light and sound only through openings.
+- [ ] **G7.14** Flat contact along the drawn outline, within 1 pixel.
+- [ ] **G7.15** In front and behind in layered worlds.
+- [ ] **G7.16** The same contact 10 km from the middle of the world.
+- [ ] **G7.17** Pieces of a broken wall on a thin sheet, in films.
+- [ ] **G7.18** Lists that run full say so or grow. Today only 1,024 of 1,100 ropes in a flat game exist, without a message. Contacts and waves have such a limit too.
+
+## H. Chemistry and heat
+
+### H1 Matter that reacts
+
+Done when The Kitchen boils at 100 °C at sea level and every atom is counted, in all six worlds.
+
+- [x] **H1.1** Reactions that keep every atom, in flat worlds. A wrong equation is refused and the right one is offered. Done 2027-01-01.
+- [x] **H1.2** Heat of acid and base and of burning fuels within 5% of the textbook, in flat worlds. Done 2027-01-01.
+- [ ] **H1.3** Boiling: water stays at 100 °C until it is steam, and boils earlier on a mountain. Today it reaches 155 °C and stays liquid.
+- [ ] **H1.4** Dissolving: streaks, edges first, faster when warm, and a limit.
+- [ ] **H1.5** Flames coloured by air and soot, which light the room and go out without air.
+- [ ] **H1.6** Rust and patina where water stays.
+- [ ] **H1.7** Chemistry in 3D films and games. Today only flat worlds have it.
+- [ ] **H1.8** Chemistry you hear: hiss, crackle and bubbling from the same event.
+- [ ] **H1.9** A closed pot, a fire with too little water, ten times too strong: the cases that break it.
 
 ## W. Worlds
 
@@ -596,6 +732,23 @@ Done when a beginner repairs ten planted mistakes without help.
 - [ ] **C3.9** Proof of contracts by a solver (SMT).
 - [ ] **C3.10** Model checking of parallel code. Blood.
 - [ ] **C3.11** Change a running game without losing your place.
+- [ ] **C3.12** `--capture 200:` with `--bench 200` says that there is no picture 200. Today it saves nothing and is silent.
+- [ ] **C3.13** `build-studio` finishes with an older `glslc`. Today it stops at the round hair, which an RTX 3080 cannot use anyway.
+
+### C4 The low-level add-on
+
+Done when a program holds 8 GiB, a wrong address stops with a message, and ordinary files did not change. The plan is in `docs/LOW-LEVEL-PLAN.md`.
+
+- [ ] **C4.1** Memory beyond 2 GiB with 64-bit WebAssembly. Node 24 takes it already, so this comes first.
+- [ ] **C4.2** Calling Windows and C with numbers. A first experiment works on the branch `low-level-mode`.
+- [ ] **C4.3** Calling them with text and lists.
+- [ ] **C4.4** Numbers of every size and exact layouts.
+- [ ] **C4.5** Your own memory: asked for, given back, every use checked.
+- [ ] **C4.6** Straight to machine code.
+- [ ] **C4.7** Several processor cores.
+- [ ] **C4.8** The sea waves written in EIDOLON, as fast as today and equal to the last bit.
+- [ ] **C4.9** Permission in plain words, before a stranger's program runs.
+- [ ] **C4.10** Ordinary files stay the same: same programs, same size, same speed.
 
 ## M. Mathematics
 

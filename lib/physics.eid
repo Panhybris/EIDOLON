@@ -31,6 +31,7 @@ let body_n: int = 0
 array tmp_cell_n: int[CELLS + 2]
 array tmp_gent: int[GMAX]
 array tmp_gkey: int[GMAX]
+array tmp_wide: int[MAX]    // things that cover too many squares for the grid
 
 array c_a: int[CMAX]
 array c_b: int[CMAX]
@@ -504,20 +505,26 @@ fn broad_phase() {
   cell = if cnt > 0 then clamp(sum / cnt * 1.7, 8, 96) else 32
   let inv = 1 / cell
   let total = 0
+  let wide_n = 0
   for n in 0..body_n {
     let i = tmp_bodies[n]
-    let x0 = int(floor(tmp_x0[i] * inv))
-    let x1 = int(floor(tmp_x1[i] * inv))
-    let y0 = int(floor(tmp_y0[i] * inv))
-    let y1 = int(floor(tmp_y1[i] * inv))
-    if total + (x1 - x0 + 1) * (y1 - y0 + 1) < GMAX {
-      for y in y0..y1 + 1 { for x in x0..x1 + 1 { tmp_cell_n[cell_hash(x, y) + 1] += 1  total += 1 } }
-    } else { tmp_hn[i] = 0 }
+    let x0 = floor(tmp_x0[i] * inv)
+    let x1 = floor(tmp_x1[i] * inv)
+    let y0 = floor(tmp_y0[i] * inv)
+    let y1 = floor(tmp_y1[i] * inv)
+    // Everything still to come keeps room for 4 squares, so a wide floor never takes the place of a ball.
+    // What does not fit is held against all others one by one below. Nothing is ever left out.
+    // The count is a num: a block of a million by a million has more squares than an int can hold.
+    if (x1 - x0 + 1) * (y1 - y0 + 1) < GMAX - total - 4 * (body_n - 1 - n) {
+      for y in int(y0)..int(y1) + 1 { for x in int(x0)..int(x1) + 1 { tmp_cell_n[cell_hash(x, y) + 1] += 1  total += 1 } }
+    } else { tmp_wide[wide_n] = i  wide_n += 1 }
   }
   for i in 1..CELLS + 1 { tmp_cell_n[i] += tmp_cell_n[i - 1] }
+  let w = 0
   for n in 0..body_n {
     let i = tmp_bodies[n]
-    if tmp_hn[i] > 0 {
+    if w < wide_n and tmp_wide[w] == i { w += 1 }
+    else {
       let x0 = int(floor(tmp_x0[i] * inv))
       let x1 = int(floor(tmp_x1[i] * inv))
       let y0 = int(floor(tmp_y0[i] * inv))
@@ -555,6 +562,17 @@ fn broad_phase() {
       }
     }
     lo = hi
+  }
+  for m in 0..wide_n {
+    let i = tmp_wide[m]
+    let k = 0
+    for n in 0..body_n {
+      let j = tmp_bodies[n]
+      if k < wide_n and tmp_wide[k] == j { k += 1 }
+      // k counts the wide things up to this one: a pair of two wide things is taken once
+      let met = k > 0 and tmp_wide[k - 1] == j and k - 1 <= m
+      if not met and tmp_x0[i] <= tmp_x1[j] and tmp_x0[j] <= tmp_x1[i] and tmp_y0[i] <= tmp_y1[j] and tmp_y0[j] <= tmp_y1[i] { try_pair(i, j) }
+    }
   }
 }
 

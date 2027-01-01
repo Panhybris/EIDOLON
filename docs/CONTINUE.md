@@ -27,7 +27,8 @@ The last one builds the woman and draws her, in about a minute. If `woman.png` s
 
 If the build cannot find `glslc`, set `GLSLC` to the full path of `glslc.exe` or `glslang.exe`. Set it in every window that builds. Without it an old light program can stay in use without a word.
 
-3. Open the folder in Claude Code or Codex and say: **"Read docs/CONTINUE.md and go on with the first open step."**
+3. Open the folder in Claude Code and type `/gauntlet`. In Codex say: **"Read gauntlet/PROMPT.md and go on."**
+4. To work without stopping, say in the Claude desktop app: **"Set a local scheduled task in this folder, every 30 minutes, with the words /gauntlet."** Each run starts with a fresh memory, and one is skipped while the last still works. Keep the app open and the computer awake. `/gauntlet pause` stops it.
 
 Before an agent makes its first commit there, set the e-mail of that copy to the private address that GitHub gives you (`git config user.email`), so that no personal address ends up in public.
 
@@ -58,7 +59,9 @@ Unfinished work lives on other branches:
 
 ## What comes next, in order
 
-The owner asked for films that look like photographs, games that use the same techniques without being told, and a result that beats Blood and Bloodshot. The biggest step is first. [TODO.md](../TODO.md) has every box.
+The order that counts is in [gauntlet/PROMPT.md](../gauntlet/PROMPT.md#5-start-here-every-time). There the owner added flat and layered worlds, rules for contact, a character from a sheet of pictures, chemistry and the low-level add-on. This table is older. It stays because it names the best technique found for each of its steps.
+
+The owner asked for films that look like photographs, games that use the same techniques without being told, and a result that beats Blood and Bloodshot. [TODO.md](../TODO.md) has every box.
 
 | | Step | Best technique found | Proof |
 | --- | --- | --- | --- |

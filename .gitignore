@@ -35,3 +35,5 @@ film/people/*.glb
 Thumbs.db
 *.user
 *.log
+# Photographs of real people and the characters made from them. Never public.
+/private/

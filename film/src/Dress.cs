@@ -44,8 +44,9 @@ public sealed class Dress {
         // Only the held points need to know where the body would carry them.
         holdAt=Enumerable.Range(0,x.Count).Where(i=>hold[i]>0).ToArray();
         PbrPart Of(int i,out int at){int k=first.Length-1;while(first[k]>i)k--;at=i-first[k];return a.nets[k].points;}
-        holds=new PbrPart{skinned=true,skinIndex=0,mesh=new Mesh(),restPos=new V[holdAt.Length],restNorm=new V[holdAt.Length],joints0=new ushort[4*holdAt.Length],weights0=new float[4*holdAt.Length]};
-        for(int i=0;i<holdAt.Length;i++){var p=Of(holdAt[i],out int at);holds.restPos[i]=p.restPos[at];for(int c=0;c<4;c++){holds.joints0[4*i+c]=p.joints0[4*at+c];holds.weights0[4*i+c]=p.weights0[4*at+c];}}
+        int reach=a.nets[0].points.reach;
+        holds=new PbrPart{skinned=true,skinIndex=0,mesh=new Mesh(),restPos=new V[holdAt.Length],restNorm=new V[holdAt.Length],reach=reach,joints0=new ushort[reach*holdAt.Length],weights0=new float[reach*holdAt.Length]};
+        for(int i=0;i<holdAt.Length;i++){var p=Of(holdAt[i],out int at);holds.restPos[i]=p.restPos[at];for(int c=0;c<reach;c++){holds.joints0[reach*i+c]=p.joints0[reach*at+c];holds.weights0[reach*i+c]=p.weights0[reach*at+c];}}
         held=new Vtx[holdAt.Length];
         before=new V[x.Count];after=new V[x.Count];
     }

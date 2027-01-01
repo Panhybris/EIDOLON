@@ -172,6 +172,10 @@ The [ambientCG CC0 terms](https://docs.ambientcg.com/license/) apply to the foll
 
 `film/tools/studio/materials/metals.json` holds the refractive index and absorption of six metals from the [refractiveindex.info database](https://github.com/polyanskiy/refractiveindex.info-database), released under CC0 1.0. The original measurements are Johnson and Christy (1972, 1974) and Rakic (1995). Each entry names its paper.
 
+## Ideas from skills
+
+The working method in [gauntlet/PROMPT.md](gauntlet/PROMPT.md) and the craft rules in [gauntlet/CRAFT.md](gauntlet/CRAFT.md) use ideas and starting values from public skills for AI agents. They are written in our own words. No code and no text was copied. The list with versions and licences (MIT and Apache-2.0) is at the end of [gauntlet/CRAFT.md](gauntlet/CRAFT.md#where-this-comes-from). The limits for flashes, contrast and letter size are cited from the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) of the W3C.
+
 ## Published methods
 
 These are formulas implemented from papers. No code was copied.

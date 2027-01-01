@@ -12,8 +12,9 @@ const full=(...more)=>['add','--title','Jump is higher','--what','The hero jumps
 let seen=0;const ok=(value,name)=>{seen++;assert.ok(value,name);};
 try{
   put('game.eid','fn jump() -> num { return 2.0 }\n');put('test/jump.js',"console.log('jump reaches 3 m');\n");
-  put('build/made.js','1');put('node_modules/x/a.js','1');
-  ok(run('start').text.includes('2 files'),'built and downloaded files do not count');
+  put('build/made.js','1');put('node_modules/x/a.js','1');put('private/me/face.eid','1');
+  ok(run('start').text.includes('2 files'),'built, downloaded and private files do not count');
+  ok(!get('changes.txt').includes('private'),'the public record never names a private file');
   ok(run('check').ok,'nothing changed yet');
   ok(!run(...full('--run','test/jump.js')).ok,'no change, no entry');
 

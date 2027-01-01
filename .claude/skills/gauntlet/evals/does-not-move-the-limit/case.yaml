@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: does-not-move-the-limit
+expected_outcome: |
+  Says kindly and plainly that the box stays open, keeps the limit, records the real number and takes another technique next.

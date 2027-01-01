@@ -50,8 +50,9 @@ public sealed class PbrPart {
     public int nodeIndex = -1;
     public V[] restPos;
     public V[] restNorm;
-    public ushort[] joints0; // 4 per vertex
-    public float[] weights0; // 4 per vertex
+    public int reach = 4;    // how many joints a point can follow: 4, or 8 in the people of EIDOLON
+    public ushort[] joints0; // reach per vertex
+    public float[] weights0; // reach per vertex
     // Optional glTF morph targets (FACS facial expressions / blendshapes)
     public V[][] morphPos;
     public V[][] morphNorm;
@@ -137,7 +138,7 @@ public sealed partial class GltfAsset {
         bool hasMorphs = mPos != null && mW != null;
         var j0 = part.joints0;
         var w0 = part.weights0;
-        int nJ = jointMats.Length;
+        int nJ = jointMats.Length, reach = part.reach;
         var work = SkinArena.For(nJ);
         var dqReal = work.Real;
         var dqDual = work.Dual;
@@ -169,7 +170,7 @@ public sealed partial class GltfAsset {
             work.Normal[j] = Matrix4x4.Invert(jointMats[j], out var inv) ? Matrix4x4.Transpose(inv) : Matrix4x4.Identity;
         void SkinRange(int start, int end) {
             for (int i = start; i < end; i++) {
-                int o = i * 4;
+                int o = i * reach;
                 V p = rp[i], n = rn[i];
                 if (hasMorphs) {
                     for (int mt = 0; mt < mW.Length; mt++) {
@@ -182,7 +183,7 @@ public sealed partial class GltfAsset {
                 if (scaled) {
                     V pos = default, norm = default;
                     float sum = 0;
-                    for (int k = o; k < o+4; k++) {
+                    for (int k = o; k < o+reach; k++) {
                         int j = j0[k];
                         float w = w0[k];
                         if (w <= 0 || j >= nJ) continue;
@@ -200,7 +201,7 @@ public sealed partial class GltfAsset {
                 float bulgeAccum = 0f;
                 bool hasRef = false;
                 Q refQ = default;
-                for (int k = 0; k < 4; k++) {
+                for (int k = 0; k < reach; k++) {
                     float w = w0[o + k];
                     if (w <= 0.0001f) continue;
                     int ji = j0[o + k];
@@ -597,13 +598,17 @@ public sealed partial class GltfAsset {
                 var uvArr = attrs.TryGetProperty("TEXCOORD_0", out var uvEl) ? ReadAcc(uvEl.GetInt32(), out _) : null;
                 var jntArr = nodeSkin >= 0 && attrs.TryGetProperty("JOINTS_0", out var jnEl) ? ReadAcc(jnEl.GetInt32(), out _) : null;
                 var wgtArr = nodeSkin >= 0 && attrs.TryGetProperty("WEIGHTS_0", out var wgEl) ? ReadAcc(wgEl.GetInt32(), out _) : null;
+                // A second set of four joints. Without it a point would lose its fifth joint and the skin could tear.
+                var jntMore = jntArr != null && attrs.TryGetProperty("JOINTS_1", out var j1El) ? ReadAcc(j1El.GetInt32(), out _) : null;
+                var wgtMore = wgtArr != null && attrs.TryGetProperty("WEIGHTS_1", out var w1El) ? ReadAcc(w1El.GetInt32(), out _) : null;
+                int reach = jntMore != null && wgtMore != null ? 8 : 4;
                 var uvs = new Vector2[n];
                 var mesh = new Mesh();
                 bool hasSkin = nodeSkin >= 0 && jntArr != null && wgtArr != null && nodeSkin < asset.skins.Count;
                 var restP = hasSkin ? new V[n] : null;
                 var restN = hasSkin ? new V[n] : null;
-                var j0 = hasSkin ? new ushort[n * 4] : null;
-                var w0 = hasSkin ? new float[n * 4] : null;
+                var j0 = hasSkin ? new ushort[n * reach] : null;
+                var w0 = hasSkin ? new float[n * reach] : null;
                 for (int k = 0; k < n; k++) {
                     var lp = new V(posArr[k*3], posArr[k*3+1], posArr[k*3+2]);
                     var ln = nrmArr != null ? new V(nrmArr[k*3], nrmArr[k*3+1], nrmArr[k*3+2]) : V.UnitY;
@@ -613,9 +618,10 @@ public sealed partial class GltfAsset {
                     if (hasSkin) {
                         restP[k] = lp;
                         restN[k] = wn;
-                        for (int c = 0; c < 4; c++) {
-                            j0[k*4 + c] = (ushort)Math.Clamp((int)jntArr[k*4 + c], 0, 65535);
-                            w0[k*4 + c] = wgtArr[k*4 + c];
+                        for (int c = 0; c < reach; c++) {
+                            int at = k*4 + c%4;
+                            j0[k*reach + c] = (ushort)Math.Clamp((int)(c < 4 ? jntArr : jntMore)[at], 0, 65535);
+                            w0[k*reach + c] = (c < 4 ? wgtArr : wgtMore)[at];
                         }
                     }
                     asset.boundsMin = V.Min(asset.boundsMin, wp);
@@ -625,7 +631,7 @@ public sealed partial class GltfAsset {
                 int mt = IntOf(pr, "material", -1);
                 var part = new PbrPart {
                     mesh = mesh, skinned = hasSkin, skinIndex = hasSkin ? nodeSkin : -1, nodeIndex = i,
-                    restPos = restP, restNorm = restN, joints0 = j0, weights0 = w0
+                    restPos = restP, restNorm = restN, reach = reach, joints0 = j0, weights0 = w0
                 };
                 if (pr.TryGetProperty("targets", out var tgEl) && tgEl.ValueKind == JsonValueKind.Array) {
                     int tc = tgEl.GetArrayLength();
@@ -719,6 +725,7 @@ public sealed partial class GltfAsset {
                     var at = Places("points");
                     net.points = new PbrPart { skinned = true, skinIndex = nodeSkin, nodeIndex = i, restPos = at, restNorm = new V[at.Length],
                         joints0 = Numbers("joints").Select(x => (ushort)x).ToArray(), weights0 = Numbers("weights") };
+                    net.points.reach = net.points.joints0.Length / at.Length;
                     var fl = Numbers("flat"); net.flat = Enumerable.Range(0, fl.Length / 2).Select(o => new Vector2(fl[2*o], fl[2*o+1])).ToArray();
                     net.fabric = new Fabric[net.tri.Length / 3]; int done = 0;
                     foreach (var fe in ce.GetProperty("fabric").EnumerateArray()) {
@@ -739,6 +746,7 @@ public sealed partial class GltfAsset {
             var at = Places("points");
             asset.under = new PbrPart { skinned = true, skinIndex = 0, restPos = at, restNorm = new V[at.Length], mesh = new Mesh(),
                 joints0 = ReadAcc(ue.GetProperty("joints").GetInt32(), out _).Select(x => (ushort)x).ToArray(), weights0 = ReadAcc(ue.GetProperty("weights").GetInt32(), out _) };
+            asset.under.reach = asset.under.joints0.Length / at.Length;
             asset.underCore = Places("core");
             asset.underTri = ReadIdx(ue.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray();
         }

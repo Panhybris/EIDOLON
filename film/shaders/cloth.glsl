@@ -6,7 +6,7 @@ struct Weft { vec2 slope; vec3 colour; };
 // A row of stitches beside a line: height and colour. off: metres from the row.
 float stitch(float off,float along,float wide,float step_,inout vec2 lean,vec2 across,vec2 run){
   float t=fract(along/step_)-.5,x=off/wide;
-  float in_=smoothstep(1.,.75,abs(x))*smoothstep(.44,.36,abs(t));
+  float in_=(1.-smoothstep(.75,1.,abs(x)))*(1.-smoothstep(.36,.44,abs(t)));
   lean+=in_*(across*(1.5*x)+run*(1.1*sign(t)*smoothstep(.16,.40,abs(t))));
   return in_;
 }
@@ -49,7 +49,7 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     if(bounce==0){
       float leg=4.*abs(cx)-1.;
       slope.x+=.50*sign(cx)*leg;slope.y+=.42*2.*cy;
-      colour*=mix(.62,1.06,smoothstep(1.05,.35,max(abs(leg),1.9*abs(cy))));
+      colour*=mix(.62,1.06,1.-smoothstep(.35,1.05,max(abs(leg),1.9*abs(cy))));
     }
     if(rib){float p=q.x/(kind==3?.0031:.0027)*TAU;slope.x+=.85*sin(p);colour*=.80+.24*smoothstep(-.9,.5,cos(p));}
     s.fabric=.42;

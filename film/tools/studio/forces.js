@@ -13,4 +13,7 @@ function world(R,fps){
   p.normalizedPredictionDistance=2e-5;
   return w;
 }
-module.exports={world,steps};
+// A body that can move always gets the path test. A coin that only falls is fast
+// enough to step over a thin sheet between two looks.
+const body=(R,moves)=>moves?R.RigidBodyDesc.dynamic().setCcdEnabled(true):R.RigidBodyDesc.fixed();
+module.exports={world,steps,body};

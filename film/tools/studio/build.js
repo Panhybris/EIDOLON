@@ -535,11 +535,11 @@ async function bake(scene,output,review) {
       }
       for (const {owner:o} of bodies) {
         const [density,friction,restitution]=o.body;
-        const rb=density?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.fixed();
+        const rb=forces.body(R,density);
         const p=new T.Vector3(), q=new T.Quaternion();
         o.matrix.decompose(p,q,new T.Vector3());
         rb.setTranslation(p.x,p.y,p.z).setRotation(q);
-        if (o.velocity) rb.setLinvel(...o.velocity).setCcdEnabled(true);
+        if (o.velocity) rb.setLinvel(...o.velocity);
         if (o.spin) rb.setAngvel(new T.Vector3(...o.spin));
         o.rb=world.createRigidBody(rb);
         const col=o.shape.radius?R.ColliderDesc.ball(o.shape.radius):R.ColliderDesc.cuboid(...o.shape.dims.map(n=>n/2));
