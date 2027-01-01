@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Type host handles and coordinates and expose state effects
+
+- **What.** Check nominal storage types and explicit raw conversions. Evaluate named arguments in source order. Report transitive state reads and writes and enforce pure separately from needs.
+- **Why.** Swapping material and mesh IDs and silently mutating state in supposedly pure functions were easy mistakes.
+- **Proof.** contracts.js: Nominal types, named argument order, pure contracts and state effects passed. game_lang.js: game_lang tests passed.
+- **Proved by.** `test/contracts.js`, `test/game_lang.js`.
+- **Files.** `lib/game3d.eid`, `src/compiler.js`, `src/keep.js`, `src/node.js`, `src/parser.js`, `src/standard.js`, `test/improvements.js`, `tools/eid.js`, `tools/schema.js`.
+- **New files.** `test/contracts.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The compiler catches a swapped mesh and material, and shows what each function changes.
+
 ## 2027-01-01 · Check project upgrades and scene requirements before release
 
 - **What.** Add release manifests, classified compatibility comparisons, validated edition previews with backup and rollback, and case-sensitive asset contracts for glTF, GLB and metadata. Wire project options into the CLI and Node hosts.

@@ -271,5 +271,6 @@ test('portable Node builds use the same host and publish only successful writes'
 test('return paths', () => require('./returns'));
 test('integer products and edge cases', () => require('./integers'));
 test('persistent saved fields', () => require('./save-schema'));
+test('nominal and state contracts', () => require('./contracts'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');

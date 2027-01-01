@@ -565,6 +565,21 @@ defLive('live_raycast', 'num num num num num num num', 'num', 'film',
     return best < maxDist ? best : -1;
   });
 }
+// Nominal types share an ABI with the positional host interface.
+E.nominal=Object.assign(Object.create(null),{CameraId:'int',MeshId:'int',MaterialId:'int',
+  WallTime:'num',Tick:'int',AudioSample:'int',RenderTime:'num'});
+for(const space of ['Local','World','Screen'])for(const kind of ['Point','Vector','Direction'])
+  E.nominal[space+kind]=space==='Screen'?'vec':'vec3';
+for(const [name,labels,ids] of [
+  ['live_instance','id mesh material px py pz rx ry rz sx sy sz',{1:'MeshId',2:'MaterialId'}],
+  ['live_glb','mesh file height',{0:'MeshId'}],
+  ['live_mesh_preset','mesh kind a b c',{0:'MeshId'}],
+  ['live_material','material hex rough metal coat emit preset albedo normal',{0:'MaterialId'}],
+  ['live_move','id px py pz rx ry rz sx sy sz'],
+  ['live_camera','px py pz lx ly lz fov aperture focus'],
+  ['live_light','slot px py pz radius r g b dx dy dz cone'],
+  ['live_anim','id clip time loop'],['live_raycast','ox oy oz dx dy dz distance']
+]) Object.assign(api[name],{labels:labels.split(' '),ids});
 E.standard = api;
 E.standardEnv = (game, opt) => {
   const env = Object.create(null);

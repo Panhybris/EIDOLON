@@ -115,7 +115,7 @@ fb20b284d335 film/tools/timeline.js
 8b809d455bb7 lib/body.eid
 bc2f22c36965 lib/core.eid
 b2d9683df09f lib/crowd.eid
-17a979d86375 lib/game3d.eid
+1587fb3ab90a lib/game3d.eid
 ba00d390334d lib/gameplay.eid
 bf98ba17a3d3 lib/human.eid
 38cac29e79cc lib/nav3d.eid
@@ -123,14 +123,14 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-302faabb4143 src/compiler.js
+f2d44e9e953c src/compiler.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
-d2be7b305164 src/keep.js
-f3f9ed56510d src/node.js
-c552284b7397 src/parser.js
+65a9c54b0b24 src/keep.js
+fb6116e02991 src/node.js
+3713e8828e36 src/parser.js
 fd839e815909 src/solid.js
-90a5ccc19050 src/standard.js
+be02bdabff8d src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
 ce13e94a54e6 src/wasm.js
@@ -141,6 +141,7 @@ adf9048b4558 test/changes.js
 c49b08801342 test/cinema.js
 a71fe952c358 test/clouds.js
 6bcdb41e6580 test/comparisons.js
+bfd1f74924b7 test/contracts.js
 a0e1f93ae9f1 test/crowd_and_hints.js
 860d84e7b6ee test/drops.js
 16480f3ee392 test/dust.js
@@ -155,7 +156,7 @@ af05b4b1491d test/ferry.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
 f842aa565698 test/human_bio.js
-3400a1c8cc95 test/improvements.js
+03cdc0bf849f test/improvements.js
 9d4c34e732d2 test/integers.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
@@ -180,7 +181,7 @@ bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-cfe08cba9388 tools/eid.js
+888d8e642f26 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js
@@ -188,5 +189,5 @@ d604c89a5856 tools/live-shared.js
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
 2ee266132de0 tools/project.js
-344d7e987fe4 tools/schema.js
+2a8839f1347f tools/schema.js
 ec344cc09a0a tools/todo.js

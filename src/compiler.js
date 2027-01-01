@@ -8,7 +8,9 @@
 const { I32, F64, O, Module } = E.wasm, Err = E.EidError;
 const NP = { num: 1, int: 1, bool: 1, text: 1, entity: 1, raw: 1, vec: 2, vec3: 3, color: 4 };
 const FLT = new Set(['num', 'vec', 'vec3', 'color']);
-const wt = t => FLT.has(t) ? F64 : I32;
+const nominal=E.nominal || Object.create(null), storage=t=>nominal[t]||t;
+for(const [name,base] of Object.entries(nominal))NP[name]=NP[base];
+const wt = t => FLT.has(storage(t)) ? F64 : I32;
 const FRAME = 256, SLOTS = 32;
 const TYPE_NAMES = { num: 'a number', int: 'a whole number', bool: 'true/false', text: 'text', entity: 'an object', raw: 'an object', vec: 'a position (x, y)', vec3: 'three numbers', color: 'a color', void: 'nothing' };
 const KEYS = 'left right up down space enter shift ctrl alt escape tab backspace a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 minus equals comma period slash semicolon quote'.split(' ');
@@ -257,7 +259,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const claim = (n, d, what) => { if (!d.lib) { if (uniq.has(n)) die(`"${n}" is already used as ${uniq.get(n)}`, d.nt || d); uniq.set(n, what + (files.length > 1 ? ` in ${d.file || 'the main file'}` : '')); } };
   // memory
   let mem = 64; const alloc = (bytes, al = 8) => { mem = (mem + al - 1) & ~(al - 1); const a = mem; mem += bytes; return a; };
-  const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
+  const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[storage(t)];
   const isEnum = t => typeof t === 'string' && t.startsWith('enum:');
   const enumNameOf = t => t.slice(5);
   const typeLabel = t => isEnum(t) ? enumNameOf(t) : (TYPE_NAMES[t] || t);
@@ -419,21 +421,27 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const service = name => (F.fx ||= newFx()).services.add(name);
   // Effects are host services. Local state changes are checked separately by
   // checkShared. Walk the completed call graph so recursion works in any order.
+  const stateEffects=Object.create(null);
   function checkEffects() {
     const allowed = new Set(['clock', 'random', 'input', 'storage', 'log', 'assets', 'blood', 'wasm', 'stdin', 'files', 'args', 'film', 'audio']);
     const effects = Object.create(null);
     for (const fn of allFns) {
       if (fn.d.lib || !fn.fx) continue;
-      const used = new Set(), seen = new Set();
+      const used = new Set(), seen = new Set(), reads=new Set(), writes=new Set();
       function visit(fx) {
         if (!fx || seen.has(fx)) return;
         seen.add(fx);
         for (const s of fx.services) used.add(s);
+        for (const s of fx.r.keys()) reads.add(s);
+        for (const s of fx.w.keys()) writes.add(s);
         for (const { f } of fx.calls) visit(f.fx);
       }
       visit(fn.fx);
       const name = fn.kind ? fn.kind.n + '.' + fn.n : fn.n;
       effects[name] = [...used].sort();
+      stateEffects[name]={reads:[...reads].sort(),writes:[...writes].sort()};
+      if(fn.d.pure && (used.size || reads.size || writes.size))
+        die('A pure function cannot access '+[...new Set([...used,...reads,...writes])].join(', '),fn.d.nt,null,{code:'E1301'});
       if (!fn.d.needs) continue;
       for (const n of fn.d.needs) if (!allowed.has(n))
         die('Unknown service "' + n + '"', fn.d, 'Choose from ' + [...allowed].join(', '));
@@ -468,7 +476,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function hold(e) { const r = reg(e); flush(r); return r; }
   const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v|0, stable: true });
   const LD = { num: 0x2b, int: 0x28, bool: 0x28, text: 0x28, entity: 0x28, vec: 0x2b, vec3: 0x2b, color: 0x2b }, ST = { num: 0x39, int: 0x36, bool: 0x36, text: 0x36, entity: 0x36, vec: 0x39, vec3: 0x39, color: 0x39 };
-  const ldOp = t => isEnum(t) ? 0x28 : LD[t], stOp = t => isEnum(t) ? 0x36 : ST[t];
+  const ldOp = t => isEnum(t) ? 0x28 : LD[storage(t)], stOp = t => isEnum(t) ? 0x36 : ST[storage(t)];
   const loadAt = (t, addrCode, off) => t === 'f32' ? R('num', [[addrCode, O.ld(0x2a, off), O.f64of]]) : t === 'byte' ? R('int', [[addrCode, O.ld(0x2d, off)]]) : R(t, Array.from({ length: npOf(t) }, (_, i) => [addrCode, O.ld(ldOp(t), off + i * 8)]));
   const storeAt = (t, addrCode, off, e) => t === 'f32' ? [e.pre, addrCode, e.parts[0], O.f32of, O.ld(0x38, off)] : t === 'byte' ? [e.pre, addrCode, e.parts[0], O.ld(0x3a, off)] : [e.pre, e.parts.map((p, i) => [addrCode, p, O.ld(stOp(t), off + i * 8)])];
 
@@ -493,7 +501,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (t === 'color' && e.t === 'vec3') return R('color', [...e.parts, O.f64(1)], e.pre);
     if (t === 'text' && (e.t === 'num' || e.t === 'int')) return strOf([{ e }]);
     if (e.t === 'void') die(`${why || 'This'} needs ${typeLabel(t)}, but this gives nothing back`, node);
-    die(`${why || 'This'} needs ${typeLabel(t)}, but this is ${typeLabel(e.t)}`, node);
+    die(`${why || 'This'} needs ${typeLabel(t)}, but this is ${typeLabel(e.t)}`, node,null,{code:'E1201',expected:t,actual:e.t});
   }
   function strOf(ps) {
     const pre = [callLib('str_begin', []).pre0];
@@ -781,6 +789,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     // left operand must be evaluated before the right one's setup code runs
     if (b.pre.length && !a.stable) a = reg(a);
     const pre = [a.pre, b.pre].filter(p => p.length);
+    if (nominal[a.t] || nominal[b.t]) {
+      if (a.t===b.t && ['==','!='].includes(op) && NP[a.t]===1)
+        return R('bool',[[a.parts,b.parts,CM[op][wt(a.t)===I32?0:1]]],pre);
+      die('Convert '+a.t+' and '+b.t+' explicitly before using '+op,x);
+    }
     if (CM[op]) {
       if ((a.t === 'entity' || a.t === 'raw') && (b.t === 'entity' || b.t === 'raw')) { const p = handle(a), q = handle(b); return R('bool', [[p.parts, q.parts, CM[op][0]]], [p.pre, q.pre]); }
       if (a.t === 'text' || b.t === 'text') {
@@ -879,17 +892,52 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     return resize(e, ratio(have, want));
   }
   function turning(n, x) { if (TURN.has(n)) for (const a of x.args) { const d = Q.known(dim(a)); if (d?.hard && !d.loose && !Q.plain(d)) die(`"${n}" needs ${n.length === 3 && n !== 'exp' ? 'an angle' : 'a plain number'}, but this is ${Q.name(d)}`, a); } }
+  // Evaluate named operands left to right, then assemble ABI slots.
+  function argumentsFor(x,labels,build) {
+    if(!x.args.some(a=>a.label))return {values:x.args.map(build),nodes:x.args,setup:[]};
+    const values=[],nodes=[],setup=[];
+    let named=false;
+    for(const [index,a] of x.args.entries()){
+      if(a.label)named=true;
+      else if(named)die('Put positional arguments before named arguments',a);
+      const i=a.label ? labels.indexOf(a.label.v) : index;
+      if(i<0)die('Unknown argument "'+a.label.v+'" for '+x.f,a.label,'Choose from '+labels.join(', '));
+      if(nodes[i])die('Repeated argument "'+labels[i]+'"',a.label||a);
+      nodes[i]=a;
+      const v=reg(build(a,i));
+      setup.push(v.pre);
+      values[i]={...v,pre:[]};
+    }
+    if(labels.some((_,i)=>!nodes[i])||nodes.length!==labels.length)die('Supply every argument of '+x.f,x);
+    return {values,nodes,setup};
+  }
   function call(x) {
     const n = x.f;
+    if ((nominal[n] || n==='raw_value') && !fns.has(n)) {
+      if(x.args.length!==1 || x.args[0].label)die(n+' expects one positional value',x);
+      const a=ex(x.args[0]);
+      if(n==='raw_value'){
+        if(!nominal[a.t])die('raw_value needs a nominal value',x);
+        return {...a,t:nominal[a.t]};
+      }
+      return {...conv(a,nominal[n],x.args[0],n),t:n};
+    }
+    if(x.args.some(a=>a.label) && !standard.has(n) && !fns.has(n) && !F.kind?.fns.has(n))
+      die('This call has no named arguments',x);
     if (F.kind?.fns.has(n)) return invoke(F.kind.fns.get(n), x, selfRaw());
     if (!F.lib && standard.has(n)) {
       const { params, result, effect } = api[n];
       if (params.length !== x.args.length) die('"' + n + '" needs ' + params.length + ' arguments', x);
       if (effect) service(effect);
       notShared('uses ' + n + ' on the host');
-      const args = x.args.map((a,i) => conv(hostUnit(ex(a), a, n, api[n].labels?.[i]), params[i], a, n));
+      const {values:args,setup}=argumentsFor(x,api[n].labels||[],(a,i)=>{
+        let value=hostUnit(ex(a),a,n,api[n].labels?.[i]);
+        const expected=api[n].ids?.[i];
+        if(expected && (a.label || nominal[value.t]))value={...conv(value,expected,a,n),t:params[i]};
+        return conv(value,params[i],a,n);
+      });
       order(args);
-      const code = [O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
+      const code = [setup,O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
       if (result === 'void') return { t: 'void', pre: code, parts: [] };
       const l = tmp(wt(result));
       return R(result, [O.get(l)], [code,O.set(l)], { stable: true });
@@ -1019,14 +1067,17 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
-    const as = x.args.map((a, i) => fit(ex(a), a, declared(f.d.ps[i]), `"${f.d.ps[i]?.n}"`)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
-    order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, x.args[i], `"${f.ps[i].n}"`));
+    const {values:as,nodes,setup}=argumentsFor(x,f.d.ps.map(p=>p.n),(a,i)=>fit(ex(a),a,declared(f.d.ps[i]),f.d.ps[i]?.n)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
+    order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, nodes[i], `"${f.ps[i].n}"`));
     f.d.ps.forEach((p, i) => {
       if (p.bounds && cs[i].lit !== undefined && (cs[i].lit < p.bounds[0] || cs[i].lit >= p.bounds[1]))
-        die('"' + f.n + '" needs ' + p.n + ' in ' + p.bounds.join('..'), x.args[i]);
+        die('"' + f.n + '" needs ' + p.n + ' in ' + p.bounds.join('..'), nodes[i]);
     });
-    if (f.timed) return startFiber(f.fib, self, f.ps, cs, x);
-    const pre = [self ? flat(self) : [], cs.map(flat), () => O.call(f.f.i)];
+    if (f.timed) {
+      if(setup.length)cs[0].pre=[setup,cs[0].pre];
+      return startFiber(f.fib,self,f.ps,cs,x);
+    }
+    const pre = [self ? flat(self) : [], setup, cs.map(flat), () => O.call(f.f.i)];
     if (f.ret === 'void' || !f.ret) return { t: 'void', pre, parts: [] };
     if (npOf(f.ret) === 1) { const l = tmp(wtOf(f.ret)); return R(f.ret, [O.get(l)], [pre, O.set(l)], { stable: true }); }
     const ls = Array.from({ length: npOf(f.ret) }, () => tmp(wtOf(f.ret))); return R(f.ret, ls.map(l => O.get(l)), [pre, ls.slice().reverse().map(l => O.set(l))], { stable: true });
@@ -1738,7 +1789,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   });
   for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
   // compile everything the program never calls too, so mistakes are still reported
-  for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
+  for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.pure || f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
   for (const f of allFns) if (!f.d.lib && !f.state && (f.d.ret || hasRet(f.d.b))) missingValue(f.d);
   const known = new Set(['when', 'every', 'at', 'always', 'on', 'drawblock', 'keep']); for (const t of top) if (t.k === 'on' && ['hit', 'destroy', 'break'].includes(t.ev)) die(`"on ${t.ev}" belongs inside an object`, t);
 
@@ -1777,7 +1828,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   return {
     saveSchema: opt.saveSchema && structuredClone(opt.saveSchema),
     edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
-    effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
+    effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
     wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),

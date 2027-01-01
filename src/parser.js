@@ -166,7 +166,20 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
       else return a;
     }
   }
-  function args() { return paren(() => { const r = []; while (!is(')')) { r.push(expr()); if (!eat(',')) break; } return r; }); }
+  function args() {
+    return paren(()=>{
+      const r=[];
+      while(!is(')')){
+        const label=peek().t==='id' && is(':',1) ? next() : null;
+        if(label) next();
+        const value=expr();
+        if(label)value.label=label;
+        r.push(value);
+        if(!eat(','))break;
+      }
+      return r;
+    });
+  }
   function interp(t) {
     if (t.raw || !t.v.includes('{')) return N('str', t, { v: t.v });
     const parts = []; const re = /\{([^}:]+)(?::(\d))?\}/g; let m, last = 0;
@@ -411,6 +424,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
       const symbol = eat('from') ? ident('the exported function name') : n;
       return N('external', t, { n, ps, ret, nt, provider: foreign, symbol });
     }
+    const pure=!!eat('pure');
     let needs = null;
     if (eat('needs')) {
       needs = [];
@@ -431,7 +445,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
         fail('A loop budget needs a nonnegative 32-bit integer', size);
       budget = size.v;
     }
-    return N('fn', t, { n, ps, ret, resultToken, ...rq, needs, budget, b: block(), close:T[p-1], src: null, nt });
+    return N('fn', t, { n, ps, ret, resultToken, ...rq, pure, needs, budget, b: block(), close:T[p-1], src: null, nt });
   }
   function handler(t) { // shared by object bodies and top level; returns node or null
     switch (t.v) {

@@ -5,6 +5,7 @@
 (function (E) {
 'use strict';
 const SZ = { num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 }, MAGIC = 'EIDSAVE1';
+for(const [name,base] of Object.entries(E.nominal||{})) SZ[name]=SZ[base];
 // what belongs to the moment and the machine, not to the game: the keys held now, the size of the window, sounds under way
 const NOW = new Set('keys screen_w screen_h pixel_mode dt base_dt mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released snd_n want_restart full_said str_ring str_heap str_tab ring_p heap_p sb_start inst_n light_n poly_n hud_at free_n top_slot ent_n dead_n dead_i klist klist_n free_list dead_q mat_def ps_def rx_def rx_sub sp_def clip_def clip_frames'.split(' ')); // the last ones are written in the game's own text, so the newest text wins
 const CACHE = /^(k_key|k_touch|k_id|k_jn|k_jt|c_\w+|half)$/; // last step's contacts: only a head start for the next step, and only valid at the same size
