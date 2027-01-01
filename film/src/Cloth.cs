@@ -17,7 +17,8 @@ namespace EidolonFilm;
 public sealed class Flesh {
     public int[] tri;
     public V[] now, was, normal;
-    const float Cell=.02f, Margin=.016f;
+    const float Cell=.02f;
+    public float Margin=.016f;       // everything nearer than this is found
     V low;int nx,ny,nz;int[] first=[],list=[];
     public void Sort() {
         int nt=tri.Length/3;
@@ -63,6 +64,33 @@ public sealed class Flesh {
         float va=d3*d6-d5*d4;
         if(va<=0&&d4-d3>=0&&d5-d6>=0){float w=(d4-d3)/(d4-d3+d5-d6);u=1-w;v=w;return b+(c-b)*w;}
         float den=1/(va+vb+vc);u=vb*den;v=vc*den;return a+ab*u+ac*v;
+    }
+    Vector4[] ball;               // around each triangle
+    /// Balls around the triangles let a search for many places leave out most of them.
+    public void Wrap() {
+        ball??=new Vector4[tri.Length/3];
+        for(int t=0;t<ball.Length;t++) {
+            V a=now[tri[3*t]],b=now[tri[3*t+1]],c=now[tri[3*t+2]],m=(a+b+c)/3;
+            ball[t]=new(m,MathF.Sqrt(MathF.Max(V.DistanceSquared(a,m),MathF.Max(V.DistanceSquared(b,m),V.DistanceSquared(c,m))))+1e-6f);
+        }
+    }
+    /// The same as Near after Wrap, for one place after another. guess is the triangle
+    /// that was nearest to the last place, or -1.
+    public bool Near(V p,ref int guess,out V at,out V n) {
+        V q=(p-low)/Cell;at=n=V.Zero;
+        if(q.X<0||q.Y<0||q.Z<0||q.X>=nx||q.Y>=ny||q.Z>=nz) return false;
+        int c=((int)q.Z*ny+(int)q.Y)*nx+(int)q.X,best=-1;float near=1e9f,reach=1e4f,bu=0,bv=0;
+        if(first[c]==first[c+1]) return false;
+        for(int k=guess<0?first[c]:first[c]-1;k<first[c+1];k++) {
+            int t=k<first[c]?guess:list[k];var w=ball[t];float far=w.W+reach;
+            if(V.DistanceSquared(new V(w.X,w.Y,w.Z),p)>far*far) continue;
+            V s=Closest(p,now[tri[3*t]],now[tri[3*t+1]],now[tri[3*t+2]],out float u,out float v);
+            float d=V.DistanceSquared(s,p);
+            if(d<near){near=d;reach=MathF.Sqrt(d);best=t;at=s;bu=u;bv=v;}
+        }
+        guess=best;
+        n=V.Normalize(normal[tri[3*best]]*(1-bu-bv)+normal[tri[3*best+1]]*bu+normal[tri[3*best+2]]*bv);
+        return true;
     }
     /// The nearest place on the skin, the way out of it there, and how far the
     /// skin itself went since the step before.

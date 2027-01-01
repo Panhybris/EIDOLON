@@ -83,7 +83,7 @@ bedb7d79db7f film/shaders/sihtir.glsl
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
 be526c4832e0 film/src/ClipPlayer.cs
-eafecb5b1611 film/src/Cloth.cs
+34b7d8080fbf film/src/Cloth.cs
 630f936f6653 film/src/Desktop.cs
 e7b800977586 film/src/Dress.cs
 b3da1fa4d513 film/src/Geo.cs
@@ -99,11 +99,11 @@ bb56607bbb71 film/src/LiveMeshes.cs
 53a929649146 film/src/MotionFilm.cs
 d80c69edbb0c film/src/NativeBounds.cs
 cdb5cec4a0c0 film/src/NativeGame.cs
-e7a2df088fa8 film/src/People.cs
+9bfcf20b504c film/src/People.cs
 0dd072a4578f film/src/Program.cs
 64b55088354b film/src/Render.cs
-54c1708f266c film/src/ScenePacket.cs
-749c04f0a4c7 film/src/Sway.cs
+0faf97829322 film/src/ScenePacket.cs
+dfb5f61f7c00 film/src/Sway.cs
 1ff5647d40a4 film/src/Vk.cs
 4aed320f64f3 film/tools/compose.js
 1a9a21a61c9d film/tools/edit.js
@@ -226,6 +226,7 @@ af05b4b1491d test/ferry.js
 08721a41dc2a test/gauntlet-prompt.js
 bfcf34a032e5 test/grouping.js
 8d7656d14401 test/hair.js
+4785402dff18 test/hair_cloth.js
 f842aa565698 test/human_bio.js
 0c7f192dc647 test/improvements.js
 36d224704c4c test/integers.js

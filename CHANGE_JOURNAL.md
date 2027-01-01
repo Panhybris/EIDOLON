@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Her long hair lies on the shirt, no longer inside it
+
+- **What.** The leading hairs feel the cloth as it hangs at this moment (Sway.Wear, Actor.Brush), and no point of any hair may end inside the clothed body (Actor.Rise). Flesh.Near has a faster form for many places in a row. The hair measure also counts hairs under the cloth. New test/hair_cloth.js. Skills: blender-hair-grooming (look from all sides: found it), scenario-maya-groom (nothing new), fable-judge (every claim run again).
+- **Why.** The hair knew the shirt only as a stiff shape from the resting pose and kept 11 mm from it. In the film the shirt hangs up to 26 mm outside that shape. And a hair keeps its place beside its leader, which turns with the head, into the back.
+- **Proof.** Hairs under the cloth, of 100,000, old and new with the same measure: 62,894 to 67 at rest, 51,676 to about 220 in the turn, 65,848 to about 600 after the nod. 240 pictures a second: 113. Person moved, turned and taller: 216 and 611. Hair of 16 cm: 129. Seventeen pictures without a jump. Face and parting differ from before by less than two runs of the same code. Time for two pictures: 15.5 s old, 16.3 and 17.5 s new, about 0.4 s more a picture in the hair step. Picture: gauntlet/pictures/2027-01-01-hair-on-shirt.jpg. hair_cloth.js: Hair on clothes passed. hair.js: Hair passed. people.js: People files passed.
+- **Proved by.** `test/hair_cloth.js`, `test/hair.js`, `test/people.js`.
+- **Not good enough yet.** Hair of 80 cm still sinks in below the waist, 17 of 100 hairs. Very messy hair: 2 of 100. After a nod the hair stands out over the shoulders. Big locks still have no small ones inside. Games do not grow this hair yet. 20 pictures a second and wind were not tried.
+- **Files.** `film/src/Cloth.cs`, `film/src/People.cs`, `film/src/ScenePacket.cs`, `film/src/Sway.cs`.
+- **New files.** `test/hair_cloth.js`.
+- **Done on the list.** P3.9.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Seen from behind, the woman's long hair now lies on her shirt. Before, it sank into the cloth and came out again further down.
+
 ## 2027-01-01 · Film a counter and a rod that stay on a thin sheet
 
 - **What.** examples/thin_sheet.eid drops a square steel counter from 10.7 m and a rod from 12.5 m onto 2 mm of steel. test/thin-sheet.js builds that film with the real builder, once with the old rule and once with today's.

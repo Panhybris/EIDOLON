@@ -8,18 +8,18 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 7 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 8 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
 | `systematic-debugging` | 2 | 2 | Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
 | `compare-screenshots` | 3 | 1 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck |
-| `blender-hair-grooming` | 1 | 1 | Hairs at the parting followed a guide on the other side, across the throat |
+| `blender-hair-grooming` | 2 | 2 | Hairs at the parting followed a guide on the other side, across the throat. "Inspect from all sides" showed the back: her hair sank into the shirt |
 | `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
 | `who-said-that` | 1 | 1 | A rule of the loop that the owner never asked for |
 | `audit-decisions` | 1 | 1 | The loop put contact before the looks of characters. The owner had named looks first |
 | `aaa-realism-persistence` | 1 | 1 | The loop never asked whether a repair reaches the finished program |
 | `scenario-maya-lookdev` | 1 | 0 | Five of six metals agree. Titanium differs, and ours follows a published measurement |
-| `scenario-maya-groom` | 1 | 0 | The way light bends in our hair is healthy |
+| `scenario-maya-groom` | 2 | 0 | The way light bends in our hair is healthy. Small locks inside big ones are missing, which we knew |
 | `3d-ultra-realistic-water` | 1 | 0 | Waves smaller than a pixel fade out as they must |
 | `dotnet-pinvoke` | 1 | 0 | The calls to the window system are healthy |
 

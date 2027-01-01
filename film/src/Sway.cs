@@ -21,7 +21,43 @@ public sealed class Solid {
     public Func<float,Matrix4x4> place;
     public Matrix4x4 m,back,was;
     public float[] room;          // how near each leading point may come
-    public float Feel(V p,out V way) {
+    float[] bare;Flesh over;      // the body without its clothes, and the clothes as they hang
+    const float Felt=.026f;
+    /// Clothes hang and fold, up to 3 cm away from where they lay on the body at rest.
+    /// So the grid takes them as they are now. Their places come in the grid's own space.
+    public void Wear(V[] cloth,int[] tri) {
+        if(bare==null) {
+            // Room around the body for cloth that stands off it, and for the hair on top.
+            const int pad=5;int X=x+2*pad,Y=y+2*pad,Z=z+2*pad;var wide=new float[X*Y*Z];
+            for(int k=0;k<Z;k++)for(int j=0;j<Y;j++)for(int i=0;i<X;i++) {
+                int a=Math.Clamp(i-pad,0,x-1),b=Math.Clamp(j-pad,0,y-1),c=Math.Clamp(k-pad,0,z-1);
+                float d=new V(i-pad-a,j-pad-b,k-pad-c).Length()*cell;
+                wide[(k*Y+j)*X+i]=far[(c*y+b)*x+a]+d;
+            }
+            x=X;y=Y;z=Z;low-=new V(pad*cell);bare=wide;far=new float[wide.Length];
+            over=new Flesh{Margin=Felt,tri=tri};
+        }
+        over.now=over.was=cloth;over.Sort();over.Wrap();
+        Parallel.For(0,z,new ParallelOptions{MaxDegreeOfParallelism=Math.Max(1,Environment.ProcessorCount/2)},k=>{
+            int guess=-1;
+            for(int j=0;j<y;j++)for(int i=0;i<x;i++) {
+                int o=(k*y+j)*x+i;far[o]=bare[o];
+                // Deep in the body nothing changes.
+                if(bare[o]<-.01f) continue;
+                V p=low+new V(i,j,k)*cell;
+                if(!over.Near(p,ref guess,out V at,out V n)) continue;
+                V off=p-at;float l=off.Length(),d=V.Dot(off,n);
+                // Beside an open edge, like the collar, there is no under and over.
+                if(l>=Felt) far[o]=Math.Min(far[o],Felt);
+                else if(MathF.Abs(d)>.5f*l) far[o]=Math.Min(far[o],d<0?-l:l);
+                else far[o]=Math.Min(far[o],l);
+            }
+        });
+    }
+    /// How far a place is from the body as the hair was cut for it.
+    public float Rest(V p)=>Feel(p,out _,bare??far);
+    public float Feel(V p,out V way)=>Feel(p,out way,far);
+    float Feel(V p,out V way,float[] far) {
         V q=(p-low)/cell;int i=(int)MathF.Floor(q.X),j=(int)MathF.Floor(q.Y),k=(int)MathF.Floor(q.Z);
         way=V.UnitY;
         if(i<0||j<0||k<0||i>=x-1||j>=y-1||k>=z-1) return 9;
@@ -98,7 +134,7 @@ public sealed class Sway {
                     float w=2*MathF.PI*(rootHertz+(tipHertz-rootHertz)*loose)*h;
                     soft[i]=w*w/(1+w*w);
                     shelter[i]=hang>0?.15f+.85f*loose:loose;
-                    foreach(var b in solids) b.room[i]=Math.Min(.011f,b.Feel(rest[i],out _)*.85f);
+                    foreach(var b in solids) b.room[i]=Math.Min(.011f,b.Rest(rest[i])*.85f);
                 }
             });
             // Hair moves in locks: each leader feels the four that lie nearest along their length.
@@ -124,6 +160,17 @@ public sealed class Sway {
         foreach(var b in solids) b.m=b.place(at);
         for(int i=0;i<n;i++) x[i]=V.Transform(rest[i],m);
         Array.Clear(v);Array.Clear(before);Array.Clear(after);Array.Clear(clear);
+    }
+    /// Of the head and the body, the one that wears the clothes.
+    public Solid Body=>solids.MinBy(s=>s.low.Y);
+    /// The body with its clothes as they hang now. Between two pictures the clothes
+    /// go with the chest.
+    public void Wear(V[] cloth,int[] tri,float at) {
+        var b=Body;if(b==null) return;
+        Matrix4x4.Invert(b.place(at),out var back);
+        b.Wear(Array.ConvertAll(cloth,p=>V.Transform(p,back)),tri);
+        // What was surely clear of the old cloth may lie in the new one.
+        if(ready) Array.Clear(clear);
     }
     /// Brings the leaders to a moment, in frames, and gives how far each of their
     /// points is from where the head alone would carry it.

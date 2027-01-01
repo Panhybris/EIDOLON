@@ -325,6 +325,9 @@ Done when one head under 2 ms in a game.
 - [~] **P3.6** Fur, feathers, beard, eyebrows, lashes.
 - [x] **P3.7** No stray hairs across the throat and the front of the shirt. Done 2027-01-01.
 - [ ] **P3.8** Small locks inside each big one, so that long hair does not hang like a curtain. Very messy hair (`mess` 3) keeps clear of the throat.
+- [x] **P3.9** Long hair lies on the shirt as it hangs, also when she turns and nods. Done 2027-01-01.
+- [ ] **P3.10** Hair longer than 60 cm lies on hips and trousers. Today the body that it feels ends at the waist, and 17 of 100 hairs of 80 cm sink in.
+- [ ] **P3.11** After a nod the hair falls back from the shoulders instead of standing out to the sides.
 
 ### P4 Skin and eyes
 

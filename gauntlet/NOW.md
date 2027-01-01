@@ -3,26 +3,28 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 5
+Round: 6
 Subject: Looks of characters
-Sign of life: 2027-01-01 13:25 UTC, the computer with the RTX 3080, branches `claude/picture-job-3080` and `claude/coin-film`, joined
+Sign of life: 2027-01-01 20:00 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
 Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch
-Skills used: `physics-tuning` let the same falls run with the old rule and the new one, 800 of them; `compare-screenshots` showed coin and rod under the sheet before and on top now; `fable-judge` found that the slow film ran at life speed, now corrected. Round 4: `blender-hair-grooming` found 237 hairs tied to a guide on the other side of the parting
-Craft used: [Forces and contact](CRAFT.md#forces-and-contact), 2 hold, 0 broken, 6 not looked at. Hold: what starts at rest follows its path, and we shot and counted. From round 4, broken: big locks without small ones inside, so her hair still hangs like a curtain (P3.8)
+Skills used: `blender-hair-grooming` says to look from all sides, and from behind her hair sank into the shirt: 63 of 100 hairs, now fewer than 1. `scenario-maya-groom` found the missing small locks that we knew. `fable-judge` ran every claim again: sound, with the open points below
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 2 hold, 1 broken, 5 not looked at. Hold: hair lies on the clothes as they hang, a hair follows a leader that goes its way. Broken: small locks in big ones (P3.8). Not looked at: skin, joints of the skin, cloth, metal, waves
+Still wrong: hair of 80 cm sinks in below the waist (P3.10), after a nod the hair stands out over the shoulders (P3.11), a picture of her takes about 0.4 s longer
 
 ## Next action
 
-The second of two repairs: small locks inside the big ones, box P3.8.
-Kind: repair, 2 of 2
-Skills: `blender-hair-grooming`, `scenario-maya-groom`, `fable-judge`
+Two repairs are done, so now a look back: the clothes of both people, from behind and from both sides.
+Kind: look back
+Skills: `blender-clothing`, `3d-cloth-material`, `fable-judge`
 Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first)
 
-1. Draw her hair from the front, from behind and in the turn of `film/people/turn.eid`. Three to five small locks belong in each big one, no two alike.
-2. The code is `film/tools/studio/groom.js`. Very messy hair (`mess` 3) has to keep clear of the throat.
-3. Control: `test/hair.js` passes, the parting and his short hair stay as they are, and the picture takes no longer.
+1. Draw `film/people/stand.eid` and `film/people/man.eid` from behind and from both sides, standing and in the turn. No picture from there exists yet.
+2. Lay both skills beside them, line by line. Find one real fault, or write down what is healthy.
+3. Control: `test/people.js`, `test/hair.js` and `test/hair_cloth.js` pass.
 
 **Then, in this order:**
+- P3.8, three to five small locks in each big one, no two alike, in `film/tools/studio/groom.js`. It was due in round 6, but hair inside the shirt came first. Control: `test/hair.js`, and the parting and his short hair stay. Then P3.11.
 - G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.
 - P6.9, the shirt under the arms. G7.17, pieces of a broken wall on a thin sheet.
 
