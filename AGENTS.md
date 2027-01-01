@@ -2,6 +2,8 @@
 
 Several agents change this project, and none of them sees what another one did. The change record is how they remember. The owner reads it too, and does not read code.
 
+On another computer, or new here? Read [docs/CONTINUE.md](docs/CONTINUE.md) first. It says how to set up, where the work stands and what comes next.
+
 Before you start:
 
 1. `git fetch`, and compare with `origin/main`. Another agent may have pushed.

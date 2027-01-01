@@ -22,6 +22,9 @@ tools/bin/
 !media/eclipse.webp
 !media/eclipse.jpg
 !media/watch.jpg
+!media/people.jpg
+# Built by tools/film_person.py and tools/live_person.py
+film/people/*.glb
 # Machine-local settings
 .env
 .env.*

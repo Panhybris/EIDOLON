@@ -56,6 +56,10 @@ node tools/eid.js edit my-game.eid --port 8130
 node tools/eid.js bake-human --style casual --out assets/person.glb
 ```
 
+[![A woman and a man in a dark studio, drawn by the film light, and the same woman shifting her weight](media/people.jpg)](docs/PEOPLE.md)
+
+**People** · Grown hair, skin that lets light in, and clothes sewn from a pattern. They work in films; [games come next](docs/PEOPLE.md#where-the-game-version-stands). To go on from another computer, read [Carry on](docs/CONTINUE.md).
+
 ## A project that remembers
 
 `eid changes` keeps the story of a project: what changed, why, what was tried and failed, and the test that proves it. The tool finds the changed files and runs the proof itself. It refuses an entry whose proof fails.
@@ -122,6 +126,7 @@ film "Pearl" 2s {
 | --- | --- |
 | Light glass, wood and ceramics | [Still life](examples/still_life.eid) |
 | Animate a fracture and inspect contacts | [Breakthrough](examples/breakthrough.eid) |
+| Put a person in a film, with skin, hair and clothes | [People](docs/PEOPLE.md) |
 | Assemble a timeline and mix sound | [Editing](docs/EDITING.md) |
 | Read CSV, test a function or ship a Node program | [Development](docs/DEVELOPMENT.md) |
 | Look up a camera or shader call | `.\eid help lens` or `.\eid help film` |

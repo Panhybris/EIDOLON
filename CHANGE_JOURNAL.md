@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · People files small enough to share, and a small person for games
+
+- **What.** film/people holds both bodies packed to 4.3 MB each, the settled cloth and five films, so that any computer can build the woman and the man. tools/live_person.py builds a game version with under a third of the points, a coarse net for its clothes and fewer triangles for far away. The model reader understands it. New pages: docs/CONTINUE.md for going on from another computer, docs/PEOPLE.md for making and using people, with the design for games. tools/people_lab holds the checking tools.
+- **Why.** The owner goes on from another computer, and the people could only be built from files that were on one laptop. Games need a lighter person than films.
+- **Proof.** Woman and man were built again from the packed files only and drawn beside the earlier pictures: they differ by 1.9 and 1.5 of 255, which is grain and picture size. The visible skin is the same to a thousandth of a millimetre. test/people.js --gpu draws the small woman. people.js: People files passed.
+- **Proved by.** `test/people.js`.
+- **What failed first.** A first form under the clothes was 3 cm too flat in places, so clothes would have hung wrongly. It now keeps every shape wider than about 6 cm and only smooths what is narrower.
+- **Not good enough yet.** No game loads the small person yet. It has no movement, no hair of its own and no light for games. Shoes are not thinned. The faults of the film people are listed in docs/PEOPLE.md.
+- **Files.** `film/src/GltfAsset.cs`, `tools/film_clothes.py`, `tools/film_person.py`.
+- **New files.** `film/people/man.eid`, `film/people/stand.eid`, `film/people/turn.eid`, `film/people/window.eid`, `film/people/woman.eid`, `test/people.js`, `tools/live_person.py`, `tools/pack_body.py`, `tools/people_lab/alive.js`, `tools/people_lab/clothes.py`, `tools/people_lab/hair.py`, `tools/people_lab/raster.py`, `tools/people_lab/shoes.py`.
+- **Begun on the list.** P3.1, P3.2, P3.3, P3.4, P3.6, P4.2, P4.3, P4.4, P4.7, P4.9, P5.4, P6.2, P6.3, P6.5, P6.6, P1.11.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Your desktop can now build the same people, and the small version of her for games is ready to be brought to life. Games still show the simpler body.
+
 ## 2027-01-01 · Join the watch with the people, clothes and sea work
 
 - **What.** outline, plate, machined and examples/watch.eid are now in the main version. Tool marks use material numbers 21 to 23, because eyes, hair and cloth already use 18 to 20. media/watch.jpg is the finished still, 1920 x 1080 with 2048 rays.

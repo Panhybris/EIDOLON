@@ -1,11 +1,12 @@
 """Builds a person for films from the CC0 human base meshes of Blender Studio.
 
-    blender --background --python tools/film_person.py -- BUNDLE.blend male OUT.glb
+    python tools/film_person.py film/people female film/people/woman.glb --fine .95 --drape film/people/drape_female.npy
 
 The body keeps its finest level on the head, every point knows where it lies at
 rest and what kind of skin it is, and the eyes, joints and face shapes are added.
-Only numpy is needed. A folder with male.npz and female.npz works instead of the
-bundle, which makes a second run quick.
+numpy and scipy are needed. film/people holds both bodies, packed by pack_body.py.
+The bundle itself works too, inside Blender:
+    blender --background --python tools/film_person.py -- BUNDLE.blend male OUT.glb
 """
 import json, math, struct, sys
 import numpy as np
@@ -80,7 +81,10 @@ def from_blender(bundle,sex):
     for side in 'LR': out['eye'+side]=np.array(bpy.data.objects['GEO-body_%s_realistic.eye.%s'%(sex,side)].matrix_world.translation)
     return out
 def load(source,sex):
-    d=dict(np.load(source+'/'+sex+'.npz')) if not source.endswith('.blend') else from_blender(source,sex)
+    import os
+    if source.endswith('.blend'): d=from_blender(source,sex)
+    elif os.path.exists(source+'/'+sex+'.body'): import pack_body; d=pack_body.read(source+'/'+sex+'.body')
+    else: d=dict(np.load(source+'/'+sex+'.npz'))
     mid=(d['eyeL'][0]+d['eyeR'][0])/2
     for k in ('p0','p2','p3','eyeL','eyeR'): d[k]=d[k].astype('f8')-[mid,0,0]
     return d
@@ -383,7 +387,7 @@ def dressed(d,sex,size,renderer,drape=None):
     import os
     for g in garments: g.part=part; g.part_weights=lambda x:B.four(nearest(x,gl(p),w))
     if drape and os.path.exists(drape):
-        x=np.load(drape); assert len(x)==sum(len(g.x) for g in garments),'this settled cloth belongs to other clothes'
+        x=np.load(drape).astype('f8'); assert len(x)==sum(len(g.x) for g in garments),'this settled cloth belongs to other clothes'
         for g in garments: g.x,x=x[:len(g.x)],x[len(g.x):]
     else:
         rough=renderer and None or os.path.join(os.path.dirname(os.path.abspath(__file__)),'../film/build/rough.glb')

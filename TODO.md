@@ -240,7 +240,7 @@ Done when a planted foot slides under 5 mm, 400 people walk at 60 pictures a sec
 - [ ] **P1.8** Turn, start, stop and lean.
 - [ ] **P1.9** Full-body IK: look, reach, lean on a wall.
 - [ ] **P1.10** Movements from licensed recordings (retargeting).
-- [ ] **P1.11** Dual quaternions: no thin wrists and elbows.
+- [~] **P1.11** Dual quaternions: no thin wrists and elbows.
 - [ ] **P1.12** Pose correctives: knees and shoulders keep their shape.
 
 ### P2 Falling and fighting bodies
@@ -257,26 +257,26 @@ Done when a pushed person catches himself or falls like a filmed one.
 
 Done when one head under 2 ms in a game.
 
-- [ ] **P3.1** Strands grown from guides. Blood.
-- [ ] **P3.2** Hair light (Marschner, Chiang). Blood.
-- [ ] **P3.3** Strand movement (rods, PBD). Blood.
-- [ ] **P3.4** Strand shadows.
+- [~] **P3.1** Strands grown from guides. Blood.
+- [~] **P3.2** Hair light (Marschner, Chiang). Blood.
+- [~] **P3.3** Strand movement (rods, PBD). Blood.
+- [~] **P3.4** Strand shadows.
 - [ ] **P3.5** Simpler hair far away.
-- [ ] **P3.6** Fur, feathers, beard, eyebrows, lashes.
+- [~] **P3.6** Fur, feathers, beard, eyebrows, lashes.
 
 ### P4 Skin and eyes
 
 Done when a close-up holds beside a photograph.
 
 - [~] **P4.1** Light under the skin. Not measured.
-- [ ] **P4.2** Random-walk light under the skin. Blood has light under surfaces.
-- [ ] **P4.3** Pores and fine lines by region.
-- [ ] **P4.4** Oil, sweat, goose bumps.
+- [~] **P4.2** Random-walk light under the skin. Blood has light under surfaces.
+- [~] **P4.3** Pores and fine lines by region.
+- [~] **P4.4** Oil, sweat, goose bumps.
 - [ ] **P4.5** Blood flow: blushing, pale, cold.
 - [ ] **P4.6** Wrinkles that follow the expression.
-- [ ] **P4.7** Eye: cornea, iris depth, wet edge, light patterns.
+- [~] **P4.7** Eye: cornea, iris depth, wet edge, light patterns.
 - [ ] **P4.8** Teeth, gums, tongue.
-- [ ] **P4.9** Peach fuzz.
+- [~] **P4.9** Peach fuzz.
 
 ### P5 Faces and speech
 
@@ -285,7 +285,7 @@ Done when a stranger reads the feeling without sound.
 - [~] **P5.1** FACS movements. 4 of about 50.
 - [ ] **P5.2** Full FACS set with in-betweens.
 - [ ] **P5.3** Lips from sound (visemes). Blood.
-- [ ] **P5.4** Gaze, blinks and small eye jumps on the visible face.
+- [~] **P5.4** Gaze, blinks and small eye jumps on the visible face.
 - [ ] **P5.5** Breathing, tiredness, pain.
 - [ ] **P5.6** Face capture from a webcam.
 
@@ -294,11 +294,11 @@ Done when a stranger reads the feeling without sound.
 Done when a coat folds and swings on a running body without passing through.
 
 - [x] **P6.1** Cloth by XPBD in films.
-- [ ] **P6.2** Cloth against a moving body.
-- [ ] **P6.3** Cloth against itself. Blood.
+- [~] **P6.2** Cloth against a moving body.
+- [~] **P6.3** Cloth against itself. Blood.
 - [ ] **P6.4** Vertex block descent: steady thick cloth. Blood.
-- [ ] **P6.5** Clothes from sewing patterns.
-- [ ] **P6.6** Cloth in games, far away simpler.
+- [~] **P6.5** Clothes from sewing patterns.
+- [~] **P6.6** Cloth in games, far away simpler.
 - [ ] **P6.7** Tearing, wet and dirty cloth.
 - [ ] **P6.8** Belts, straps, buttons, armour plates.
 

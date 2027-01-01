@@ -190,6 +190,8 @@ Brick walls have mortar in the joints. Cracks in brick and concrete throw dust t
 
 Bodies made with `studio_body` are advanced 1920 times a second. `node test/forces.js` compares falls, bounces, slides, rolls, collisions and stacks with textbook answers.
 
+To put a whole person in a film, with skin, hair and clothes, see [People](PEOPLE.md).
+
 ## Edit, test and export
 
 Use `edit` for a 2D timeline. Here coordinates are pixels starting at the top left. The renderer draws later layers on top. The following program animates a title.

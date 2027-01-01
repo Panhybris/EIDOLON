@@ -65,6 +65,9 @@ on start {
 - `human_min_jerk(x0, x1, u)`, `human_balance_recover_torque(x, vx, leg_len, mass, g)`
 - `human_fit_stature(hip_h, sh_h, head_h)`, `human_lod_level(dist_m, prev_lod)`
 
+- **In films**, use the real people instead: `actor`, `act`, `look`, `skin`, `eyes`, `groom`, `breeze`. [How, with an example](PEOPLE.md#use-a-person-in-a-film). Keep their movement calm.
+- **In games**, `live_mesh_preset(id,"human",...)` still draws a simpler body. The real people are being brought there: [state and design](PEOPLE.md#where-the-game-version-stands).
+
 ## 5. Crowd Engine (`use "crowd"`)
 - `crowd_reset()`, `crowd_count() -> int`
 - `crowd_spawn(x, z, radius, max_spd) -> int`, `crowd_set_goal(id, gx, gz)`
