@@ -56,6 +56,8 @@ public sealed class PbrPart {
     public V[][] morphPos;
     public V[][] morphNorm;
     public float[] morphWeights;
+    public string[] morphNames;
+    public bool hasRest; // the model says where each point lies at rest, such as in an eye
 }
 
 public sealed class GltfAsset {
@@ -75,7 +77,7 @@ public sealed class GltfAsset {
     }
 
     // Zero-allocation pose evaluator with optional crossfade blending from previous clip (prevT/prevR/prevS).
-    public void EvaluatePose(int skinIdx, string clipName, float time, bool loop, Matrix4x4[] outJoints, Matrix4x4[] scratchLocal, Matrix4x4[] scratchWorld, V[] scratchT, Q[] scratchR, V[] scratchS, V[] blendFromT = null, Q[] blendFromR = null, V[] blendFromS = null, float blendAlpha = 1f) {
+    public void EvaluatePose(int skinIdx, string clipName, float time, bool loop, Matrix4x4[] outJoints, Matrix4x4[] scratchLocal, Matrix4x4[] scratchWorld, V[] scratchT, Q[] scratchR, V[] scratchS, V[] blendFromT = null, Q[] blendFromR = null, V[] blendFromS = null, float blendAlpha = 1f, Action<V[], Q[], V[]> adjust = null) {
         if ((uint)skinIdx >= (uint)skins.Count) return;
         int nn = nodes.Count;
         for (int i = 0; i < nn; i++) {
@@ -171,6 +173,7 @@ public sealed class GltfAsset {
                 scratchS[i] = V.Lerp(blendFromS[i], scratchS[i], sm);
             }
         }
+        adjust?.Invoke(scratchT, scratchR, scratchS);
         for (int i = 0; i < nn; i++) {
             scratchLocal[i] = Matrix4x4.CreateScale(scratchS[i])
                             * Matrix4x4.CreateFromQuaternion(scratchR[i])
@@ -392,7 +395,7 @@ public sealed class GltfAsset {
         return tab;
     }
 
-    public static GltfAsset Load(string path, float targetHeight = 0f) {
+    public static GltfAsset Load(string path, float targetHeight = 0f, bool body = false) {
         if (!File.Exists(path)) throw new FileNotFoundException("Asset not found: " + path);
         string ext = Path.GetExtension(path).ToLowerInvariant();
         string baseDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
@@ -737,6 +740,29 @@ public sealed class GltfAsset {
                 part.tw = alb?.w ?? 1;
                 part.th = alb?.h ?? 1;
                 part.table = PackPbrTable(uvs, alb, orm, nrm, emi);
+                if (meshes[mi].TryGetProperty("extras", out var exEl) && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("targetNames", out var tnames))
+                    part.morphNames = tnames.EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
+                part.hasRest = attrs.TryGetProperty("_REST", out _);
+                if (body && (part.flesh || part.hasRest)) {
+                    // Where each point lies at rest, and which kind of skin it is, so that
+                    // pores and colour stay on the skin while the body moves.
+                    float[] Extra(string k, out int per) { per = 0; return attrs.TryGetProperty(k, out var el) ? ReadAcc(el.GetInt32(), out per) : null; }
+                    var still = Extra("_REST", out _);
+                    var kinds = new[] { Extra("_REGION0", out int p0), Extra("_REGION1", out int p1) };
+                    int at = part.table.Length;
+                    var big = new uint[at + n * 5];
+                    part.table.CopyTo(big, 0);
+                    big[14] |= 16; big[15] = (uint)at;
+                    for (int k = 0; k < n; k++) {
+                        for (int c = 0; c < 3; c++) big[at + k * 5 + c] = BitConverter.SingleToUInt32Bits(still != null ? still[k * 3 + c] : posArr[k * 3 + c]);
+                        for (int b = 0; b < 2; b++) {
+                            int per = b == 0 ? p0 : p1; uint word = 0;
+                            for (int c = 0; c < per && c < 4; c++) word |= (uint)Math.Clamp((int)MathF.Round(kinds[b][k * per + c] * 255f), 0, 255) << 8 * c;
+                            big[at + k * 5 + 3 + b] = word;
+                        }
+                    }
+                    part.table = big;
+                }
                 asset.parts.Add(part);
             }
         }

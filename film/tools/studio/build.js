@@ -175,6 +175,20 @@ function compile(file,params=new Map(),options={}) {
           const sim=require('./soft').createSoftBody({x,y,z,radius:a,detail:b,density:c,youngs:d,poisson:v[7],damping:v[8]});
           add(pose(0,0,0),[{mesh:sim.mesh}]);current.deform=sim;break;
         }
+        case 'pigment':
+          range(x,0,1,'Melanin');range(y,0,1,'Red');
+          paint=Object.assign([...paint],{pigment:require('./strands').pigment(x,y)});break;
+        case 'fur':{
+          // Strands on the latest object. They move with it.
+          const strands=require('./strands'),on=scene.objects.filter(o=>o.owner===last()&&!o.strands);
+          if(!on.length||current.deform||current.body)throw Error('Grow fur on an object that keeps its shape');
+          range(x,1,4000000,'Strands');range(y,.0001,100,'Length');range(z,.001,100,'Width in millimetres');
+          range(a,0,3,'Lean');range(b,0,2,'Mess');
+          const colour=paint.pigment??strands.colored(paint.slice(0,3));
+          scene.objects.push({owner:current,child:true,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),
+            strands:{...strands.fur(on[0].mesh,{count:x,length:y,width:z,lean:a,mess:b,seed:c}),pigment:colour}});
+          break;
+        }
         case 'dust':range(x,0,20,'Dust');scene.dust=x;break;
         case 'chop':
           range(x,0,2,'Sharpness');range(y,0,1,'Foam');

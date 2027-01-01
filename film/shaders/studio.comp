@@ -1,5 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : enable
+#ifdef ROUND
+#extension GL_NV_linear_swept_spheres : require
+#endif
 #include "common.glsl"
 #include "matter.glsl"
 // EID1 carries rigid transforms, time-sampled water and layered materials.
@@ -7,6 +10,15 @@
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0) uniform accelerationStructureEXT scene;
 layout(push_constant) uniform P { int s0,sn,y0,total; };
+#ifdef PEOPLE
+// Hair and skin are fine. Rays that leave them may start much closer.
+float nearest=.00017;
+#define NEAREST nearest
+#define NEAREST_LIT (nearest+.00002)
+#else
+#define NEAREST .00017
+#define NEAREST_LIT .00019
+#endif
 uint pixel, sampleID;
 const vec3 Y=vec3(.2126,.7152,.0722);
 float peak(vec3 v){return max(v.x,max(v.y,v.z));}
@@ -45,7 +57,12 @@ vec3 unpackN(uint e) {
   if(v.y<0.)v.xz=(1.-abs(v.zx))*sign(v.xz);
   return normalize(v);
 }
-struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; vec4 broken; vec3 facet; };
+struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat,alpha,t,fabric,skin,coatR,coatF0,eta,sheet,aimed; bool water; vec3 edge; int law; float abbe; vec4 broken; vec3 facet;
+#ifdef PEOPLE
+  // A strand: middle of the fibre, its radius, pigment and two roughnesses.
+  bool strand; vec3 axis,pigment; float radius,h,roughAlong,roughAround,scales;
+#endif
+};
 // How a surface reflects: exact clear material, metal, or a colour already
 // worked out for this view.
 const int CLEAR=0,METAL=1,FIXED=2;
@@ -526,15 +543,27 @@ bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3
   colour=mix(colour/12.92,pow((colour+.055)/1.055,vec3(2.4)),greaterThan(colour,vec3(.04045)));
   return any_;
 }
+#ifdef PEOPLE
+#include "hair.glsl"
+#endif
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
   float maxDist = F.set_==4 ? 900. : 300.;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,.00017,d,maxDist);
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,NEAREST,d,maxDist);
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
   int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
   int j=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)*3;
   Inst obj=inst[i];
+#ifdef PEOPLE
+  s.strand=false;
+  if(obj.kind==5){
+    s.t=rayQueryGetIntersectionTEXT(q,true);
+    s.p=o+d*s.t;
+    strandSurface(obj,j/3,d,rayQueryGetIntersectionObjectToWorldEXT(q,true),s);
+    return true;
+  }
+#endif
   VBuf verts=VBuf(obj.vtx); IBuf ix=IBuf(obj.idx);
   Vtx a=verts.v[ix.i[j]],b=verts.v[ix.i[j+1]],c=verts.v[ix.i[j+2]];
   vec2 uv=rayQueryGetIntersectionBarycentricsEXT(q,true);
@@ -618,7 +647,7 @@ bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
 float dustHit(vec3 o,vec3 d,float far,uint seed);
 bool clearRay(vec3 p,vec3 l,float distance){
   rayQueryEXT q;
-  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,.00019,l,max(.0002,distance-.0005));
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,127,p,NEAREST_LIT,l,max(.0002,distance-.0005));
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)return false;
   if(F.dust!=uvec2(0)&&dustHit(p,l,distance,hash(pixel^hash(sampleID*8191u+floatBitsToUint(l.x+p.z)+floatBitsToUint(p.x))))>=0.)return false;
@@ -1274,6 +1303,9 @@ vec3 sunFace(vec3 o,vec3 d){
 #ifdef GLASS
 #include "photons.glsl"
 #endif
+#ifdef PEOPLE
+#include "people.glsl"
+#endif
 vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   geo=vec4(0,0,0,300);guide=vec4(1,1,1,-1);
   vec3 Lr=vec3(0),T=vec3(1);
@@ -1290,7 +1322,15 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   vec3 extinction=vec3(0);
   vec3 primaryRd=d, primaryO=o;
   float primaryDist=900.;
-  for(int k=0;k<F.bounces;k++){
+#ifdef PEOPLE
+  // Light runs on between strands and through skin much longer than between
+  // walls. Each such step allows one more, up to a limit.
+  int most=F.bounces,fine=0;nearest=.00017;
+#define MOST most
+#else
+#define MOST F.bounces
+#endif
+  for(int k=0;k<MOST;k++){
     Surface s;
     bool solid=intersect(o,d,k,specular?travel:-1.,s);
     if(F.nSplat>0){
@@ -1344,6 +1384,39 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     }
     travel+=s.t;
     if(k==0) primaryDist=s.t;
+#ifdef PEOPLE
+    nearest=.00017;
+    if(s.strand){
+      vec3 v=-d;
+      Fibre f=fibreAt(s.fibreAxis,s.h,v,s.pigment,s.roughAlong,s.roughAround,s.scales);
+      uint dim=4u+uint(k)*40u;
+      if(k==0){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),strandTone(f)),.6);}
+      nearest=.00001;
+      if(k==0)for(int j=0;j<F.nLamps;j++)Lr+=strandLit(s,f,j,sequence(dim+uint(j)));
+      else if(F.nLamps>0){
+        int j=min(F.nLamps-1,int(sequence(dim+27u).x*float(F.nLamps)));
+        vec3 add=T*strandLit(s,f,j,sequence(dim+26u))*float(F.nLamps);
+        Lr+=add*min(1.,min(4.,6./F.exposure)/max(.0001,peak(add)));
+      }
+      if(fine++<24)most++;
+      if(F.nGlow>0)Lr+=T*strandGlow(s,f,k+1>=most,sequence(dim+32u),sequence(dim+33u));
+      vec3 l=strandTurn(f,sequence(dim+28u),sequence(dim+29u));
+      float chance;
+      vec3 share=strandShare(f,l,chance);
+      if(!(chance>1e-7))break;
+      T*=share/chance;
+      if(k>4){
+        float stay=clamp(peak(T),.03,1.);
+        if(sequence(dim+30u).x>stay)break;
+        T/=stay;
+      }
+      o=strandStart(s,l);d=l;found=chance;specular=clear=false;
+#ifdef GLASS
+      caught=true;
+#endif
+      continue;
+    }
+#endif
     // Live ocean micro-ripple detail, Beer deep tint & dynamic Kelvin/hull foam (F.set_ == 4)
     if(F.set_==4 && s.water){
       float dFade = 1.0 - smoothstep(18.0, 190.0, s.t);
@@ -1461,10 +1534,10 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     float wd=peak(s.diffuse*(1.-kept))*(1.-coat);
     float sum=ws+wd+coat;
     if(F.nGlow>0&&s.eta<=0.){
-      vec3 add=T*glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1==F.bounces,sequence(dim+32u),sequence(dim+33u));
+      vec3 add=T*glowing(s,v,o,nv,back,kept,coat,Chances(ws/sum,wd/sum,coat/sum),k+1>=MOST,sequence(dim+32u),sequence(dim+33u));
       Lr+=add;
     }
-    if(k+1==F.bounces)break;
+    if(k+1>=MOST)break;
     if(s.eta>0.){
       // Isolated closed dielectric in air. Choose a ray with the exact
       // unpolarized Fresnel probability, including total internal reflection.

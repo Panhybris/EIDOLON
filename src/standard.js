@@ -282,6 +282,7 @@ const studio = {
   glaze:'num num num', surface:'text', linear:'num num num num num num num',
   grade:'num num num num num', detail:'num', atmosphere:'num num', horizon:'text num num', day:'num num num num', starburst:'num num',
   nave:'int', fencer:'text num num text text', clash:'text text int int',
+  fur:'int num num num num int', pigment:'num num',
   begin:'int int int int', sky:'text num num int int', lamp:'num num num num num num num',
   camera:'num num num num num num num num num num', lens:'num num num num num num num num num num num',
   paint:'text num num num num',
@@ -345,7 +346,7 @@ const shot={
   tide:'depth gravity',buoy:'length beam responseSeconds',float:'drag',spray:'amount windX windZ',masonry:'x y z width height depth brickLength brickHeight material',
   fade:'second level target',beam:'headingDeg degreesPerSecond pitchDeg widthDeg',mist:'color',rain:'amount',dust:'amount',clouds:'cover base wind headingDeg seed',
   cloth:'x y z width height nx nz density stiffness bend windX windZ pin',soft:'x y z radius detail density youngs poisson damping',
-  wake:'spanMetres resolution depthMetres damping',
+  wake:'spanMetres resolution depthMetres damping',fur:'strands length widthMillimetres lean mess seed',pigment:'melanin red',
   chop:'sharpness foam',afloat:'clearance',splat:'file x y z rotateX rotateY rotateZ scale',crag:'x y z radius seed',bolt:'x y z x2 y2 z2 width seed',
   sound:'kind second length hertz gain pan',
   glass:'indexOfRefraction tintDistance',dispersion:'abbeNumber',iridescence:'nanometres indexOfRefraction',
@@ -376,6 +377,7 @@ const timeline={
 };
 const trailing = {
   studio_tide:[20,9.81],studio_buoy:[.075],studio_float:[1],studio_spray:[1,0,0],studio_masonry:['brick'],
+  studio_fur:[.06,.4,.25,42],studio_pigment:[0],
   studio_fade:[''],studio_beam:[0,0,5],studio_chop:[1,.5],studio_afloat:[0],studio_sound:[0,1,0],
   studio_glass:[1.52,1],studio_dispersion:[64.17],studio_iridescence:[1.36],
   studio_knock:[370,.12,.32],
