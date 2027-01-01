@@ -89,13 +89,13 @@ function manifest(E,file,project) {
     if(d.k==='fn'){
       groups.arguments[d.n]={args:d.ps.map(p=>[p.n,p.ty,p.bounds]),result:d.ret,needs:d.needs,pure:!!d.pure};
       if(d.scene)groups.bindings[d.n]='scene';
-      for(const p of d.ps)if(p.u)groups.units[d.n+'.'+p.n]=p.was||p.u;
+      for(const p of d.ps)if(p.u)groups.units[d.n+'.'+p.n]=p.u;
     }
-    if(d.u)groups.units[d.n]=d.was||d.u;
+    if(d.u)groups.units[d.n]=d.u;
   }
   for(const name of c.standard){
-    const {params,labels,result,effect}=E.standard[name];
-    groups.host[name]={params,labels,result,effect};
+    const {params,labels,result,effect,ids}=E.standard[name];
+    groups.host[name]={params,labels,result,effect,ids};
   }
   for(const d of c.externals)groups.host[d.provider+'.'+d.symbol]=d;
   for(const d of opt.assets)groups.assets[d.actor]=d;
@@ -131,7 +131,9 @@ function upgrade(E,file,action) {
   const config=configPath(path.dirname(path.resolve(file))),backup=config+'.before',text=read(config);
   if(action&&!['--apply','--rollback'].includes(action))throw Error('Use --apply or --rollback');
   const before=JSON.parse(text),rollback=action==='--rollback';
-  const next=rollback?read(backup):JSON.stringify({...before,edition:'strict',compiler:[compiler,compiler]},null,2)+'\n';
+  const upgraded=p=>JSON.stringify({...p,edition:'strict',compiler:[compiler,compiler]},null,2)+'\n';
+  const next=rollback?read(backup):upgraded(before);
+  if(rollback && text!==upgraded(JSON.parse(next)))throw Error('Project changed since upgrade. Keep those edits before rolling back.');
   const candidate=JSON.parse(next);
   manifest(E,file,candidate);
   if(action){

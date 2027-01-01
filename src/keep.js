@@ -66,6 +66,7 @@ function convertFields(G, H, body, lost) {
   const {c}=G, fields=c.saveSchema?.fields||{}, tables={g:c.globals,p:c.props,a:c.arrays};
   const ids=new Map(), legacy=new Map();
   for(const [key,f] of Object.entries(fields)) {
+    if(H.retired?.includes(f.id))throw Error('Cannot reuse retired save ID '+f.id);
     ids.set(f.id,key);
     for(const alias of f.aliases||[]) legacy.set(key[0]+'.'+alias,key);
   }
@@ -79,7 +80,13 @@ function convertFields(G, H, body, lost) {
     const target=d.id ? ids.get(d.id) : legacy.get(oldKey) || (fields[oldKey] ? null : oldKey);
     if (!target || target[0]!==group) { lost.push(old); continue; }
     const name=target.slice(2), to=tables[group][name];
-    if (!fields[target]) { place(group,name,d); continue; }
+    if (!fields[target]) {
+      // Old builds called a balance assigned on start an unchanged default.
+      // Adding engine columns alone must not make that stored value disappear.
+      if(!H.textLayout && group==='g' && to && !to.lib)d.same=0;
+      place(group,name,d);
+      continue;
+    }
     const id=fields[target].id, migration=G.migrations?.[id];
     if (d.t===to.t && !(migration && migration.version===(H.saveVersion??1) && migration.version!==(c.saveSchema.version??1))) {
       place(group,name,{...d,same:0});
@@ -115,7 +122,7 @@ E.pack = function (G, first) {
     const [group,name]=key.split('.');
     if(dir[group][name]) dir[group][name].id=field.id;
   }
-  const head = enc.encode(JSON.stringify({ textLayout:c.textLayout??1, saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
+  const head = enc.encode(JSON.stringify({ textLayout:c.textLayout??1, retired:c.saveSchema?.retired||[], saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
   const raw = new Uint8Array(at); { let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; } } const body = squeeze(raw);
   const r = new Uint8Array(20 + head.length + 3 + body.length & ~3), v = new DataView(r.buffer); r.set(enc.encode(MAGIC)); v.setUint32(8, head.length, true); v.setUint32(12, body.length, true); r.set(head, 20); r.set(body, 20 + head.length); v.setUint32(16, hash(r.subarray(20)), true); return r;
 };

@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Protect legacy defaults and intervening project edits
+
+- **What.** Keep unversioned player globals when runtime columns change. Check retired IDs in the save. Reject rollback over subsequent edits and compare complete compound units. Infer numeric hole context from a sibling operand.
+- **Why.** A genuine unchanged old balance was skipped after the new stream layout. Rollback could discard later work.
+- **Proof.** save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed. project.js: Compatibility, editions, rollback and asset preflight passed. diagnostics.js: Compiler, CLI and editor diagnostics, quick repair and release hole rejection passed.
+- **Proved by.** `test/save-schema.js`, `test/project.js`, `test/diagnostics.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `test/diagnostics.js`, `test/project.js`, `test/save-schema.js`, `tools/project.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** An old game now keeps all 73 coins even without a rename, and undoing an upgrade preserves later edits.
+
 ## 2027-01-01 · Check the entire library and packaged simulation hosts
 
 - **What.** Compile every library function, example and benchmark. Run common cases against development, portable Node, web and desktop simulation packages. Add CI under the pinned Node version.

@@ -32,6 +32,11 @@ try {
   assert.equal(read('eidolon.json'),prior);
   ok('upgrade','shop.eid','--apply');
   assert.equal(JSON.parse(read('eidolon.json')).edition,'strict');
+  const upgraded=read('eidolon.json');
+  write('eidolon.json',{...JSON.parse(upgraded),extra:true});
+  assert.match(cli('upgrade','shop.eid','--rollback').stderr,/changed/);
+  assert.equal(JSON.parse(read('eidolon.json')).extra,true);
+  write('eidolon.json',upgraded);
   ok('upgrade','shop.eid','--rollback');
   assert.equal(read('eidolon.json'),prior);
   write('shop.eid','on start { log "a" < "z" }');
@@ -39,5 +44,9 @@ try {
   assert.equal(read('eidolon.json'),prior);
   write('eidolon.json',{compiler:[2,3]});
   assert.match(cli('check','shop.eid').stderr,/compiler/);
+  write('eidolon.json',{});
+  write('shop.eid','fn travel(v:m/s) -> m/s {return v}');
+  const m=JSON.parse(ok('manifest','shop.eid'));
+  assert.equal(m.units['travel.v'],'m/s');
   console.log('Compatibility, editions, rollback and asset preflight passed.');
 } finally { for(const name of fs.readdirSync(dir))fs.unlinkSync(path.join(dir,name));fs.rmdirSync(dir); }

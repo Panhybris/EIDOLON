@@ -988,7 +988,12 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (n === 'nearest') { const k = kindArg(x, 0); const p = x.args[1] ? toPos(ex(x.args[1]), x.args[1]) : toPos(selfRaw(), x); const e = callLib('nearest_of', [int(k.id), p, F.self !== null ? R('int', selfRaw().parts) : int(0)]); return R('raw', e.parts, e.pre, { kind: k }); }
     if (n === 'held' || n === 'pressed' || n === 'released') { service('input'); const a = x.args[0]; if (!a || a.k !== 'id') die(`Write ${n}(space), using the name of a key or an input`, x); const ks = inputs.get(a.n) || [keyId(a.n, a)]; const bit = { held: 1, pressed: 2, released: 4 }[n], ka = arrays.get('keys').addr; return R('bool', [[ks.map((k, i) => [O.i32(0), O.ld(0x28, ka + k * 4), i ? O.or : []]), O.i32(bit), O.and, O.i32(0), O.ne]]); }
     if ((n === 'min' || n === 'max') && x.args.length > 2 && !(fns.has(n) && !fns.get(n).d.lib)) return call({ ...x, args: [{ ...x, args: x.args.slice(0, -1) }, x.args[x.args.length - 1]] });      // the largest of three or more
-    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(ex); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
+    if (B[n] && (F.lib || (!LIBONLY.has(n) && !(fns.has(n) && !fns.get(n).d.lib)))) { const as = x.args.map(a=>{
+        const peer=x.args.find(other=>other!==a && other.k==='id');
+        const v=peer && (lookup(peer.n)||globals.get(peer.n));
+        const like=LIKE[n]>1 && v;
+        return ex(a,like?.t||'num',like?.dim?.unit||like?.d?.u);
+      }); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
     const f = (F.lib && libraryFns.get(n)) || fns.get(n); if (!F.lib && f?.d.lib) turning(n, x);
     if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); const hint = n === 'acos' ? 'Use atan2(sqrt(max(0.0, 1.0 - c * c)), c) instead of acos(c)' : nn ? `Did you mean ${nn}(...)?` : undefined; die(`There is no function called "${n}"`, x, hint); }
     return invoke(f, x, null);
@@ -1081,7 +1086,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const paths = exits(d.b,d.close || d);
     const at = paths.empty || paths.next;
     if (!at) return false;
-    const t=d.resultToken || d.nt || d, expected=d.was || d.ret || 'a value';
+    const t=d.resultToken || d.nt || d, expected=d.u || d.ret || 'a value';
     const details={code:'E1101',expected,actual:'void',related:[{s:t.s,e:t.e,line:t.line,message:'Result of '+d.n}]};
     const report = paths.empty ? die : defect;
     report('"'+d.n+'" can return without a value',at,'Return '+expected+' on this path or add a final return.',details);

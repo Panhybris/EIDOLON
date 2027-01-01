@@ -15,6 +15,7 @@ assert.throws(()=>E.compile(src),e=>{
 assert.throws(()=>E.compile('fn price(n:int) -> int needs { log } { return ? }'),e=>e.allowedEffects[0]==='log'&&e.candidates[0]==='n');
 assert.throws(()=>E.compile('let count:int=?'),e=>e.expected==='int');
 assert.throws(()=>E.compile('fn dormant(a) { let b:int=? }'),{code:'E1401'});
+assert.throws(()=>E.compile('fn price(n:int) -> int { return min(n,?) }'),e=>e.code==='E1401'&&e.unit===null&&e.expected==='int');
 const messages=[],send=require('../tools/editor').session(E,msg=>messages.push(msg));
 const uri='untitled:shop';
 const open=text=>send({method:'textDocument/didOpen',params:{textDocument:{uri,text,version:1}}});
