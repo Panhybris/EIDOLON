@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The gauntlet launches every 30 minutes and does one small step each time
+
+- **What.** PROMPT.md, the /gauntlet skill, CONTINUE.md and the guard test say 30 minutes instead of 10. Each launch does one step, proves it, saves and ends.
+- **Why.** Ten minutes and helper agents were too expensive for the owner, who chose 30 minutes.
+- **Proof.** gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 65 links, 6568 words.
+- **Proved by.** `test/gauntlet-prompt.js`.
+- **Files.** `test/gauntlet-prompt.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** EIDOLON works on by itself every half hour, one small step at a time.
+
 ## 2027-01-01 · The gauntlet: one prompt that says what comes next and how good is good enough
 
 - **What.** gauntlet/PROMPT.md holds the goal, sixteen subjects, eight stations, contact rules for 2D, 2.5D and 3D, a character from a sheet, the way of working without a stop and the way the prompt improves itself. JURY.md, EYE-TEST.md, CHART.md, CRAFT.md, LESSONS.md, NOW.md and RIVALS.md belong to it. /gauntlet and /jury start it in Claude Code. contact.js counts what passes through walls. Two tests guard the limits and the chemistry. TODO.md has the new boxes. The change record skips the folder private.

@@ -4,7 +4,7 @@
 
 | You want | Type this |
 | --- | --- |
-| Work that never stops, with a launch every 10 minutes | `/gauntlet` |
+| Work that never stops, with a launch every 30 minutes | `/gauntlet` |
 | The same, for one subject | `/gauntlet faces`, or any words of your own |
 | One round only | `/gauntlet once` |
 | A break, and then on again | `/gauntlet pause`, `/gauntlet go on` |
@@ -249,11 +249,11 @@ Laws are proven by numbers, looks by looking, feel by playing. No test can tell 
 9. **Argue against yourself.** Name the two likeliest ways this is still wrong, and check them.
 10. **Judge it yourself** with the sheet in [JURY.md](JURY.md) and write "own". An own score is never higher than 7. Two fresh judges come only when the owner types `/jury`. When you believe a station is ready for an 8, say so and let the owner decide. They get only the result, never your reasons or hopes.
 11. **Keep it or undo it.** If the lowest line fell, go back to the best version named in NOW.md. Record it with `node tools/eid.js changes add`, a failure too, with `--failed`. Update NOW.md, CHART.md and LESSONS.md. Commit and push to your branch.
-12. **Tell the owner,** then begin the next round at once.
+12. **Tell the owner,** in three lines. The next launch does the next step.
 
 ## 12. It never stops
 
-The owner wants work without a break. One round follows the other, and a launch every 10 minutes starts you again whenever something made you stop.
+The owner wants work that goes on by itself at a price that can be borne. So a launch every 30 minutes starts you again, and each one does the next step. The owner chose 30 on 1 January 2027, after 10 had turned out too expensive.
 
 - **Set the launches.** At every start, look whether they are there, and set them if not. Not after `once`, and not while paused. They reach you only between two turns, so they never fall on top of a round.
 - **A launch is not a new beginning.** Read NOW.md and do its next action. Do not greet, sum up, ask again, start over or rebuild what is there.
@@ -264,11 +264,11 @@ The owner wants work without a break. One round follows the other, and a launch 
 - **Pause** means: finish the line you are writing, save, write `Paused: yes`, remove every launch and say so in one line. "Go on" sets them again.
 - **Cheap by default.** The owner said "too expensive" on 1 January 2027, when nine helpers ran at once. One of them used about 180,000 tokens. So you work alone: no helper agents, no fresh judges and no fan-out, unless the owner asks for them in that very message. A launch reads NOW.md, does one small step, saves and ends. It opens only the section of this file that the step needs. Meters and tests come before reading, and a long file is read once. Each round ends in a picture, a clip, a number, a test or a recorded failure. Busy without a result is standing still. If nothing is left that this computer can prove, launch once an hour instead and say what you wait for.
 
-| You run in | Launches every 10 minutes |
+| You run in | Launches every 30 minutes |
 | --- | --- |
 | The Claude desktop app, on the owner's computer | A local scheduled task in this folder. You can set it, while the form in the app offers only every hour. Each run starts with a fresh memory and is skipped while the last one still works. The app must be open and the computer awake. This is the best place, because the graphics card is there |
-| Claude Code in a terminal | `CronList` shows them, `CronCreate` with `*/10 * * * *` and the words `/gauntlet` sets them, `CronDelete` ends them. The owner can type `/loop 10m /gauntlet`. They end after 30 days or with the session, so set them again in time |
-| Claude Code in the cloud | The machine falls asleep a few minutes after the last work, and a timer inside it sleeps too. So every launch first orders the next one, 10 minutes later (`send_later`), if none is waiting yet (`list_triggers`). One task every hour into this session (`create_trigger`) repairs a broken chain |
+| Claude Code in a terminal | `CronList` shows them, `CronCreate` with `*/30 * * * *` and the words `/gauntlet` sets them, `CronDelete` ends them. The owner can type `/loop 30m /gauntlet`. They end after 30 days or with the session, so set them again in time |
+| Claude Code in the cloud | The machine falls asleep a few minutes after the last work, and a timer inside it sleeps too. Two tasks that come every hour into this session (`create_trigger`), half an hour apart, survive that. Look with `list_triggers` first: two are enough, never a third. A pause turns both off (`update_trigger`) |
 | Another tool | Its own timer, or the owner pastes the line from the top again |
 
 ## 13. Getting better, and when to change course

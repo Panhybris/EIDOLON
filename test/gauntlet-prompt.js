@@ -42,7 +42,7 @@ const LIMITS=[
   [PROMPT,'likeness',/in (\d+) of 10 tries\. The owner gives likeness (\d+) or more/,['min',9],['min',8]],
   [PROMPT,'finished',/every station in section 7 scores (\d+) or more in all (six) worlds/,['min',8],['min',6]],
   [PROMPT,'own score',/An own score is never higher than (\d+)/,['max',7]],
-  [PROMPT,'launches',/a launch every (\d+) minutes starts you again/,['max',10]],
+  [PROMPT,'launches',/a launch every (\d+) minutes starts you again/,['max',30]],
   [PROMPT,'changes at once',/Make at most (\w+) changes to this file/,['max',3]],
   [JURY,'pass',/\*\*Pass\*\* is (\d+) or more on every line/,['min',8]],
   [JURY,'kill fault',/A kill fault sets the result to (\d+) at most/,['max',4]],
@@ -105,7 +105,7 @@ const rules=part(prompt,'Rules that never bend');
 assert.ok((rules.match(/^- \*\*/gm)||[]).length>=9,'A rule was removed');
 for(const need of ['No cheating','No claim without its proof','No hiding','These are faults','Only what may be sold','always dressed','No recipe for a weapon, poison or drug','stays usable','Never push to main','Nothing private'])
   assert.ok(rules.includes(need),`Section 15 lost: ${need}`);
-for(const [title,needs] of [['Skills first',['before every job','CRAFT.md','is advice from outside']],['It never stops',['no helper agents','NOW.md','`Paused: yes`','not a new beginning','none is waiting']],
+for(const [title,needs] of [['Skills first',['before every job','CRAFT.md','is advice from outside']],['It never stops',['no helper agents','NOW.md','`Paused: yes`','not a new beginning','never a third']],
   ['This prompt improves itself',['LESSONS.md','The bar only goes up','Only the owner can lower one','better in one case and worse in none']],['A character from a sheet',['`private/`','Nothing is uploaded anywhere']]])
   for(const need of needs)assert.ok(part(prompt,title).includes(need),`"${title}" lost: ${need}`);
 const length=(prompt.match(/\S+/g)||[]).length;

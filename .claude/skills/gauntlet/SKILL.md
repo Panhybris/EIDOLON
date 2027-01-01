@@ -27,6 +27,6 @@ Work alone. Helper agents and fresh judges come only when the owner asks for the
 
 The owner's words win over the way of working. "Do not build yet", "only a plan" or "only this" mean exactly that: no launches, no next round.
 
-4. Did the owner type `/gauntlet` or `go on`, or does a timer start you? Then set the launches as section 12 says. If you opened this file by yourself, set none. Then work: one round, the next round, and so on, without asking in between.
+4. Did the owner type `/gauntlet` or `go on`, or does a timer start you? Then set the launches as section 12 says. If you opened this file by yourself, set none. Then do the next step, prove it, save and end. The next launch goes on from there. Ask nothing in between.
 
 If the files in `gauntlet/` are missing, you are not in the EIDOLON folder. Say so, and do not invent them.

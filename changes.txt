@@ -222,7 +222,7 @@ af05b4b1491d test/ferry.js
 65958e19a645 test/forces.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
-f9a4cb9a2921 test/gauntlet-prompt.js
+f6e8b99e99ca test/gauntlet-prompt.js
 bfcf34a032e5 test/grouping.js
 f842aa565698 test/human_bio.js
 72d4a400c65c test/improvements.js

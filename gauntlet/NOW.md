@@ -6,7 +6,7 @@ Paused: no
 Round: 0
 Subject: everything
 Sign of life: 2027-01-01 09:30 UTC, a cloud session without a graphics card
-Doing now: nothing. The first round has not begun, and no launches are set
+Doing now: nothing. The first round has not begun, and two hourly tasks launch it every 30 minutes, at minute 12 and 42
 Best version so far: the one in this branch
 
 ## Next action
@@ -25,7 +25,7 @@ Both can be proven without a graphics card.
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - Helper agents are too expensive. Work alone.
-- It must never stop, and launch every 10 minutes. Proof wanted: launches that really came, seen in this file.
+- It must never stop, and launch every 30 minutes (first wish 10, then "every 30 minutes is ok"). Proof wanted: launches that really came, seen in this file.
 - Always use skills, and use the new ones to make EIDOLON better.
 - Make the prompt improve itself.
 - Put in a sheet of a character, for example photos of me from all sides, and make me a character.
@@ -34,12 +34,12 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 ## Waiting for
 
-- The owner: a yes to the launches, after "too expensive".
 - A computer with a graphics card: step 1, and every 3D picture.
 - The owner's computer: look into the older EIDOLON folder for `likeness`, `marks`, `scene`, `drop`, `hair`, `mend` and a flat player. Read only, it stays private.
 - The owner: a licence for EIDOLON before it is sold.
 
 ## Decisions
 
+- 2027-01-01, the owner: a launch every 30 minutes, without helper agents.
 - 2027-01-01, the owner: the older files on the owner's computer stay private. Never push them.
 - 2027-01-01: the cloud works on what needs no graphics card: contact, flat worlds, laws, language, memory, sound files.
