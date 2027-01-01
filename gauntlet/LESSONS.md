@@ -22,6 +22,7 @@ The third and the fourth number must stop growing.
 - 2027-01-01, order: the owner named looks of characters first. The prompt put contact before them, and nobody had told the owner. Rule: an order that we choose ourselves is shown to the owner on the same day.
 - 2027-01-01, limits: the note said "a very wide floor is not felt". Trying the other side of the limit found a worse fault: a floor that just fits takes all the room, and 34 of 40 balls fall. Rule: test just below a limit too.
 - 2027-01-01, meters: two comparisons of old and new were wrong before the third was right. One hashed nothing, one measured the new code twice. Rule: a meter first has to show the fault in the old code.
+- 2027-01-01, films: a film at 240 pictures a second was called ten times slower than life, but the finished video ran at life speed and lasted one second. Rule: read the length of the finished video before you say how fast it is.
 - 2027-01-01, rules: CRAFT.md said "never swap the edges of `smoothstep`", and our own pictures did it in 12 places. Rule: search the whole project for a mistake on the day you write it down, and leave a test behind.
 - 2027-01-01, meters: the film cases of `contact.js` tested a copy of the film code, so no repair could ever show there. Rule: test the real code, never a copy.
 - 2027-01-01, honesty: this page said "0 claims taken back". There was one: pictures of a person do not stay on the computer when an AI opens them, its provider receives them. Rule: count your own mistakes in the same hour.

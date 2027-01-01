@@ -23,11 +23,10 @@ Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which
 3. Control: the two big locks beside her face keep their shape, and the picture takes no longer.
 
 **Then, in this order:**
-- The coin and the rod of `gauntlet/contact.js` as a short film. It is the last open point of the picture job.
 - G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.
 - P6.9, the shirt under the arms. G7.17, pieces of a broken wall on a thin sheet.
 
-**Picture job, 2027-01-01, RTX 3080:** old `4a66981` against this branch. Woman, eye and live sea: no difference that the eye can see. `cloth_drop` proves nothing, because it never runs the changed lines. Live sea: 1.63 ms a picture, 99 of 100 under 2.3 ms. `build-studio` stops here at the round hair (C3.13), so the other light programs were built one by one.
+**Picture job, 2027-01-01, RTX 3080:** old `4a66981` against this branch. Woman, eye and live sea: no difference that the eye can see. `cloth_drop` proves nothing, because it never runs the changed lines. Live sea: 1.63 ms a picture, 99 of 100 under 2.3 ms. The coin and the rod are filmed in `examples/thin_sheet.eid`, old rule and new, so every point of the picture job is done. `build-studio` stops here at the round hair (C3.13), so the other light programs were built one by one.
 
 ## The owner said
 

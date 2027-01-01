@@ -82,7 +82,7 @@ Deep figures:
 
 - The laws run in fixed steps, and the picture is drawn between two of them. The same start ends in the same place after 2 seconds, at 30 and at 144 pictures a second.
 - Compare the thinnest wall with the way of the fastest thing in one step. If the way is longer, follow the path and not only the places.
-- Everything that moves follows its path, also what starts at rest: a falling coin is fast after one metre. For 200 bodies in films that costs nothing we could measure.
+- Everything that moves follows its path, also what starts at rest: a falling coin is fast after one metre. For 200 bodies in films that costs nothing we could measure. Landing at 15 m/s, a rod still sinks 1.3 mm into the sheet for an instant, and 0.3 mm in a shown picture (`test/thin-sheet.js`).
 - Never trust a switch called protection. One skill measured a ball of 4 pixels that still went through a wall of 4 pixels in Godot with the protection on. Shoot and count.
 - No list of neighbours may run full in silence. Our flat worlds sort things into squares, and a floor with too many squares was simply forgotten. Now what does not fit is held against every other thing, one by one, and each small thing keeps its place.
 - Look at both sides of a limit. A floor just too wide was a ghost. A floor just narrow enough took all the room, and 34 of 40 balls fell.

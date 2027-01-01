@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Film a counter and a rod that stay on a thin sheet
+
+- **What.** examples/thin_sheet.eid drops a square steel counter from 10.7 m and a rod from 12.5 m onto 2 mm of steel. test/thin-sheet.js builds that film with the real builder, once with the old rule and once with today's.
+- **Why.** The repair of 3a0ea59 was proven in numbers only. The picture job still lacked a film of it.
+- **Proof.** 800 falls from 10 to 21 m through the real film builder: old rule 51 counters and 5 rods through, today's rule 0 and 0. Both films were rendered on the RTX 3080 and looked at side by side. Skills: physics-tuning (same start, only the rule differs), compare-screenshots (nine moments side by side), fable-judge (the video ran at life speed although its notes said ten times slower, now corrected). thin-sheet.js: Thin sheet: both stay on top of 2 mm of steel, and with the old rule both go through.
+- **Proved by.** `test/thin-sheet.js`.
+- **Not good enough yet.** Solid things in films are boxes or balls, so the counter is square and a round coin is not proven. A rod sinks 1.27 mm for an instant and 0.32 mm in a shown picture. The depth limits of the test were set after measuring. The film has no sound.
+- **New files.** `examples/thin_sheet.eid`, `test/thin-sheet.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** You can now see it in a film: a metal counter and a rod fall onto a thin sheet and stay on top, where before both fell through.
+
 ## 2027-01-01 · Picture job on the RTX 3080: old and new light look the same
 
 - **What.** The light programs changed on 2027-01-01 stay. On an RTX 3080 the woman, her eye and a live sea with a ship look the same as with commit 4a66981.

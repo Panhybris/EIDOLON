@@ -55,6 +55,7 @@ bfc40d22e0ed examples/still_life.eid
 f03e25947036 examples/sundown.eid
 f70fc5baaba9 examples/table.eid
 77d1775a9382 examples/terminator.eid
+995c08a367d2 examples/thin_sheet.eid
 8019707a7833 examples/tide.eid
 bbb0f55b58f9 examples/umbra.eid
 85264e98f291 examples/verification.eid
@@ -261,6 +262,7 @@ c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
 2d5be3de312c test/studio.js
 32b94bf153cd test/sunglass.js
+182df2579190 test/thin-sheet.js
 0f4cbd1fe3e1 test/timeline.js
 ca6dd43ff7bf test/trace.js
 a7f62aa0b103 test/unicode.js
