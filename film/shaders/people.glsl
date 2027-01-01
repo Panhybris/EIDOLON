@@ -35,16 +35,33 @@ bool openTo(vec3 from,vec3 to,float gap){
   vec3 way=to-from;float far=length(way);
   return clearRay(from,way/far,far-gap);
 }
-// Lamp light on a strand.
-vec3 strandLit(Surface s,Fibre f,int index,vec2 xi){
-  vec3 l,to,power;float gap,chance;
-  if(!lampFrom(s.axis,index,xi,l,to,gap,power))return vec3(0);
-  vec3 share=strandShare(f,l,chance);
-  if(peak(share*power)<1e-6)return vec3(0);
-  return openTo(strandStart(s,l),to,gap)?share*power:vec3(0);
+// Hair, and the places where light leaves skin: one way to light them both.
+// Skin lets light out evenly, like matte glass.
+vec3 fineShare(Surface s,Fibre f,vec3 l,out float chance){
+  if(s.strand)return strandShare(f,l,chance);
+  float nl=dot(s.n,l);chance=0.;
+  if(nl<=0.||dot(s.g,l)<=0.)return vec3(0);
+  chance=nl/PI;
+  return entering(s.f0,nl,s.alpha)*chance;
 }
-// Light from a glowing object on a strand, shared with the rays that bounce.
-vec3 strandGlow(Surface s,Fibre f,bool last,vec2 xi,vec2 spot){
+vec3 fineTurn(Surface s,Fibre f,vec2 a,vec2 b){
+  if(s.strand)return strandTurn(f,a,b);
+  float turn=TAU*b.x;
+  vec3 l=basis(s.n,vec3(vec2(cos(turn),sin(turn))*sqrt(b.y),sqrt(max(0.,1.-b.y))));
+  float under=dot(l,s.g);
+  return under>0.?l:normalize(l-(2.*under-.0001)*s.g);
+}
+vec3 fineStart(Surface s,vec3 l){return s.strand?strandStart(s,l):s.p+s.g*.00001;}
+// Light from a lamp.
+vec3 fineLit(Surface s,Fibre f,int index,vec2 xi){
+  vec3 l,to,power;float gap,chance;
+  if(!lampFrom(s.strand?s.axis:s.p,index,xi,l,to,gap,power))return vec3(0);
+  vec3 share=fineShare(s,f,l,chance);
+  if(peak(share*power)<1e-6)return vec3(0);
+  return openTo(fineStart(s,l),to,gap)?share*power:vec3(0);
+}
+// Light from a glowing object, shared with the rays that bounce.
+vec3 fineGlow(Surface s,Fibre f,bool last,vec2 xi,vec2 spot){
   GBuf list=GBuf(F.glowList);
   int lo=0,hi=F.nGlow-1;
   while(lo<hi){int mid=(lo+hi)>>1;if(list.g[mid].upTo>xi.x)hi=mid;else lo=mid+1;}
@@ -60,13 +77,13 @@ vec3 strandGlow(Surface s,Fibre f,bool last,vec2 xi,vec2 spot){
   vec3 target=m*(a+e1*(root*(1.-spot.y))+e2*(root*spot.y))+glow.at,face=cross(m*e1,m*e2);
   float size=length(face);
   if(size<=0.)return vec3(0);
-  vec3 delta=target-s.axis;
+  vec3 delta=target-(s.strand?s.axis:s.p);
   float d2=dot(delta,delta),turned=abs(dot(delta,face))/(size*sqrt(d2));
   if(d2<1e-8||turned<1e-5)return vec3(0);
   vec3 l=normalize(delta);
   float chance=FBuf(F.glowDensity).f[glow.object]*length(cross(e1,e2))/size*d2/turned,other;
-  vec3 share=strandShare(f,l,other);
+  vec3 share=fineShare(s,f,l,other);
   if(!last)share*=weight(chance,other);
-  if(peak(share)<1e-6||!openTo(strandStart(s,l),target,0.))return vec3(0);
+  if(peak(share)<1e-6||!openTo(fineStart(s,l),target,0.))return vec3(0);
   return share*obj.surface.rgb*(obj.finish.z/chance);
 }

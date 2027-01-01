@@ -175,6 +175,30 @@ function compile(file,params=new Map(),options={}) {
           const sim=require('./soft').createSoftBody({x,y,z,radius:a,detail:b,density:c,youngs:d,poisson:v[7],damping:v[8]});
           add(pose(0,0,0),[{mesh:sim.mesh}]);current.deform=sim;break;
         }
+        case 'actor':{
+          // A person from a .glb model, feet on the given spot.
+          if(!/^[a-zA-Z0-9_-]+\.glb$/.test(x))throw Error('Keep a named .glb model beside the film');
+          range(b,.01,100,'Height');
+          const model=require('./glb').read(path.join(path.dirname(path.resolve(file)),x));
+          const from=scene.objects.length,speck=geometry('speck',()=>new T.BoxGeometry(.001,.001,.001));
+          add(pose(y,z,a,0,c,0),model.parts.map(()=>({mesh:speck})));
+          current.person={file:model.file,model,height:b,objects:scene.objects.slice(from),clip:'',clipKeys:[],turns:new Map(),shapes:new Map(),
+            look:[.35,0,0,.42,.35,1,0,0,.35,.25,0,.02,0,0,0,0]};
+          for(const o of current.person.objects)o.person=current.person;
+          (scene.people??=[]).push(current.person);break;
+        }
+        case 'act':case 'joint':case 'face':case 'skin':{
+          const who=last().person;
+          if(!who)throw Error('Use '+kind+' after studio_actor');
+          const named=(list,word)=>{if(!list.includes(x))throw Error(`This model has no ${word} "${x}". It has ${list.join(', ')||'none'}`);};
+          const track=(map,keys)=>{if(!map.has(x))map.set(x,[]);key(map.get(x),keys);};
+          if(kind==='act'){named(who.model.clips,'clip');range(z,0,20,'Speed');who.clip=x;who.clipKeys=[[0,y],[scene.frames/scene.fps+1,y+z*(scene.frames/scene.fps+1)]];}
+          else if(kind==='joint'){named(who.model.joints,'joint');for(const n of [z,a,b])range(n,-360,360,'Turn');track(who.turns,[y,z,a,b]);}
+          else if(kind==='face'){named(who.model.shapes,'face shape');range(z,-2,2,'Weight');track(who.shapes,[y,z]);}
+          else{range(x,0,2,'Melanin');range(y,-1,2,'Blood');range(z,0,1,'Oil');range(a,0,1,'Freckles');range(b,.1,4,'Depth');
+            who.look.splice(0,3,x,y,a);who.look.splice(4,2,z,b);}
+          break;
+        }
         case 'pigment':
           range(x,0,1,'Melanin');range(y,0,1,'Red');
           paint=Object.assign([...paint],{pigment:require('./strands').pigment(x,y)});break;

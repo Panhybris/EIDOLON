@@ -15,10 +15,12 @@ function pack(scene) {
     for(let f=0;f<frames;f++)out.set(keys?.length?sample(keys,f/fps,curve):still,f*width);
     return out;
   };
+  // A clip runs evenly, whatever curve the camera follows.
+  const line=keys=>Float32Array.from({length:frames},(_,f)=>keys.length?sample(keys,f/fps)[0]:0);
   const parts=[words(0x4B4C4F46,1,people.length)];
   for(const p of people) {
     parts.push(text(p.file),new Float32Array([p.height]),words(objects.indexOf(p.objects[0]),p.objects.length),new Float32Array(p.look),
-      text(p.clip??''),track(p.clipKeys,1,[0]),words(p.turns.size));
+      text(p.clip),line(p.clipKeys),words(p.turns.size));
     for(const [joint,keys] of p.turns)parts.push(text(joint),track(keys,3,[0,0,0]));
     parts.push(words(p.shapes.size));
     for(const [shape,keys] of p.shapes)parts.push(text(shape),track(keys,1,[0]));
