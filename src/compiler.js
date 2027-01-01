@@ -132,7 +132,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
   const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, opt.grouping !== false,
-    !!opt.loopReport, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
+    opt.neighborhoods !== false, !!opt.loopReport, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
     ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
@@ -206,8 +206,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const nativeLoops = opt.nativeLoops && opt.optimize !== false && /\bfor\b/.test(src) ? [] : null;
   if (nativeLoops) imp.lanes = M.import('lanes', [I32,I32,I32,I32,F64,F64,F64,F64], []);
   const loopReport = opt.loopReport ? [] : undefined;
-  if (loopReport) imp.loopHit = M.import('loopHit',[I32,I32],[]);
   const sharedObservers = opt.shared && /\btogether\b/.test(src);
+  if (loopReport && !sharedObservers) imp.loopHit = M.import('loopHit',[I32,I32],[]);
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -570,9 +570,26 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // Bind writes to declarations, not spellings. A read on the right, a shadow
   // in an inner block or a different function cannot invalidate this binding.
   const written = new WeakSet(), locals = new WeakSet();
+  // Match arms are nested scopes, including when a match is an expression.
+  // Visit initializers before the declaration shadows its previous binding.
+  const hasMatch = /\bmatch\b/.test(src);
+  function armWrites(node, env) {
+    if (!node || typeof node !== 'object') return;
+    if (node.k === 'match') {
+      armWrites(node.v,env);
+      for (const arm of node.arms) {
+        if (arm.blk) writes(arm.blk,env);
+        else armWrites(arm.expr,env);
+      }
+    } else for (const [k,v] of Object.entries(node)) {
+      if (Array.isArray(v) && (k === 'b' || (k === 'a' && node.k === 'if'))) continue;
+      armWrites(v,env);
+    }
+  }
   function writes(block, outer = new Map()) {
     const env = new Map(outer);
     for (const x of block) {
+      if (hasMatch) armWrites(x,env);
       if (x.k === 'let') { locals.add(x); env.set(x.n, x); }
       if (x.k === 'place' && x.as) env.delete(x.as);
       if (['set', 'tween', 'spring'].includes(x.k) && x.l.k === 'id') {
@@ -597,7 +614,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const optimize = opt.optimize !== false;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
   const bounds = Object.create(null), optimizations = {
-    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0, tiled: 0, grouped: 0
+    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0,
+    tiled: 0, grouped: 0, neighborhoods: 0
   };
   function checkedIndex(proven) {
     const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
@@ -732,12 +750,27 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       const base = a.addr + fold * es, whose = ownPlace(x.i);
       // An immutable induction variable identifies disjoint lanes. Keep the
       // scalar address and its guards for the remainder and fallback.
-      const lanes = ix.k === 'id' && lookup(ix.n)?.lanes;
+      const shift = ix.k === 'bin' && (ix.op === '+' || ix.op === '-') && ix.a.k === 'id' &&
+        ix.b.k === 'num' && ix.b.isInt && !ix.b.unit && ix.b.v > 0;
+      const lanes = (ix.k === 'id' ? lookup(ix.n) : shift && lookup(ix.a.n))?.lanes;
       if (lanes && a.t === 'num' && !a.lib && a.len > 0 && a.addr >= 0 &&
           a.addr + a.len * 8 <= 0x7fffffff) {
-        lanes.setup.add(i.pre);
-        lanes.addresses.set(ad, a);
-        lanes.length = Math.min(lanes.length, a.len);
+        const delta = shift ? (ix.op === '-' ? -ix.b.v : ix.b.v) : 0;
+        if (delta) lanes.shifted = true;
+        // The shifted address is relative to the byte cursor. Bound both
+        // endpoints here in JS integers, never by adding to an i32 limit.
+        if (!delta || (lanes.neighbors && lanes.low + delta >= 0 && delta < a.len &&
+            a.addr + delta * 8 >= 0 && Math.abs(delta) < 0x10000000)) {
+          let stream = a;
+          if (delta) {
+            const key = a.addr + '/' + delta;
+            if (!lanes.streams.has(key)) lanes.streams.set(key, { base:a, addr:a.addr + delta * 8 });
+            stream = lanes.streams.get(key);
+          }
+          lanes.setup.add(i.pre);
+          lanes.addresses.set(ad, stream);
+          lanes.length = Math.min(lanes.length, a.len, a.len - delta);
+        }
       }
       return { t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
     }
@@ -1153,7 +1186,28 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           F.scopes[F.scopes.length - 1].set(x.n, { t: 'struct:' + sdef.n, struct: sdef, fields, ref: () => die(`Use a field like ${x.n}.${sdef.fields[0]?.n || 'x'}`, x) });
           return;
         }
-        const u = declared(x); let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = u || Q.known(dim(x.v)); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
+        const u = declared(x);
+        let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t;
+        if (t === 'void') die(`"${x.n}" needs a value`, x);
+        if (t === 'int' && !F.lib && !x.ty) t = 'num';
+        const kind = x.ty ? kinds.get(x.ty) : e.kind;
+        if (t === 'raw') t = F.timed ? 'entity' : 'raw';
+        const fixedInt = !F.lib && !F.timed && fixedLocal(x) && e.t === 'int';
+        // Read the range before the local shadows a name in its initializer.
+        const wr = fixedInt && !u && range(x.v);
+        let w = null;
+        if (t === 'num' && fixedInt) {
+          const l = tmp(I32);
+          emit(flat(e), O.set(l));
+          e = w = R('int', [O.get(l)], [], { stable: true });
+        }
+        e = conv(e, t, x.v, `"${x.n}"`);
+        if (t === 'text' && e.temp) e = callLib('str_keep', [e]);
+        const v = declare(x.n, t, kind, x);
+        if (!F.lib) v.dim = u || Q.known(dim(x.v));
+        if (w) v.whole = w;
+        if (wr && (w || t === 'int')) v.range = wr;
+        emit(v.ref().store(e)); return;
       }
       case 'match': matchExprCode(x, false); return;
       case 'set': {
@@ -1246,9 +1300,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
             !(x.b.length === 1 && byteWrite(x.b[0], x.n))) {
           F.versioning = v.proof = { length: Infinity, checks: new Set(), nested: false };
         }
-        if ((opt.simd || nativeLoops) && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
+        const neighbors = opt.neighborhoods !== false && !nativeLoops && !sharedObservers;
+        if ((opt.simd || nativeLoops || neighbors) && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
             !F.limit && simpleBlock(x.b, 24)) {
-          v.lanes = { first:F.nl, setup:new Set(), addresses:new Map(), length:Infinity };
+          v.lanes = { first:F.nl, setup:new Set(), addresses:new Map(), length:Infinity,
+            neighbors, low:first[0], streams:new Map() };
         }
         const zeroStart = first && x.a.k === 'num' && x.a.v === 0;
         const repeat = (opt.simd || nativeLoops) && zeroStart && !expand && !F.share && !F.timed && !F.limit &&
@@ -1266,9 +1322,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           optimizations.unrolled++;
           emit({ blk: 'block', L: Br, body: Array.from({ length: count }, (_, n) => [vr.store(int(first[0] + n)), step]) });
         } else {
-          const block = v.lanes && E.wasm.doubleBlock(step.body, F.f, v.lanes);
-          const canTile = invariant && zeroStart && block && block.values.length <= 24 && block.offsets.length <= 4;
-          const packed = block && (nativeLoops ? nativePrefix(v, zr, block, canTile && parent, z) : vectorPrefix(v, zr, block));
+          const shifted = v.lanes?.shifted;
+          const block = v.lanes && (shifted ? neighbors : opt.simd || nativeLoops) &&
+            E.wasm.doubleBlock(step.body, F.f, v.lanes);
+          if (shifted && !block) decision(x,'neighborhood','original',
+            neighbors ? 'dependency, effect or unproven offset' : 'disabled, shared or native target');
+          const canTile = !shifted && invariant && zeroStart && block && block.values.length <= 24 && block.offsets.length <= 4;
+          const packed = block && (shifted ? neighborhood(x,v,zr,block) :
+            nativeLoops ? nativePrefix(v, zr, block, canTile && parent, z) : vectorPrefix(v, zr, block));
           if (repeat?.prefix) emit(repeat.prefix);
           if (packed) {
             if (canTile && !nativeLoops) {
@@ -1501,7 +1562,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // loop starts at cursor for the remainder, or zero if either guard fails.
   function tilePrefix(block, cursor, end, turns) {
     const pairs = block.offsets.length <= 2 ? 5 : 3, width = pairs * 2, t = tmp(I32);
-    const p = E.wasm.packDoubles(block, O.get(cursor), tmp, pairs);
+    const p = E.wasm.packDoubles(block, O.get(cursor), tmp, {pairs});
     const L = label(), done = label(), T = label(), last = label();
     optimizations.tiled++;
     return [O.i32(0), O.set(cursor),
@@ -1516,6 +1577,32 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           p.store, O.get(cursor), O.i32(width), O.add, O.set(cursor), { br:L }
         ] }] }
       ] }];
+  }
+  function neighborhood(x, v, z, block) {
+    const r = v.ref(), start = r.load().parts, at = tmp(I32), stop = tmp(I32);
+    const L = label(), done = label(), width = opt.simd ? 16 : 8;
+    const p = E.wasm.packDoubles(block, O.get(at), tmp, {cursor:true, scalar:!opt.simd});
+    const fast = [
+      start, O.i32(3), O.shl, O.set(at),
+      z.parts, O.i32(3), O.shl, O.i32(width), O.sub, O.set(stop),
+      { blk:'block', L:done, body:[{ blk:'loop', L, body:[
+        O.get(at), O.get(stop), O.gt, { br:done, cond:true },
+        p.load, p.step, p.store, O.get(at), O.i32(width), O.add, O.set(at), { br:L }
+      ] }] },
+      r.store(R('int',[[O.get(at), O.i32(3), O.shru]]))
+    ];
+    const branch = { iff:1, a:fast };
+    const code = [z.parts, O.i32(block.length), O.leu, start, z.parts, O.lt, O.and, branch];
+    if (loopReport) {
+      const hit = decision(x,'neighborhood',opt.simd ? 'f64x2' : 'scalar',
+        'independent fixed offsets, nonempty range ending at or below '+block.length,1,E.wasm.codeSize(code));
+      branch.a = [hit(false),fast];
+      branch.b = [hit(true)];
+    }
+    optimizations.neighborhoods++;
+    if (opt.simd) optimizations.vectorized++;
+    optimizations.forwarded += block.forwarded;
+    return code;
   }
   function vectorPrefix(v, z, block) {
     const r = v.ref(), i = r.load().parts;

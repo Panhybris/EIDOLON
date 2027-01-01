@@ -33,7 +33,8 @@ const packedOps = new Map([
 function doubleBlock(code, f, plan) {
   const { setup, addresses, first } = plan;
   const arrays = [...new Set(addresses.values())].sort((a,b) => a.addr - b.addr);
-  if (!arrays.length || arrays.some((a,i) => i && arrays[i-1].addr + arrays[i-1].len * 8 > a.addr)) return null;
+  const storage = [...new Set(arrays.map(a=>a.base || a))].sort((a,b)=>a.addr-b.addr);
+  if (!arrays.length || storage.some((a,i) => i && storage[i-1].addr + storage[i-1].len * 8 > a.addr)) return null;
   const values = [], stack = [], locals = new Map(), current = new Map(), outputs = new Map();
   const inputs = [], parameters = [];
   let forwarded = 0;
@@ -54,6 +55,8 @@ function doubleBlock(code, f, plan) {
       const store = c.length === 3, access = c.at(-1), array = arrays.indexOf(a);
       if (access?.[0] !== (store ? 0x39 : 0x2b) || (!store && c.length !== 2)) return false;
       if (store) {
+        // A shifted stream may only read from a separate input array.
+        if (a.base || arrays.some(other=>other.base === a)) return false;
         const depth = stack.length;
         if (!visit(c[1]) || stack.length !== depth + 1) return false;
         current.set(array, stack.pop());
@@ -92,28 +95,28 @@ function doubleBlock(code, f, plan) {
 // Emit one or more independent pairs. With several time steps, loads and
 // stores surround the time loop. Copy all new values before replacing any
 // input, including for swaps or when one result feeds several arrays.
-function packDoubles(block, index, tmp, pairs = 1) {
+function packDoubles(block, index, tmp, {pairs = 1, cursor = false, scalar = false} = {}) {
   const { values, parameters, inputs, outputs, offsets } = block;
   const load = [], step = [], store = [], carry = [];
-  const slot = () => tmp(0x7b); // v128
+  const slot = () => tmp(scalar ? F64 : 0x7b); // f64 or v128
   const constants = values.map(v => {
     if (!v.constant && v.param === undefined) return;
     const id = slot();
-    load.push(v.constant || O.get(parameters[v.param]), 0xfd, 20, O.set(id));
+    load.push(v.constant || O.get(parameters[v.param]), scalar ? [] : [0xfd,20], O.set(id));
     return id;
   });
-  const offset = [index, O.i32(3), O.shl];
+  const offset = cursor ? index : [index, O.i32(3), O.shl];
   for (let j = 0; j < pairs; j++) {
     const addr = a => uleb(offsets[a] + j * 16);
     const ids = values.map((v,i) => constants[i] ?? slot());
     values.forEach((v,i) => {
-      if (v.array !== undefined) load.push(offset, 0xfd, 0, 3, addr(v.array), O.set(ids[i]));
-      if (v.op) step.push(v.args.map(k=>O.get(ids[k])), 0xfd, uleb(packedOps.get(v.op)), O.set(ids[i]));
+      if (v.array !== undefined) load.push(offset, scalar ? 0x2b : [0xfd,0], 3, addr(v.array), O.set(ids[i]));
+      if (v.op) step.push(v.args.map(k=>O.get(ids[k])), scalar ? v.op : [0xfd,uleb(packedOps.get(v.op))], O.set(ids[i]));
     });
     for (const [a,k] of outputs) {
       const input = inputs[a];
       if (input !== undefined && pairs > 1) carry.push([ids[input],ids[k]]);
-      store.push(offset, O.get(ids[k]), 0xfd, 11, 3, addr(a));
+      store.push(offset, O.get(ids[k]), scalar ? 0x39 : [0xfd,11], 3, addr(a));
     }
   }
   return { load, step, store, carry:[carry.map(([,src])=>O.get(src)),

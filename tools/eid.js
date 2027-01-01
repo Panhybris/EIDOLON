@@ -24,6 +24,8 @@ const help = `EIDOLON
   build FILE.eid OUTPUT.wasm       Write a WebAssembly module for the EIDOLON host
   --scalar or --O0                 For check, build or kernel, disable SIMD or all optional optimizations
   --no-grouping                    Keep the original repeated scans for grouped totals
+  --no-neighborhoods               Keep the original checks for constant-offset loops
+  check FILE.eid --loop-report     Show decisions for grouped sums and neighboring reads
   kernel FILE.eid OUTPUT.wasm FN... [--scalar|--O0]  Export numerical functions
   native FILE.eid OUTPUT.exe FN [--O2] [--libm]      Build a numerical executable
   native FILE.eid OUTPUT.exe --app [--O2]            Build a headless command-line app
@@ -82,7 +84,7 @@ function main() {
     if (cmd === 'replay') args.unshift('--replay');
     launch(process.execPath, [path.join(root, script), ...args]);
     if (cmd === 'test') {
-      for (const suite of ['loop-codegen','kernel','particles','grouping']) {
+      for (const suite of ['loop-codegen','kernel','particles','grouping','neighborhood']) {
         if (process.exitCode) break;
         launch(process.execPath,[path.join(root,'test',suite+'.js')]);
       }
@@ -127,6 +129,7 @@ function main() {
     for (let i=args.length-1;i>=0;i--) {
       if (args[i] === '--scalar') opt.simd = false;
       else if (args[i] === '--no-grouping') opt.grouping = false;
+      else if (args[i] === '--no-neighborhoods') opt.neighborhoods = false;
       else if (cmd === 'check' && args[i] === '--loop-report') opt.loopReport = true;
       else if (args[i] === '--O0') opt.optimize = false;
       else if (args[i].startsWith('--')) throw Error('Unknown option ' + args[i]);

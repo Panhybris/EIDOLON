@@ -5,7 +5,12 @@
 const GEN = 0, NEXT = 1, DONE = 2, OPEN = 3, ACTIVE = 4, SLOT = 5, END = 6, STEP = 7, READY = 8, ERR = 9;
 const HELPER = `const go=({hands,memory,ctrl})=>{const C=new Int32Array(ctrl);let past=0;const no=()=>{throw new Error('not here')};
 const mod=new WebAssembly.Module(hands),std={};
-for(const m of WebAssembly.Module.imports(mod))if(m.name.startsWith('std_'))std[m.name]=no;
+// Library workers share the main module's imports. Only the main instance
+// runs instrumented user loops. Shared user loops stay on the original path.
+for(const m of WebAssembly.Module.imports(mod)){
+  if(m.name.startsWith('std_'))std[m.name]=no;
+  if(m.name==='loopHit')std.loopHit=()=>{};
+}
 const x=new WebAssembly.Instance(mod,{env:{...std,memory,exp:Math.exp,log:Math.log,pow:Math.pow,atan2:Math.atan2,contract:no,print:no,save:no,load:no,saved:no,busy:no,numbers:no,past:()=>{past++},together:(s,a,z)=>x.part(s,a,z)}}).exports;
 let gen=Atomics.load(C,${GEN});Atomics.add(C,${READY},1);for(;;){let n=0;while(Atomics.load(C,${GEN})===gen&&n++<30000);if(n>30000)Atomics.wait(C,${GEN},gen);gen=Atomics.load(C,${GEN});Atomics.add(C,${ACTIVE},1);
 if(Atomics.load(C,${OPEN})){const s=C[${SLOT}],z=C[${END}],k=C[${STEP}];for(;;){const i=Atomics.add(C,${NEXT},k);if(i>=z)break;const e=Math.min(z,i+k);try{x.part(s,i,e)}catch(q){Atomics.store(C,${ERR},1)}Atomics.add(C,${DONE},e-i)}}Atomics.sub(C,${ACTIVE},1)}};`;

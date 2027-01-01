@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Guard constant-offset array reads and propagate immutable integer ranges
+
+- **What.** Checked scalar and f64x2 loops use a byte cursor and retain the original checked tail. Assignments inside match arms invalidate proofs. Added --no-neighborhoods, a CLI loop report, a five-point filter and the workload benchmark.
+- **Why.** The previous guard covered only the exact loop counter. All neighboring reads of a separate input can share one guard when their bounds are proven.
+- **Proof.** neighborhood.js: Guarded neighbors, checked tails and diagnostics, integer locals, match and scope safety passed. grouping.js: Ordered grouped sums, byte equality, rejected candidates and execution counts passed. improvements.js: 20 regression groups passed. live_tools.js: live_tools tests passed.
+- **Proved by.** `test/neighborhood.js`, `test/grouping.js`, `test/improvements.js`, `test/live_tools.js`.
+- **What failed first.** Portable packages omitted the development profile helper. A full regression exposed the dependency and it is now optional.
+- **Not good enough yet.** In-place stencils, unsafe offsets, mutation, shared work and effects keep checked execution. The native backend uses its normal path for shifted indices.
+- **Files.** `src/compiler.js`, `src/hands.js`, `src/node.js`, `src/wasm.js`, `tools/eid.js`.
+- **New files.** `benchmarks/filter.eid`, `benchmarks/workloads.js`, `test/neighborhood.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Filters can process adjacent measurements in pairs and still report the same out-of-range errors.
+
 ## 2027-01-01 · Compute independent grouped totals in source order with one scan
 
 - **What.** Recognize a fully checked nested sum with separate int keys, double values and totals. Expose a developer loop report and --no-grouping control. Added benchmarks/dispatch.eid.

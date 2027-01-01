@@ -1,4 +1,5 @@
 29e4f86047be benchmarks/dispatch.eid
+4a9348614672 benchmarks/filter.eid
 34d2203eaa59 benchmarks/jobs.eid
 78d8c4ac14f6 benchmarks/jobs.js
 8c49cb396996 benchmarks/launch.js
@@ -7,6 +8,7 @@ d3b037106944 benchmarks/native.js
 22078db0191e benchmarks/particles.eid
 1fb4206edd40 benchmarks/profile.js
 a4b07353e01c benchmarks/run.js
+7bcdf48383d0 benchmarks/workloads.js
 0685c861b631 eid.cmd
 16a3655267aa examples/bodycam_courtyard.eid
 3fbe9722d7ec examples/breach.eid
@@ -130,17 +132,17 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-af0b8330efdf src/compiler.js
+53077ba6c309 src/compiler.js
 f6bfccb4df8a src/glsl.js
-588bf4c9ef13 src/hands.js
+7758b58639e1 src/hands.js
 21d42adce220 src/keep.js
-5c32aefb450a src/node.js
+5efdf4d63c90 src/node.js
 29065eee2c4a src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
-c3f9e76374aa src/wasm.js
+3c6924c76e1a src/wasm.js
 7c2734e1968e test/air.js
 c99e3c5b9576 test/authoring.js
 ef4bd896dd0b test/breaking.js
@@ -170,6 +172,7 @@ e3ee37fd7708 test/improvements.js
 ff8857efd96a test/materials.js
 87d029a16999 test/native-app.js
 506c56950525 test/native.js
+56f252fb8003 test/neighborhood.js
 7e78933cbf26 test/particles.js
 45bcc2328741 test/round.js
 c3924847f629 test/soft.js
@@ -188,7 +191,7 @@ bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-4fef4516338b tools/eid.js
+658da6052f76 tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js
