@@ -135,5 +135,27 @@ static partial class Checks {
             Check(drift<.005f && floor>-.001f && hits>n,"subframe foot contact");
             Check(handGap<.005f&&overlap<.003f,"subframe grip");
         }
+        // A body-space export must give the same cornea profile as an
+        // eye-centred model. Measure the actual skinned lid vertices.
+        var lids=Lid.Find(asset).Where(l=>l.part==face).ToArray();
+        Check(lids.Length==2,"could not locate both lids");
+        var faceMesh=asset.parts[face];
+        var surface=new Vtx[faceMesh.mesh.nv];
+        int nodes=asset.nodes.Count;
+        var world=new Matrix4x4[nodes];
+        asset.EvaluatePose(0,"Take",14.75f,false,player.Joints,new Matrix4x4[nodes],world,
+            new V[nodes],new Quaternion[nodes],new V[nodes],adjust:(_,r,_)=>{
+                foreach(string side in new[]{"Eye_L","Eye_R"})
+                    r[asset.nodes.FindIndex(node=>node.name==side)]=Quaternion.CreateFromYawPitchRoll(.36f,.12f,0);
+            });
+        asset.SkinInto(faceMesh,player.Joints,surface,false);
+        foreach(var lid in lids) {
+            var before=surface.Select(v=>v.p).ToArray();
+            lid.Ride(asset,world,surface);
+            float change=0;
+            for(int i=0;i<before.Length;i++) change=Max(change,V.Distance(before[i],surface[i].p));
+            Console.WriteLine($"Lid over moving eye: {change*1000:F3} mm correction");
+            Check(change>.00001f && change<.0025f,"lid failed to follow the eye");
+        }
     }
 }

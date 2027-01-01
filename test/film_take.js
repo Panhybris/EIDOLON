@@ -7,7 +7,9 @@ const {spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const {plan,stage}=require('../tools/motion');
 const {verify,sound}=require('../tools/finish_motion');
-const dir=path.join(root,'film/out/take'),movie=path.join(root,'film/out/Intermission.mp4');
+const refreshed=fs.existsSync(path.join(root,'film/out/second/take/intermission.eid'));
+const out=path.resolve(root,process.argv[2]||(refreshed?'film/out/second':'film/out'));
+const dir=path.join(out,'take'),movie=path.join(out,'Intermission.mp4');
 const baked=fs.existsSync(path.join(dir,'intermission.glb'));
 const run=spawnSync(process.execPath,['test/motion.js',...(baked?[dir]:[])],{cwd:root,windowsHide:true,stdio:'inherit'});
 if(run.error)throw run.error;
@@ -65,12 +67,20 @@ try{
     assert.equal(counts.footfalls,21);
     assert.equal(counts.knocks,4);
     assert.ok(moviePlan.cameras.every(row=>row.every(Number.isFinite)));
-    const {review}=require('../film/tools/studio/motionReview')(moviePlan,1280,720,24);
+    const {review,gaze}=require('../film/tools/studio/motionReview')(moviePlan,1280,720,24);
     assert.equal(review.frames.length,360);
     const lift=review.frames[145].points.find(p=>p.name==='glass');
     assert.ok(lift.x>540&&lift.x<735&&lift.y>250&&lift.y<505,'glass tracking at lift');
-    const wrist=review.frames[145].points.find(p=>p.name==='wrist.R');
+    const wrist=review.frames[145].points.find(p=>p.name==='wrist.L');
     assert.ok(Math.hypot(lift.x-wrist.x,lift.y-wrist.y)<155,'grip tracking');
+    if(gaze){
+      const {turns,shapes}=gaze.live;
+      const yaw=(name,f)=>turns.get(name)[f*3+1];
+      assert.ok(yaw('Eye_L',339)>yaw('Head',339)+10,'eyes must lead the turn');
+      assert.ok(yaw('Head',358)>6&&yaw('Chest',358)>1,'head and trunk follow');
+      assert.ok(shapes.get('blink_L')[339]>.9&&shapes.get('blink_L')[352]<.05,'blink and reopen');
+      assert.ok(Math.abs(yaw('Chest',145))<.001,'glance disturbed grip');
+    }
     console.log('Verified camera keys and contact effects',counts);
   }else console.log('Optional GLB absent, skipped mesh and performance sound checks.');
   if(fs.existsSync(movie))console.log('Verified decoded pictures',verify(movie).distinct);

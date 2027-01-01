@@ -71,7 +71,7 @@ public sealed class Strands {
 
 /// The skin around one eye. The clear front of an eye stands out from the ball,
 /// and the lids ride over it wherever the eye looks.
-sealed class Lid {
+public sealed class Lid {
     public int part;
     int eye;int[] points;float[] share;float[] bulge;
     const int Steps=96;
@@ -80,13 +80,23 @@ sealed class Lid {
         var found=new List<Lid>();
         foreach(var ball in asset.parts) {
             if(!ball.hasRest||ball.flesh||!ball.skinned||!ball.name.Contains("eye",StringComparison.OrdinalIgnoreCase)) continue;
-            int node=asset.skins[ball.skinIndex].joints[ball.joints0[0]];
+            var skinning=asset.skins[ball.skinIndex];
+            int slot=ball.joints0[0],node=skinning.joints[slot];
+            // POSITION is in bind space. A full-body export has eye vertices
+            // about 1.66 m above the soles, not centred on the eyeball.
+            var eyeLocal=skinning.invBind[slot];
             // How far the front stands out from the ball, by the angle from where the eye looks.
             float round=0;
-            foreach(var p in ball.restPos)if(p.Z<0)round=MathF.Max(round,p.Length());
+            foreach(var pos in ball.restPos){
+                V p=V.Transform(pos,eyeLocal);
+                if(p.Z<0)round=MathF.Max(round,p.Length());
+            }
+            if(!(round>1e-6f))continue;
             var bulge=new float[Steps+1];
-            foreach(var p in ball.restPos)if(p.Z>0){
-                float l=p.Length();int k=(int)MathF.Round(MathF.Acos(Math.Clamp(p.Z/l,-1,1))/(MathF.PI/2)*Steps);
+            foreach(var pos in ball.restPos){
+                V p=V.Transform(pos,eyeLocal);
+                if(p.Z<=0)continue;
+                float l=p.Length();int k=Math.Clamp((int)MathF.Round(MathF.Acos(Math.Clamp(p.Z/l,-1,1))/(MathF.PI/2)*Steps),0,Steps);
                 bulge[k]=MathF.Max(bulge[k],l-round);
             }
             for(int k=Steps-1;k>0;k--)if(bulge[k]==0&&bulge[k+1]>0)bulge[k]=.5f*(bulge[k-1]+bulge[k+1]);
@@ -194,7 +204,16 @@ public sealed class Actor {
                         int j=Array.IndexOf(p.morphNames??[],name),half=Array.IndexOf(p.morphNames??[],name+"_half");
                         float w=Along(weight,1,0,at);
                         // A lid travels around the eye. A shape for half the way keeps it off the ball.
-                        if(half>=0){w=Math.Clamp(w,0,1);weights[half]=1-MathF.Abs(2*w-1);w=Math.Max(0,2*w-1);}
+                        if(half>=0){
+                            w=Math.Clamp(w,0,1);
+                            // A procedural glance may add a blink to an animated face.
+                            // Recover lid travel from the two shape coefficients.
+                            if(j>=0 && clip.Length!=0 && name.StartsWith("blink_",StringComparison.Ordinal)){
+                                float keyed=Math.Clamp(.5f*weights[half]+weights[j],0,1);
+                                w=1-(1-keyed)*(1-w);
+                            }
+                            weights[half]=1-MathF.Abs(2*w-1);w=Math.Max(0,2*w-1);
+                        }
                         if(j>=0) weights[j]=w;
                     }
                 }
