@@ -45,13 +45,14 @@ bedb7d79db7f film/shaders/sihtir.glsl
 22a709c071f2 film/shaders/studio.comp
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
+eb5c7c7430c9 film/src/ClipPlayer.cs
 630f936f6653 film/src/Desktop.cs
 b3da1fa4d513 film/src/Geo.cs
-399e7c8aa00f film/src/GltfAsset.cs
+5629ed383954 film/src/GltfAsset.cs
 33d3b8fe7a6a film/src/Gpu.cs
 1cd4d177e374 film/src/GpuSwapchain.cs
 fa49f32288bd film/src/Hud.cs
-c578cf7144b4 film/src/LiveHost.cs
+7a4013471f4e film/src/LiveHost.cs
 bb56607bbb71 film/src/LiveMeshes.cs
 51f616ee6a51 film/src/Program.cs
 d5714352cb31 film/src/Render.cs
@@ -158,6 +159,9 @@ e3ee37fd7708 test/improvements.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 ff8857efd96a test/materials.js
+1fdf0bf11996 test/motion.js
+49f1a2888eaf test/motion/Program.cs
+431d2853babb test/motion/motion.csproj
 45bcc2328741 test/round.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js

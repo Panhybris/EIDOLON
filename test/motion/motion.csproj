@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework Condition="'$(EidolonNet)'==''">net11.0</TargetFramework>
+    <TargetFramework Condition="'$(EidolonNet)'!=''">$(EidolonNet)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../film/film.csproj" /></ItemGroup>
+</Project>
