@@ -1,5 +1,7 @@
 # Compiler, runtime and desktop measurements
 
+The Node-API game package measurements and reproduction commands below apply to revision `758729a`. See [the current native game guide](COMPILER-LAB.md) for the in-process Film target.
+
 [Build and usage guide](COMPILER-LAB.md) · [machine-readable results](../benchmarks/results/overhaul-win64.json) · [distribution review](COMMERCIAL-REVIEW.md)
 
 The comparison starts at 6c56e9c on the isolated compiler branch. The final compiler run used feaca67. Windows x64, Ryzen 5 240, Node 24.19.0, RTX 5050 Laptop GPU, WABT 1.0.39 and Zig 0.14.1. Other applications were active. The machine was neither pinned nor isolated. All pairs below are **median / p95 in milliseconds** unless labeled otherwise. Quantiles use nearest ranks. Do not combine CPU, presentation or renderer measurements into a single speed claim.

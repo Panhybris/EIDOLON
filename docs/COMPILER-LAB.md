@@ -2,26 +2,30 @@
 
 ## Desktop games
 
-The Windows x64 target compiles the complete game module through Wasm2C and Clang into a Node-API library. Game code runs as machine code. Node owns input, live commands, saves and host diagnostics. The existing .NET Vulkan process owns graphics and audio. No game.wasm is needed in the native directory.
+The Windows x64 native target compiles the game to `game.dll` with Wasm2C and Clang. Launch `Play.exe` from the package. Film runs game logic, input, graphics and sound in one process. Players need the matching .NET runtime and a Vulkan ray-tracing driver. This target ships without Node, JavaScript or a Wasm file.
 
-Build the engine with `node tools/build-studio.js` using the prerequisites in the [README](../README.md). Install WABT 1.0.39 and Zig 0.14.1 separately. Match Node's headers and win-x64/node.lib to the installed runtime. The tested SDK was [24.19.0](https://nodejs.org/dist/v24.19.0/). Verify the archives against the published checksums. Set these environment variables in the build shell.
+Node still runs the compiler. Build Film and its shaders using the [README](../README.md). If the shaders are current, rebuild the host with `dotnet build film/film.csproj -c Release`. Use WABT 1.0.39 and Zig 0.14.1 from separately verified distributions.
 
-| Variable | Value |
+| Build variable | Value |
 |---|---|
-| WABT_ROOT | Distribution directory containing bin/wasm2c.exe and share/wabt/wasm2c |
+| WABT_ROOT | Distribution directory with bin/wasm2c.exe and share/wabt/wasm2c |
 | ZIG | Absolute path to zig.exe |
-| NODE_INCLUDE | Extracted include/node directory containing node_api.h |
-| NODE_LIB | Absolute path to the matching win-x64/node.lib |
 
 ```powershell
 node tools/eid.js build-game examples/citadel_slice.eid out/citadel --native --release
-node out/citadel/play.cjs --headless --size 1280x720 --spp 1 --bench 90
+out/citadel/Play.exe --headless --size 1280x720 --spp 1 --bench 90
+out/citadel/Play.exe --logic-bench 360
+out/citadel/Play.exe --trace --bench 5 --script "1:87:down,3:87:up"
 node test/native-game.js out/citadel
 ```
 
-Choose a fresh output directory. Use `--dev` for O0 and fewer compiler transformations, or `--release` for O3. The default game package still uses Wasm. External modules and browser builds cannot use the native game target. Native worker ranges execute serially. Packaged games have a fixed compiled entity capacity. The package still needs Node and, unless the renderer is published self-contained, the matching .NET runtime. A package's random seed is part of the compiled initialization. Passing a seed to the launcher does not recompile it.
+Choose a fresh output directory. Use `--dev` for O0 and fewer compiler transformations, or `--release` for O3. The default desktop package still runs Wasm through Node. `--native --exe` requests a self-contained Film publish and requires the .NET runtime packs. Check the [distribution review](COMMERCIAL-REVIEW.md) before redistribution.
 
-The module keeps one linear buffer per instance. Host callbacks borrow it synchronously. An active callback cannot recursively enter the same library. Traps propagate through Node, including pending JavaScript exceptions. See the [commercial review](COMMERCIAL-REVIEW.md) before redistribution.
+The DLL embeds a versioned description of its fixed memory, input map and host calls. The game loop reuses a typed command buffer, copies text before the string ring changes, and reports errors after native code returns. In-session checkpoints store populated 4 KiB pages of persistent state, including the text heap and coroutine frames. Loading keeps current input and display settings. These checkpoints last until the application exits. The existing portable save format in the standard host is unchanged.
+
+`--trace` prints one JSON record per tick without a window or GPU. `--trace-state` appends the raw final memory as base64 for local debugging. It can include private game data. `--logic-bench N` warms 60 frames then measures N ticks including input mirroring and command creation. Allocation counts cover managed bytes on the calling thread during sampling. Peak working set and CPU time cover the process lifetime.
+
+Native Film supports live graphics, input, audio, diagnostics, session storage and the core simulation. Unsupported standard services, numeric asset imports and external modules fail the build. Workers run serially, entity capacity is fixed and the seed is compiled in. Native math uses the platform library. Last-bit rounding can differ from Node for transcendental functions. For deterministic replays, use the same build and supply the same time and input data.
 
 ## Resource declarations
 

@@ -97,19 +97,23 @@ public static unsafe class LiveHost {
              * Matrix4x4.CreateTranslation(px, py, pz);
     }
 
-    public static void Run(Func<string, string, string> opt, Func<string, bool> has) {
+    public static void Run(Func<string, string, string> opt, Func<string, bool> has) => Run(opt,has,null);
+    internal static void Run(Func<string, string, string> opt, Func<string, bool> has, NativeGame game) {
         bool headless = has("headless");
         string captureSpec = opt("capture", "");
         string dumpAudio = opt("dump-audio", "");
         int benchFrames = int.Parse(opt("bench", "0"));
-        int width = int.Parse(opt("width", "1280"));
-        int height = int.Parse(opt("height", "720"));
+        var size = opt("size","1280x720").ToLowerInvariant().Split('x');
+        if (size.Length!=2) throw new ArgumentException("Expected --size WxH");
+        int width = int.Parse(opt("width", size[0]));
+        int height = int.Parse(opt("height", size[1]));
+        if (dumpAudio.Length>0) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dumpAudio)));
         int spp = Math.Clamp(int.Parse(opt("spp", "1")), 1, 4);
         bool fullscreen = has("fullscreen");
         // 9 SiHTIR, 0 lamps without shadows, 1 to 4 shadowed choices per pixel.
-        int lampChoices = int.Parse(opt("lamps", "9"));
+        int lampChoices = opt("lamps","9")=="sihtir" ? 9 : int.Parse(opt("lamps", "9"));
         if (lampChoices != 9) lampChoices = Math.Clamp(lampChoices, 0, 4);
-        string title = opt("title", "EIDOLON 3D");
+        string title = opt("title", game?.Title ?? "EIDOLON 3D");
 
         var captures = new Dictionary<int, string>();
         if (!string.IsNullOrEmpty(captureSpec)) {
@@ -461,18 +465,23 @@ public static unsafe class LiveHost {
             frameIdx++;
         }
 
-        // Main command loop reading framed JSON lines from tools/play.js
-        using var stdin = new StreamReader(Console.OpenStandardInput());
-        using var stdout = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
-
-        string line;
-        while ((win == null || !win.Closed) && (line = stdin.ReadLine()) != null) {
-            if (line.Length == 0) continue;
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
+        // The studio uses the original pipe protocol. Packaged games pass
+        // typed commands to the same renderer without serializing each frame.
+        using var stdin = game==null ? new StreamReader(Console.OpenStandardInput()) : null;
+        using var stdout = game==null ? new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true } : null;
+        while (win == null || !win.Closed) {
+            string line = stdin?.ReadLine();
+            if (game==null && line==null) break;
+            if (line?.Length==0) continue;
+            using var doc = game==null ? JsonDocument.Parse(line) : null;
+            var root = doc?.RootElement ?? default;
+            game?.Tick();
             bool wantFrame = false;
-            if (root.ValueKind == JsonValueKind.Array) {
-                foreach (var cmd in root.EnumerateArray()) {
+            if (game!=null || root.ValueKind == JsonValueKind.Array) {
+                var iter = game==null ? root.EnumerateArray() : default;
+                int commandIndex = 0;
+                while (game!=null ? commandIndex<game.Count : iter.MoveNext()) {
+                    var cmd = game!=null ? game.Command(commandIndex++) : new FrameCommand(iter.Current);
                     string op = cmd[0].GetString();
                     switch (op) {
                         case "begin":
@@ -726,7 +735,9 @@ public static unsafe class LiveHost {
                 RenderFrame();
                 // Send compact input + telemetry reply back to tools/play.js (zero-alloc fast path headless)
                 bool isClosed = win?.Closed ?? (benchFrames > 0 && frameIdx >= benchFrames);
-                if (win == null) {
+                if (game!=null) {
+                    game.Input(win, MathF.Round(lastFps,1));
+                } else if (win == null) {
                     stdout.WriteLine($"{{\"closed\":{(isClosed ? "true" : "false")},\"frame\":{frameIdx},\"fps\":{MathF.Round(lastFps, 1)},\"ms\":{Math.Round(frameTimes[^1], 2)},\"keys\":[],\"pressed\":[],\"mdx\":0,\"mdy\":0,\"mx\":0,\"my\":0,\"md\":[],\"mp\":[],\"pads\":[]}}");
                 } else {
                     keysOut.Clear(); pressedOut.Clear(); mdOut.Clear(); mpOut.Clear();

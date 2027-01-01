@@ -151,7 +151,7 @@ function main() {
     });
   }
   if (cmd === 'build-game') {
-    if (!args[0] || !args[1]) throw new Error('Usage: eid build-game FILE.eid OUT_DIR [--web] [--exe]');
+    if (!args[0] || !args[1]) throw new Error('Usage: eid build-game FILE.eid OUT_DIR [--web|--native] [--exe] [--dev|--release]');
     return console.log(JSON.stringify(require('./build-game').buildGame(args[0], args[1], E, args.slice(2)), null, 2));
   }
   if (cmd === 'edit') {

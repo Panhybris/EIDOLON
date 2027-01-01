@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Run native Windows games inside Film without Node
+
+- **What.** Build Play.exe with game.dll, an original C interface, typed reusable commands, input and double precision raycasts. Use sparse session checkpoints and support deterministic logic traces. Updated the native inventory, notices, build instructions and historical measurement references.
+- **Why.** The previous native launcher still required a Node installation and a line of JSON in each direction per frame.
+- **Proof.** native-game.js: Native raycasts, clamps, script, contract failure and unsupported services passed. engine3d.js: Engine3D: 8 checks passed. dependencies.js: Pinned Studio package graph, notices, transitive licenses and rejection cases passed.
+- **Proved by.** `test/native-game.js --build`, `test/engine3d.js`, `test/dependencies.js`.
+- **What failed first.** A full state copy reserved nearly eight megabytes per Citadel checkpoint. A 4 KiB page map reduced the retained data to 159216 bytes. Platform atan2 gave a final-bit guard heading difference at tick 132.
+- **Not good enough yet.** Build tools use Node. Players need the matching .NET runtime unless self-contained. No portable disk saves, numeric asset importer or arbitrary host extensions in native Film. GPU timings were highly variable.
+- **Files.** `benchmarks/overhaul.js`, `film/src/LiveHost.cs`, `film/src/Program.cs`, `test/native-game.js`, `tools/build-game.js`, `tools/eid.js`, `tools/live-shared.js`, `tools/native-loops.js`, `tools/native.js`.
+- **New files.** `film/src/NativeBounds.cs`, `film/src/NativeGame.cs`, `tools/native-game.js`.
+- **Removed files.** `tools/native-addon.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Windows players can launch a compiled game directly with the existing Film runtime.
+
 ## 2027-01-01 · Store optional live components in generation-checked pooled rows
 
 - **What.** Add optional lib/components.eid with thirty-two numeric fields per participating entity, packed presence and change masks, deterministic row recycling, capacity declarations and save growth checks. Include benchmark scripts, results and compiler documentation.
