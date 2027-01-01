@@ -43,6 +43,9 @@ Drawn figures:
 
 Deep figures:
 
+- First only key poses, each held, with no movement between them. Smooth them late, body first, face and fingers last. Movement that the computer fills in by itself is what looks floaty.
+- A snap takes 2 or 3 pictures after a hold. A landing keeps its speed until the moment of contact.
+- Speech: the jaw first, wide open only on the stressed word. Lips are closed for m, b and p for at least 2 pictures, and before the sound.
 - Watch a full stride, a turn and an interrupted action from the player's distance. Stop at the first contact and see which foot carries the weight.
 - Set a pose in this order: pelvis, the feet that carry, chest, leading hand, helping hand. Then clothes, hair, shadows, and the points that make sound and dust.
 - Repair at the root. A wrong walking speed slides the feet, and a longer coat only hides it from one side.
@@ -62,12 +65,23 @@ Deep figures:
 - **Colour by fields.** Divide our picture and the control into 4 by 4 fields and compare the mean brightness and colour strength of each. "Too grey" shows here before a judge says it.
 - **Glow.** Switch the halo off. The floor and the wall beside the lamp must still catch its light.
 - **Effects** are looked at in motion, before a light and before a dark background.
-- **In shader code:** one space for all light, directions made unit length again in every pixel, `smoothstep` only with the smaller edge first. With swapped edges it works on one graphics card and fails on the next.
+- **In shader code:** one space for all light, directions made unit length again in every pixel, `smoothstep` only with the smaller edge first. With swapped edges it works on one graphics card and fails on the next. `test/shaders.js` checks it.
+- **Light the eye, not the room.** Take the colour away: the person must still stand out from what is behind. Is a window brighter than the face? Make the room darker before you make the face brighter. A large lamp shows the form of a face, a small one shows every pore.
+- **Every lamp has a source** that could be in the scene. A bright rim comes from the side of the main lamp, or it looks like light from nowhere.
+
+## Hair, skin, cloth and metal
+
+- **Hair in this order:** flow, then locks, then single hairs. A lock is loose over the first seventh of its length, or bald lines show between the roots. Three to five small locks in each big one, no two alike. About one hair in twenty strays. Shorter hair below, two thirds as long, hides the scalp. At the hairline the hairs get finer, not only fewer.
+- **Skin** carries a thin film of oil with its own shine, uneven from place to place. Light goes about 1 mm deep, red farthest. Wax means that it went too deep for the size of the head.
+- **Cloth** bends but never stretches: turn it by an angle along its length, never lift it by a height, or the weave swims on each fold. Every edge has a hem with a thickness. A cut edge without thickness is the first thing a close-up gives away. The valleys between folds are darker.
+- **Metal is measured, not chosen.** `surface("gold")`, copper, silver, aluminium, iron and titanium use laboratory values. A colour picked by eye is mostly too dark. Roughness changes from place to place, where hands and dust were.
+- **Waves** smaller than a pixel fade out, or the far sea boils. Where a wave reflects downwards, it still has to show sky.
 
 ## Forces and contact
 
 - The laws run in fixed steps, and the picture is drawn between two of them. The same start ends in the same place after 2 seconds, at 30 and at 144 pictures a second.
 - Compare the thinnest wall with the way of the fastest thing in one step. If the way is longer, follow the path and not only the places.
+- Everything that moves follows its path, also what starts at rest: a falling coin is fast after one metre. For 200 bodies in films that costs nothing we could measure.
 - Never trust a switch called protection. One skill measured a ball of 4 pixels that still went through a wall of 4 pixels in Godot with the protection on. Shoot and count.
 - After a stall do only a few steps to catch up, or the next picture is late too.
 - A solver likes weights up to 1 to 10. Test 1 to 10,000 on purpose.
@@ -131,24 +145,32 @@ Deep figures:
 - A grown person is about 7.5 heads high, a stylised figure about 5.
 - Before building, someone fresh says READY or NOT READY, and why.
 
-## The owner's new skills, by job
+## The owner's skills, by job
 
-On 1 January 2027 the owner was having these checked, one by one, before they are installed. Look for them at every start, under these or similar names. What is installed counts, not this list.
+Installed on 1 January 2027 as `handpicked-skills`, chosen by the owner. Every subject of the prompt has a row. Load the one that fits the job, then hold the thing against it line by line.
 
 | The job | Load |
 | --- | --- |
-| Hair | `blender-hair-grooming`, `scenario-maya-groom` |
-| Skin and surfaces | `scenario-maya-lookdev`, `blender-pbr-materials`, `shader-art-coding` |
-| Clothes and cloth | `blender-clothing`, `blender-simulation`, `3d-cloth-material` |
-| Shape, bones and faces | `blender-sculpting`, `blender-retopology-uv`, `blender-character-rigging`, `blender-facial-shapekeys` |
-| Movement | `blender-animation`, `scenario-blender-animation` |
-| Water, weather and places | `3d-ultra-realistic-water`, `blender-weather-fx`, `cinematic-blender-shots` |
-| Light, camera and film | `scenario-blender-lighting-rendering`, `control-camera-lenses`, `scenario-video-color-grade` |
+| Looks of characters | Hair: `scenario-maya-groom`, `blender-hair-grooming`. Skin, eyes, metal, glass: `scenario-maya-lookdev`, `blender-pbr-materials`. Clothes: `3d-cloth-material`, `blender-clothing`. Shape: `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa` |
+| Places | `3d-ultra-realistic-water`, `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design` |
+| Movement | `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys` |
+| Light and finish | `scenario-blender-lighting-rendering`, `game-visuals`, `shader-programming`, `shader-art-coding`, `scenario-video-color-grade` |
+| Forces and breaking | `physics-tuning`, `blender-simulation` |
+| Contact | `physics-tuning`, `blender-clothing` |
+| Chemistry and heat | `paper-to-claim-verifier`, `scientific-critical-thinking` |
+| Living body and anatomy | `paper-to-claim-verifier`, `medical-research-literature-reader-pro`, `scientific-critical-thinking`. The skill `anatomy` draws machines, not people |
+| Mathematics | `nature-paper-xray`, `scientific-critical-thinking` |
 | Sound | `sound-studio`, `audio-design`, `author-game-foley` |
-| Screens | `better-interface` and the other `better-` skills |
-| Safety of code | `security-audit` |
+| Memory and low-level add-on | `csharp-unsafe-code`, `dotnet-pinvoke`, `vectorization` |
+| Speed and feel | `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems` |
+| Film craft | `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`. Story: `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue` |
+| Play and screens | `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems` |
+| The language | `better-writing` for its messages, `simple-english` for its guide, `eli5` |
+| Character from a sheet | `compare-screenshots`, `blender-character-rigging`, `blender-facial-shapekeys`, `scenario-maya-groom` |
 
-Their numbers are starting points, and some were wrong when they were checked. Hair came out more than ten times too thin in one, and linen like sacking in another. Measure against a photograph or a source before a number becomes a limit.
+Before EIDOLON is sold in Europe: `cra-readiness` for the law on safe software, `eu-ai-act` for pictures an AI made.
+
+Skills can be wrong. Hair came out more than ten times too thin in one, and linen like sacking in another. A third gives titanium a darker colour than our measured one, because it follows another laboratory sample. Ours stays, with its source beside it. Measure against a photograph or a source before a number becomes a limit.
 
 ## Where this comes from
 
@@ -158,6 +180,8 @@ Read on 1 January 2027, most of it picked by the owner. Ideas and numbers only, 
 | --- | --- | --- |
 | Working without a stop, judges, the owner's score as the true one | [leonxlnx/cook](https://github.com/leonxlnx/cook) at `5e321f1` | MIT |
 | Which fault first, rooms, rain and wind, sound at the moment of contact, sheets, poses, fights | [mengto/skills](https://github.com/mengto/skills) at `e822e1e` | MIT |
+| Cloth that bends and never stretches, hems, far waves | the same | MIT |
+| Locks of hair, oil on skin, measured metals, lamps with a reason, key poses first, speech | [scenario-labs/skills](https://github.com/scenario-labs/skills) at `e873613` | MIT |
 | Drawn figures that stay alive | [rossark0/rossark-motion-skill](https://github.com/rossark0/rossark-motion-skill) at `dc7bd50` | MIT |
 | Feel, camera, forces, speed, loudness, enemies, levels, screens, controls, saving, shaders | [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) at `1963ef1` | Apache-2.0 |
 | Film lines, one hero, readable letters | [moh4696/cinematic-skill](https://github.com/moh4696/cinematic-skill) at `bf43556` | MIT |

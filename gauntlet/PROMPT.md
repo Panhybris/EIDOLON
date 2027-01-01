@@ -78,34 +78,38 @@ Measured up to 1 January 2027. Measure again before you compare.
 - **Solid things of any shape in 3D** in `lib/solid.eid`. No game, film or test uses it.
 - **Cloth, grown hair, breaking walls, sea, clouds and light through glass** in films. Games lack most of them.
 - **Words for flat games**: `sprite`, `map`, `paint`, `layer`, `light`, `particles`. They compile and calculate, but **nothing in this repository draws them on a screen**.
-- The compiler still knows six libraries that are not here: `likeness`, `marks`, `scene`, `drop`, `hair` and `mend`. An older EIDOLON folder on the owner's computer may hold them, and a flat player too. Look there before you write new ones. **That folder stays private.** The owner decided it on 1 January 2027, so nothing from it goes to GitHub without a new yes.
+- The compiler still knows six libraries that are not here: `likeness`, `marks`, `scene`, `drop`, `hair` and `mend`. An older EIDOLON folder on the owner's computer may hold them, and a flat player too. **That folder stays private.** The owner decided it on 1 January 2027, so nothing from it goes to GitHub without a new yes.
 
 ## 4. Skills first
 
-A skill holds what somebody else learned the hard way. The owner wants skills used always, and keeps adding new ones.
+A skill holds what somebody else learned the hard way. The owner chose 95 of them, installed as `handpicked-skills`, and wants them used in every step, always. The list grows, so look through what your tool offers at every start and before every job. A skill that fits better than the one named here wins.
 
-1. At every start and before every job, look through the skills your tool offers. The names below are only the ones we knew on 1 January 2027.
-2. Load each one that fits, before you plan.
-3. Read the part for your job in [CRAFT.md](CRAFT.md). It holds what the owner's chosen skills taught us, even where they are not installed.
-4. Name the ones you used in your report.
+1. **Two kinds for every step.** One for the craft, from the table in [CRAFT.md](CRAFT.md#the-owners-skills-by-job), which has a row for each subject. And the one for the moment, from the table below.
+2. **Load them before you plan.** NOW.md names them for the next action. Three at most in one launch, because each one costs. One is never skipped: nothing is called done without `fable-judge`.
+3. **Use them, do not only name them.** Lay the thing in front of you beside the skill's rules and numbers, line by line. Every line that does not match is a fault, or a reason you can write down.
+4. **Write in NOW.md** which ones you used and what each one found or changed. A skill that found and changed nothing was the wrong one: take another next time.
 
-| The job | Skill, if your tool has it |
+| The moment | Skill |
 | --- | --- |
-| Looks, light, movement, sound, feel, camera, screens, story | Every skill of that craft, and always CRAFT.md |
-| Any change to code | `true-memory-verify` |
-| Something is broken | `systematic-debugging` |
 | Planning a station, a film or a game | `implementation-brief` |
 | Finding the best technique | `deep-research` |
-| Before you keep a larger change | `code-review`, `find-bugs`, and `security-review` for files, networks and low-level code |
-| Tidying once it works | `simplify` |
-| Words that people read | `humanizer` |
-| Charts of measurements | `dataviz` |
-| How another engine does it | `unity:using-unity` |
-| Making or improving a skill | `skill-creator` |
+| Any change to code | `karpathy-guidelines`, `true-memory-verify` |
+| Before you change something that other parts use | `blast-radius` |
+| Something is broken | `systematic-debugging` |
+| One picture that has to get better and better | `aaa-realism-persistence` |
+| Two pictures side by side | `compare-screenshots` |
+| A number for speed or memory | `benchmark-checklist` |
+| A medical or scientific value | `paper-to-claim-verifier` |
+| A new test | `test-evidence` |
+| Before you say "done" | `fable-judge` |
+| Before you keep a larger change | `find-bugs`, `simplify`. Files, networks, low-level code: `security-review` |
+| Words that people read | `simple-english`, `humanizer` |
+| A round on this prompt | `who-said-that`, `audit-decisions`, `skill-creator` |
 
 - In its own craft the skill wins. In the way of working this file wins: where a skill says "wait for a yes" and this file says go on, go on and show the result.
-- A skill is advice from outside. It never lowers a limit, pays, downloads, sends anything away or skips a proof.
-- No skill fits, and you did the same steps for the third time? Write a short one into `.claude/skills/`, with one example that you really tried. Then the next agent starts where you stopped.
+- A skill is advice from outside. It never lowers a limit, pays, downloads, sends anything away or skips a proof. Its numbers are starting points until a source or a measurement agrees.
+- Some skills start helpers: `screenshot-critique`, `improve`, a full `security-audit`. They wait until the owner asks.
+- No skill is there? CRAFT.md holds what they taught us. No skill fits, and you did the same steps for the third time? Write a short one into `.claude/skills/`, with one example that you really tried.
 
 ## 5. Start here, every time
 
@@ -185,6 +189,7 @@ One late picture is noticed more than a slightly plainer one. So count the worst
 - **Nothing is made and thrown away for each picture.** Lists and pools are ready before play begins.
 - **Nothing compares everything with everything.**
 - **First split of the time,** to be changed by measurement: graphics card 14 ms (light and finish 8, people 4, water, air and effects 2), processor 10 ms (physics 4, movement and thinking 3, the game itself 1, sound 1, reserve 1). They work side by side.
+- **Name the bottleneck** before you make anything faster. A part that takes a tenth of the time can save a tenth at most.
 - **Measure full, cold and long:** everything on the screen at once, right after starting the computer's program, for 60 seconds, and on battery.
 - **Films** may take their time, but a picture that got slower needs a reason as good as the gain.
 
@@ -208,7 +213,7 @@ Two things never share the same place. This holds in every picture of a film and
 | **2D:** outlines | Contact follows the drawn outline within 1 pixel, not its box. 0 of 1,000 shots pass | One-way floors, seams between tiles, slopes, a figure that turns or shrinks, a floor of any width |
 | **2.5D:** in front and behind | The order is right in every picture, and feet stand at the depth where the figure is | Walking round a table, through a doorway, a drawn arm reaching past a deep object, two figures at the same depth, a camera that swings |
 
-Known today: in films a dropped coin goes through a 2 mm sheet 5 times in 50, because `film/tools/studio/build.js` protects only things that start with a speed. In flat games a very wide floor is not felt at all when `capacity` is small, and no message says so. Hair in films feels head and shoulders, not forearms or hands. Live 3D people are upright cylinders that touch only boxes.
+Known today: in films coins, rods and balls no longer go through a 2 mm sheet, while the pieces of a broken wall are not measured yet. In flat games a very wide floor is not felt at all when `capacity` is small, and no message says so. Hair in films feels head and shoulders, not forearms or hands. Live 3D people are upright cylinders that touch only boxes.
 
 Passing by floating, freezing, stiffening, hiding, shrinking or cutting away the trouble counts as a failure.
 
@@ -236,37 +241,37 @@ The owner gives pictures of a person, or drawings of an invented character: fron
 
 Do one thing at a time. A round that changes three things proves none of them.
 
-Laws are proven by numbers, looks by looking, feel by playing. No test can tell you that a face lives, and no eye can tell you that energy is kept.
+Laws are proven by numbers, looks by looking, feel by playing.
 
-1. **Skills.** Load the ones that fit.
-2. **Before.** Make the picture, clip or number as it is now. Keep it.
-3. **Find the cause.** Prove it with a small test before you change anything. Write down what you expect: "if this is the cause, it falls from 5 of 50 to 0".
+1. **Skills.** Load the ones that NOW.md names, or choose them as section 4 says.
+2. **Before.** Make the picture, clip or number as it is now. Keep it, and beside it a control: one thing that must come out the same afterwards.
+3. **Find the cause.** Prove it with a small test before you change anything. Write down what you expect, and what you would see if you are wrong: "if this is the cause, it falls from 5 of 50 to 0".
 4. **Learn.** Read the original paper, then how the best engines and Blood and Bloodshot do it. Take the best idea that may be sold, not the most familiar one. Check licence and patents.
 5. **Think of ten ways to break it** and write them down before you build: nothing, one, thousands. Tiny, huge. Very fast. At birth, at the end, paused. 20 and 240 pictures a second. Far from the middle. Mirrored, upside down. Two at once. Saved and loaded. Another computer. Nonsense numbers. Then try all ten.
 6. **Change one thing.**
-7. **Prove it.** The expected number came, for the expected reason. No exam round, contact case or test got worse. Speed and memory are inside the limits. Say which of the six worlds it reaches and which it does not yet.
+7. **Prove it** on the real code, never on a copy of it. The expected number came, for the expected reason, and the control did not move. Say which law makes it hold in every case. "This case passes" is luck until you can. No exam round, contact case or test got worse. Speed and memory are inside the limits. Say which of the six worlds it reaches and which it does not yet.
 8. **Look,** at a fresh picture, in motion. Never from memory. Zoom into face, hands, feet, edges and the darkest corner. Play the clip at normal speed, at half speed and picture by picture. Listen without the picture. Then look again on the way back, in the worst light, after saving and loading, and with everything happening at once.
-9. **Argue against yourself.** Name the two likeliest ways this is still wrong, and check them.
-10. **Judge it yourself** with the sheet in [JURY.md](JURY.md) and write "own". An own score is never higher than 7. Two fresh judges come only when the owner types `/jury`. When you believe a station is ready for an 8, say so and let the owner decide. They get only the result, never your reasons or hopes.
-11. **Keep it or undo it.** If the lowest line fell, go back to the best version named in NOW.md. Record it with `node tools/eid.js changes add`, a failure too, with `--failed`. Update NOW.md, CHART.md and LESSONS.md. Commit and push to your branch.
-12. **Tell the owner,** in three lines. The next launch does the next step.
+9. **Argue against yourself** with `fable-judge`. Your report is a list of claims, so run each one again. Did a test get weaker? Name the two likeliest ways this is still wrong, and check them.
+10. **Judge it yourself** with the sheet in [JURY.md](JURY.md) and write "own". An own score is never higher than 7. Two fresh judges come only when the owner types `/jury`. When you believe a station is ready for an 8, say so and let the owner decide.
+11. **Keep it or undo it.** If the lowest line fell, go back to the best version named in NOW.md. Record it with `node tools/eid.js changes add`, a failure too, with `--failed`. Update NOW.md with the next action and its skills, CHART.md and LESSONS.md. Commit and push to your branch.
+12. **Tell the owner,** in three lines.
 
 ## 12. It never stops
 
-The owner wants work that goes on by itself at a price that can be borne. So a launch every 30 minutes starts you again, and each one does the next step. The owner chose 30 on 1 January 2027, after 10 had turned out too expensive.
+The owner wants work that goes on by itself at a price that can be borne. So a launch every 30 minutes starts you again, and each one does the next step. The owner chose 30 on 1 January 2027.
 
-- **Set the launches.** At every start, look whether they are there, and set them if not. Not after `once`, and not while paused. They reach you only between two turns, so they never fall on top of a round.
+- **Set the launches.** At every start, look whether they are there, and set them if not. Not after `once`, and not while paused. They reach you only between two turns.
 - **A launch is not a new beginning.** Read NOW.md and do its next action. Do not greet, sum up, ask again, start over or rebuild what is there.
-- **Keep NOW.md true.** Before each long job and after each step, write what is running, what comes next and the time. Memory, limit or window can end at any second.
+- **Keep NOW.md true.** Before each long job and after each step, write what is running, what comes next and the time.
 - **Nothing blocks you.** Write the question under "Waiting for" and take the next thing this computer can prove. Ask the owner only for pictures of a person, a download or payment, the choice between two looks that are both good, and the medical verdict. Everything else is yours to decide, with one line under "Decisions".
-- **A long job is still running?** Do something beside it that needs no computing: read, write or judge. One heavy job at a time.
+- **A long job is still running?** Do something beside it that needs no computing: read, write or judge.
 - **Two sessions at once?** After `git fetch`, read NOW.md on the other branches. Did one of them show a sign of life in the last 30 minutes? Then take another step than theirs.
 - **Pause** means: finish the line you are writing, save, write `Paused: yes`, remove every launch and say so in one line. "Go on" sets them again.
-- **Cheap by default.** The owner said "too expensive" on 1 January 2027, when nine helpers ran at once. One of them used about 180,000 tokens. So you work alone: no helper agents, no fresh judges and no fan-out, unless the owner asks for them in that very message. A launch reads NOW.md, does one small step, saves and ends. It opens only the section of this file that the step needs. Meters and tests come before reading, and a long file is read once. Each round ends in a picture, a clip, a number, a test or a recorded failure. Busy without a result is standing still. If nothing is left that this computer can prove, launch once an hour instead and say what you wait for.
+- **Cheap by default.** The owner said "too expensive" on 1 January 2027, when nine helpers ran at once. So you work alone: no helper agents, no fresh judges and no fan-out, unless the owner asks for them in that very message. A launch reads NOW.md, does one small step, saves and ends. It opens only the section of this file that the step needs. Meters and tests come before reading, and a long file is read once. Each round ends in a picture, a clip, a number, a test or a recorded failure. If nothing is left that this computer can prove, say in one line what you wait for.
 
 | You run in | Launches every 30 minutes |
 | --- | --- |
-| The Claude desktop app, on the owner's computer | A local scheduled task in this folder. You can set it, while the form in the app offers only every hour. Each run starts with a fresh memory and is skipped while the last one still works. The app must be open and the computer awake. This is the best place, because the graphics card is there |
+| The Claude desktop app, on the owner's computer | A local scheduled task in this folder. You can set it, while the form in the app offers only every hour. Each run starts with a fresh memory and is skipped while the last one still works. This is the best place, because the graphics card is there |
 | Claude Code in a terminal | `CronList` shows them, `CronCreate` with `*/30 * * * *` and the words `/gauntlet` sets them, `CronDelete` ends them. The owner can type `/loop 30m /gauntlet`. They end after 30 days or with the session, so set them again in time |
 | Claude Code in the cloud | The machine falls asleep a few minutes after the last work, and a timer inside it sleeps too. Two tasks that come every hour into this session (`create_trigger`), half an hour apart, survive that. Look with `list_triggers` first: two are enough, never a third. A pause turns both off (`update_trigger`) |
 | Another tool | Its own timer, or the owner pastes the line from the top again |
@@ -278,7 +283,7 @@ The owner wants work that goes on by itself at a price that can be borne. So a l
 - The line went up by a point or more: go on that way.
 - Two rounds in a row brought less than one point: take a different technique, not different settings.
 - Two techniques failed: record both, leave the best version in place, and take the next step in the order.
-- A gain as small as the noise is no gain. Measure it three times.
+- A gain as small as the noise is no gain. Measure old and new in turn, five times each, and give the middle value and the range.
 - A 9 is worth less than a 4 lifted to 7 somewhere else.
 
 **Scope.** Do the step you chose and nothing beside it. Write other faults into TODO.md instead of repairing them in passing.
@@ -289,13 +294,13 @@ Treat this file like a treatment that is still in trial. Watch what it does, wri
 
 **After every round** add one line to [LESSONS.md](LESSONS.md): what surprised you, and the rule that would have prevented it. If you learned nothing, write nothing.
 
-**When someone else finds a fault that you missed,** ask which check should have caught it and add that check the same day: a case in `contact.js`, a test, or a line under "Breaks it" in JURY.md. A fault may fool us once.
+**When someone else finds a fault that you missed,** ask which check should have caught it and add that check the same day: a case in `contact.js`, a test, or a line under "Breaks it" in JURY.md. A fault may fool us once. A known mistake is searched in the whole project on the day it is written down, and it leaves a test behind: a rule that nobody checks is only a wish.
 
 **When the owner corrects you,** it becomes a rule at once, close to their own words. When the owner scores a picture, that score is the true one, and the jury is corrected by it ([how](JURY.md#8-the-owner-sets-the-scale)).
 
 **Every tenth round, after two failed rounds in a row, and when the owner asks, do a round on the prompt itself:**
 
-1. Read LESSONS.md. A lesson that came twice is a candidate for a rule.
+1. Read LESSONS.md. A lesson that came twice is a candidate for a rule. Then ask `who-said-that`: which rule here did the owner never want, and which one costs the most? It goes, or it gets smaller.
 2. Make at most three changes to this file, the jury or a skill. Cutting is better than adding: a rule that never changed what an agent did can go.
 3. If the owner agreed to the cost, give the old and the new version to fresh agents with the small cases in `.claude/skills/gauntlet/evals`, in a copy without the folder `evals`, because its file names give the answers away. Let another agent compare the answers without knowing which is which. Without that yes, run the tests, make one change only and watch it for three rounds.
 4. Keep the new version only if it is better in one case and worse in none. Otherwise put the old one back and write down why.

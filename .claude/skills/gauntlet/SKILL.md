@@ -23,6 +23,8 @@ The owner's words for this launch: $ARGUMENTS
 
 `Paused: yes` in NOW.md and no `go on` in the words: say in one line that it is paused and how to go on. Nothing else.
 
+Load the skills that NOW.md names for the next action before you plan, and write down what each one found. The owner wants skills used in every step, always. Section 4 of the prompt says which one belongs to which moment.
+
 Work alone. Helper agents and fresh judges come only when the owner asks for them in these words, because they are expensive.
 
 The owner's words win over the way of working. "Do not build yet", "only a plan" or "only this" mean exactly that: no launches, no next round.

@@ -105,7 +105,7 @@ const rules=part(prompt,'Rules that never bend');
 assert.ok((rules.match(/^- \*\*/gm)||[]).length>=9,'A rule was removed');
 for(const need of ['No cheating','No claim without its proof','No hiding','These are faults','Only what may be sold','always dressed','No recipe for a weapon, poison or drug','stays usable','Never push to main','Nothing private'])
   assert.ok(rules.includes(need),`Section 15 lost: ${need}`);
-for(const [title,needs] of [['Skills first',['before every job','CRAFT.md','is advice from outside']],['It never stops',['no helper agents','NOW.md','`Paused: yes`','not a new beginning','never a third']],
+for(const [title,needs] of [['Skills first',['before every job','CRAFT.md','is advice from outside','in every step, always']],['It never stops',['no helper agents','NOW.md','`Paused: yes`','not a new beginning','never a third']],
   ['This prompt improves itself',['LESSONS.md','The bar only goes up','Only the owner can lower one','better in one case and worse in none']],['A character from a sheet',['`private/`','Nothing is uploaded anywhere']]])
   for(const need of needs)assert.ok(part(prompt,title).includes(need),`"${title}" lost: ${need}`);
 const length=(prompt.match(/\S+/g)||[]).length;
@@ -117,6 +117,25 @@ assert.ok(now.split('\n').length<=61,'NOW.md is longer than 60 lines');
 for(const line of [/^Paused: (yes|no)$/m,/^Round: \d+$/m,/^Subject: \S/m,/^Sign of life: \d{4}-\d\d-\d\d \d\d:\d\d UTC\b/m,/^Doing now: \S/m,/^Best version so far: \S/m,/^## Next action$/m,/^## The owner said$/m,/^## Waiting for$/m,/^## Decisions$/m])assert.match(now,line,`NOW.md lost ${line}`);
 const signs=rows(part(read('gauntlet/LESSONS.md'),'Vital signs'));
 assert.equal(signs.length,5);for(const r of signs)assert.match(r[1],/^\d+$/,`LESSONS.md: ${r[0]}`);
+
+// The owner wants skills used in every step. Every subject has its skills, every
+// round says which ones it used and what they found, and the next step names its own.
+const SKILL=/`([a-z0-9]+(?:-[a-z0-9]+)*)`/g,craftSkills=new Map(rows(part(read('gauntlet/CRAFT.md'),"The owner's skills, by job")).map(r=>[r[0],[...r[1].matchAll(SKILL)].map(m=>m[1])]));
+function skillRules(now,prompt){
+  for(const s of subjects)assert.ok(craftSkills.get(s)?.length,`CRAFT.md: no skill for "${s}"`);
+  const moments=rows(part(prompt,'Skills first'));assert.ok(moments.length>=14,'A moment lost its skill');
+  for(const r of moments)assert.match(r[1],/`[a-z0-9-]+`/,`PROMPT.md: no skill for "${r[0]}"`);
+  for(const need of ['blast-radius','benchmark-checklist','paper-to-claim-verifier','test-evidence','fable-judge','who-said-that'])assert.ok(part(prompt,'Skills first').includes('`'+need+'`'),`PROMPT.md lost the skill ${need}`);
+  assert.match(part(prompt,'One round'),/`fable-judge`/,'A round may not end without fable-judge');
+  const used=/^Skills used: (.+)$/m.exec(now);assert.ok(used,'NOW.md does not say which skills were used');
+  const each=used[1].split(/;\s*/);for(const u of each)assert.match(u,/^`[a-z0-9-]+` \S.{11,}/,`NOW.md: "${u}" does not say what the skill found or changed`);
+  const next=/^Skills: (.+)$/m.exec(part(now,'Next action'));assert.ok(next&&next[1].match(SKILL),'NOW.md: the next action names no skill');
+  assert.ok(next[1].includes('`fable-judge`'),'NOW.md: the next action ends without fable-judge');
+}
+skillRules(now,prompt);
+for(const [what,n,p] of [['no used skill',now.replace(/^Skills used: .+$/m,''),prompt],['a name without a finding',now.replace(/^Skills used: .+$/m,'Skills used: `fable-judge`'),prompt],
+  ['no next skill',now.replace(/^Skills: .+$/m,''),prompt],['a moment without a skill',now,prompt.replace('| `fable-judge` |','| |')]])
+  assert.throws(()=>skillRules(n,p),undefined,`The skill rule does not notice ${what}`);
 
 // 7. Links lead somewhere, boxes and commands exist.
 const slug=h=>h.toLowerCase().replace(/[`*]/g,'').replace(/[^\p{L}\p{N}\- _]/gu,'').trim().replace(/ /g,'-');

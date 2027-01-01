@@ -3,20 +3,22 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 0
+Round: 1
 Subject: everything
-Sign of life: 2027-01-01 09:30 UTC, a cloud session without a graphics card
-Doing now: nothing. The first round has not begun, and two hourly tasks launch it every 30 minutes, at minute 12 and 42
+Sign of life: 2027-01-01 09:40 UTC, a cloud session without a graphics card
+Doing now: nothing. Two hourly tasks launch the next step every 30 minutes, at minute 12 and 42
 Best version so far: the one in this branch
+Skills used: `physics-tuning` named the cause, a falling coin is fast too, and the repair took it from 5 of 50 to 0; `shader-programming` found 12 swapped edges in the pictures of skin, cloth, iris and ship; `fable-judge` showed that the contact meter tested a copy of the code; `scenario-maya-lookdev` confirmed five of our six metals; `who-said-that` removed a rule the owner never asked for; `benchmark-checklist` measured the cost in seven turns: none beyond the noise
 
 ## Next action
 
-Step 2 of the order, contact in films (G7.3). `film/tools/studio/build.js` protects only things that start with a speed, so a dropped coin goes through a 2 mm sheet in 5 of 50 falls. Protect every moving thing.
+G7.2, the very wide floor in flat games that nothing can feel.
 
-1. Before: `node gauntlet/contact.js` prints 5 of 50.
-2. Expected after: 0 of 50, and the wall, the watch and the splash still come out as before.
-3. Measure what it costs in time.
-4. Then the very wide floor in flat games that nothing can feel (G7.2).
+Skills: `systematic-debugging`, `physics-tuning`, `fable-judge`
+
+1. Before: `node gauntlet/contact.js` says "floor 20,000 points wide, capacity 64: 1 of 1 through".
+2. Expected after: 0 of 1, or a message that says plainly which number is too small. Control: the same floor with capacity 4096 still holds, and no other case gets worse.
+3. Then G7.17, the pieces of a broken wall on a thin sheet. They are made in `film/tools/studio/breaking.js`, without the path test.
 
 Both can be proven without a graphics card.
 
@@ -26,7 +28,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 - Helper agents are too expensive. Work alone.
 - It must never stop, and launch every 30 minutes (first wish 10, then "every 30 minutes is ok"). Proof wanted: launches that really came, seen in this file.
-- Always use skills, and use the new ones to make EIDOLON better.
+- Always use the skills, in the prompt too, and look through the finished work with them for mistakes. All 95 are installed.
 - Make the prompt improve itself.
 - Put in a sheet of a character, for example photos of me from all sides, and make me a character.
 - 2D, 2.5D and 3D, films and games: everything must get better in all of them.
@@ -34,7 +36,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 ## Waiting for
 
-- A computer with a graphics card: step 1, and every 3D picture.
+- A computer with a graphics card: step 1, every 3D picture, and one look at skin, cloth, iris and the wake of a ship after the repair of the swapped edges. They must look as before.
 - The owner's computer: look into the older EIDOLON folder for `likeness`, `marks`, `scene`, `drop`, `hair`, `mend` and a flat player. Read only, it stays private.
 - The owner: a licence for EIDOLON before it is sold.
 

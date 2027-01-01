@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The gauntlet loop uses the owner's 95 skills in every step
+
+- **What.** PROMPT.md: a skill for the craft and a skill for the moment, loaded before planning, held against the work line by line, with a note of what each one found. A control in every round, the law behind every repair, the bottleneck before any speed work, five turns for each measurement, nothing done without fable-judge. CRAFT.md: a skill for each of the 16 subjects, and new rules for hair, skin, cloth, metal, light and key poses. NOW.md names the skills used and the skills of the next step.
+- **Why.** The owner asked for it. The old list was written before the skills were installed, and nothing checked whether a round used one. who-said-that found a rule the owner never asked for, slowing the launches to one an hour, and it is gone.
+- **Proof.** The test refuses a round without a skill, a skill without a finding, a next step without skills and a moment without one. Skills: who-said-that, audit-decisions, aaa-realism-persistence, benchmark-checklist, simple-english, fable-judge. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 65 links, 6799 words. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/documentation.js`.
+- **Not good enough yet.** No round has run with the new text yet.
+- **Files.** `test/gauntlet-prompt.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Every step of the work that runs by itself must now use your skills and write down what each one found. A test stops it when it does not.
+
 ## 2027-01-01 · Soft edges in skin, cloth, iris and ship wake are safe on every graphics card
 
 - **What.** 12 falls of smoothstep had the larger number first. Each one is now 1 minus the same fall with the smaller number first, which gives the same value. test/shaders.js reads all 122 soft edges and refuses a swapped one.

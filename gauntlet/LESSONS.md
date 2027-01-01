@@ -6,16 +6,20 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 
 | | |
 | --- | --- |
-| Rounds done | 0 |
+| Rounds done | 1 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
-| Claims we had to take back | 0 |
-| Rounds on the prompt itself | 1 |
+| Claims we had to take back | 1 |
+| Rounds on the prompt itself | 2 |
 
 The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, rules: CRAFT.md said "never swap the edges of `smoothstep`", and our own pictures did it in 12 places. Rule: search the whole project for a mistake on the day you write it down, and leave a test behind.
+- 2027-01-01, meters: the film cases of `contact.js` tested a copy of the film code, so no repair could ever show there. Rule: test the real code, never a copy.
+- 2027-01-01, honesty: this page said "0 claims taken back". There was one: pictures of a person do not stay on the computer when an AI opens them, its provider receives them. Rule: count your own mistakes in the same hour.
+- 2027-01-01, skills: a skill gives titanium another colour than ours. Ours was the published measurement. Rule: a skill and we disagree? Ask the source before changing anything.
 - 2027-01-01, owner: "too expensive". Nine helpers ran at once to test this prompt. Rule: work alone, and ask before anything that multiplies the cost.
 - 2027-01-01, privacy: our lock for pictures of people was tried with one .jpg only, which another line already blocked. Rule: try a lock with every kind of thing it has to stop, and once with the lock taken away.
 - 2027-01-01, jury: the answers of the eye test stood beside the questions. Rule: what a judge must not know yet belongs in another file.
