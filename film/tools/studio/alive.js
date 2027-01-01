@@ -108,8 +108,9 @@ function live(p,{frames,fps,curve},number=0) {
     // Both eyes meet at the place they look at. The model meets them at 1.1 m.
     const meet=Math.atan(apart/Math.max(.12,far))*DEG-1.6,lid=lidDown(t,closed)*Math.min(1,much+(looks.length?1:0));
     turn('Eye_L',ep+1.2*lid,ey-meet,0);turn('Eye_R',ep+1.2*lid,ey+meet,0);
-    // The lids go along when the eyes look down.
-    const along=clamp((ep-3)/42,0,.42),shut=1-(1-lid)*(1-along);
+    // At rest the upper lid covers the top of the iris. It goes along with the
+    // eyes when they look up or down.
+    const along=clamp(.11+(ep<0?ep/90:ep/46),0,.5),shut=1-(1-lid)*(1-along);
     for(const name of ['blink_L','blink_R'])if(model.shapes.includes(name))into(out.shapes,name,1)[f]=shut*(name==='blink_R'?.985:1);
     if(model.shapes.includes('breath'))into(out.shapes,'breath',1)[f]=b;
   }
