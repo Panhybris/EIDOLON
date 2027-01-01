@@ -19,15 +19,25 @@ module.exports=function install(E) {
   E.createTrace=({field,actor,object,inputs,limit=128})=>{
     if(!Number.isInteger(limit)||limit<1||limit>4096||!field||inputs&&(!Array.isArray(inputs)||inputs.length>16))throw Error('Use one field, 1..4096 writes and at most 16 input fields');
     const writes=ring(limit),frames=ring(limit);
-    let stage='input',event='start',declaration=null;
+    let stage='input',event='start',declaration=null,placement=null;
     return {
       bind(game) {
         const tick=()=>scalar(game,'tick');
         game.observe=(op,line,args)=>{
-          if(object===undefined||args[0]!==object||!['live_instance','live_move'].includes(op))return;
+          if(object===undefined||args[0]!==object||!['live_instance','live_move','live_human'].includes(op))return;
           const source={file:game.c.files[Math.floor(line/1e6)]?.name||'',line:line%1e6};
           if(op==='live_instance')declaration=source;
-          frames.push({id:object,tick:tick(),seconds:scalar(game,'time'),declaration,...source,values:args.slice(op==='live_instance'?3:1)});
+          if(op==='live_human'){
+            // A stationary root can have a new skeletal pose on every tick.
+            // Keep the transform source and the physiology source separately.
+            if(!placement||!game.c.arrays.hm_output)return;
+            const actor=args[1],values=Array.from({length:16},(_,i)=>scalar(game,'hm_output',16*actor+i));
+            frames.push({id:object,tick:tick(),seconds:scalar(game,'time'),declaration,...placement,
+              motion:{...source,actor,values}});
+          }else{
+            placement={...source,values:args.slice(op==='live_instance'?3:1)};
+            frames.push({id:object,tick:tick(),seconds:scalar(game,'time'),declaration,...placement});
+          }
         };
         return {
           trace_context(i){({stage,event}=game.c.traceSites[i]);},

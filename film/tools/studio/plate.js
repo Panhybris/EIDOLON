@@ -67,7 +67,7 @@ class Cutter {
 }
 // Marks left by the tool. The pitch and the steepness travel in the two spare
 // numbers of a material, which the file keeps between 1 and 3.
-const TOOLS={turned:18,brushed:19,spotted:20};
+const TOOLS={turned:21,brushed:22,spotted:23};
 function machined(paint,tool,pitch,steep){
   const finish=TOOLS[tool];
   if(!finish)throw Error('Unknown tool '+tool+'. Try '+Object.keys(TOOLS).join(', '));

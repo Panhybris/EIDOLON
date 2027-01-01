@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -140,7 +141,7 @@ public static class ScenePacket {
         readonly Vector2[] clock=new Vector2[speed.Length];
         Buf staging,foamB;
         Vector2[] rest;
-        float[] lost;
+        float[] lost,acrossX,acrossZ;
         // Sharp crests: water moves sideways as well as up and down (Gerstner,
         // 1804). Where neighbours fold together the surface breaks into foam.
         void Break(Renderer r,float t,float chop,float foam,float fps){
@@ -159,40 +160,62 @@ public static class ScenePacket {
                         float slope=q*height[j];lost[i]+=.5f*slope*slope*(1-keep*keep);
                     }
                 });
+                // The same numbers again, eight points side by side.
+                acrossX=new float[(m.nv+7)/8*8*n];acrossZ=new float[acrossX.Length];
+                Parallel.For(0,m.nv,i=>{
+                    for(int j=0;j<n;j++){int to=((i>>3)*n+j)*8+(i&7);acrossX[to]=phase[i*n+j].X;acrossZ[to]=phase[i*n+j].Y;}
+                });
                 foamB=r.g.Make(16UL*(ulong)m.nv,true);
                 item.seed|=0x10000000u;
             }
-            float[] ago=[0,.3f,.7f,1.3f,2.1f];
+            // Foam stays a while, so it needs the folds of the last seconds. Without
+            // foam only this moment counts.
+            float[] ago=foam>0?[0,.3f,.7f,1.3f,2.1f]:[0];
             var clocks=new Vector2[ago.Length*n];
             for(int l=0;l<ago.Length;l++)for(int j=0;j<n;j++){
                 var (s,c)=MathF.SinCos(speed[j]*(t-ago[l]));clocks[l*n+j]=new(c,-s);
             }
             var unit=k.Select(Vector2.Normalize).ToArray();
             var white=new Vector4[m.nv];
+            float limit=.30f+.45f*foam;
+            var fade=ago.Select(a=>MathF.Exp(-a/1.5f)).ToArray();
+            // Eight points at a time. Each point still adds its waves in the same
+            // order, so the sea is the same to the last bit.
             Parallel.For(0,(m.nv+1023)/1024,block=>{
-                for(int i=1024*block;i<Math.Min((block+1)*1024,m.nv);i++){
-                    float most=0;
+                Span<float> top=stackalloc float[8*9];
+                for(int first=1024*block;first<Math.Min((block+1)*1024,m.nv);first+=8){
+                    var most=Vector256<float>.Zero;
                     for(int l=0;l<ago.Length;l++){
-                        float y=0,xx=0,zz=0,xz=0;Vector2 slope=default,move=default;
+                        Vector256<float> y=default,xx=default,zz=default,xz=default,slopeX=default,slopeZ=default,moveX=default,moveZ=default;
                         for(int j=0;j<n;j++){
-                            var a=phase[i*n+j];var b=clocks[l*n+j];
-                            float s=Vector2.Dot(a,b),c=a.Y*b.X-a.X*b.Y;
-                            var u=unit[j];
-                            xx-=s*k[j].X*u.X;zz-=s*k[j].Y*u.Y;xz-=s*k[j].X*u.Y;
-                            if(l==0){y+=s;slope+=k[j]*c;move+=u*c;}
+                            int from=first*n+8*j;
+                            var ax=Vector256.LoadUnsafe(ref acrossX[from]);var az=Vector256.LoadUnsafe(ref acrossZ[from]);
+                            var b=clocks[l*n+j];var u=unit[j];var w=k[j];
+                            var s=ax*b.X+az*b.Y;var c=az*b.X-ax*b.Y;
+                            xx-=s*w.X*u.X;zz-=s*w.Y*u.Y;xz-=s*w.X*u.Y;
+                            if(l==0){y+=s;slopeX+=c*w.X;slopeZ+=c*w.Y;moveX+=c*u.X;moveZ+=c*u.Y;}
                         }
-                        xx=1+chop*xx;zz=1+chop*zz;xz*=chop;
-                        most=MathF.Max(most,Math.Clamp((.30f+.45f*foam-(xx*zz-xz*xz))/.4f,0,1)*MathF.Exp(-ago[l]/1.5f));
+                        var one=Vector256.Create(1f);
+                        xx=one+xx*chop;zz=one+zz*chop;xz*=chop;
+                        var fold=(Vector256.Create(limit)-(xx*zz-xz*xz))/Vector256.Create(.4f);
+                        most=Vector256.Max(most,Vector256.Min(Vector256.Max(fold,Vector256<float>.Zero),one)*fade[l]);
                         if(l>0)continue;
+                        y.CopyTo(top);xx.CopyTo(top[8..]);zz.CopyTo(top[16..]);xz.CopyTo(top[24..]);
+                        slopeX.CopyTo(top[32..]);slopeZ.CopyTo(top[40..]);moveX.CopyTo(top[48..]);moveZ.CopyTo(top[56..]);
+                    }
+                    most.CopyTo(top[64..]);
+                    for(int q=0;q<8&&first+q<m.nv;q++){
+                        int i=first+q;float y=top[q],xx=top[8+q],zz=top[16+q],xz=top[24+q];
+                        var slope=new Vector2(top[32+q],top[40+q]);
                         if(wake!=null){
                             float we=wake.Sample(rest[i].X,rest[i].Y,t*fps,out float wgx,out float wgz);
                             y+=we;slope.X+=wgx;slope.Y+=wgz;
                         }
-                        m.v[i].p=new(rest[i].X+chop*move.X,y,rest[i].Y+chop*move.Y);
+                        m.v[i].p=new(rest[i].X+chop*top[48+q],y,rest[i].Y+chop*top[56+q]);
                         var normal=new V(slope.Y*xz-zz*slope.X,MathF.Max(.05f,zz*xx-xz*xz),xz*slope.X-slope.Y*xx);
                         m.v[i].n=Mesh.Pack(V.Normalize(normal));
+                        white[i]=new(foam>0?top[64+q]:0,rest[i].X,rest[i].Y,lost[i]);
                     }
-                    white[i]=new(foam>0?most:0,rest[i].X,rest[i].Y,lost[i]);
                 }
             });
             white.CopyTo(foamB.Span<Vector4>());
@@ -355,7 +378,7 @@ public static class ScenePacket {
         var fadeTracks=new List<(int kind,int index,float[] level)>();
         var beams=new List<(int light,float heading,float rate,float pitch,float width)>();
         V mist=new(-1);float rain=0,chop=0,foam=0;
-        Dust dust=null;Heaps heaps=null;
+        Dust dust=null;Heaps heaps=null;Folk folk=null;
         float rotation=0,gain=0;
         var bindings=new List<(Thing item,int slot)>();
         if(stream.Length!=motionEnd){
@@ -435,6 +458,10 @@ public static class ScenePacket {
                 }
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
+            if(tag==Folk.Tag){
+                folk=Folk.Read(rdr,stream,objects,frames);
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
             if(tag==0x31455645){
                 // Weather: levels over time, turning beams, mist, rain, rough sea.
                 int tracks=Count(0,4096);
@@ -460,11 +487,15 @@ public static class ScenePacket {
             }
             foreach(var o in objects){
                 float finish=F(),glass=F(),coat=F();
-                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16 || finish>=18 && finish<=20) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
+                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16 || finish>=21 && finish<=23) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
                       glass>=1 && glass<=3 && (finish==13?coat>=.001f&&coat<=100:finish==14?coat>=0&&coat<=2000:coat>=1&&coat<=3),"invalid layered surface");
+                // The general surface trailer describes the placeholder that was
+                // present while building the scene. The actor has its own skin,
+                // iris and strand finishes. Never replace those with the last prop.
+                if(folk?.things.Contains(o)==true)continue;
                 o.finish.W=finish;
                 if(finish>=5 && finish<=6){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
-                if(finish is 13 or 14 or 16 or 18 or 19 or 20){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
+                if(finish is 13 or 14 or 16 or 21 or 22 or 23){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
             }
             if(tag>=0x32584645) {
                 int patches=Count(tag==0x32584645?1:0,Math.Min(64,no)),terms=0;
@@ -506,7 +537,7 @@ public static class ScenePacket {
                         slot-=64;o.seed=0x40000000u;
                     }
                     Check(slot<=levels,"invalid material slot");
-                    if(slot==0)continue;
+                    if(slot==0||folk?.things.Contains(o)==true)continue;
                     Check(o.finish.W is <=4 or 7 or 8 or 10 or 11 or 12 or 15 && !seas.ContainsKey(o),"invalid material target");
                     bindings.Add((o,slot-1));
                 }
@@ -562,7 +593,7 @@ public static class ScenePacket {
             r.F.fog=density;
             r.F.fogCol=new V(.048f,.088f,.148f);
         }
-        Upload(r,objects.Where(o=>!seas.ContainsKey(o)&&!deforms.ContainsKey(o)).ToList());
+        Upload(r,objects.Where(o=>!seas.ContainsKey(o)&&!deforms.ContainsKey(o)&&folk?.things.Contains(o)!=true).ToList());
         if(horizon!=null){
             r.SetHorizon(horizon);
             r.F.boxB=new V(rotation,gain,chop>0?2:1);
@@ -668,6 +699,22 @@ public static class ScenePacket {
             var list=deforms.Values.ToArray();
             r.UpdateWater=t=>{before?.Invoke(t);float at=t*fps;foreach(var df in list)df.Update(r,at);};
         }
+        if(folk!=null){
+            var before=r.UpdateWater;
+            folk.Upload(r);
+            var spots=objects.Select((o,i)=>(o,i)).Where(k=>folk.things.Contains(k.o)).ToDictionary(k=>k.o,k=>k.i);
+            var known=new Dictionary<(int,int),Matrix4x4>();
+            folk.place=(f,t)=>{
+                f=Math.Clamp(f,0,frames-1);int j=spots[t];
+                if(!known.TryGetValue((f,j),out var m)){
+                    stream.Position=start+stride*f+4*9+4L*12*j;
+                    known[(f,j)]=m=new Matrix4x4(F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),0,F(),F(),F(),1);
+                }
+                return m;
+            };
+            r.UpdateWater=t=>{before?.Invoke(t);folk.Update(r,Math.Clamp(t*fps,0,frames-1));};
+            if(has("hair")){Console.WriteLine("hair "+folk.Measure(selected,opt("hair","")));return;}
+        }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
         (Shot shot,Matrix4x4[] poses) At(int frame) {
             if(cache.TryGetValue(frame,out var existing)) return existing;
@@ -683,7 +730,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && folk==null && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;

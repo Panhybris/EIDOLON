@@ -16,6 +16,30 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Claude.
 - **For the owner.** EIDOLON can now make gears and machined metal, and the watch close-up stands beside the one in the video.
+## 2027-01-01 · Join people, clothes and human motion with native games, glass and the faster sea
+
+- **What.** Bring Claude's people, hair and draped clothes, Codex's human motion and the faster sea together with the published native games and glass work. The human movement commands now read the shared frame command, so they work in live games and in recorded takes.
+- **Why.** The people work and the native game work had changed the same command reader. The text joined without a conflict, but the renderer no longer compiled.
+- **Proof.** The renderer and its ten shader programs build. All language, fuzz and native build tests pass. motion.js: Pose + skin 4858 vertices: 0.908 ms, 1064 B managed allocation per frame. trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed. live_tools.js: live_tools tests passed.
+- **Proved by.** `test/motion.js`, `test/trace.js`, `test/live_tools.js`.
+- **Not good enough yet.** Native Windows games still refuse live_human with a clear message. Use the standard desktop build for games with moving humans.
+- **Files.** `film/shaders/skin.glsl`, `film/shaders/studio.comp`, `film/src/GltfAsset.cs`, `film/src/HumanMotion.cs`, `film/src/LiveHost.cs`, `film/src/MotionFilm.cs`, `film/src/People.cs`, `film/src/Program.cs`, `film/src/Render.cs`, `film/src/ScenePacket.cs`, `film/tools/studio/alive.js`, `film/tools/studio/build.js`, `film/tools/studio/glb.js`, `film/tools/studio/groom.js`, `lib/human.eid`, `tools/build-game.js`, `tools/film_person.py`, `tools/gauntlet.js`.
+- **New files.** `film/shaders/cloth.glsl`, `film/src/Cloth.cs`, `film/src/Dress.cs`, `tools/film_body.py`, `tools/film_clothes.py`, `tools/film_pose.py`, `tools/film_shoes.py`.
+- **Undo.** Revert the join commits.
+- **By.** Claude.
+- **For the owner.** People, clothes, human movement, glass, the sea and Windows games are now all in one version.
+
+## 2027-01-01 · Work out a choppy sea eight points at a time
+
+- **What.** Sea.Break adds up the waves for eight grid points at once, and looks into the past for foam only when the sea has foam. Every picture is the same to the last bit: three film frames without foam and one with foam were compared with the old renderer. A new test checks the waterline on a board against Gerstner's formula.
+- **Why.** Each moment of the open shutter spent 33 to 50 ms on the sea, more than on the whole rest of its set-up. A full HD sunset frame with 16 moments now draws in 0.85 s in place of 1.35 s.
+- **Proof.** sea.js: Sea: 10 answers passed.
+- **Proved by.** `test/sea.js --gpu`.
+- **Files.** `film/src/ScenePacket.cs`.
+- **New files.** `test/sea.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Films with a choppy sea draw faster, and look exactly the same.
 
 ## 2027-01-01 · The sun's second reflection in a pane of glass is back
 
@@ -312,6 +336,81 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Codex.
 - **For the owner.** A benchmark now checks every particle before accepting a timing.
+## 2027-01-01 · Run the animated human on the January language update and trace a moving skeleton
+
+- **What.** Merge main 74e784f with the motion branch, keep the separate gaze clock and integrated breathing, expose skeletal signals alongside placement in the object debugger, and regenerate all host signatures.
+- **Why.** Both branches had corrected the same clock independently. The debugger expected a root transform even for a stationary body whose skeleton breathes.
+- **Proof.** The new compiler produced identical take commands, poses and camera keys. An isolated copy of 0e911e5 with the two motion bindings matched all commands and poses too. trace.js: Real scene clock, event, object pose, release imports, replay and first divergence passed. simulation.js: Scheduled writes, presentation isolation, human time and saved stream isolation passed. documentation.js: 14 executable documentation blocks and 217 host signatures passed. film_take.js: Verified decoded pictures 360.
+- **Proved by.** `test/trace.js`, `test/simulation.js`, `test/documentation.js`, `test/film_take.js`.
+- **Not good enough yet.** The compiler branch's separate native Windows game host was not merged. The movie uses the motion branch's native renderer.
+- **Files.** `film/tools/studio/build.js`, `lib/human.eid`, `src/debug.js`, `src/standard.js`, `test/trace.js`, `tools/build-game.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The new language version plays the same performance and can show why a character moved even while standing still.
+
+## 2027-01-01 · Make eyelids follow the eye on a moving full-body character
+
+- **What.** Integrate Claude db57eb9 with the skinned take. Measure corneal shape in eye space, combine the clip and glance blinks, and damp movement of long hair relative to the head. Project the eyes, head and arms in the review player.
+- **Why.** The full-body GLB stores eye vertices high above the feet. Reading them as eye-centred coordinates left the lid correction inactive.
+- **Proof.** At the end of the shot the lids close, the eyes lead and the head turns toward the camera. The two skinned lids moved by 0.748 and 0.976 mm in the eye rotation test. film_take.js: Optional MP4 absent, skipped decode.
+- **Proved by.** `test/film_take.js`.
+- **Not good enough yet.** Large shoulder and head accelerations can still throw the hair up. The full-body solve remains an approximation.
+- **Files.** `examples/intermission.eid`, `film/shaders/people.glsl`, `film/shaders/post.comp`, `film/shaders/studio.comp`, `film/src/People.cs`, `film/src/Render.cs`, `film/src/Sway.cs`, `film/tools/studio/build.js`, `film/tools/studio/folk.js`, `film/tools/studio/glb.js`, `film/tools/studio/groom.js`, `film/tools/studio/motionReview.js`, `src/standard.js`, `test/film_take.js`, `test/motion/FilmTake.cs`, `tools/film_person.py`, `tools/motion.js`.
+- **New files.** `film/tools/studio/alive.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The woman now glances toward the camera, with cleaner hair and lids that move over the eyes.
+
+## 2027-01-01 · Render Intermission with the long-haired Studio actor and verify contact through the shutter
+
+- **What.** Fit the female portrait to the 54-joint take, add plant-driven sound and a shot player with projected joints. Check heel and toe support, grip and acceleration on the exported model at 24, 30 and 60 fps. Include asset provenance, a repeatable bake and a decoded movie check.
+- **Why.** A correct centre-frame pose can still slip between frames when the film interpolates root motion on a different clock. The previous performance also used the earlier portrait.
+- **Proof.** The 15-second shot shows the walk, pivot, pickup, seat, run and recovery. The 24 fps shutter test measured 0.517 mm of planted drift and a 0.244 mm nearest hand gap. film_take.js: Verified decoded pictures 360. human_bio.js: human_bio tests passed (21/21 groups)
+- **Proved by.** `test/film_take.js`, `test/human_bio.js`.
+- **Not good enough yet.** Hair sometimes lifts too far. The hands and shoulders can look stiff. The largest floor intrusion in the three shutter tests is 0.644 mm. The full physics and patent reviews are still open.
+- **Files.** `examples/intermission.eid`, `film/src/People.cs`, `film/src/ScenePacket.cs`, `film/src/Sway.cs`, `film/tools/studio/foley.js`, `film/tools/studio/groom.js`, `test/motion/FilmTake.cs`, `tools/film_actor.py`, `tools/motion.js`.
+- **New files.** `film/tools/studio/footfalls.js`, `film/tools/studio/motionReview.js`, `test/film_take.js`, `tools/extract_actor.py`, `tools/finish_motion.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** You can watch the whole new character performance and check each action in slow motion.
+
+## 2027-01-01 · Animate Studio portraits with the native take and keep skin, eyes and hair materials
+
+- **What.** Export a clothed full-body GLB with local joint keys and face and shirt shapes. Use the same actor and glass tracks in a moving Studio camera. Keep the surface trailer from painting a person with a prop finish.
+- **Why.** A glass before an actor turned the skin red and removed the whites of the eyes. The triangle-only photon pass could reset the GPU with strands.
+- **Proof.** motion.js: Pose + skin 4858 vertices: 1.421 ms, 1064 B managed allocation per frame.
+- **Proved by.** `test/motion.js`.
+- **Not good enough yet.** Caustic photon mapping is disabled for people. The long-haired take is being integrated.
+- **Files.** `film/shaders/post.comp`, `film/shaders/studio.comp`, `film/src/GltfAsset.cs`, `film/src/Gpu.cs`, `film/src/HumanMotion.cs`, `film/src/HumanRig.cs`, `film/src/LiveHost.cs`, `film/src/Render.cs`, `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `film/tools/studio/packet.js`, `src/standard.js`, `test/motion/Program.cs`, `tools/build-game.js`, `tools/build-studio.js`, `tools/gauntlet.js`, `tools/motion.js`.
+- **New files.** `examples/intermission.eid`, `film/shaders/hair.glsl`, `film/shaders/people.glsl`, `film/shaders/skin.glsl`, `film/src/People.cs`, `film/src/Sway.cs`, `film/tools/studio/folk.js`, `film/tools/studio/glb.js`, `film/tools/studio/groom.js`, `film/tools/studio/strands.js`, `test/motion/FilmTake.cs`, `tools/film_actor.py`, `tools/film_person.py`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The person in the film can pick up the glass, sit down and run through the gallery.
+
+## 2027-01-01 · Animate the native human from physiology, contacts and measured travel
+
+- **What.** Send human.eid anatomy and live signals to a 54-joint skin, plan steps in support coordinates and bake a fixed-rate motion take for film.
+- **Why.** The static preset and unsynchronised cycles hid the calculations. The first run forecast also left the heel behind and pulled the hips down.
+- **Proof.** motion.js: Pose + skin 4858 vertices: 1.179 ms, 1064 B managed allocation per frame.
+- **Proved by.** `test/motion.js`.
+- **Not good enough yet.** The movement library is procedural. Balance and loads are estimates. Film and further interaction validation are pending.
+- **Files.** `examples/human_bio_demo.eid`, `film/src/ClipPlayer.cs`, `film/src/LiveHost.cs`, `film/src/Program.cs`, `lib/human.eid`, `src/standard.js`, `test/motion/Program.cs`.
+- **New files.** `examples/motion_take.eid`, `film/src/HumanMotion.cs`, `film/src/HumanRig.cs`, `film/src/HumanSkin.cs`, `film/src/MotionFilm.cs`, `test/motion/Humans.cs`, `tools/motion.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Watch the same person walk, turn, lift a glass, sit, stand and stumble during a run.
+
+## 2027-01-01 · Smooth native skeletal playback and glTF cubic tracks
+
+- **What.** Sample translation, rotation, scale and morph channels. Share local poses at distance, interpolate before skinning, keep each actor's weights and fade separate and use reusable buffers.
+- **Why.** A 32 ms skip and held crowd samples froze normal playback. Cubic tangents were read as values.
+- **Proof.** The live Vulkan character and material smoke tests also passed. motion.js: Passed channel, quaternion, morph isolation and playback checks.
+- **Proved by.** `test/motion.js`.
+- **Files.** `film/src/GltfAsset.cs`, `film/src/LiveHost.cs`.
+- **New files.** `film/src/ClipPlayer.cs`, `test/motion.js`, `test/motion/Program.cs`, `test/motion/motion.csproj`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Moving characters now have a fresh pose between distant samples.
 ## 2027-01-01 · Publish upgrade evidence and preserve the signed constant remainder
 
 - **What.** Link each change to its reproducer, proof and limits. Record the original difference between the negative constant and runtime remainders and assert it in both modes.
@@ -521,17 +620,6 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Codex.
 - **For the owner.** A mistaken range or text comparison now points to the exact operator before the game runs.
-## 2027-01-01 · Smooth native skeletal playback and glTF cubic tracks
-
-- **What.** Sample translation, rotation, scale and morph channels. Share local poses at distance, interpolate before skinning, keep each actor's weights and fade separate and use reusable buffers.
-- **Why.** A 32 ms skip and held crowd samples froze normal playback. Cubic tangents were read as values.
-- **Proof.** The live Vulkan character and material smoke tests also passed. motion.js: Passed channel, quaternion, morph isolation and playback checks.
-- **Proved by.** `test/motion.js`.
-- **Files.** `film/src/GltfAsset.cs`, `film/src/LiveHost.cs`.
-- **New files.** `film/src/ClipPlayer.cs`, `test/motion.js`, `test/motion/Program.cs`, `test/motion/motion.csproj`.
-- **Undo.** Revert the commit.
-- **By.** Codex.
-- **For the owner.** Moving characters now have a fresh pose between distant samples.
 
 ## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
 

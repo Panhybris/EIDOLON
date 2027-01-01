@@ -330,7 +330,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   }
   const shSrc = path.join(engineDir, 'shaders');
   const shFallback = path.join(rootDir, 'film/shaders');
-  for (const spv of ['studio.spv', 'post.spv']) {
+  for (const spv of ['live.spv', 'post.spv']) {
     const s = fs.existsSync(path.join(shSrc, spv)) ? path.join(shSrc, spv) : path.join(shFallback, spv);
     if (copyIfExists(s, path.join(engineDst, 'shaders', spv))) engineCount++;
     else if (native) throw Error('Missing Film shader '+spv);

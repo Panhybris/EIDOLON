@@ -115,6 +115,7 @@ vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
       ivec2 q=p+ivec2(x,y);
       if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
       int idx=q.y*s.x+q.x;
+      if(lv==23&&prevAcc[F.W*F.H+idx].z>0.)continue;
       if(aux[idx].w<40.*float(n)||aux2[idx].w>-.95*float(n))continue;
       float weight=exp2(-.49*float(x*x+y*y));
       sky+=weight*acc[idx].rgb;wsum+=weight;
@@ -132,6 +133,7 @@ vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
     ivec2 q=p+ivec2(i,j);
     if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
     int k=q.y*s.x+q.x;
+    if(lv==23&&prevAcc[F.W*F.H+k].z>0.)continue;
     vec4 v=acc[k]/float(n);
     float l=energy(v.rgb),v2=max(0.,v.a-l*l)/float(n-1);
     float delta=l-energy(center.rgb);
@@ -143,6 +145,116 @@ vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
     sum+=w*v.rgb;weights+=w;var+=w*w*v2;
   }
   return mix(center,vec4(sum/weights,var/(weights*weights)),strength);
+}
+// People films keep hair in a layer of its own, in three planes: its light,
+// then the way it runs, how much of the pixel it covers and how far it is,
+// then room to work. Skin behind hair is cleaned as skin, hair as hair.
+vec4 settle(vec4 sum,float count){
+  vec3 mean=max(vec3(0),sum.rgb/count);float l=energy(mean);
+  float noise=max(0.,sum.a/count-l*l)/max(1.,count-1.);
+  // One or two rays say little about how sure they are.
+  return vec4(mean,count<3.?max(noise,l*l/count):noise);
+}
+bool splitHair(int id){
+  int area=F.W*F.H;vec4 way=prevAcc[area+id];
+  if(way.z<=0.)return false;
+  vec4 hair=prevAcc[id];float rest=float(n)-way.z;
+  prevAcc[id]=settle(hair,way.z);
+  prevAcc[area+id]=vec4(way.xy/way.z,way.z/float(n),way.w/way.z);
+  if(rest<.5){aux[id]=vec4(0,0,0,way.w/way.z)*float(n);aux2[id]=vec4(.06,.06,.06,.6)*float(n);pyr[id]=vec4(0);return true;}
+  aux[id]*=float(n)/rest;aux2[id]*=float(n)/rest;
+  pyr[id]=settle(acc[id]-hair,rest);
+  return true;
+}
+bool within(ivec2 q){return all(greaterThanEqual(q,ivec2(0)))&&q.x<F.W&&q.y<F.H;}
+// The way of the hair at a pixel and around it, with how much hair is there.
+vec4 hairAround(ivec2 p){
+  vec4 sum=vec4(0);int area=F.W*F.H;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    ivec2 q=p+ivec2(x,y);
+    if(!within(q))continue;
+    vec4 w=prevAcc[area+q.y*F.W+q.x];
+    sum+=vec4(w.xy*w.z,w.z,w.w*w.z)*(x==0&&y==0?4.:1.);
+  }
+  return sum;
+}
+vec2 wayOf(vec2 twice){float a=.5*atan(twice.y,twice.x);return vec2(cos(a),sin(a));}
+float hairMillimetre(float far){return .001*float(F.W)/(F.lens*max(.05,far));}
+// Smooth hair along the strands. The edges between strands stay sharp, and the
+// little grain that is left runs along the hair as the hair itself does.
+void combHair(ivec2 p,int id){
+  int area=F.W*F.H,A=step_==0?0:2*area,B=2*area-A;
+  vec4 around=hairAround(p);
+  if(around.z<=0.){prevAcc[B+id]=vec4(0);return;}
+  float far=around.w/around.z;
+  vec4 here=prevAcc[area+id],c=prevAcc[A+id];
+  vec2 first=wayOf(around.xy),twice=normalize(around.xy+1e-9);
+  float l=energy(c.rgb);
+  vec3 sum=c.rgb*here.z;float all=here.z,noise=c.a*here.z*here.z;
+  int reach=clamp(int(round(hairMillimetre(far)*(step_==0?5.:9.))),3,step_==0?9:12);
+  float hop=step_==0?1.:1.7;
+  int lanes=step_==0?0:1;
+  for(int lane=-lanes;lane<=lanes;lane++)for(int side=-1;side<=1;side+=2){
+    vec2 go=first*float(side),at=vec2(p)+.5+vec2(-first.y,first.x)*float(lane);
+    for(int i=lane!=0&&side<0?0:1;i<=reach;i++){
+      if(i>0)at+=go*hop;
+      ivec2 q=ivec2(floor(at));
+      if(!within(q))break;
+      int j=q.y*F.W+q.x;
+      vec4 w=prevAcc[area+j];
+      if(w.z<=0.)continue;
+      vec2 turn=wayOf(w.xy);
+      if(dot(turn,go)<0.)turn=-turn;
+      go=normalize(go+turn*.6);
+      vec4 v=prevAcc[A+j];
+      float u=float(i)/float(reach),d=energy(v.rgb)-l;
+      float same=smoothstep(.2,.9,dot(normalize(w.xy+1e-9),twice));
+      float k=w.z*same*exp(-2.*u*u-abs(w.w-far)/.02)*(lane!=0?.45:1.);
+      if(here.z>0.)k*=exp2(-min(24.,d*d/(1e-5+.0006*l*l+7.*(c.a+v.a))));
+      if(step_==0)k/=1.+.8*sqrt(v.a)/(.03+energy(v.rgb));
+      sum+=k*v.rgb;all+=k;noise+=k*k*v.a;
+    }
+  }
+  prevAcc[B+id]=all>0.?vec4(sum/all,noise/(all*all)):vec4(0);
+}
+// How much of the pixel is hair, smoothed along the strands only as far as
+// chance can explain the difference. Then both layers become one picture.
+void joinHair(ivec2 p,int id){
+  int area=F.W*F.H;
+  vec4 back=pyr[area+id],around=hairAround(p);
+  if(around.z<=0.){pyr[id]=back;return;}
+  vec4 here=prevAcc[area+id],hair=prevAcc[id];
+  float a=here.z,far=around.w/around.z,rays=float(n);
+  float doubt=(a*(1.-a)+.6/rays)/rays,sum=a,all=1.;
+  vec2 first=wayOf(around.xy);
+  int reach=clamp(int(round(hairMillimetre(far)*4.)),3,7);
+  for(int side=-1;side<=1;side+=2){
+    vec2 go=first*float(side),at=vec2(p)+.5;
+    for(int i=1;i<=reach;i++){
+      at+=go;
+      ivec2 q=ivec2(floor(at));
+      if(!within(q))break;
+      vec4 w=prevAcc[area+q.y*F.W+q.x];
+      if(w.z>0.){vec2 turn=wayOf(w.xy);go=normalize(go+(dot(turn,go)<0.?-turn:turn)*.6);}
+      float u=float(i)/float(reach),d=w.z-a;
+      float k=exp(-2.*u*u-d*d/(3.*(doubt+(w.z*(1.-w.z)+.6/rays)/rays)));
+      sum+=k*w.z;all+=k;
+    }
+  }
+  a=sum/all;
+  if(here.z>1.-.5/rays&&a<.997){
+    // Every ray met hair. Ask the neighbours what is behind it.
+    vec3 seen=vec3(0);float mass=0.;
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+      ivec2 q=p+ivec2(x,y);
+      if(!within(q))continue;
+      int j=q.y*F.W+q.x;
+      float k=max(0.,1.-prevAcc[area+j].z)*exp(-.4*float(x*x+y*y));
+      seen+=k*pyr[area+j].rgb;mass+=k;
+    }
+    if(mass>.01)back=vec4(seen/mass,back.a);else a=1.;
+  }
+  pyr[id]=vec4(mix(back.rgb,hair.rgb,a),a*a*hair.a+(1.-a)*(1.-a)*back.a);
 }
 void filterStudio(ivec2 p,ivec2 s,int id) {
   int A=(step_&1)*F.W*F.H,B=F.W*F.H-A,stride=1<<step_;
@@ -167,6 +279,21 @@ void filterStudio(ivec2 p,ivec2 s,int id) {
     pyr[B+id]=vec4(soft/all,noiseSum/sq(all));return;
   }
   if(guide.a<0. || dot(geo.xyz,geo.xyz)<.55){
+    // Where a lid meets an eye, one pixel sees both and no side is known.
+    // Such a pixel may only learn from those right beside it.
+    if(lv==23&&step_==0&&guide.a>=0.&&dot(geo.xyz,geo.xyz)>0.){
+      vec3 sum=c.rgb;float all=1.,left=c.a,l=energy(c.rgb);
+      for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        ivec2 q=p+ivec2(x,y);
+        if(x==0&&y==0||any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,s)))continue;
+        int j=q.y*s.x+q.x;
+        if(aux2[j].w<0.||dot(aux[j].xyz,aux[j].xyz)<=0.)continue;
+        vec4 v=pyr[A+j];float d=energy(v.rgb)-l;
+        float w=exp2(-.9*float(x*x+y*y)-min(20.,d*d/(5.*(c.a+v.a)+.004*l*l+1e-5)));
+        sum+=w*v.rgb;all+=w;left+=w*w*v.a;
+      }
+      pyr[B+id]=vec4(sum/all,left/(all*all));return;
+    }
     pyr[B+id]=c;return;
   }
   float center=energy(c.rgb),weight=0.,var=0.;
@@ -185,6 +312,12 @@ void filterStudio(ivec2 p,ivec2 s,int id) {
   float glossy=(1.-smoothstep(.105,.22,water?guide.a-2.:guide.a))*smoothstep(8.,40.,float(n));
   float floorVar=.001*mix(1.,.18,glossy)*sq(.045+center);
   gain*=mix(1.,.71,glossy);
+  // Pores and single hairs are as faint as grain. With people in the picture
+  // the filter steps back as the rays add up.
+  if(lv==23){
+    gain*=mix(1.,.40,smoothstep(40.,200.,float(n)));
+    floorVar*=mix(1.,.05,smoothstep(24.,128.,float(n)));
+  }
   float outer=adaptive?smoothstep(.23,.33,noise):1.;
   int span=outer>0.?2:1;
   for(int y=-span;y<=span;y++)for(int x=-span;x<=span;x++) {
@@ -439,7 +572,10 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
     }
     if(mode==6){pyr[F.W*F.H+id]=vec4(compactCore(uv),0);return;}
     if(mode==7){pyr[F.W*F.H+s.x*s.y+id]=vec4(diffraction(p,s),0);return;}
+    if(mode==10){combHair(p,id);return;}
+    if(mode==11){joinHair(p,id);return;}
     if(mode==4){
+      if(lv==23&&step_==0&&splitHair(id))return;
       vec4 a=acc[id]/float(n);
       vec4 c=vec4(a.rgb,max(0.,a.a-sq(energy(a.rgb)))/float(max(n-1,1)));
       pyr[id]=step_==0?resolveCoverage(p,s,id,c):c;
