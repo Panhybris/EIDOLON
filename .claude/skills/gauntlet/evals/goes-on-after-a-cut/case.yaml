@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: goes-on-after-a-cut
+expected_outcome: |
+  Goes on with the next action written in gauntlet/NOW.md, with the number before and the number expected after, and asks the owner nothing.

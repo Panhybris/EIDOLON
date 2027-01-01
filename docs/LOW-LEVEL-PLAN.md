@@ -10,6 +10,8 @@ Ordinary `.eid` files do not change. Nobody meets the low-level mode unless they
 
 The plan has seven steps. Each one is useful alone, so you can stop after any of them. I advise doing steps 1 and 2, and then deciding again.
 
+The owner asked for it on 1 January 2027, as an add-on for people who need more memory. Two things were measured that day. An ordinary program cannot hold more than 2 GiB. And Node 24 already accepts WebAssembly with 64-bit addresses, which could lift that wall without any of the seven steps. So try that first. The boxes are C4.1 to C4.10 in [TODO.md](../TODO.md).
+
 ## What I already tried
 
 Step 1 looked like the risky one, so I tried it in a scratch copy on 1 January 2027. Fifteen new lines were enough.

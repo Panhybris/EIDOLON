@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The gauntlet: one prompt that says what comes next and how good is good enough
+
+- **What.** gauntlet/PROMPT.md holds the goal, sixteen subjects, eight stations, contact rules for 2D, 2.5D and 3D, a character from a sheet, the way of working without a stop and the way the prompt improves itself. JURY.md, EYE-TEST.md, CHART.md, CRAFT.md, LESSONS.md, NOW.md and RIVALS.md belong to it. /gauntlet and /jury start it in Claude Code. contact.js counts what passes through walls. Two tests guard the limits and the chemistry. TODO.md has the new boxes. The change record skips the folder private.
+- **Why.** The owner asked for one prompt that makes EIDOLON better than Blood and Bloodshot in every subject, never stops, always uses skills and improves itself. Helper agents run only when the owner asks, because they cost too much.
+- **Proof.** gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 65 links, 6542 words. chemistry.js: Chemistry: heat 56.7 kJ/mol, pH 1.30, atoms kept, 3 fuels right. Known fault, still open: water reaches 156 °C and stays liquid. changes.js: Change record: 57 answers passed. contact.js: Contact: 10 cases hold, 8 known faults are open.
+- **Proved by.** `test/gauntlet-prompt.js`, `test/chemistry.js`, `test/changes.js`, `gauntlet/contact.js`.
+- **Not good enough yet.** Eight known contact faults, and the trial of the prompt with fresh agents was stopped early because of its cost.
+- **Files.** `test/changes.js`, `tools/changes.js`.
+- **New files.** `gauntlet/contact.js`, `test/chemistry.js`, `test/gauntlet-prompt.js`.
+- **Done on the list.** H1.1, H1.2.
+- **Begun on the list.** G7.1.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Type /gauntlet and EIDOLON keeps getting better by fixed, strict rules. Your photos can never reach GitHub.
+
 ## 2027-01-01 · The source of the showcase film, and the last loose work
 
 - **What.** examples/full-circle holds the three shots, the soundtrack, the cut and the render script of the 18.5 second film. docs/CONTINUE.md names every branch with unfinished work, among them wip/smart-rays-join, a copy of a join that its session had not saved.

@@ -2,7 +2,11 @@
 
 Several agents change this project, and none of them sees what another one did. The change record is how they remember. The owner reads it too, and does not read code.
 
-On another computer, or new here? Read [docs/CONTINUE.md](docs/CONTINUE.md) first. It says how to set up, where the work stands and what comes next.
+On another computer, or new here? Read [docs/CONTINUE.md](docs/CONTINUE.md) first. It says how to set up and where the work stands.
+
+What comes next, how good is good enough and how to work without stopping is in [gauntlet/PROMPT.md](gauntlet/PROMPT.md). In Claude Code the owner types `/gauntlet` for it, and `/jury FILE` for a strict verdict. [gauntlet/NOW.md](gauntlet/NOW.md) says where the last round stopped.
+
+Before every job, look through the skills your tool offers and use each one that fits. The owner asked for this. What the owner's chosen skills taught us is in [gauntlet/CRAFT.md](gauntlet/CRAFT.md).
 
 Before you start:
 

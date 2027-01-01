@@ -1,0 +1,166 @@
+# The craft
+
+What good hands in each craft already know, in our own words. Read the part for your job before you plan. The numbers are starting values: begin with them, then let the fresh picture and the [jury](JURY.md) decide. Where one of them meets a limit in [PROMPT.md](PROMPT.md), the limit wins.
+
+When a skill or a round teaches you something better, write it here in one line.
+
+## Which fault first
+
+Repair from top to bottom. Fine detail on a floating chair is wasted work.
+
+1. Something is missing, floats, or passes through something else
+2. Wrong size
+3. Wrong outline
+4. Light and dark in the wrong places
+5. Flicker, sliding, unsteadiness
+6. Fine detail
+
+## Places
+
+- **Order for a room.** One saved view at eye height. The bare room in true size, walked on foot. One lamp you can see, with the patch it lights. Edges that catch light. Wear where people touch. Dirt where water and dust collect. Air comes last, and the room must already look right without it.
+- **Two steps sideways** show four faults at once: a flat backdrop, a floating thing, a reflection that slides along the wall, fog painted onto the camera.
+- **One rain** for sky, streaks, splashes, soil, cloth, leaves, run-off, fog and sound. Under a roof it stays dry, and everything dries late and unevenly.
+- **One wind** for plants, hair, cloth and smoke. Branches answer later than leaves, and the shadows move with them.
+- **Grain and scratches** follow the way a thing grew, was made and is held.
+- **A game level is measured in the player's own jump.** Find out how high and how far they really jump, build every gap in that unit, and build it in grey boxes before you dress it.
+- **Teach where failing costs nothing,** then test under pressure. A rest comes before each peak.
+
+## Movement
+
+Drawn figures:
+
+- Nothing jumps from one place to another. It passes through the places between.
+- Nothing stands still like a photograph. Breath moves the chest by 1 or 2 units every 3 to 5 seconds, the head tilts by 3 to 6 degrees, plants sway by 1.5 to 4 degrees in 3 to 6 seconds.
+- Hair, ears, coats and tails follow 60 to 150 ms later, with a third to two thirds of the strength.
+- Ten equal things need ten different beats, from a fixed seed.
+- One main action, and two or three quiet ones beside it.
+- Turning a flat head: the pupils go first. The nose travels about 13% of the width of the head, eyes and mouth about 10%, ears and the hair behind about 9% the other way.
+- Landing squashes by 15 to 20%. A round body at 80% of its height is 12% wider, a flat sheet 25%.
+- Left and right are never mirror images. Feet in the air hang. The shadow on the ground changes with the height.
+- A thing enters already moving, and the eyes follow it. A hit lands in the middle of the swing.
+- A movement shorter than about 100 ms is not seen at 30 pictures a second.
+- A figure seen from above is a different drawing.
+
+Deep figures:
+
+- Watch a full stride, a turn and an interrupted action from the player's distance. Stop at the first contact and see which foot carries the weight.
+- Set a pose in this order: pelvis, the feet that carry, chest, leading hand, helping hand. Then clothes, hair, shadows, and the points that make sound and dust.
+- Repair at the root. A wrong walking speed slides the feet, and a longer coat only hides it from one side.
+
+| You see | Test this first |
+| --- | --- |
+| Feet slide | The path of each sole on the ground, for two strides |
+| Toes sink only on stairs | Heel, ball and tip of the foot, each with its own support |
+| A handle crosses the palm | The lines of palm and handle through the whole grip, turning included |
+| An elbow twists | The rest pose, before any movement |
+| A blow hurts before it arrives | Path of the tip, place of the hit and moment of the damage, three pictures side by side |
+| A second figure freezes with the first | Two copies at different moments of the same movement |
+
+## Light and finish
+
+- **Three things first:** a grey card, a grey ball and a polished ball in the scene. If they look wrong, no surface will look right.
+- **Colour by fields.** Divide our picture and the control into 4 by 4 fields and compare the mean brightness and colour strength of each. "Too grey" shows here before a judge says it.
+- **Glow.** Switch the halo off. The floor and the wall beside the lamp must still catch its light.
+- **Effects** are looked at in motion, before a light and before a dark background.
+- **In shader code:** one space for all light, directions made unit length again in every pixel, `smoothstep` only with the smaller edge first. With swapped edges it works on one graphics card and fails on the next.
+
+## Forces and contact
+
+- The laws run in fixed steps, and the picture is drawn between two of them. The same start ends in the same place after 2 seconds, at 30 and at 144 pictures a second.
+- Compare the thinnest wall with the way of the fastest thing in one step. If the way is longer, follow the path and not only the places.
+- Never trust a switch called protection. One skill measured a ball of 4 pixels that still went through a wall of 4 pixels in Godot with the protection on. Shoot and count.
+- After a stall do only a few steps to catch up, or the next picture is late too.
+- A solver likes weights up to 1 to 10. Test 1 to 10,000 on purpose.
+
+## Sound
+
+- A sound belongs to the step in which the world changes. Look for the crossing between two steps. Then a lost picture still plays it, and never twice.
+- Several versions of each sound, with small changes in pitch and loudness. It stops when the action is interrupted.
+- One group each for music, effects, surroundings, screens and voice. Nothing sounds outside a group. Music goes down under a voice.
+- Measure 2 to 5 minutes of real play: about -24 LUFS for a TV or speakers, about -18 for small devices, peaks at or below -1 dBTP.
+- Listen with the music off, then on.
+
+## Speed and feel
+
+| Size of a hit | Shake, 0 to 1 | Freeze |
+| --- | --- | --- |
+| Small | 0.1 to 0.2 | None |
+| Medium | 0.3 to 0.5 | 40 to 60 ms |
+| Large | 0.7 to 1 | 100 to 150 ms |
+
+- The visible shake is its value squared. A freeze never swallows a button.
+- **At most three flashes in any second,** because more can [trigger seizures](https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold). Strong red is the most dangerous, so we never flash it.
+- With shake, flash and sound switched off it is still clear what happened.
+- Two equal events within 30 ms count once. Everything comes back to rest.
+- The camera is smoothed by time, not by picture. It has a calm middle, looks ahead, keeps the edge of its view inside the world, and cuts hard after a teleport.
+- A button pressed a moment too early is kept and used. It counts in the game's own time, so a pause or a freeze does not eat it.
+- A stick has one round dead zone, not one for each direction.
+- An enemy begins to chase at 10 m and gives up at 14 m, never at one line. It keeps a choice for at least 0.3 s, looks for head and chest, needs 0.2 to 0.5 s to react, and goes to the place where it last saw you. Every blow is announced before it can hurt.
+- Measure the worst scene three times. A difference smaller than the spread is noise. Find out which side is slow, then repair only the largest part.
+
+## Film craft
+
+- Begin exactly at the moment that matters.
+- One hero in each shot. One strong colour.
+- Hits, cuts and turns land on the spoken word or on the beat.
+- After the opening, time runs only forward.
+- Letters can be read in one second on a phone: at least 3% of the height of the picture.
+- Invented facts, brands, quotes and numbers never look real.
+- First one still for each line of the story, then a strip of pictures of each camera move, then a short clip, then the film. Never a long render before its stills are good.
+
+## Play and screens
+
+- Place things by edges, corners and rows, never by fixed numbers. Look at 1280x720, 2560x1080 and 1080x2340.
+- Letters are at least 26 pixels high at 1080p on a TV and 18 on a computer, and can grow to [twice their size](https://www.w3.org/TR/WCAG22/#resize-text). [Contrast](https://www.w3.org/TR/WCAG22/#contrast-minimum) is at least 4.5 to 1, or 3 to 1 for large letters. German is often a third longer than English.
+- Open screens are a pile, and only the top one listens. Each one opens with one thing already chosen, and gives the choice back when it closes.
+- Keys are remembered by their place on the keyboard, not by their letter. One way back to the menu can never be taken away.
+- A saved game has a version number from the first day. Write a new file, swap it in, keep the last good one. Old saves are brought up to date step by step, newer ones are refused with a message, and nothing inside a save is ever run.
+- Cut a save in half: the game must load the copy before it. Keep one real save of every published version in the tests.
+
+## Memory and low-level add-on
+
+- First the plain version with its test. The fast version must give the same answers at length 0, 1, one less than its width, its width, one more, random lengths, overlapping lists and strange numbers.
+- Test every fast way alone, with the others switched off.
+- Beside every call to the outside stands who owns each block and who gives it back.
+- Where a C header and its documentation differ, the header is right.
+
+## Character from a sheet
+
+- The best sheet shows front, three quarter, side and back in one size, the arms about 30 degrees away from the body, even light from the front, and nothing before the face.
+- Follow one mark that exists on one side only, such as a mole or a parting, all the way round. It finds a mirrored picture.
+- A grown person is about 7.5 heads high, a stylised figure about 5.
+- Before building, someone fresh says READY or NOT READY, and why.
+
+## The owner's new skills, by job
+
+On 1 January 2027 the owner was having these checked, one by one, before they are installed. Look for them at every start, under these or similar names. What is installed counts, not this list.
+
+| The job | Load |
+| --- | --- |
+| Hair | `blender-hair-grooming`, `scenario-maya-groom` |
+| Skin and surfaces | `scenario-maya-lookdev`, `blender-pbr-materials`, `shader-art-coding` |
+| Clothes and cloth | `blender-clothing`, `blender-simulation`, `3d-cloth-material` |
+| Shape, bones and faces | `blender-sculpting`, `blender-retopology-uv`, `blender-character-rigging`, `blender-facial-shapekeys` |
+| Movement | `blender-animation`, `scenario-blender-animation` |
+| Water, weather and places | `3d-ultra-realistic-water`, `blender-weather-fx`, `cinematic-blender-shots` |
+| Light, camera and film | `scenario-blender-lighting-rendering`, `control-camera-lenses`, `scenario-video-color-grade` |
+| Sound | `sound-studio`, `audio-design`, `author-game-foley` |
+| Screens | `better-interface` and the other `better-` skills |
+| Safety of code | `security-audit` |
+
+Their numbers are starting points, and some were wrong when they were checked. Hair came out more than ten times too thin in one, and linen like sacking in another. Measure against a photograph or a source before a number becomes a limit.
+
+## Where this comes from
+
+Read on 1 January 2027, most of it picked by the owner. Ideas and numbers only, in our own words, no code.
+
+| What we learned | Source | Licence |
+| --- | --- | --- |
+| Working without a stop, judges, the owner's score as the true one | [leonxlnx/cook](https://github.com/leonxlnx/cook) at `5e321f1` | MIT |
+| Which fault first, rooms, rain and wind, sound at the moment of contact, sheets, poses, fights | [mengto/skills](https://github.com/mengto/skills) at `e822e1e` | MIT |
+| Drawn figures that stay alive | [rossark0/rossark-motion-skill](https://github.com/rossark0/rossark-motion-skill) at `dc7bd50` | MIT |
+| Feel, camera, forces, speed, loudness, enemies, levels, screens, controls, saving, shaders | [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) at `1963ef1` | Apache-2.0 |
+| Film lines, one hero, readable letters | [moh4696/cinematic-skill](https://github.com/moh4696/cinematic-skill) at `bf43556` | MIT |
+| Fast number code and calls to C | [dotnet/skills](https://github.com/dotnet/skills) at `33c0c74` | MIT |
+| Small, exact changes with a proof | [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) at `2c60614` | MIT, says its own page |
+| Flashes, contrast, size of letters | [W3C, WCAG 2.2](https://www.w3.org/TR/WCAG22/) | Cited |
