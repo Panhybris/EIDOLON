@@ -49,7 +49,7 @@ function lidDown(t,list) {
 // the film itself asks for. Nothing at all for a model without these joints.
 function live(p,{frames,fps,curve},number=0) {
   const {model}=p,has=name=>model.joints.includes(name);
-  const much=p.alive??(p.clip?0:1),looks=(p.looks??[]).map(k=>({...k}));
+  const much=p.alive??(p.clip&&!p.stands?0:1),looks=(p.looks??[]).map(k=>({...k}));
   if(!has('Head')||!much&&!looks.length)return null;
   const {sample}=require('./packet'),end=frames/fps,own=dice(977+number*7919),size=p.height/model.standing;
   const eyes=['Eye_L','Eye_R'].filter(has),eye=[0,1,2].map(c=>size*(eyes.length?eyes:['Head']).reduce((s,n)=>s+model.place(n)[c],0)/Math.max(1,eyes.length));

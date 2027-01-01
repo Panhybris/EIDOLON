@@ -554,6 +554,7 @@ bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3
 #ifdef PEOPLE
 #include "hair.glsl"
 #include "skin.glsl"
+#include "cloth.glsl"
 #endif
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
@@ -618,6 +619,8 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     skinSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,bounce,s);
   else if(obj.kind==4&&obj.finish.w==18.)
     eyeSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,s);
+  else if(obj.kind==4&&obj.finish.w==20.)
+    clothSurface(obj,a,b,c,uvec3(ix.i[j],ix.i[j+1],ix.i[j+2]),uv,m,d,bounce,s);
   else
 #endif
   if(obj.kind==4){

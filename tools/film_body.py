@@ -129,6 +129,14 @@ def lift(d,level,value):
         for x in q:
             w=1/np.maximum(1e-6,np.linalg.norm(d['p0'][c]-d['p%d'%level][x],axis=1))**2; out[x]=(w[:,None]*value[c]).sum(0)/w.sum(); seen[x]=True
     return out
+def halved(d):
+    """The body with four small faces in every base face, and the base face of each."""
+    N=4; lt=d['lt0']; f=d['lv2'].reshape(-1,4); first=np.r_[0,np.cumsum(lt)[:-1]]*4; quad=np.where(lt==4)[0]; G=np.zeros((len(quad),N+1,N+1),int)
+    for k,(i,j) in enumerate(cells(N)):
+        for c,(a,b) in enumerate([(0,0),(1,0),(1,1),(0,1)]): G[:,i+a,j+b]=f[first[quad]+k,c]
+    q=[np.stack([G[:,i,j],G[:,i+2,j],G[:,i+2,j+2],G[:,i,j+2]],1) for i in (0,2) for j in (0,2)]; own=[quad]*4
+    for g in np.where(lt==3)[0]: q.append(f[first[g]:first[g]+12]); own.append(np.full(12,g))
+    return np.concatenate(q),np.concatenate(own)
 def four(w):
     """The four strongest joints of every point, and their shares."""
     j=np.argsort(-w,axis=1)[:,:4]; x=np.take_along_axis(w,j,1); x[x<.004]=0; return j,x/x.sum(1,keepdims=True)

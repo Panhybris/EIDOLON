@@ -192,6 +192,8 @@ function compile(file,params=new Map(),options={}) {
           current.person={file:model.file,model,height:b,objects:scene.objects.slice(from),clip:'',clipKeys:[],turns:new Map(),shapes:new Map(),
             look:[.35,0,0,.42,.35,1,0,0,.13,.07,.035,.0017,0,0,0,0]};
           for(const o of current.person.objects)o.person=current.person;
+          // A model that knows how to stand does so until the film says otherwise.
+          if(model.clips.includes('stand'))Object.assign(current.person,{clip:'stand',stands:true,clipKeys:[[0,0],[scene.frames/scene.fps+1,scene.frames/scene.fps+1]]});
           (scene.people??=[]).push(current.person);break;
         }
         case 'look':case 'alive':{
@@ -208,7 +210,7 @@ function compile(file,params=new Map(),options={}) {
           if(!who)throw Error('Use '+kind+' after studio_actor');
           const named=(list,word)=>{if(!list.includes(x))throw Error(`This model has no ${word} "${x}". It has ${list.join(', ')||'none'}`);};
           const track=(map,keys)=>{if(!map.has(x))map.set(x,[]);key(map.get(x),keys);};
-          if(kind==='act'){named(who.model.clips,'clip');range(z,0,20,'Speed');who.clip=x;who.clipKeys=[[0,y],[scene.frames/scene.fps+1,y+z*(scene.frames/scene.fps+1)]];}
+          if(kind==='act'){named(who.model.clips,'clip');range(z,0,20,'Speed');who.clip=x;who.stands=x==='stand';who.clipKeys=[[0,y],[scene.frames/scene.fps+1,y+z*(scene.frames/scene.fps+1)]];}
           else if(kind==='joint'){named(who.model.joints,'joint');for(const n of [z,a,b])range(n,-360,360,'Turn');track(who.turns,[y,z,a,b]);}
           else if(kind==='face'){named(who.model.shapes,'face shape');range(z,-2,2,'Weight');track(who.shapes,[y,z]);}
           else if(kind==='eyes'){range(y,1,9,'Pupil in millimetres');who.look.splice(8,4,...color(x),y*.0005);}

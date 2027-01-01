@@ -58,6 +58,7 @@ public sealed class PbrPart {
     public float[] morphWeights;
     public string[] morphNames;
     public bool hasRest; // the model says where each point lies at rest, such as in an eye
+    public int weave;    // what cloth, leather or rubber it is, 0 for none
 }
 
 /// A garment: the net of points that is worked out, and how the drawn points hang on it.
@@ -67,7 +68,7 @@ public sealed class Net {
     public int[] tri;
     public Vector2[] flat;        // for each corner of a triangle, its place in the flat pattern
     public Fabric[] fabric;       // for each triangle
-    public float[] hold;
+    public float[] hold, lift;
     public float[] bind, share;   // three points of the net, their shares and the height above it
 }
 
@@ -642,6 +643,7 @@ public sealed partial class GltfAsset {
                     var me = materials[mt];
                     part.name = me.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
                     part.flesh = part.name.Contains("skin", StringComparison.OrdinalIgnoreCase);
+                    if (me.TryGetProperty("extras", out var wv) && wv.ValueKind == JsonValueKind.Object) part.weave = IntOf(wv, "weave", 0);
                     if (me.TryGetProperty("pbrMetallicRoughness", out var pbr)) {
                         if (pbr.TryGetProperty("baseColorFactor", out var cf)) {
                             var c = cf.EnumerateArray().Select(x => x.GetSingle()).ToArray();
@@ -695,7 +697,7 @@ public sealed partial class GltfAsset {
                 if (body && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("cloth", out var ce)) {
                     V[] Places(string k) { var a = ReadAcc(ce.GetProperty(k).GetInt32(), out _); return Enumerable.Range(0, a.Length / 3).Select(o => new V(a[3*o], a[3*o+1], a[3*o+2])).ToArray(); }
                     float[] Numbers(string k) => ReadAcc(ce.GetProperty(k).GetInt32(), out _);
-                    var net = new Net { part = asset.parts.Count, tri = ReadIdx(ce.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray(), hold = Numbers("hold"),
+                    var net = new Net { part = asset.parts.Count, tri = ReadIdx(ce.GetProperty("indices").GetInt32()).Select(x => (int)x).ToArray(), hold = Numbers("hold"), lift = ce.TryGetProperty("lift", out _) ? Numbers("lift") : null,
                         bind = ReadAcc(attrs.GetProperty("_BIND").GetInt32(), out _), share = ReadAcc(attrs.GetProperty("_SHARE").GetInt32(), out _) };
                     var at = Places("points");
                     net.points = new PbrPart { skinned = true, skinIndex = nodeSkin, nodeIndex = i, restPos = at, restNorm = new V[at.Length],
@@ -723,8 +725,10 @@ public sealed partial class GltfAsset {
         if (asset.parts.Count == 0) throw new InvalidDataException(path + " contains no mesh geometry");
         // A person without a body under the clothes still says how tall they stand.
         if (body && root.TryGetProperty("extras", out var rx) && rx.ValueKind == JsonValueKind.Object && rx.TryGetProperty("standing", out var st)) {
-            asset.boundsMin = V.Zero;
-            asset.boundsMax = new V(0, st.GetSingle(), 0);
+            // Shoes lift them off the ground.
+            float sole = FltOf(rx, "sole");
+            asset.boundsMin = new V(0, -sole, 0);
+            asset.boundsMax = new V(0, st.GetSingle() - sole, 0);
         }
         float h0 = asset.boundsMax.Y - asset.boundsMin.Y;
         float s0 = targetHeight > 0 && h0 > 1e-5f ? targetHeight / h0 : 1f;

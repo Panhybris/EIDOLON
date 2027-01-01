@@ -94,13 +94,16 @@ public sealed class Cloth {
     public int[] tri;                 // three points for each triangle
     public V[] goal;                  // where the body alone would carry a point
     public float[] hold;              // how strongly a point keeps to that place
+    public int[] coat;                // 0 for the clothes nearest the skin, 1 for those over them
     public Flesh body=new();
     public V wind;
     public float gravity=9.81f;
     public int turns=60;              // rounds of the solver in each step
+    public double fine=1e-5;          // how exactly each step is solved
     public const int Hertz=120;
     readonly Fabric[] cloth;          // for each triangle
-    readonly float[] mass, area, lift, a1, a2, b1, b2, size;
+    public readonly float[] lift;     // how far a point keeps from the skin
+    readonly float[] mass, area, a1, a2, b1, b2, size;
     readonly int[] row, col, bendRow, bendCol, fans, fan;
     readonly float[] bendBy;
     readonly Block[] net;
@@ -119,7 +122,7 @@ public sealed class Cloth {
         Parallel.For(0,parts,Half,k=>work((int)((long)n*k/parts),(int)((long)n*(k+1)/parts)));
     }
     public Cloth(V[] places,int[] triangles,V2[] flat,Fabric[] fabric,float[] held) {
-        count=places.Length;x=[..places];v=new V[count];tri=triangles;cloth=fabric;hold=held;goal=[..places];
+        count=places.Length;x=[..places];v=new V[count];coat=new int[count];tri=triangles;cloth=fabric;hold=held;goal=[..places];
         int nt=tri.Length/3;
         mass=new float[count];area=new float[count];lift=new float[count];load=new float[count];
         a1=new float[nt];a2=new float[nt];b1=new float[nt];b2=new float[nt];size=new float[nt];wu=new V[nt];wv=new V[nt];tension=new Vector4[nt];sheared=new float[nt];
@@ -244,7 +247,7 @@ public sealed class Cloth {
     float[] away,pushed;
     void Touching(float h) {
         away??=new float[count];pushed??=new float[count];
-        const float Firm=24;             // newtons for each metre a point sinks in
+        const float Firm=50;             // newtons for each metre a point sinks in
         Each(count,(from,to)=>{
             for(int i=from;i<to;i++) {
                 diag[i]=default;aside[i]=V.Zero;pushed[i]=0;
@@ -265,19 +268,22 @@ public sealed class Cloth {
         });
         Itself(h);
     }
-    // Cloth keeps off itself and off other clothes.
-    const float Room=.0026f;
+    // Cloth keeps off itself and off other clothes. Clothes have an order, so a shirt
+    // that slipped into the trousers finds its way out again.
+    const float Room=.0026f,Deep=.008f;
     int[] cellFirst=[],cellList=[];
     void Itself(float h) {
         touches.Clear();
-        const float cell=.011f;int nt=tri.Length/3;
+        const float cell=.011f;int nt=tri.Length/3;bool several=false;
+        foreach(int c in coat) if(c!=coat[0]){several=true;break;}
+        float far=several?Deep:Room;
         int buckets=1;while(buckets<nt*2)buckets<<=1;
         if(cellFirst.Length<buckets+1) cellFirst=new int[buckets+1];else Array.Clear(cellFirst);
         static uint Key(int a,int b,int c)=>(uint)a*73856093u^(uint)b*19349663u^(uint)c*83492791u;
         for(int turn=0;turn<2;turn++) {
             for(int t=0;t<nt;t++) {
                 V a=x[tri[3*t]],b=x[tri[3*t+1]],c=x[tri[3*t+2]];
-                V lo=(V.Min(a,V.Min(b,c))-new V(Room))/cell,hi=(V.Max(a,V.Max(b,c))+new V(Room))/cell;
+                V lo=(V.Min(a,V.Min(b,c))-new V(far))/cell,hi=(V.Max(a,V.Max(b,c))+new V(far))/cell;
                 int x0=(int)MathF.Floor(lo.X),y0=(int)MathF.Floor(lo.Y),z0=(int)MathF.Floor(lo.Z),x1=(int)MathF.Floor(hi.X),y1=(int)MathF.Floor(hi.Y),z1=(int)MathF.Floor(hi.Z);
                 for(int k=z0;k<=z1;k++)for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++) {
                     uint at=Key(i,j,k)&(uint)(buckets-1);
@@ -291,13 +297,21 @@ public sealed class Cloth {
             var found=new List<Touch>();
             for(int i=from;i<to;i++) {
                 V q=x[i];uint at=Key((int)MathF.Floor(q.X/cell),(int)MathF.Floor(q.Y/cell),(int)MathF.Floor(q.Z/cell))&(uint)(buckets-1);
-                int last=-1;
+                int last=-1;float nearest=far*far;Touch other=default;bool met=false;
                 for(int k=cellFirst[at];k<cellFirst[at+1];k++) {
                     int t=cellList[k];if(t==last) continue;last=t;
                     int a=tri[3*t],b=tri[3*t+1],c=tri[3*t+2];
                     if(a==i||b==i||c==i) continue;
                     V s=Flesh.Closest(q,x[a],x[b],x[c],out float u,out float w);
                     V d=q-s;float l=d.LengthSquared();
+                    if(coat[a]!=coat[i]) {
+                        if(l>=nearest) continue;
+                        V m=V.Cross(x[b]-x[a],x[c]-x[a]);m*=(coat[i]>coat[a]?1:-1)/Math.Max(1e-12f,m.Length());
+                        float off=MathF.Sqrt(l),side=V.Dot(d,m);
+                        if(side>=0||off<1e-6f) {nearest=l;met=off<Room;other=new Touch{i=i,a=a,b=b,c=c,u=u,v=w,n=off<1e-6f?m:d/off,gap=off-Room};}
+                        else if(-side>.8f*off) {nearest=l;met=true;other=new Touch{i=i,a=a,b=b,c=c,u=u,v=w,n=m,gap=Math.Max(side,-.004f)-Room};}
+                        continue;
+                    }
                     if(l>=Room*Room||l<1e-14f) continue;
                     // Neighbours in the weave are allowed to be near.
                     bool near=false;for(int m=row[i];m<row[i+1]&&!near;m++){int j=col[m];near=j==a||j==b||j==c;}
@@ -305,6 +319,7 @@ public sealed class Cloth {
                     l=MathF.Sqrt(l);
                     found.Add(new Touch{i=i,a=a,b=b,c=c,u=u,v=w,n=d/l,gap=l-Room});
                 }
+                if(met) found.Add(other);
             }
             lock(gate) touches.AddRange(found);
         });
@@ -343,13 +358,19 @@ public sealed class Cloth {
         Parallel.For(0,parts,Half,k=>{double s=0;for(int i=(int)((long)n*k/parts);i<(int)((long)n*(k+1)/parts);i++)s+=V.Dot(a[i],b[i]);part[8*k]=s;});
         return part.Sum();
     }
+    float[][] cut;
+    /// New clothes start small and grow with the body inside them.
+    public void Size(float s) {
+        cut??=[(float[])a1.Clone(),(float[])a2.Clone(),(float[])b1.Clone(),(float[])b2.Clone()];
+        for(int t=0;t<a1.Length;t++){a1[t]=cut[0][t]/s;a2[t]=cut[1][t]/s;b1[t]=cut[2][t]/s;b2[t]=cut[3][t]/s;}
+    }
     public int rounds;
     void Solve() {
         Apply(step,Ap);
         Each(count,(from,to)=>{for(int i=from;i<to;i++){r[i]=rhs[i]-Ap[i];z[i]=Mul(inverse[i],r[i]);p[i]=z[i];}});
         double rz=Dot(r,z,count),start=Math.Max(rz,1e-30);
         // Good enough when what is left would move the points by less than a few micrometres.
-        double enough=Math.Max(start*1e-5,1e-16*count);
+        double enough=Math.Max(start*fine,fine*1e-8*count);
         int parts=Math.Min(Threads,Math.Max(1,count/2048));var sums=new double[8*parts];
         double Sum(){double s=0;for(int k=0;k<parts;k++)s+=sums[8*k];return s;}
         float be=0;

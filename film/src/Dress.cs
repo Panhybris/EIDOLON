@@ -37,6 +37,8 @@ public sealed class Dress {
             fabric.AddRange(net.fabric);hold.AddRange(net.hold);
         }
         cloth=new Cloth([..x],[..tri],[..flat],[..fabric],[..hold]);
+        for(int k=0;k<first.Length;k++) a.nets[k].lift?.CopyTo(cloth.lift,first[k]);
+        for(int k=0;k<first.Length;k++) Array.Fill(cloth.coat,k,first[k],a.nets[k].points.restPos.Length);
         skin=new Vtx[a.under.restPos.Length];
         cloth.body.tri=a.underTri;cloth.body.now=new V[skin.Length];cloth.body.was=new V[skin.Length];
         // Only the held points need to know where the body would carry them.
@@ -131,7 +133,7 @@ public sealed class Dress {
         var a=GltfAsset.Load(from,0,body:true);
         if(a.nets.Count==0||a.under==null) throw new InvalidDataException(from+" has no clothes with a net");
         var d=new Dress(a);var c=d.cloth;var b=c.body;
-        c.turns=int.Parse(opt("turns","70"));
+        c.turns=int.Parse(opt("turns","70"));c.fine=double.Parse(opt("fine","1e-5"),CultureInfo.InvariantCulture);float small=float.Parse(opt("small",".92"),CultureInfo.InvariantCulture);
         const float h=1f/Cloth.Hertz;int g=(int)(grow/h),n=g+(int)(hang/h);
         void Size(float s){(b.now,b.was)=(b.was,b.now);for(int i=0;i<b.now.Length;i++)b.now[i]=V.Lerp(a.underCore[i],a.under.restPos[i],s)*a.normScale-a.normOffset*a.normScale;}
         Size(thin);Size(thin);
@@ -140,6 +142,7 @@ public sealed class Dress {
         for(int k=1;k<=n;k++) {
             float u=Math.Min(1,k/(float)g);u=u*u*(3-2*u);
             Size(thin+(1-thin)*u);b.Sort();
+            if(k<=g) c.Size(small+(1-small)*u);
             c.gravity=9.81f*Math.Clamp((k-g*.8f)/(g*.2f),0,1);
             c.Step(h);rounds+=c.rounds;
             // While the body grows the cloth may not pick up speed.

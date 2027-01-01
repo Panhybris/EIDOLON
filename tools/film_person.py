@@ -182,7 +182,7 @@ class Glb:
         """A garment's net of points, with the flat pattern it was cut from."""
         f=lambda a:np.ascontiguousarray(a,'<f4')
         return dict(points=s.put(f(g.x),'VEC3',5126),indices=s.put(g.net.astype('<u4').ravel(),'SCALAR',5125),flat=s.put(f(g.corner.reshape(-1,2)),'VEC2',5126),
-            hold=s.put(f(g.held),'SCALAR',5126),joints=s.put(g.j.astype('u1'),'VEC4',5121),weights=s.put(f(g.w),'VEC4',5126),
+            hold=s.put(f(g.held),'SCALAR',5126),lift=s.put(f(g.off()),'SCALAR',5126),joints=s.put(g.j.astype('u1'),'VEC4',5121),weights=s.put(f(g.w),'VEC4',5126),
             fabric=[dict(count=int(n),**{k:float(v) for k,v in c.items()}) for n,c in g.fabrics])
     def write(s,path,parts,joints,extras,animate=None):
         f=lambda a:np.ascontiguousarray(a,'<f4'); nodes=[]; meshes=[]; materials=[]; names=[j[0] for j in joints]
@@ -210,6 +210,7 @@ class Glb:
                 mesh['weights']=[0]*len(part['shapes']); mesh['extras']=dict(targetNames=list(part['shapes']))
             r,g,b,rough=part.get('colour',(.8,.8,.8,.7))
             materials.append(dict(name=part['name'],pbrMetallicRoughness=dict(baseColorFactor=[r,g,b,1],roughnessFactor=rough,metallicFactor=0)))
+            if 'weave' in part: materials[-1]['extras']=dict(weave=part['weave'])
             meshes.append(mesh); nodes.append(dict(name=part['name'],mesh=len(meshes)-1,skin=0)); roots.append(len(nodes)-1)
         if 'under' in extras: extras=dict(extras,under=s.under(extras['under']))
         doc=dict(asset=dict(version='2.0',generator='EIDOLON film_person'),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
@@ -321,33 +322,92 @@ def hung(g,back=None):
     x=g.x; t=g.net; n=np.cross(x[t[:,1]]-x[t[:,0]],x[t[:,2]]-x[t[:,0]]); v=np.stack([sum(np.bincount(t[:,k],n[:,c],len(x)) for k in range(3)) for c in range(3)],1)
     v/=np.maximum(1e-12,np.linalg.norm(v,axis=1,keepdims=True)); m=(v[g.bind]*g.share[...,None]).sum(1); m/=np.maximum(1e-12,np.linalg.norm(m,axis=1,keepdims=True))
     return (x[g.bind]*g.share[...,None]).sum(1)+m*g.up[:,None],m
+def throat(v,dz):
+    """How much of a point follows the head and the neck. The head turns on top of the
+    neck: the change runs from under the chin to the nape."""
+    mm=v*1000-[0,0,dz]; lean=mm[:,2]-(1455+(mm[:,1]+130)*.48); head=smooth(-30,24,lean); return head,(1-head)*smooth(1380,1448,mm[:,2]-.12*(mm[:,1]+40))
+def shoulders(v,full,names,dz):
+    """Below the neck the skin follows the shoulders too."""
+    head,neck=throat(v,dz); k=[names.index('Head'),names.index('Neck')]; w=full.copy(); w[:,k]=0; w/=np.maximum(1e-6,w.sum(1,keepdims=True)); w*=(1-head-neck)[:,None]; w[:,k[0]]=head; w[:,k[1]]=neck; return w
 def dressed(d,sex,size,renderer,quick):
-    """Everything below the neck: joints, arms and hands, the hidden body, clothes."""
-    import film_body as B, film_clothes as C
+    """Everything below the neck: joints, the hidden body, shoes and clothes."""
+    import film_body as B, film_clothes as C, film_shoes as S
     joints=B.skeleton(d); names=[j[0] for j in joints]; base=B.weights(d,joints); at={n:gl(x) for n,_,x in joints}; m=C.MAN if sex=='male' else C.WOMAN
     lt=d['lt0']; start=np.r_[0,np.cumsum(lt)[:-1]]; lv=d['lv0']; ids=[1,19,18]+[v for k in (B.ARM,B.FOREARM,B.PALM,B.THIGH,B.SHIN,B.FOOT) for v in k.values()]
-    low=d['p0'][lv[start],2]<1.48+d['eyeL'][2]-1.5737; face=np.where(np.isin(d['sets'],ids)|(np.isin(d['sets'],(17,))&low))[0]; four=lt[face]==4
-    t=np.concatenate([np.stack([lv[start[face]],lv[start[face]+1],lv[start[face]+2]],1),np.stack([lv[start[face]],lv[start[face]+2],lv[start[face]+3*four]],1)[four]])
-    used,t=cut(d['p0'],t,np.ones(len(t),bool)); p=d['p2'][used]; w=base[used]; core=np.zeros_like(p)
+    low=d['p0'][lv[start],2]<1.48+d['eyeL'][2]-1.5737; z=d['p0'][lv,2]; above=np.maximum.reduceat(z,start)>S.JOIN
+    # One closed shape: below the ankle the cloth feels only the shoe, never the foot in it.
+    face=(np.isin(d['sets'],ids)&above)|(np.isin(d['sets'],(17,))&low)
+    q1,own=B.halved(d); used,t=cut(d['p2'],tri(q1),np.repeat(face[own]&(d['p2'][q1][:,:,2].min(1)>S.JOIN-.006),2)); p=d['p2'][used]; w=B.lift(d,2,base)[used]; core=np.zeros_like(p)
+    # The shirt feels the same neck and shoulders that are drawn.
+    up=np.zeros(len(d['p2']),bool); up[q1[np.isin(d['sets'],(1,17))[own]]]=True; up=up[used]; w[up]=shoulders(p[up],w[up],names,(MALE if sex=='male' else FEMALE)['eye']-MALE['eye'])
     for name,q in B.bones(joints,d).items():
         k=names.index(name); near=np.full(len(p),1e9); c=np.zeros_like(p)
         for a,b in zip(q[:-1],q[1:]):
             s=np.clip(((p-a)@(b-a))/max(1e-12,(b-a)@(b-a)),0,1); z=a+s[:,None]*(b-a); e=np.linalg.norm(p-z,axis=1); win=e<near; near[win]=e[win]; c[win]=z[win]
         core+=w[:,k:k+1]*c
-    jj,ww=B.four(w); under=dict(points=gl(p),core=gl(core),j=jj,w=ww,t=t)
-    garments=[C.jeans(at,m['jeans'],size=size*1.1),C.tshirt(at,m['shirt'],size=size)]; skin=gl(d['p0']); colours=dict(Jeans=C.JEANS,Shirt=C.SHIRT[sex])
+    # The ankle fills the top of the shoe from the start, or cloth would fall in.
+    b=smooth(.34,.17,p[:,2])[:,None]; core=core*(1-b)+p*b
+    # Trousers lie on the sock, not on the ankle in it.
+    sock=normals(d['p2'],d['lv2'].reshape(-1,4))[used]*(.0046*smooth(.235,.212,p[:,2]))[:,None]; p=p+sock; core=core+sock
+    jj,ww=B.four(w); under=dict(points=gl(p),core=gl(core),j=jj,w=ww,t=t); shoes,shells=S.pair(gl(d['p2']),joints)
+    for q,f,a,b in shells:
+        # Shoes keep their size while the body grows into the clothes.
+        n=len(under['points']); under=dict(points=np.r_[under['points'],q],core=np.r_[under['core'],q],j=np.r_[under['j'],a],w=np.r_[under['w'],b],t=np.r_[under['t'],f+n])
+    feet={}
+    for s,(q,f,_,_) in zip('LR',shells): feet[s]=S.measure(gl(d['p2']),d,s); feet[s]['outline']=S.outline(q,f,feet[s])
+    garments=[C.jeans(at,m['jeans'],size=size*1.1,feet=feet),C.tshirt(at,m['shirt'],size=size)]; skin=gl(d['p0']); colours=dict(Jeans=C.JEANS,Shirt=C.SHIRT[sex]); weave=dict(Jeans=2,Shirt=1)
     def part(g):
         g.j,g.w=B.four(nearest(g.x,gl(p),w)); q,n=hung(g); j,s=B.four(nearest(q,gl(p),w)); e=np.clip(g.edge/.06,0,1)
-        return dict(name=g.name,p=xyz(q),n=xyz(n),j=j,w=s,rest=np.c_[g.uv,g.inner],t=g.faces,net=g,colour=colours[g.name],regions=np.c_[e,np.zeros((len(q),6))])
+        return dict(name=g.name,p=xyz(q),n=xyz(n),j=j,w=s,rest=np.c_[g.uv,g.inner],t=g.faces,net=g,colour=colours[g.name],weave=weave[g.name],regions=np.c_[e,g.marks(q),np.zeros((len(q),4))])
     if not quick:
         import os
         rough=renderer and None or os.path.join(os.path.dirname(os.path.abspath(__file__)),'../film/build/rough.glb')
         Glb().write(rough,[part(g) for g in garments],joints,dict(standing=float(gl(d['p3'])[:,1].max()),under=under))
         try: settle(rough,garments,renderer)
-        finally: os.remove(rough)
-    return joints,base,under,[part(g) for g in garments]
+        finally: os.environ.get('EIDOLON_KEEP') or os.remove(rough)
+    parts=[part(g) for g in garments]
+    # Socks: the skin of the ankle, a little way off it.
+    a2=sets_at(d,2); q2=d['lv2'].reshape(-1,4); p2=d['p2']; n2=normals(p2,q2); keep=np.isin(a2,list(B.FOOT.values())+list(B.SHIN.values()))&(p2[q2,2]>.035).all(1)&(p2[q2,2]<.215).all(1)
+    used,f=cut(p2,q2,keep); v=relax(p2[used]+n2[used]*.0022,f,2); high=p2[used,2]; j,s=B.four(B.lift(d,2,base)[used]); way=np.arctan2(v[:,0]-np.where(v[:,0]>0,1,-1)*np.abs(v[:,0]).mean(),v[:,1])*.045
+    look=dict(Shoe=((.74,.73,.70,.46),4),Sole=((.80,.79,.76,.55),5),Tab=((.045,.10,.075,.5) if sex=='male' else (.42,.27,.17,.5),4),Lining=((.60,.57,.51,.9),6),Tongue=((.72,.71,.68,.5),4),Lace=((.82,.81,.78,.85),6))
+    parts.append(dict(name='Socks',p=v,n=normals(v,f),j=j,w=s,rest=np.c_[way,high,0*high],t=tri(f),colour=(.68,.67,.64,.9),weave=3,regions=np.c_[np.clip((.215-high)/.06,0,1),np.ones((len(v),1)),np.zeros((len(v),6))]))
+    for k,v in shoes.items():
+        m=len(v['p']); parts.append(dict(name=k,p=xyz(v['p']),n=xyz(v['n']),j=v['j'],w=v['w'],rest=v['q']/100,t=v['t'],colour=look[k][0],weave=look[k][1],regions=np.c_[np.ones((m,2)),np.zeros((m,2)),np.clip(.5+v['seam']/.02,0,1),np.zeros((m,3))]))
+    return joints,base,under,parts
+def limbs(d,base,joints,p,n,q,area):
+    """Arms and hands at the finest level: how they follow the joints, where blood
+    shows through, and the nails."""
+    import film_body as B
+    w=B.twist(B.lift(d,3,base),p,joints); at={k:x for k,_,x in joints}; out=[]
+    for s,k in (('L',1),('R',-1)):
+        i=0 if s=='L' else 1; marks=[v[i] for v in B.FINGERS.values()]; nails=[m+3 for m in marks]; ids=[B.ARM[s],B.FOREARM[s],B.PALM[s]]+[m+j for m in marks for j in range(4)]
+        used,f=cut(p,q,np.isin(area,ids)); v=p[used]; m=n[used]; z=np.zeros((len(v),8)); hand=at['Hand_'+s]; flush=.10+0*v[:,0]; part=area[np.isin(area,ids)]
+        ball=lambda c,r:np.exp(-(np.linalg.norm(v-c,axis=1)/r)**2)
+        # The side of the palm: the way the fingers bend.
+        palm=sum(np.cross(at[x+'3_'+s]-at[x+'2_'+s],at[x+'2_'+s]-at[x+'1_'+s]) for x in ('Index','Middle','Ring','Little')); across=unit_(at['Little1_'+s]-at['Index1_'+s]); ahead=unit_(at['Middle1_'+s]-hand); palm=unit_(np.cross(across,ahead)); tip=at['Middle3_'+s]-at['Middle1_'+s]; palm*=np.sign(palm@(unit_(tip)-ahead)) or 1
+        inner=np.clip(m@palm,0,1)*smooth(-.02,.02,(v-hand)@ahead)
+        flush+=.32*inner+.30*ball(at['Forearm_'+s]-palm*.0,.035)*np.clip(m[:,1],0,1)
+        for x in B.FINGERS:
+            for j in (1,2,3): flush+=(.30 if j<3 else .18)*ball(at[x+'%d_'%j+s],.0085)*np.clip(-(m@palm)+.3,0,1)
+            mark=B.FINGERS[x][i]; c=p[np.unique(q[area==mark+3])].mean(0); end=unit_(c-at[x+'3_'+s]); flush+=.45*smooth(.006,.018,(v-at[x+'3_'+s])@end)*ball(c,.016)
+        nail=np.zeros(len(v),bool); nail[f[np.isin(part,nails)].ravel()]=True; rim=np.zeros(len(v),bool); rim[f[~np.isin(part,nails)].ravel()]=True
+        z[:,1]=np.clip(flush,0,1); z[:,2]=.12; z[:,6]=z[:,7]=nail*1.
+        for x in B.FINGERS:
+            # The white edge of a nail lies towards the tip of the finger.
+            mark=B.FINGERS[x][i]+3; g=np.zeros(len(v),bool); g[f[part==mark].ravel()]=True; end=unit_(at[x+'3_'+s]-at[x+'2_'+s]); t=v[g]@end; z[g,4]=.75*smooth(t.max()-.0015,t.max()-.0006,t)
+        j,share=B.four(w[used]); out.append(dict(name='Skin arm '+s,p=v,n=m,j=j,w=share,rest=gl(v),regions=z,t=tri(f)))
+    return out
+def bared(part,cloth):
+    """Only the skin that can be seen: what lies deep under the clothes is left out."""
+    from scipy.spatial import cKDTree
+    d,i=cKDTree(cloth).query(part['p'],6); off=((cloth[i]-part['p'][:,None])*part['n'][:,None]).sum(2).max(1); open_=(d[:,0]>.024)|(off<-.012)
+    t=part['t']; near=cKDTree(part['p'][open_][::7]).query(part['p'],distance_upper_bound=.06)[0]<.06; used,t=cut(part['p'],t,near[t].all(1)); out=dict(part,t=t)
+    for k in ('p','n','j','w','rest','regions'): out[k]=part[k][used]
+    if 'shapes' in part: out['shapes']={k:v[used] for k,v in part['shapes'].items()}
+    return out
+def unit_(v): return v/np.maximum(1e-12,np.linalg.norm(v))
 
-def person(source,sex,out):
+def person(source,sex,out,whole=True,size=.8,renderer=None):
     d=load(source,sex); M=MALE if sex=='male' else FEMALE
     p=d['p3']; q=d['lv3'].reshape(-1,4); area=sets_at(d,3); n=d['n3']=normals(p,q); kinds=regions(p,q,area,d,M)
     dz=M['eye']-MALE['eye']
@@ -359,19 +419,21 @@ def person(source,sex,out):
     p=d['p3']=p+sum(shut(s,k,.10) for s,k in eyes); n=normals(p,q); edges={s:lids(p,n,d['eye'+s],k) for s,k in eyes}
     shapes={}
     for s,k in eyes: shapes['blink_%s_half'%s]=shut(s,k,.5); shapes['blink_%s'%s]=shut(s,k,1)
-    mm=p*1000; low=dz/1000; joints=[('Hips',None,(0,0,.93)),('Chest','Hips',(0,.0,1.28+low)),('Neck','Chest',(0,.022,1.425+low)),('Head','Neck',(0,-.032,1.532+low)),
+    body=dressed(d,sex,size,renderer,False) if whole else None
+    mm=p*1000; low=dz/1000; joints=body[0] if whole else [('Hips',None,(0,0,.93)),('Chest','Hips',(0,.0,1.28+low)),('Neck','Chest',(0,.022,1.425+low)),('Head','Neck',(0,-.032,1.532+low)),
         ('Eye_L','Head',d['eyeL']),('Eye_R','Head',d['eyeR'])]
     names=[j[0] for j in joints]
-    # The head turns on top of the neck: the change runs from under the chin to the nape.
     def bones(v):
-        mm=v*1000-[0,0,dz]; lean=mm[:,2]-(1455+(mm[:,1]+130)*.48); head=smooth(-30,24,lean); neck=(1-head)*smooth(1380,1448,mm[:,2]-.12*(mm[:,1]+40))
-        return weights([('Head',head),('Neck',neck),('Chest',1-head-neck)],len(v))
+        head,neck=throat(v,dz); return weights([('Head',head),('Neck',neck),('Chest',1-head-neck)],len(v))
     def weights(columns,count):
         j=np.zeros((count,4),int); w=np.zeros((count,4))
         for k,(name,v) in enumerate(columns): j[:,k]=names.index(name); w[:,k]=v
         return j,w
     j,w=bones(p)
-    bare=np.isin(area,(17,22,7,8,2,3,4,5))|((area==1)&((mm[q,2]>1345+dz).all(1)))
+    bare=np.isin(area,(17,22,7,8,2,3,4,5))|((area==1)&((mm[q,2]>(1290 if whole else 1345)+dz).all(1)))
+    if whole:
+        import film_body as B
+        j,w=B.four(shoulders(p,B.lift(d,3,body[1]),names,dz))
     used,t=cut(p,q,bare); parts=[dict(name='Skin',p=p[used],n=n[used],j=j[used],w=w[used],rest=gl(p[used]),regions=kinds[used],t=tri(t),shapes={k:v[used] for k,v in shapes.items()})]
     bp,bq,bn=eyeball()
     for side in 'LR':
@@ -380,14 +442,21 @@ def person(source,sex,out):
         at=bp@look.T; un=bn@look.T; to=lambda v:np.stack([v[:,0],-v[:,2],v[:,1]],1)
         jj=np.zeros((len(bp),4),int); jj[:,0]=names.index('Eye_'+side); ww=np.zeros((len(bp),4)); ww[:,0]=1
         parts.append(dict(name='Eye_'+side,p=to(at)+d['eye'+side],n=to(un),j=jj,w=ww,rest=bp,t=tri(bq)))
-    for part in shirt(d,*((.055,.065,.085,.92),) if sex=='male' else ((.30,.27,.24,.92),dz,1398)):
+    if whole:
+        parts+=limbs(d,body[1],joints,p,n,q,area); cloth=np.concatenate([x['p'] for x in body[3] if 'net' in x]); parts=[bared(x,cloth) if x['name'].startswith('Skin') else x for x in parts]+body[3]
+    for part in [] if whole else shirt(d,*((.055,.065,.085,.92),) if sex=='male' else ((.30,.27,.24,.92),dz,1398)):
         part['j'],part['w']=bones(part['p']); part['w'][:,1]*=.6; part['w']/=part['w'].sum(1,keepdims=True); parts.append(part)
     places=lambda v:np.round(gl(v),6).tolist()
     edges={side:[dict(edge=places(e),way=places(w)) for e,w in edges[side]] for side in 'LR'}
-    extras=dict(standing=float(p[:,2].max()),lids=edges)
+    extras=dict(standing=float(p[:,2].max()),lids=edges); poses=None
+    if whole:
+        import film_shoes as S, film_pose as P
+        extras.update(under=body[2],sole=S.SOLE); poses=lambda s,doc:P.stand(s,doc,joints)
     if out is None: return parts,joints,extras,d
-    Glb().write(out,parts,joints,extras)
+    Glb().write(out,parts,joints,extras,poses)
     print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])
 if __name__=='__main__':
     a=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]
-    person(a[0].replace('\\','/'),a[1],a[2])
+    # --bust builds only head and shoulders; --fine 0.7 sets how fine the cloth is, in centimetres.
+    at=lambda k,x:float(a[a.index(k)+1]) if k in a else x
+    person(a[0].replace('\\','/'),a[1],a[2],'--bust' not in a,at('--fine',.8))

@@ -79,6 +79,7 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     z0+=w[k]*unpackUnorm4x8(tab.d[at+3u]);z1+=w[k]*unpackUnorm4x8(tab.d[at+4u]);
   }
   Zones z=Zones(z0.x,z0.y,z0.z,z0.w,z1.x,z1.y,z1.z,z1.w);
+  float nail=smoothstep(.35,.65,z.brow*z.wet),edge=nail*smoothstep(.35,.65,z.scalp);z.wet*=1.-nail;
   // No skin has one colour. Blood gathers in patches, melanin in freckles.
   const float sizes[5]=float[5](55.,160.,520.,38.,900.);
   float tone[5];
@@ -100,11 +101,13 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     float point=smoothstep(.30,.10,nearestTwo(q/.00115,28u).x);
     loss+=z.beard*obj.tint*(vec3(.15,.085,.03)*(1.+.5*patches)+.42*point);
   }
+  loss=mix(loss,mix(vec3(.17,.56,.60),vec3(.16,.24,.36),edge),nail);
   s.diffuse=exp(-loss);
   // Oil makes the middle of the face shine, water the rims of the eyes.
   s.coat=clamp(obj.finish.x*(.55+.9*z.oily)+.35*z.lips*obj.finish.x+z.wet,0.,1.);
   s.coatR=mix(mix(.10,.065,z.oily),.0036,z.wet);
   s.alpha=mix(s.alpha,sq(.36),.6*z.lips);
+  s.coat=mix(s.coat,.75,nail);s.coatR=mix(s.coatR,.022,nail);
   if(bounce>0)return;
   // Lean the surface with its relief, found from three nearby heights.
   vec3 e1=r[1]-r[0],e2=r[2]-r[0],up=cross(e1,e2);
@@ -115,7 +118,7 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
   vec3 u=normalize(e1),v=cross(up,u);
   float h[3];
   for(int k=0;k<3;k++)h[k]=skinHeight(q+(k==1?u:k==2?v:vec3(0))*step_,z);
-  float gu=(h[1]-h[0])/step_,gv=(h[2]-h[0])/step_;
+  float gu=(h[1]-h[0])/step_*(1.-.9*nail),gv=(h[2]-h[0])/step_*(1.-.9*nail);
   // The slope along both edges, carried to where those edges are now.
   float s1=gu*dot(e1,u)+gv*dot(e1,v),s2=gu*dot(e2,u)+gv*dot(e2,v);
   vec3 f1=m*(b.p-a.p),f2=m*(c.p-a.p),n=s.g;

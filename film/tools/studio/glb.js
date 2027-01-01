@@ -43,8 +43,10 @@ function read(file) {
     }
     return p;
   };
+  // Shoes lift a person off the ground.
+  const lift=json.extras?.sole??0,above=name=>{const p=place(name);p[1]+=lift;return p;};
   const standing=json.extras?.standing??Math.max(...parts.map(p=>json.accessors[p.attributes.POSITION].max?.[1]??0),.01);
-  return {file,parts,extras:json.extras,place,standing,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
+  return {file,parts,extras:json.extras,place:above,standing,joints:[...new Set((json.skins??[]).flatMap(s=>s.joints.map(j=>json.nodes[j].name)))],
     clips:(json.animations??[]).map((a,i)=>a.name??'clip'+i),shapes:[...new Set(parts.flatMap(p=>p.shapes))].filter(s=>!s.endsWith('_half'))};
 }
 module.exports={read};

@@ -137,6 +137,26 @@ public sealed class Actor {
     Matrix4x4[] local,world;V[] st,ss;Q[] sr;
     float[][] filmWeights;
     readonly Dictionary<int,Matrix4x4[]> skinPoses=new();
+    /// Where the person stands at a moment in frames, and how many frames make a second.
+    public Func<float,Matrix4x4> place;
+    public int fps=24;
+    Dress dress;V[] cloth;
+    V[] underT,underS;Q[] underR;Matrix4x4[] underLocal,underWorld;float[][] underWeights;
+    // The body under the clothes, also before the film begins. rest: how much of the
+    // pose the clothes were made in is still there.
+    void Under(float at,float rest,Matrix4x4[] joints) {
+        int n=asset.nodes.Count;
+        underT??=new V[n];underS??=new V[n];underR??=new Q[n];underLocal??=new Matrix4x4[n];underWorld??=new Matrix4x4[n];
+        underWeights??=asset.parts.Select(part=>(float[])part.morphWeights?.Clone()).ToArray();
+        float time=at>=0||clipTime.Length<2?Along(clipTime,1,0,at):clipTime[0]+(clipTime[1]-clipTime[0])*at;
+        asset.Sample(clip,time,true,underT,underR,underS,underWeights);
+        Turn(underR,at);
+        if(rest>0)for(int i=0;i<n;i++) {
+            var node=asset.nodes[i];
+            underT[i]=V.Lerp(underT[i],node.t,rest);underS[i]=V.Lerp(underS[i],node.s,rest);underR[i]=Q.Slerp(underR[i],node.r,rest);
+        }
+        asset.Resolve(asset.under.skinIndex,joints,underLocal,underWorld,underT,underR,underS);
+    }
     static float Along(float[] track,int stride,int k,float at) {
         // A smooth curve through the pictures, so that nothing jerks between them.
         int n=track.Length/stride,i=Math.Clamp((int)at,0,n-1);
@@ -162,7 +182,7 @@ public sealed class Actor {
                 shape[i]=new Vtx[m.nv];
                 Array.Copy(m.v,shape[i],m.nv);
             } else if(!p.skinned) continue;
-            if(p.skinned) {
+            if(p.skinned&&(asset.under==null||!asset.nets.Exists(n=>n.part==i))) {
                 if(!skinPoses.TryGetValue(p.skinIndex,out var joints)) {
                     joints=skinPoses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
                     asset.Resolve(p.skinIndex,joints,local,world,st,sr,ss);
@@ -189,6 +209,17 @@ public sealed class Actor {
             }
             staging[i]??=r.g.Make(16UL*(ulong)m.nv,true);
             shape[i].AsSpan(0,m.nv).CopyTo(staging[i].Span<Vtx>());
+        }
+        if(asset.nets.Count>0&&asset.under!=null) {
+            dress??=new Dress(asset){fps=fps,pose=Under,place=place};
+            cloth??=new V[dress.cloth.count];
+            dress.At(at,cloth);
+            Matrix4x4.Invert(place(at),out var back);
+            for(int k=0;k<asset.nets.Count;k++) {
+                int i=asset.nets[k].part;
+                dress.Cover(k,cloth,back,shape[i]);
+                shape[i].CopyTo(staging[i].Span<Vtx>());
+            }
         }
         // All index uploads must finish before recording the moving geometry.
         // One fence per actor avoids a CPU/GPU round trip at every sleeve and eye.
@@ -306,12 +337,22 @@ public sealed class Folk {
                 }else if(name.Contains("eye")&&p.hasRest){
                     t.surface=new(look[8],look[9],look[10],look[11]);
                     t.finish=new(look[12],look[13],0,18);
+                }else if(p.weave>0&&p.hasRest){
+                    t.surface=new(p.baseColor.X,p.baseColor.Y,p.baseColor.Z,p.roughness);
+                    t.finish=new(0,p.weave,0,20);
                 }else{
                     t.surface=new(p.baseColor.X,p.baseColor.Y,p.baseColor.Z,p.roughness);
                     t.finish=new(p.metallic,p.clearcoat,p.emission,0);
                 }
                 folk.things.Add(t);
             }
+            a.fps=fps;
+            a.place=at=>{
+                int f=Math.Max(0,(int)MathF.Floor(at));float u=at-f;
+                var m=folk.place(f,a.parts[0]);
+                // Someone who walks into the film was walking before it.
+                return u==0?m:Matrix4x4.Lerp(m,folk.place(Math.Min(f+1,frames-1),a.parts[0]),u);
+            };
             folk.actors.Add(a);
         }
         int sets=Count(0,256);

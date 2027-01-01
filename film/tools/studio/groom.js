@@ -81,11 +81,12 @@ function solids(model) {
   model.parts.forEach((part,k)=>{
     const a=part.attributes;
     if(a.JOINTS_0===undefined)return;
-    const p=part.numbers(a.POSITION),n=part.numbers(a.NORMAL),j=part.numbers(a.JOINTS_0),w=part.numbers(a.WEIGHTS_0),head=model.joints.map(x=>/^(Head|Eye)/.test(x));
+    const limb=model.joints.map(x=>/^(Forearm|Hand|Index|Middle|Ring|Little|Thumb|Thigh|Shin|Foot|Toe)/.test(x)),p=part.numbers(a.POSITION),n=part.numbers(a.NORMAL),j=part.numbers(a.JOINTS_0),w=part.numbers(a.WEIGHTS_0),head=model.joints.map(x=>/^(Head|Eye)/.test(x));
     const list=new Int32Array(p.length/3),set=new Uint8Array(p.length/3);let m=0;
     for(let i=0;i<p.length/3;i++) {
       if(p[3*i+1]<low||Math.abs(p[3*i])>wide)continue;
       let best=0;for(let c=1;c<4;c++)if(w[4*i+c]>w[4*i+best])best=c;
+      if(limb[j[4*i+best]])continue;
       if(p[3*i+1]>hi[1])hi[1]=p[3*i+1];
       if(p[3*i+2]>hi[2])hi[2]=p[3*i+2];
       if(p[3*i+2]<lo[2])lo[2]=p[3*i+2];

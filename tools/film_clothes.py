@@ -70,6 +70,9 @@ class Garment:
         d=np.full((len(p),2),9.); 
         for label,q in edges: k=0 if label.lstrip('-') in free else 1; d[:,k]=np.minimum(d[:,k],away(p,q)/100)
         s.seam.append(d); s.labels.append({label.lstrip('-'):ids[label]%count for label,_ in edges if label.lstrip('-') in free})
+    def off(s):
+        """How far each point keeps from the skin: the shirt leaves room for the trousers."""
+        base=np.full(len(s.x),s.fabric['lift']); return base+(.0026*(1-smooth(.98,1.06,s.x[:,1])) if s.name=='Shirt' else 0)
     def sew(s):
         """One net: seams become one line of points."""
         n=s.start[-1]; up=np.arange(n)
@@ -86,10 +89,18 @@ class Garment:
         s.held=np.bincount(point,np.concatenate(s.hold))/many; flat=np.concatenate(s.flat); s.corner=flat[np.concatenate(s.tri)]
         # A piece's own threads start anywhere, so no pattern runs on over a seam.
         s.rest=np.concatenate([f+[1.37*k+.11,.53*k+.07] for k,f in enumerate(s.flat)]); return s
+    def marks(s,q):
+        """For every drawn point: how worn the cloth is, and whether it is ribbed."""
+        n=len(q); worn=np.zeros(n); rib=np.zeros(n); owner=np.zeros(len(s.net),int); names=s.names; count=np.cumsum([0]+[c for c,_ in s.fabrics])
+        first=np.searchsorted(s.start,np.arange(s.start[-1]),'right')-1; piece=np.concatenate([first]+[s.extra]); k=np.array([names[i]=='band' for i in piece]); rib[k]=1
+        if s.name=='Jeans':
+            y=q[:,1]; front=q[:,2]>np.interp(y,[.1,.46,.9],[-.03,0.,.01]); blob=lambda h,r:np.exp(-((y-h)/r)**2)
+            worn=np.where(front,.75*blob(.66,.13)+.55*blob(.48,.07),.60*blob(.84,.09)+.35*blob(.46,.06)); mid=np.abs(np.abs(q[:,0])-np.interp(y,[.1,.46,.8],[.16,.13,.10])); worn*=np.exp(-(mid/.055)**2)
+        return np.stack([worn,rib],1)
     def skin(s):
         """What is drawn: the outer side and every free edge folded inward. Each
         point hangs on three points of the net, and lies a little above or below it."""
-        bind=[np.stack([s.point]*3,1)]; share=[np.tile([1.,0,0],(len(s.point),1))]; lift=[np.full(len(s.point),s.thick/2)]; rest=[s.rest]; seam=[np.concatenate(s.seam)]; tri=[np.concatenate(s.tri)]; inner=[np.zeros(len(s.point))]; n=len(s.point)
+        bind=[np.stack([s.point]*3,1)]; share=[np.tile([1.,0,0],(len(s.point),1))]; lift=[np.full(len(s.point),s.thick/2)]; rest=[s.rest]; seam=[np.concatenate(s.seam)]; tri=[np.concatenate(s.tri)]; inner=[np.zeros(len(s.point))]; n=len(s.point); s.extra=np.zeros(0,int)
         for k,(flat,edges) in enumerate(zip(s.flat,s.labels)):
             base=s.start[k]; t=s.tri[k]-base; q=flat
             for label,i in edges.items():
@@ -102,7 +113,7 @@ class Garment:
                     for j,v in enumerate(o):
                         a=tt[:,0]; u1=tt[:,1]-a; u2=tt[:,2]-a; d=v-a; D=u1[:,0]*u2[:,1]-u1[:,1]*u2[:,0]; b=(d[:,0]*u2[:,1]-d[:,1]*u2[:,0])/D; c=(u1[:,0]*d[:,1]-u1[:,1]*d[:,0])/D
                         g=np.argmax(np.minimum(np.minimum(b,c),1-b-c)); out[j]=g; w[j]=np.clip([1-b[g]-c[g],b[g],c[g]],0,1)
-                    w/=w.sum(1,keepdims=True); rows.append(np.arange(len(o))+n); n+=len(o)
+                    w/=w.sum(1,keepdims=True); rows.append(np.arange(len(o))+n); n+=len(o); s.extra=np.r_[s.extra,np.full(len(o),k)]
                     bind.append(s.point[t[out]+base]); share.append(w); lift.append(np.full(len(o),up)); rest.append(s.rest[base+i]+m*abs(deep)); inner.append(np.full(len(o),1. if up<0 else 0))
                     d=s.seam[k][i].copy(); d[:,0]=abs(deep); seam.append(d)
                 for a,b in zip(rows[:-1],rows[1:]):
@@ -110,7 +121,6 @@ class Garment:
         # The folded edge must face outward: take the turn of the piece it belongs to.
         s.bind=np.concatenate(bind); s.share=np.concatenate(share); s.up=np.concatenate(lift); s.uv=np.concatenate(rest); s.edge=np.concatenate(seam); s.inner=np.concatenate(inner); s.faces=np.concatenate(tri); return s
 
-def turned(v,k): return v*[k,1,1]
 def tshirt(at,m,size=.9,**look):
     """A plain T-shirt. at: places of the joints in film axes. m: measures in centimetres."""
     # Jersey: gives in every direction, bends easily.
@@ -133,8 +143,7 @@ def tshirt(at,m,size=.9,**look):
             return np.stack([X,top+y+.008*up,z0+s*(Z+.004)],1),np.stack([np.sin(u)*.5,.3*up,s*np.cos(u)+1e-3*s],1)
         return place
     front=body(m['drop'],False); rear=body(2.0,True); free=('hemF','hemB','cuffL','cuffR','bandtop')
-    over=dict(g.fabric,lift=.0042)
-    g.piece('front',front,around(False),fabric=over,free=free); g.piece('back',rear,around(True),fabric=over,free=free)
+    g.piece('front',front,around(False),free=free); g.piece('back',rear,around(True),free=free)
     need=long(front[2][1])+long(rear[2][1]); B=m['sleeve']/2; H=m['cuff']/2; l=m['sleevelength']
     def cap(h): return curve((B,-h),(.60*B,-h+.3),(.50*B,0),(0,0)),curve((0,0),(-.52*B,0),(-.66*B,-h+.9),(-B,-h))
     a,b=2.,24.
@@ -158,7 +167,7 @@ def tshirt(at,m,size=.9,**look):
     rib=dict(g.fabric,warp=240,weft=110,bend=2.4e-5,weight=.36)
     g.piece('band',[('neckF',line((0,0),(lf,0))),('-neckB',line((lf,0),(lf+lb,0))),('bandend',line((lf+lb,0),(lf+lb,hb))),('bandtop',line((lf+lb,hb),(0,hb))),('-bandend',line((0,hb),(0,0)))],ring,fabric=rib,free=free)
     return g.sew().skin()
-def jeans(at,m,size=1.,**look):
+def jeans(at,m,size=1.,feet=None,**look):
     """Straight jeans with a waistband."""
     # Denim: hardly stretches, and folds only where it must.
     g=Garment('Jeans',size,dict(weight=.40,warp=1100,weft=820,shear=150,bend=7e-5,rub=.45,lift=.0017),.0010,(.014,.0030),look.get('colour',(.031,.049,.095,.86)))
@@ -183,9 +192,17 @@ def jeans(at,m,size=1.,**look):
                 y=p[:,1]; xo=np.interp(y,O[:,1],O[:,0]); o=np.argsort(I[:,1]); xi=np.interp(y,I[o,1],I[o,0]); u=np.clip((p[:,0]-xi)/np.maximum(1,xo-xi),0,1)
                 high=crotch+(y-yc)/100; f=-1 if rear else 1
                 # Around the leg below, around the hips above.
-                top=np.array([hipj[0]+k*.012,crotch,hipj[2]]); foot=ankle+(ankle-knee)*.06; t=np.clip((yc-y)/yc,0,1); line_=np.array([top,knee,[foot[0],.02,foot[2]]]); cut=np.array([0,(yc-yk)/yc,1])
-                mid=np.stack([np.interp(t,cut,line_[:,j]) for j in range(3)],1); wide=(np.interp(y,[0,yk,yc],[m['hem'],m['kneewide'],m['hip']*.62]))/100; r=.74*wide/2/math.pi
-                a=math.pi*(1-u); leg=mid+np.stack([k*r*np.cos(a),0*y,f*r*np.sin(a)],1); w1=np.stack([k*np.cos(a),0*y,f*np.sin(a)],1)
+                top=np.array([hipj[0]+k*.012,crotch,hipj[2]]); low=.050; foot=knee+(ankle-knee)*(knee[1]-low)/(knee[1]-ankle[1]); t=np.clip((yc-y)/yc,0,1); line_=np.array([top,knee+[0,.045,0],[foot[0],low,foot[2]]]); cut=np.array([0,(yc-yk)/yc,1])
+                mid=np.stack([np.interp(t,cut,line_[:,j]) for j in range(3)],1); wide=(np.interp(y,[0,yk,yc],[m['hem'],m['kneewide'],m['hip']*.62]))/100; r=np.interp(y,[0,12,yk,yc],[.84,.84,.78,.74])*wide/2/math.pi
+                a=math.pi*(1-u); leg=mid+np.stack([k*r*np.cos(a),0*y,f*r*np.sin(a)],1)
+                if feet:
+                    # The hem starts where it ends up: on the laces in front, low behind the heel.
+                    o=feet[s]; ahead=f*np.sin(a); c=o['origin']+o['z']*.056+o['x']*(.005*sum(o['ankle'])); ring=np.c_[np.full(len(y),c[0]),mid[:,1],np.full(len(y),c[2])]+o['x']*(.043*np.cos(a))[:,None]+o['z']*(.066*ahead)[:,None]
+                    b_=smooth(.25,.10,mid[:,1]); leg=leg*(1-b_)[:,None]+ring*b_[:,None]; leg[:,1]+=.037*ahead*smooth(.34,.07,mid[:,1])
+                    # Nowhere may it begin inside the shoe.
+                    c,far=o['outline']; g=leg-c; u_,v_=g@o['x'],g@o['z']; r_=np.hypot(u_,v_); i_=(np.arctan2(v_,u_)+math.pi)/(2*math.pi)*72; h_=np.clip(((leg[:,1]+.03)/.0025).astype(int),0,79); lo=np.floor(i_).astype(int); need=np.maximum(far[lo%72,h_],far[(lo+1)%72,h_])+.0045; grow=np.where(leg[:,1]<.16,np.maximum(1,need/np.maximum(.01,r_)),1)
+                    leg=leg+(o['x']*(u_*(grow-1))[:,None]+o['z']*(v_*(grow-1))[:,None])
+                w1=np.stack([k*np.cos(a),0*y,f*np.sin(a)],1)
                 b=math.pi/2*(1-u); hip=np.stack([k*.128*np.cos(b),high,hipj[2]+.004+f*.092*np.sin(b)],1); w2=np.stack([k*np.cos(b),0*y,f*np.sin(b)],1)
                 q=smooth(yc-3,yc+8,y)[:,None]; return leg*(1-q)+hip*q,w1*(1-q)+w2*q
             g.piece(('back' if rear else 'front')+s,edges,place,free=free)
@@ -197,9 +214,9 @@ def jeans(at,m,size=1.,**look):
     g.piece('band',[('-waistFL',line((q[0],0),(q[1],0))),('waistBL',line((q[1],0),(q[2],0))),('-waistBR',line((q[2],0),(q[3],0))),('waistFR',line((q[3],0),(q[4],0))),
         ('bandend',line((q[4],0),(q[4],hb_))),('bandtop',line((q[4],hb_),(0,hb_))),('-bandend',line((0,hb_),(0,0)))],ring,hold=.6,fabric=band,free=free)
     return g.sew().skin()
-JEANS=(.031,.049,.095,.86); SHIRT=dict(male=(.055,.065,.085,.92),female=(.62,.60,.56,.92))
+JEANS=(.021,.041,.103,.86); SHIRT=dict(male=(.40,.395,.38,.92),female=(.62,.60,.56,.92))
 # Measures of the two bodies and the clothes that suit them.
 MAN=dict(shirt=dict(chest=113,waist=106,low=107,shoulder=43.5,neck=17.6,depth=22.8,slope=5.0,length=67,drop=9.0,top=1.437,sleeve=40.5,cuff=37.5,sleevelength=21.5,band=1.9),
-    jeans=dict(waist=83.5,bandlong=82.5,band=4.0,hip=100,rise=20.0,inseam=75.5,knee=41.5,kneewide=44,hem=40,crotch=75.2))
+    jeans=dict(waist=85,bandlong=83.5,band=4.0,hip=100,rise=20.0,inseam=75.0,knee=41.5,kneewide=42,hem=39,crotch=75.2))
 WOMAN=dict(shirt=dict(chest=94,waist=84,low=96,shoulder=36.5,neck=17.4,depth=19.8,slope=4.2,length=60,drop=8.6,top=1.401,sleeve=30.5,cuff=28,sleevelength=17,band=1.7),
-    jeans=dict(waist=73,bandlong=71.5,band=4.0,hip=96,rise=22.5,inseam=75.0,knee=42,kneewide=41,hem=37,crotch=75.8))
+    jeans=dict(waist=79,bandlong=78,band=4.0,hip=96,rise=22.5,inseam=75.0,knee=42,kneewide=41,hem=37,crotch=75.8))
