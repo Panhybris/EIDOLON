@@ -165,7 +165,25 @@ def gl(v):
     """From the mesh, z up and looking along -y, to the film, y up and looking along z."""
     return np.stack([v[...,0],v[...,2],-v[...,1]],-1)
 class Glb:
-    def __init__(s): s.bin=bytearray(); s.views=[]; s.accessors=[]
+    """Writes a person. small: directions and shares in two bytes, and only the moved
+    points of a face shape, as a game wants them."""
+    def __init__(s,small=False): s.bin=bytearray(); s.views=[]; s.accessors=[]; s.small=small
+    def ways(s,v):
+        if not s.small: return s.put(np.ascontiguousarray(v,'<f4'),'VEC3',5126)
+        a=np.zeros((len(v),4),'<i2'); a[:,:3]=np.round(np.clip(v,-1,1)*32767); k=s.put(a,'VEC3',5122,norm=True); s.views[-1]['byteStride']=8; return k
+    def shares(s,w):
+        if not s.small: return s.put(np.ascontiguousarray(w,'<f4'),'VEC4',5126)
+        a=np.round(w*65535).astype(int); a[np.arange(len(a)),a.argmax(1)]+=65535-a.sum(1); return s.put(a.astype('<u2'),'VEC4',5123,norm=True)
+    def corners(s,t,n): return s.put(t.astype('<u2' if s.small and n<65536 else '<u4').ravel(),'SCALAR',5123 if s.small and n<65536 else 5125)
+    def moved(s,v):
+        v=np.ascontiguousarray(v,'<f4')
+        if not s.small: return s.put(v,'VEC3',5126,True)
+        i=np.where(np.abs(v).max(1)>2e-6)[0]
+        def raw(a):
+            while len(s.bin)%4: s.bin.append(0)
+            b=a.tobytes(); s.views.append(dict(buffer=0,byteOffset=len(s.bin),byteLength=len(b))); s.bin.extend(b); return len(s.views)-1
+        s.accessors.append(dict(componentType=5126,count=len(v),type='VEC3',min=[float(x) for x in v.min(0)],max=[float(x) for x in v.max(0)],
+            sparse=dict(count=len(i),indices=dict(bufferView=raw(i.astype('<u4')),componentType=5125),values=dict(bufferView=raw(v[i]))))); return len(s.accessors)-1
     def put(s,a,kind,component,bounds=False,norm=False):
         while len(s.bin)%4: s.bin.append(0)
         raw=a.tobytes(); s.views.append(dict(buffer=0,byteOffset=len(s.bin),byteLength=len(raw))); s.bin+=raw
@@ -181,7 +199,8 @@ class Glb:
     def net(s,g):
         """A garment's net of points, with the flat pattern it was cut from."""
         f=lambda a:np.ascontiguousarray(a,'<f4')
-        return dict(points=s.put(f(g.x),'VEC3',5126),indices=s.put(g.net.astype('<u4').ravel(),'SCALAR',5125),flat=s.put(f(g.corner.reshape(-1,2)),'VEC2',5126),
+        skin=dict(skin=s.put(f(g.touch[:,:3]),'VEC3',5126),out=s.put(f(g.touch[:,3:]),'VEC3',5126)) if hasattr(g,'touch') else {}
+        return dict(skin,points=s.put(f(g.x),'VEC3',5126),indices=s.put(g.net.astype('<u4').ravel(),'SCALAR',5125),flat=s.put(f(g.corner.reshape(-1,2)),'VEC2',5126),
             hold=s.put(f(g.held),'SCALAR',5126),lift=s.put(f(g.off()),'SCALAR',5126),joints=s.put(g.j.astype('u1'),'VEC4',5121),weights=s.put(f(g.w),'VEC4',5126),
             fabric=[dict(count=int(n),**{k:float(v) for k,v in c.items()}) for n,c in g.fabrics])
     def write(s,path,parts,joints,extras,animate=None):
@@ -195,18 +214,19 @@ class Glb:
         skin=dict(joints=list(range(len(joints))),inverseBindMatrices=s.put(bind,'MAT4',5126))
         roots=[0]
         for part in parts:
-            at=dict(POSITION=s.put(f(gl(part['p'])),'VEC3',5126,True),NORMAL=s.put(f(gl(part['n'])),'VEC3',5126),
-                JOINTS_0=s.put(part['j'].astype('u1'),'VEC4',5121),WEIGHTS_0=s.put(f(part['w']),'VEC4',5126))
-            if 'rest' in part: at['_REST']=s.put(f(part['rest']),'VEC3',5126)
+            at=dict(POSITION=s.put(f(gl(part['p'])),'VEC3',5126,True),NORMAL=s.ways(gl(part['n'])),
+                JOINTS_0=s.put(part['j'].astype('u1'),'VEC4',5121),WEIGHTS_0=s.shares(part['w']))
+            if 'rest' in part: at['_REST']=at['POSITION'] if s.small and np.abs(part['rest']-gl(part['p'])).max()<1e-6 else s.put(f(part['rest']),'VEC3',5126)
             if 'regions' in part:
                 r=np.round(part['regions']*255).astype('u1')
                 at['_REGION0']=s.put(np.ascontiguousarray(r[:,:4]),'VEC4',5121,norm=True); at['_REGION1']=s.put(np.ascontiguousarray(r[:,4:]),'VEC4',5121,norm=True)
             if 'net' in part: at['_BIND']=s.put(f(part['net'].bind),'VEC3',5126); at['_SHARE']=s.put(f(np.c_[part['net'].share,part['net'].up]),'VEC4',5126)
-            prim=dict(attributes=at,indices=s.put(part['t'].astype('<u4').ravel(),'SCALAR',5125),material=len(materials))
+            prim=dict(attributes=at,indices=s.corners(part['t'],len(part['p'])),material=len(materials))
+            if 'far' in part: prim['extras']=dict(far=s.corners(part['far'],len(part['p'])))
             mesh=dict(name=part['name'],primitives=[prim])
             if 'net' in part: mesh['extras']=dict(cloth=s.net(part['net']))
             if part.get('shapes'):
-                prim['targets']=[dict(POSITION=s.put(f(gl(v)),'VEC3',5126,True)) for v in part['shapes'].values()]
+                prim['targets']=[dict(POSITION=s.moved(gl(v))) for v in part['shapes'].values()]
                 mesh['weights']=[0]*len(part['shapes']); mesh['extras']=dict(targetNames=list(part['shapes']))
             r,g,b,rough=part.get('colour',(.8,.8,.8,.7))
             materials.append(dict(name=part['name'],pbrMetallicRoughness=dict(baseColorFactor=[r,g,b,1],roughnessFactor=rough,metallicFactor=0)))
@@ -215,6 +235,7 @@ class Glb:
         if 'under' in extras: extras=dict(extras,under=s.under(extras['under']))
         doc=dict(asset=dict(version='2.0',generator='EIDOLON film_person'),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
             materials=materials,skins=[skin],accessors=s.accessors,bufferViews=s.views,buffers=[dict(byteLength=len(s.bin))],extras=extras)
+        if s.small: doc['extensionsUsed']=doc['extensionsRequired']=['KHR_mesh_quantization']
         if animate:
             animate(s,doc)
             doc['buffers'][0]['byteLength']=len(s.bin)
@@ -329,7 +350,7 @@ def throat(v,dz):
 def shoulders(v,full,names,dz):
     """Below the neck the skin follows the shoulders too."""
     head,neck=throat(v,dz); k=[names.index('Head'),names.index('Neck')]; w=full.copy(); w[:,k]=0; w/=np.maximum(1e-6,w.sum(1,keepdims=True)); w*=(1-head-neck)[:,None]; w[:,k[0]]=head; w[:,k[1]]=neck; return w
-def dressed(d,sex,size,renderer,quick):
+def dressed(d,sex,size,renderer,drape=None):
     """Everything below the neck: joints, the hidden body, shoes and clothes."""
     import film_body as B, film_clothes as C, film_shoes as S
     joints=B.skeleton(d); names=[j[0] for j in joints]; base=B.weights(d,joints); at={n:gl(x) for n,_,x in joints}; m=C.MAN if sex=='male' else C.WOMAN
@@ -359,12 +380,17 @@ def dressed(d,sex,size,renderer,quick):
     def part(g):
         g.j,g.w=B.four(nearest(g.x,gl(p),w)); q,n=hung(g); j,s=B.four(nearest(q,gl(p),w)); e=np.clip(g.edge/.06,0,1)
         return dict(name=g.name,p=xyz(q),n=xyz(n),j=j,w=s,rest=np.c_[g.uv,g.inner],t=g.faces,net=g,colour=colours[g.name],weave=weave[g.name],regions=np.c_[e,g.marks(q),np.zeros((len(q),4))])
-    if not quick:
-        import os
+    import os
+    for g in garments: g.part=part; g.part_weights=lambda x:B.four(nearest(x,gl(p),w))
+    if drape and os.path.exists(drape):
+        x=np.load(drape); assert len(x)==sum(len(g.x) for g in garments),'this settled cloth belongs to other clothes'
+        for g in garments: g.x,x=x[:len(g.x)],x[len(g.x):]
+    else:
         rough=renderer and None or os.path.join(os.path.dirname(os.path.abspath(__file__)),'../film/build/rough.glb')
         Glb().write(rough,[part(g) for g in garments],joints,dict(standing=float(gl(d['p3'])[:,1].max()),under=under))
         try: settle(rough,garments,renderer)
         finally: os.environ.get('EIDOLON_KEEP') or os.remove(rough)
+        if drape: np.save(drape,np.concatenate([g.x for g in garments]))
     parts=[part(g) for g in garments]
     # Socks: the skin of the ankle, a little way off it.
     a2=sets_at(d,2); q2=d['lv2'].reshape(-1,4); p2=d['p2']; n2=normals(p2,q2); keep=np.isin(a2,list(B.FOOT.values())+list(B.SHIN.values()))&(p2[q2,2]>.035).all(1)&(p2[q2,2]<.215).all(1)
@@ -373,6 +399,7 @@ def dressed(d,sex,size,renderer,quick):
     parts.append(dict(name='Socks',p=v,n=normals(v,f),j=j,w=s,rest=np.c_[way,high,0*high],t=tri(f),colour=(.68,.67,.64,.9),weave=3,regions=np.c_[np.clip((.215-high)/.06,0,1),np.ones((len(v),1)),np.zeros((len(v),6))]))
     for k,v in shoes.items():
         m=len(v['p']); parts.append(dict(name=k,p=xyz(v['p']),n=xyz(v['n']),j=v['j'],w=v['w'],rest=v['q']/100,t=v['t'],colour=look[k][0],weave=look[k][1],regions=np.c_[np.ones((m,2)),np.zeros((m,2)),np.clip(.5+v['seam']/.02,0,1),np.zeros((m,3))]))
+    under['cut']=lambda s,m=C.MAN if sex=='male' else C.WOMAN,**k:[C.jeans(at,m['jeans'],size=s*1.1,feet=feet,**k),C.tshirt(at,m['shirt'],size=s,**k)]
     return joints,base,under,parts
 def limbs(d,base,joints,p,n,q,area):
     """Arms and hands at the finest level: how they follow the joints, where blood
@@ -395,19 +422,19 @@ def limbs(d,base,joints,p,n,q,area):
         for x in B.FINGERS:
             # The white edge of a nail lies towards the tip of the finger.
             mark=B.FINGERS[x][i]+3; g=np.zeros(len(v),bool); g[f[part==mark].ravel()]=True; end=unit_(at[x+'3_'+s]-at[x+'2_'+s]); t=v[g]@end; z[g,4]=.75*smooth(t.max()-.0015,t.max()-.0006,t)
-        j,share=B.four(w[used]); out.append(dict(name='Skin arm '+s,p=v,n=m,j=j,w=share,rest=gl(v),regions=z,t=tri(f)))
+        j,share=B.four(w[used]); out.append(dict(name='Skin arm '+s,ids=used,p=v,n=m,j=j,w=share,rest=gl(v),regions=z,t=tri(f)))
     return out
 def bared(part,cloth):
     """Only the skin that can be seen: what lies deep under the clothes is left out."""
     from scipy.spatial import cKDTree
     d,i=cKDTree(cloth).query(part['p'],6); off=((cloth[i]-part['p'][:,None])*part['n'][:,None]).sum(2).max(1); open_=(d[:,0]>.024)|(off<-.012)
     t=part['t']; near=cKDTree(part['p'][open_][::7]).query(part['p'],distance_upper_bound=.06)[0]<.06; used,t=cut(part['p'],t,near[t].all(1)); out=dict(part,t=t)
-    for k in ('p','n','j','w','rest','regions'): out[k]=part[k][used]
+    for k in ('p','n','j','w','rest','regions','ids'): out[k]=part[k][used]
     if 'shapes' in part: out['shapes']={k:v[used] for k,v in part['shapes'].items()}
     return out
 def unit_(v): return v/np.maximum(1e-12,np.linalg.norm(v))
 
-def person(source,sex,out,whole=True,size=.8,renderer=None):
+def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None):
     d=load(source,sex); M=MALE if sex=='male' else FEMALE
     p=d['p3']; q=d['lv3'].reshape(-1,4); area=sets_at(d,3); n=d['n3']=normals(p,q); kinds=regions(p,q,area,d,M)
     dz=M['eye']-MALE['eye']
@@ -419,7 +446,7 @@ def person(source,sex,out,whole=True,size=.8,renderer=None):
     p=d['p3']=p+sum(shut(s,k,.10) for s,k in eyes); n=normals(p,q); edges={s:lids(p,n,d['eye'+s],k) for s,k in eyes}
     shapes={}
     for s,k in eyes: shapes['blink_%s_half'%s]=shut(s,k,.5); shapes['blink_%s'%s]=shut(s,k,1)
-    body=dressed(d,sex,size,renderer,False) if whole else None
+    body=dressed(d,sex,size,renderer,drape) if whole else None
     mm=p*1000; low=dz/1000; joints=body[0] if whole else [('Hips',None,(0,0,.93)),('Chest','Hips',(0,.0,1.28+low)),('Neck','Chest',(0,.022,1.425+low)),('Head','Neck',(0,-.032,1.532+low)),
         ('Eye_L','Head',d['eyeL']),('Eye_R','Head',d['eyeR'])]
     names=[j[0] for j in joints]
@@ -434,7 +461,7 @@ def person(source,sex,out,whole=True,size=.8,renderer=None):
     if whole:
         import film_body as B
         j,w=B.four(shoulders(p,B.lift(d,3,body[1]),names,dz))
-    used,t=cut(p,q,bare); parts=[dict(name='Skin',p=p[used],n=n[used],j=j[used],w=w[used],rest=gl(p[used]),regions=kinds[used],t=tri(t),shapes={k:v[used] for k,v in shapes.items()})]
+    used,t=cut(p,q,bare); parts=[dict(name='Skin',ids=used,p=p[used],n=n[used],j=j[used],w=w[used],rest=gl(p[used]),regions=kinds[used],t=tri(t),shapes={k:v[used] for k,v in shapes.items()})]
     bp,bq,bn=eyeball()
     for side in 'LR':
         # The ball looks along z in its own places. Each eye turns in a little to meet the other.
@@ -455,11 +482,13 @@ def person(source,sex,out,whole=True,size=.8,renderer=None):
         # How far hips, thighs and the clothes on them reach to the side, for the arms.
         x=gl(p[np.unique(q[np.isin(area,(1,18,19,23,24))])]); hs=np.arange(.60,1.12,.01); reach=np.array([np.abs(x[np.abs(x[:,1]-h)<.008][:,0]).max() for h in hs])+.011
         poses=lambda s,doc:P.stand(s,doc,joints,(hs,reach),5. if sex=='male' else 9.)
+    d['body']=body
     if out is None: return parts,joints,extras,d
     Glb().write(out,parts,joints,extras,poses)
     print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])
 if __name__=='__main__':
     a=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]
-    # --bust builds only head and shoulders; --fine 0.7 sets how fine the cloth is, in centimetres.
+    # --bust builds only head and shoulders; --fine 0.7 sets how fine the cloth is, in
+    # centimetres; --drape FILE keeps the settled cloth there, for a second run.
     at=lambda k,x:float(a[a.index(k)+1]) if k in a else x
-    person(a[0].replace('\\','/'),a[1],a[2],'--bust' not in a,at('--fine',.8))
+    person(a[0].replace('\\','/'),a[1],a[2],'--bust' not in a,at('--fine',.8),None,a[a.index('--drape')+1] if '--drape' in a else None)

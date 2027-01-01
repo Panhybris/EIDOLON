@@ -100,12 +100,12 @@ class Garment:
     def skin(s):
         """What is drawn: the outer side and every free edge folded inward. Each
         point hangs on three points of the net, and lies a little above or below it."""
-        bind=[]; share=[]; lift=[]; rest=[]; seam=[]; tri=[]; inner=[]; n=0; s.owner=[]; m_=s.split; cells_=[(i,j) for j in range(m_+1) for i in range(m_+1-j)]; at_={c:k for k,c in enumerate(cells_)}
+        bind=[]; share=[]; lift=[]; rest=[]; seam=[]; tri=[]; inner=[]; n=0; s.owner=[]; spot=[]; m_=s.split; cells_=[(i,j) for j in range(m_+1) for i in range(m_+1-j)]; at_={c:k for k,c in enumerate(cells_)}
         small=[v for j in range(m_) for i in range(m_-j) for v in ([(i,j),(i+1,j),(i,j+1)],[(i+1,j),(i+1,j+1),(i,j+1)]) if sum(v[1])<=m_ and max(map(sum,v))<=m_]; small=np.array([[at_[tuple(c)] for c in v] for v in small]); uv=np.array(cells_,float)/m_; uv=np.c_[1-uv.sum(1),uv]
         for k,(flat,edges) in enumerate(zip(s.flat,s.labels)):
             # The drawn cloth is finer than the net: every triangle is cut into small ones.
             base=s.start[k]; t=s.tri[k]-base; q=flat; full=np.repeat(t,len(uv),0); w=np.tile(uv,(len(t),1)); place=(q[full]*w[:,:,None]).sum(1); key,first,back=np.unique(np.round(place/2e-6).astype(np.int64),axis=0,return_index=True,return_inverse=True); back=back.ravel()
-            bind.append(s.point[full[first]+base]); share.append(w[first]); lift.append(np.full(len(first),s.thick/2)); rest.append((s.rest[base+full[first]]*w[first][:,:,None]).sum(1)); seam.append((s.seam[k][full[first]]*w[first][:,:,None]).sum(1)); inner.append(np.zeros(len(first))); tri.append(back[(np.arange(len(t))[:,None,None]*len(uv)+small[None]).reshape(-1,3)]+n); n+=len(first); s.owner.append(np.full(len(first),k))
+            bind.append(s.point[full[first]+base]); share.append(w[first]); lift.append(np.full(len(first),s.thick/2)); rest.append((s.rest[base+full[first]]*w[first][:,:,None]).sum(1)); seam.append((s.seam[k][full[first]]*w[first][:,:,None]).sum(1)); inner.append(np.zeros(len(first))); tri.append(back[(np.arange(len(t))[:,None,None]*len(uv)+small[None]).reshape(-1,3)]+n); n+=len(first); s.owner.append(np.full(len(first),k)); spot.append(place[first])
             for label,i in edges.items():
                 # Whole length of the edge, and the way into the cloth from it.
                 e=q[i]; e=np.r_[(e[:-1,None]+(e[1:]-e[:-1])[:,None]*(np.arange(m_)/m_)[None,:,None]).reshape(-1,2),e[-1:]]; offset=s.rest[base+i[0]]-q[i[0]]; way=np.gradient(e,axis=0); m=unit(np.stack([-way[:,1],way[:,0]],1)); centre=q.mean(0)
@@ -116,18 +116,18 @@ class Garment:
                     for j,v in enumerate(o):
                         a=tt[:,0]; u1=tt[:,1]-a; u2=tt[:,2]-a; d=v-a; D=u1[:,0]*u2[:,1]-u1[:,1]*u2[:,0]; b=(d[:,0]*u2[:,1]-d[:,1]*u2[:,0])/D; c=(u1[:,0]*d[:,1]-u1[:,1]*d[:,0])/D
                         g=np.argmax(np.minimum(np.minimum(b,c),1-b-c)); out[j]=g; w[j]=np.clip([1-b[g]-c[g],b[g],c[g]],0,1)
-                    w/=w.sum(1,keepdims=True); rows.append(np.arange(len(o))+n); n+=len(o); s.owner.append(np.full(len(o),k))
+                    w/=w.sum(1,keepdims=True); rows.append(np.arange(len(o))+n); n+=len(o); s.owner.append(np.full(len(o),k)); spot.append(o)
                     bind.append(s.point[t[out]+base]); share.append(w); lift.append(np.full(len(o),up)); rest.append(e+offset+m*abs(deep)); inner.append(np.full(len(o),1. if up<0 else 0))
                     d=np.stack([np.full(len(o),abs(deep)),(s.seam[k][t[out],1]*w).sum(1)],1); seam.append(d)
                 for a,b in zip(rows[:-1],rows[1:]):
                     f=np.concatenate([np.stack([a[:-1],b[:-1],b[1:]],1),np.stack([a[:-1],b[1:],a[1:]],1)]); tri.append(f)
         # The folded edge must face outward: take the turn of the piece it belongs to.
-        s.bind=np.concatenate(bind); s.share=np.concatenate(share); s.up=np.concatenate(lift); s.uv=np.concatenate(rest); s.edge=np.concatenate(seam); s.inner=np.concatenate(inner); s.faces=np.concatenate(tri); return s
+        s.bind=np.concatenate(bind); s.share=np.concatenate(share); s.up=np.concatenate(lift); s.uv=np.concatenate(rest); s.edge=np.concatenate(seam); s.inner=np.concatenate(inner); s.faces=np.concatenate(tri); s.spot=np.concatenate(spot); return s
 
 def tshirt(at,m,size=.9,**look):
     """A plain T-shirt. at: places of the joints in film axes. m: measures in centimetres."""
     # Jersey: gives in every direction, bends easily.
-    g=Garment('Shirt',size,dict(weight=.17,warp=190,weft=130,shear=42,bend=6e-6,rub=.38,lift=.0016),.0006,(.019,.0016),look.get('colour',(.055,.065,.085,.92)))
+    g=Garment('Shirt',size,dict(weight=.17,warp=190,weft=130,shear=42,bend=6e-6,rub=.38,lift=.0016),.0006,(.019,.0016),look.get('colour',(.055,.065,.085,.92))); g.split=look.get('split',3)
     W=m['chest']/4; waist=m['waist']/4; low=m['low']/4; sh=m['shoulder']/2; neck=m['neck']/2; depth=m['depth']; L=m['length']; slope=m['slope']
     mid=.5*(depth+L)
     def body(drop,back):
@@ -173,7 +173,7 @@ def tshirt(at,m,size=.9,**look):
 def jeans(at,m,size=1.,feet=None,**look):
     """Straight jeans with a waistband."""
     # Denim: hardly stretches, and folds only where it must.
-    g=Garment('Jeans',size,dict(weight=.40,warp=1100,weft=820,shear=150,bend=7e-5,rub=.45,lift=.0017),.0010,(.014,.0030),look.get('colour',(.031,.049,.095,.86)))
+    g=Garment('Jeans',size,dict(weight=.40,warp=1100,weft=820,shear=150,bend=7e-5,rub=.45,lift=.0017),.0010,(.014,.0030),look.get('colour',(.031,.049,.095,.86))); g.split=look.get('split',3)
     yc=m['inseam']; yk=m['knee']; yh=yc+8; yw=yc+m['rise']; H=m['hip']/4; w=m['waist']/4; ef=.046*m['hip']; eb=.102*m['hip']
     hf,hb=(m['hem']/2-1)/2,(m['hem']/2+1)/2; kf,kb=(m['kneewide']/2-1.2)/2,(m['kneewide']/2+1.2)/2
     Hf,Hb=H-.6,H+.6; whole=Hf+ef; fi=-whole/2; fo=whole/2

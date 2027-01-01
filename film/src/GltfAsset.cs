@@ -59,6 +59,7 @@ public sealed class PbrPart {
     public string[] morphNames;
     public bool hasRest; // the model says where each point lies at rest, such as in an eye
     public int weave;    // what cloth, leather or rubber it is, 0 for none
+    public uint[] far;   // fewer triangles over the same points, for someone far away
 }
 
 /// A garment: the net of points that is worked out, and how the drawn points hang on it.
@@ -70,6 +71,7 @@ public sealed class Net {
     public Fabric[] fabric;       // for each triangle
     public float[] hold, lift;
     public float[] bind, share;   // three points of the net, their shares and the height above it
+    public V[] skin, outward;     // for a game: the place on the body under each point, and the way out of it
 }
 
 public sealed partial class GltfAsset {
@@ -395,7 +397,21 @@ public sealed partial class GltfAsset {
             int ct = e.GetProperty("componentType").GetInt32();
             int sz = ct is 5120 or 5121 ? 1 : ct is 5122 or 5123 ? 2 : 4;
             var o = new float[n * per];
-            if (!e.TryGetProperty("bufferView", out var bvEl)) return o;
+            void Sparse() {
+                // Only some of the rows are written down, such as the few points a blink moves.
+                if (!e.TryGetProperty("sparse", out var sp)) return;
+                int many = sp.GetProperty("count").GetInt32();
+                var si = sp.GetProperty("indices"); var sv = sp.GetProperty("values");
+                if (ct != 5126) throw new InvalidDataException("Sparse accessors must hold floats");
+                int it = si.GetProperty("componentType").GetInt32();
+                var ids = ReadView(si.GetProperty("bufferView").GetInt32(), out int io, out _); io += IntOf(si, "byteOffset", 0);
+                var vals = ReadView(sv.GetProperty("bufferView").GetInt32(), out int vo, out _); vo += IntOf(sv, "byteOffset", 0);
+                for (int i = 0; i < many; i++) {
+                    int row = it == 5125 ? (int)BinaryPrimitives.ReadUInt32LittleEndian(ids.AsSpan(io + 4*i)) : it == 5123 ? BinaryPrimitives.ReadUInt16LittleEndian(ids.AsSpan(io + 2*i)) : ids[io + i];
+                    for (int k = 0; k < o.Length / n; k++) o[row * (o.Length / n) + k] = BinaryPrimitives.ReadSingleLittleEndian(vals.AsSpan(vo + 4 * (i * (o.Length / n) + k)));
+                }
+            }
+            if (!e.TryGetProperty("bufferView", out var bvEl)) { Sparse(); return o; }
             int bvIdx = bvEl.GetInt32();
             var data = ReadView(bvIdx, out int vOff, out _);
             int at = vOff + IntOf(e, "byteOffset", 0);
@@ -415,6 +431,7 @@ public sealed partial class GltfAsset {
                     };
                 }
             }
+            Sparse();
             return o;
         }
 
@@ -709,8 +726,11 @@ public sealed partial class GltfAsset {
                         for (int c = IntOf(fe, "count", 0); c > 0; c--) net.fabric[done++] = fab;
                     }
                     if (done != net.fabric.Length || net.flat.Length != net.tri.Length) throw new InvalidDataException(path + " has a garment whose pattern does not fit its net");
+                    if (ce.TryGetProperty("skin", out _)) (net.skin, net.outward) = (Places("skin"), Places("out"));
                     asset.nets.Add(net);
                 }
+                if (pr.TryGetProperty("extras", out var px) && px.ValueKind == JsonValueKind.Object && px.TryGetProperty("far", out var fa))
+                    part.far = ReadIdx(fa.GetInt32()).Select(x => (uint)x).ToArray();
                 asset.parts.Add(part);
             }
         }
