@@ -2,6 +2,28 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Picture job on the RTX 3080: old and new light look the same
+
+- **What.** The light programs changed on 2027-01-01 stay. On an RTX 3080 the woman, her eye and a live sea with a ship look the same as with commit 4a66981.
+- **Why.** Twelve soft edges had swapped numbers. The woman differs by 0.10 of 255 levels on average, two runs of the same version by 0.03. The eye and the sea differ no more than two runs do. cloth_drop proves nothing, because it never runs the changed lines. The coin and the rod as a film are still to be looked at.
+- **By.** Claude.
+- **For the owner.** On your RTX 3080 the repaired light looks the same as before, so nothing got worse.
+
+## 2027-01-01 · The skin of the film people no longer tears at the neck
+
+- **What.** Each point of skin and clothes now follows its eight strongest joints, where it kept four. All of them lose the share of the ninth, so a joint stands at zero when another takes its place (strongest in tools/film_body.py, before: four). The files carry JOINTS_1 and WEIGHTS_1, and the renderer reads them: PbrPart.reach is 4 or 8. Files with four joints draw as before. The two Blender bakers made the same mistake with three bones and lose the fourth in the same way. New meter: tools/people_lab/tears.py.
+- **Why.** Two jagged red marks stood on both sides of her neck, and a strip of his skin came through his collar. At the neck five and more joints pull. Where the fifth took the place of the fourth, neighbours stood up to 12 mm apart.
+- **Proof.** Neck and turning head, old and new, drawn on an RTX 3080 and looked at: the tears are gone in her and in him, her face is the same. Sudden changes in the skin: her 266 places to 0, his 277 to 2. The soldier figure: 27.1% to 11.5%. 24 pictures take as long as before, 20.6 to 20.8 s. Skills: compare-screenshots found the marks, systematic-debugging the cause, fable-judge ran every claim again. people.js: People files passed. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 99 links, 6780 words. shaders.js: Shaders: 122 soft edges in 15 files, and none of them is swapped.
+- **Proved by.** `test/people.js --gpu --blender`, `test/gauntlet-prompt.js`, `test/shaders.js`.
+- **What failed first.** Keeping four joints and taking off the fifth: still steps of 4 mm in the skin and 8 mm in the shirt. Switching off the cut under the collar: the marks stayed, so that was not the cause.
+- **Not good enough yet.** Under the arms the shirt still changes its hold sharply (P6.9). The baked figures still differ by 11% at hard lines (P1.14). tools/bake_human_cc0.py was not run, because its source model is not on this computer. Files of people are 15% larger and have to be built again.
+- **Files.** `film/src/Dress.cs`, `film/src/GltfAsset.cs`, `film/src/People.cs`, `test/people.js`, `tools/bake_characters.py`, `tools/bake_human_cc0.py`, `tools/film_body.py`, `tools/film_person.py`.
+- **New files.** `tools/people_lab/tears.py`.
+- **Done on the list.** P1.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The red tears in the necks of the woman and the man are gone, also when they turn their heads.
+
 ## 2027-01-01 · A short loop for every launch, a look back, and a count of what each skill finds
 
 - **What.** gauntlet/LOOP.md is the one page a launch follows, in 13 points. After two repairs comes one look back at finished work with a skill that never looked at it. gauntlet/SKILLS.md counts looks and finds of every skill. On a computer with a graphics card, what people see comes first, in the owner's order.

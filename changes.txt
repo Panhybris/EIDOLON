@@ -84,9 +84,9 @@ bedb7d79db7f film/shaders/sihtir.glsl
 be526c4832e0 film/src/ClipPlayer.cs
 eafecb5b1611 film/src/Cloth.cs
 630f936f6653 film/src/Desktop.cs
-f376693e4eea film/src/Dress.cs
+e7b800977586 film/src/Dress.cs
 b3da1fa4d513 film/src/Geo.cs
-860fadd21149 film/src/GltfAsset.cs
+a30a6c4516f3 film/src/GltfAsset.cs
 f8847cbba318 film/src/Gpu.cs
 1cd4d177e374 film/src/GpuSwapchain.cs
 fa49f32288bd film/src/Hud.cs
@@ -98,7 +98,7 @@ bb56607bbb71 film/src/LiveMeshes.cs
 53a929649146 film/src/MotionFilm.cs
 d80c69edbb0c film/src/NativeBounds.cs
 cdb5cec4a0c0 film/src/NativeGame.cs
-381a4fea946d film/src/People.cs
+e7a2df088fa8 film/src/People.cs
 0dd072a4578f film/src/Program.cs
 64b55088354b film/src/Render.cs
 54c1708f266c film/src/ScenePacket.cs
@@ -245,7 +245,7 @@ f3bfa7c83c38 test/native.js
 56f252fb8003 test/neighborhood.js
 c0c6f0f1e09e test/optimizer-cycle.js
 7e78933cbf26 test/particles.js
-86dfadff6938 test/people.js
+63bec59b1778 test/people.js
 336b3d36f542 test/project.js
 7404e375aa9e test/release.js
 4376abd781f2 test/resources.js
@@ -272,8 +272,8 @@ f3726118e234 test/wide.js
 dd724be45e18 test/workloads.js
 5be92db3d6bb test/workshop.js
 6a35503779e1 tools/audit-dependencies.js
-3b9781a9a65a tools/bake_characters.py
-60f14c1ccfdd tools/bake_human_cc0.py
+e41a2018d18c tools/bake_characters.py
+ae7baf5ca363 tools/bake_human_cc0.py
 c4fdc91f1ce1 tools/brief.js
 ecc211cfa69d tools/build-game.js
 e279f35a7f51 tools/build-studio.js
@@ -284,9 +284,9 @@ bc0d57aa100f tools/easy.js
 ccf35e689bb2 tools/eid.js
 c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
-3486b0d0fc2f tools/film_body.py
+57ddc770c263 tools/film_body.py
 5f29a8fe8420 tools/film_clothes.py
-5010cff5d936 tools/film_person.py
+020099381cbb tools/film_person.py
 0d968ececa33 tools/film_pose.py
 6aa9bd1d5ac6 tools/film_shoes.py
 a34db47b4c83 tools/finish_motion.js
@@ -305,6 +305,7 @@ d5165ae41965 tools/native.js
 74a0c73cbfb2 tools/people_lab/hair.py
 3e7b462ba4bd tools/people_lab/raster.py
 2c5bd7eab265 tools/people_lab/shoes.py
+e08ad13e7942 tools/people_lab/tears.py
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
 77ac66411e65 tools/project.js

@@ -2,42 +2,42 @@
 
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
-Paused: yes
-Round: 2
-Subject: Contact
-Sign of life: 2027-01-01 10:03 UTC, a cloud session without a graphics card
-Doing now: nothing. The owner stopped the loop. Both hourly tasks are switched off. `go on` starts it again with the next action
+Paused: no
+Round: 3
+Subject: Looks of characters
+Sign of life: 2027-01-01 10:55 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch
-Skills used: `systematic-debugging` proved the cause before the repair, because the width at which a floor turns into a ghost came out as predicted for four sizes; `physics-tuning` asked for 20 and 240 pictures a second, and both hold; `benchmark-checklist` showed that the first comparison had measured the new code twice; `fable-judge` ran the new test on the old code, and there it fails
-Craft used: [Forces and contact](CRAFT.md#forces-and-contact), 3 hold, 3 broken, 2 not looked at. Broken: coins and grazing shots in flat games (G7.4), and the list of ropes that runs full in silence (G7.18)
+Skills used: `compare-screenshots` found no difference between old and new light that the eye can see, and then, looking at one picture alone, two red tears in her neck; `systematic-debugging` proved the cause, because the tears lie exactly where the fifth bone takes the place of the fourth, and it stopped two wrong guesses; `fable-judge` ran every claim again from a fresh build and named what is not proven
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), 2 hold, 1 broken, 3 not looked at. Hold: skin follows all its bones, and edges of cloth have a hem. Broken: fine hairs lie across her throat and shirt (P3.7)
 
 ## Next action
 
-G7.18, lists that run full without a word. In flat games 1,100 ropes were made and only 1,024 exist. The other 76 weights fall.
+After two repairs comes the look back: her hair, with a skill that never looked at our work.
+Kind: look back
+Skills: `blender-hair-grooming`, `compare-screenshots`, `fable-judge`
+Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first)
 
-Kind: repair, 2 of 2
-Skills: `systematic-debugging`, `blast-radius`, `fable-judge`
-Craft: [Forces and contact](CRAFT.md#forces-and-contact), [The language](CRAFT.md#the-language)
+1. Build her as [CONTINUE.md](../docs/CONTINUE.md) says. Draw her face and neck at 800x1000, lens 85 mm, and the turning head of `film/people/turn.eid`.
+2. Count the hairs that cross the throat and the front of the shirt (P3.7). Find out whether they are strays by rule, or hairs that the collar pushed there.
+3. Control: the two big locks beside her face keep their shape, and the picture takes no longer.
 
-1. Before: 1,100 weights, each on its own rope from a fixed beam, capacity 4096, 60 steps: 1,024 hang, 76 fall, no message. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`.
-2. Expected after: 1,100 hang, or a message names the number to raise. Control: `test/wide.js`, and a small game takes no more memory than now.
-3. Then G7.17, the pieces of a broken wall on a thin sheet, in `film/tools/studio/breaking.js`.
+**Then, in this order:**
+- The coin and the rod of `gauntlet/contact.js` as a short film. It is the last open point of the picture job.
+- G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.
+- P6.9, the shirt under the arms. G7.17, pieces of a broken wall on a thin sheet.
 
-**On the RTX 3080 this comes first.** The owner said yes on 2027-01-01. Skills: `compare-screenshots`, `fable-judge`
-
-1. Build twice: commit `4a66981` (old) in its own worktree, and this branch (new). Set `GLSLC`, or an old light program stays in use without a word.
-2. The woman of [CONTINUE.md](../docs/CONTINUE.md) at 800x1200, once more close to one eye, `examples/cloth_drop.eid` at frame 41, and a live sea with a moving ship. Each one old and new.
-3. Expected: no difference that the eye can see, because the formulas give the same value on a card that drew them right. A difference means the old picture was luck. Control: `examples/splash_wake.eid`, which uses none of the 12 lines.
-4. Then the coin and the rod of `gauntlet/contact.js` as a short film, and after that step 1 of the prompt.
+**Picture job, 2027-01-01, RTX 3080:** old `4a66981` against this branch. Woman, eye and live sea: no difference that the eye can see. `cloth_drop` proves nothing, because it never runs the changed lines. Live sea: 1.63 ms a picture, 99 of 100 under 2.3 ms. `build-studio` stops here at the round hair (C3.13), so the other light programs were built one by one.
 
 ## The owner said
 
 Newest first, close to their own words. A line goes only when its proof is named.
 
+- On the RTX 3080: the picture job first, then looks of characters, places, movement, light. Change one thing, prove it, search for the same mistake. Ask before each download. End with three plain lines.
+- Go on. A launch every 30 minutes until I say stop. Do not forget the skills.
 - Helper agents are too expensive. Work alone.
 - Stop the loop. Until then: a launch every 30 minutes that never stops. The first one came at 09:42 UTC.
 - Improve the loop with the skills even more. Done: [LOOP.md](LOOP.md), and a look back after every two repairs.
-- Use my RTX 3080 computer for the 3D pictures.
 - Put the Craft into the loop, and start the loop now. Done in round 2: `test/gauntlet-prompt.js` fails without it.
 - Always use the skills, in the prompt too, and look through the finished work with them for mistakes. All 95 are installed.
 - Make the prompt improve itself.
@@ -48,7 +48,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 ## Waiting for
 
-- The owner's computer with the RTX 3080, for the picture job above. At 10:00 UTC on 2027-01-01 it was not connected. Look again when the owner says it is.
+- The owner: yes or no to two downloads on the RTX 3080, a newer `glslc` (Vulkan SDK) and Node 24.19.0.
 - The owner's computer: look into the older EIDOLON folder for `likeness`, `marks`, `scene`, `drop`, `hair`, `mend` and a flat player. Read only, it stays private.
 - The owner: a licence for EIDOLON before it is sold.
 

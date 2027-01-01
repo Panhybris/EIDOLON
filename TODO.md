@@ -300,6 +300,8 @@ Done when a planted foot slides under 5 mm, 400 people walk at 60 pictures a sec
 - [ ] **P1.10** Movements from licensed recordings (retargeting).
 - [~] **P1.11** Dual quaternions: no thin wrists and elbows.
 - [ ] **P1.12** Pose correctives: knees and shoulders keep their shape.
+- [x] **P1.13** Skin that never tears: each point follows up to eight joints, and a joint fades out before another takes its place. Done 2027-01-01.
+- [ ] **P1.14** The baked simple figures: their bones stop at hard lines on the body, so neighbours still differ by 11%.
 
 ### P2 Falling and fighting bodies
 
@@ -321,6 +323,7 @@ Done when one head under 2 ms in a game.
 - [~] **P3.4** Strand shadows.
 - [ ] **P3.5** Simpler hair far away.
 - [~] **P3.6** Fur, feathers, beard, eyebrows, lashes.
+- [ ] **P3.7** No stray hairs across the throat and the front of the shirt.
 
 ### P4 Skin and eyes
 
@@ -359,6 +362,7 @@ Done when a coat folds and swings on a running body without passing through.
 - [~] **P6.6** Cloth in games, far away simpler.
 - [ ] **P6.7** Tearing, wet and dirty cloth.
 - [ ] **P6.8** Belts, straps, buttons, armour plates.
+- [ ] **P6.9** A soft change under the arms of a shirt. Today it holds on to the side, and 3 mm further on to the arm.
 
 ### P7 Many different people
 
@@ -727,6 +731,8 @@ Done when a beginner repairs ten planted mistakes without help.
 - [ ] **C3.9** Proof of contracts by a solver (SMT).
 - [ ] **C3.10** Model checking of parallel code. Blood.
 - [ ] **C3.11** Change a running game without losing your place.
+- [ ] **C3.12** `--capture 200:` with `--bench 200` says that there is no picture 200. Today it saves nothing and is silent.
+- [ ] **C3.13** `build-studio` finishes with an older `glslc`. Today it stops at the round hair, which an RTX 3080 cannot use anyway.
 
 ### C4 The low-level add-on
 

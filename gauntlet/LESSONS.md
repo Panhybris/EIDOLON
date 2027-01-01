@@ -9,13 +9,16 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 | Rounds done | 2 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
-| Claims we had to take back | 1 |
+| Claims we had to take back | 3 |
 | Rounds on the prompt itself | 3 |
 
 The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, causes: for two red marks on her neck I named two wrong causes, the cut under the collar and the seam to the arm. A picture with the cut switched off showed the same marks. Rule: before you name a cause, switch it off and look.
+- 2027-01-01, looking: the picture job asked only for differences between old and new. The tear at the neck was in both, and nobody had written it down. Rule: after comparing two pictures, look at one of them alone.
+- 2027-01-01, controls: `cloth_drop` came out identical, byte for byte, but it never uses the changed lines. Rule: first ask whether a scene runs the code it has to test.
 - 2027-01-01, order: the owner named looks of characters first. The prompt put contact before them, and nobody had told the owner. Rule: an order that we choose ourselves is shown to the owner on the same day.
 - 2027-01-01, limits: the note said "a very wide floor is not felt". Trying the other side of the limit found a worse fault: a floor that just fits takes all the room, and 34 of 40 balls fall. Rule: test just below a limit too.
 - 2027-01-01, meters: two comparisons of old and new were wrong before the third was right. One hashed nothing, one measured the new code twice. Rule: a meter first has to show the fault in the old code.

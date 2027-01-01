@@ -70,10 +70,11 @@ The movement must stay calm. The owner saw an early version and found it too fas
 
 - The shirt has too few and too soft folds. Real cotton has more small ones.
 - Lit hair still shimmers a little, and it is too yellow.
-- A few pale hairs stand off beside her left shoulder while she turns.
+- A few pale hairs stand off beside her left shoulder while she turns. Fine hairs lie across her throat and the front of her shirt.
+- Under the arms the shirt holds on to the side in one place and to the arm 3 mm further on, so it can crease there sharply when an arm lifts.
 - Jeans have no pockets, fly, belt loops or buttons. His forearms have no hair.
 - Faces can only blink. No smile, speech, teeth or tear line yet.
-- A small lump at the outer corner of her left eyelid. A star-shaped crease on the toes of the shoes. A small bright spot at the left of his collar.
+- A small lump at the outer corner of her left eyelid. A star-shaped crease on the toes of the shoes.
 - Light-skinned balls come out about 3% too bright in the skin light.
 - Not tried: hair and cloth far from the camera, more than two people at once, rain or water on skin, and a picture beside a real photograph.
 
@@ -81,7 +82,7 @@ The movement must stay calm. The owner saw an early version and found it too fas
 
 | Stage | State |
 | --- | --- |
-| 1. Small people files | **Done.** About 207,000 points in place of 666,000, 13 MB in place of 78 MB. The film light draws them nearly the same. Shoes and socks are not thinned yet: they are 88,000 of those points |
+| 1. Small people files | **Done.** About 207,000 points in place of 666,000, 15 MB in place of 90 MB. The film light draws them nearly the same. Shoes and socks are not thinned yet: they are 88,000 of those points |
 | 2. Move them on the graphics card with the walk from [HUMAN_MOTION.md](HUMAN_MOTION.md) | Designed. The loader already reads the new files |
 | 3. Fast light for skin, eyes and cloth | Designed |
 | 4. Hair | Designed |
@@ -103,7 +104,7 @@ Written by `tools/live_person.py` and read by `GltfAsset.Load(path,height,body:t
 
 ### Stage 2, movement on the card
 
-- New `film/shaders/people_move.comp`, with buffer addresses in the push data. 32 bytes a point: rest place and packed normal (16), four weights (8), four joints (4), and an index into a table of face shapes (4). Modes for skin, cloth and hair. Two output buffers in turn, so that true motion is known.
+- New `film/shaders/people_move.comp`, with buffer addresses in the push data. 32 bytes a point: rest place and packed normal (16), four weights (8), four joints (4; the files hold eight since 2027-01-01, and with only four the neck tears, so plan for eight), and an index into a table of face shapes (4). Modes for skin, cloth and hair. Two output buffers in turn, so that true motion is known.
 - `Gpu.cs` needs an update mode for its acceleration structures, with one full rebuild in turn about every 30 pictures. Test first that hair made of swept spheres can be updated.
 - New `film/src/LivePeople.cs`, behind `live_mesh_preset(...,"human",...)`. `HumanMotion.Tick` runs twice a picture, then `HumanRig.Solve`. Each joint turns by `R[bone]` times a fixed turn from my rest bone to the rig's. My own bone lengths, by forward movement, times `Anatomy.Scale`.
 - Legs get their own two-bone solution to the rig's ankle places plus the sole (0.022 m), so that planted feet stay planted. Arms are kept outside the hips, as `film_pose.py` does with its `reach` table. `ForearmTwist` takes 0.55 to 0.6 of the hand's twist.
@@ -140,6 +141,7 @@ Run from the repository root. Pictures go to `film/out/people/`. They need Pillo
 | `python tools/people_lab/clothes.py female` | The settled clothes from four sides in a quarter of a minute, and how deep they lie in the body |
 | `python tools/people_lab/shoes.py female` | The left shoe from six sides |
 | `node tools/people_lab/alive.js film/people/stand.eid 12` | How chest, neck, head, eyes and lids move through a film, and the fastest turn |
+| `python tools/people_lab/tears.py female` | Whether the skin tears between two neighbours. It reads a finished `.glb` too |
 | `python tools/people_lab/hair.py film/people/turn.eid 0 24 48` | The leading hairs of some frames, from the front and the side |
 
 `EIDOLON_TIMES=1` prints how long the light takes. `EIDOLON_FLAT_HAIR=1` uses flat strips on a card that has round hair. `EIDOLON_PEOPLE=1` forces the light program with people in it.

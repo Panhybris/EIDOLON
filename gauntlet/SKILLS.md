@@ -8,10 +8,11 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 4 | 2 | The contact meter tested a copy of the film code. A promise about photos was wrong |
+| `fable-judge` | 5 | 2 | The contact meter tested a copy of the film code. A promise about photos was wrong |
 | `physics-tuning` | 2 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
-| `systematic-debugging` | 1 | 1 | Why a wide floor in a flat game is a ghost |
+| `systematic-debugging` | 2 | 2 | Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
+| `compare-screenshots` | 1 | 1 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck |
 | `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
 | `who-said-that` | 1 | 1 | A rule of the loop that the owner never asked for |
 | `audit-decisions` | 1 | 1 | The loop put contact before the looks of characters. The owner had named looks first |
@@ -33,4 +34,4 @@ For the look back. In the order of the owner's first wish, and the first one tha
 6. **Sound:** `sound-studio`, `audio-design`, `author-game-foley`
 7. **Memory and speed:** `csharp-unsafe-code`, `vectorization`, `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems`
 8. **Film and play:** `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`, `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue`, `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems`
-9. **Any code and any words:** `karpathy-guidelines`, `blast-radius`, `test-evidence`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `compare-screenshots`, `implementation-brief`, `skill-creator`
+9. **Any code and any words:** `karpathy-guidelines`, `blast-radius`, `test-evidence`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `implementation-brief`, `skill-creator`

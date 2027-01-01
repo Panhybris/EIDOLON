@@ -264,12 +264,12 @@ public sealed class Actor {
         var p=asset.parts[part];
         var own=Matrix4x4.CreateTranslation(-asset.normOffset)*Matrix4x4.CreateScale(asset.normScale);
         if(!p.skinned) return own;
-        int nodes=asset.nodes.Count,best=0;
-        for(int k=1;k<4;k++)if(p.weights0[4*point+k]>p.weights0[4*point+best])best=k;
+        int nodes=asset.nodes.Count,best=0,reach=p.reach;
+        for(int k=1;k<reach;k++)if(p.weights0[reach*point+k]>p.weights0[reach*point+best])best=k;
         headLocal??=new Matrix4x4[nodes];headWorld??=new Matrix4x4[nodes];headT??=new V[nodes];headS??=new V[nodes];headR??=new Q[nodes];
         headJoints??=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
         asset.EvaluatePose(p.skinIndex,clip,Along(clipTime,1,0,at),true,headJoints,headLocal,headWorld,headT,headR,headS,adjust:(_,turn,_)=>Turn(turn,at));
-        return headJoints[p.joints0[4*point+best]]*own;
+        return headJoints[p.joints0[reach*point+best]]*own;
     }
     void Turn(Q[] turn,float at) {
         foreach(var (joint,degrees) in turns) {

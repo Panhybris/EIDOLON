@@ -20,7 +20,7 @@ The [language rules and compatibility report](docs/LANGUAGE.md) and [project gui
 `eidolon-film.exe live` runs `.eid` games in a native Windows window with **Vulkan 1.2 ray queries** and a Win32 swapchain. It has no browser layer and no NuGet dependencies.
 
 - **Rendering:** Gerstner ocean with wakes and foam, ray-traced reflections and sun shadows, Rayleigh/Mie sky and clouds, one-ray diffuse GI with contact AO, skin subsurface tint, GPU particles and a ClearType HUD.
-- **Assets:** glTF 2.0 PBR materials (albedo, ORM, normal, emissive), 4-bone skinning with animation clips, Radiance `.hdr` skies and a Blender character baker ([bake_characters.py](tools/bake_characters.py)).
+- **Assets:** glTF 2.0 PBR materials (albedo, ORM, normal, emissive), skinning with up to eight joints a point, animation clips, Radiance `.hdr` skies and a Blender character baker ([bake_characters.py](tools/bake_characters.py)).
 - **Language:** `struct` with defaults, `enum`, exhaustive `match`, XInput gamepad with rumble, 48 kHz audio buses with ducking and 3D panning.
 - **Tools:** `eid play`, `eid build-game` (desktop folder, `--exe` single file or `--web` Three.js export) and `eid edit` (hot-reload Three.js viewer).
 - **Measured:** 6.53 ms avg / 8.95 ms p95 at 1280 × 720, 1 spp, on an RTX 5050 Laptop GPU.
