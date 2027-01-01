@@ -26,7 +26,27 @@ module.exports = function nativeLoops(c, O) {
     '  wasm_rt_memory_t *mem = w2c_eid_memory(&module);',
     '  switch (id) {'
   ];
-  c.nativeLoops.forEach(({offsets,length,values,outputs,repeated},id) => {
+  c.nativeLoops.forEach((block,id) => {
+    if (block.kind==='group') {
+      const {keys,values,totals,groups,n}=block;
+      const spans=[[keys,n*4,4],[values,n*8,8],[totals,groups*8,8]].sort((a,b)=>a[0]-b[0]);
+      if (![groups,n].every(x=>Number.isSafeInteger(x)&&x>0) ||
+          spans.some(([a,size,alignment],i)=>!Number.isSafeInteger(a)||a<0||a%alignment||
+            a+size>c.pages*65536 || i && spans[i-1][0]+spans[i-1][1]>a))
+        throw Error('Invalid memory layout in native groups');
+      const limit=spans[2][0]+spans[2][1];
+      lines.push('    case '+id+': {',
+        '      if (mem->size < '+limit+') wasm_rt_trap(WASM_RT_TRAP_OOB);',
+        '      const u32 *restrict keys=(const u32 *)(mem->data+'+keys+');',
+        '      const double *restrict values=(const double *)(mem->data+'+values+');',
+        '      double *restrict totals=(double *)(mem->data+'+totals+');',
+        '      memset(totals,0,'+groups*8+');',
+        '      for (u32 j=0;j<'+n+';j++) {',
+        '        u32 k=keys[j]; if (k<'+groups+') totals[k]+=values[j];',
+        '      }','      return;', '    }');
+      return;
+    }
+    const {offsets,length,values,outputs,repeated}=block;
     const limit = offsets.at(-1) + 8*length;
     if (limit > c.pages*65536 || offsets.some((n,i)=>n%8 || n<0 || (i && n<offsets[i-1]+8*length)))
       throw Error('Invalid memory layout in native loop');

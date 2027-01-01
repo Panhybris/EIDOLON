@@ -401,7 +401,17 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       }
       structArrays.set(d.n, { n: d.n, s: sdef, len: n, cols });
       break;
-    } if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, u: d.u, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
+    }
+    if (!arrays.has(d.n)) {
+      const n = cev(d.z) | 0;
+      if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d);
+      // Separate large AOT streams in the linear address space. The
+      // allocator makes no assumption about the host pointer's alignment.
+      const alignment = nativeLoops && !d.lib && d.ty==='num' && n>=1024 ? 512 : 8;
+      const addr=alloc(elSize(d.ty)*(n+1),alignment);
+      arrays.set(d.n,{n:d.n,t:d.ty,len:n,u:d.u,addr,lib:d.lib});
+      layoutSig.push(d.n+d.ty+n);
+    } break;
     case 'baseprop': addProp(d.n, d.ty, true, { init: d.v }); break;
     case 'test': {
       if (opt.tests) {
@@ -1577,6 +1587,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const spans = [keys,values,totals].sort((a,b)=>a.addr-b.addr);
     if (spans.some((a,i)=>i && spans[i-1].addr + spans[i-1].len * elSize(spans[i-1].t) > a.addr))
       return reject('overlapping columns');
+    if (nativeLoops && nativeLoops.length<128 && !loopReport) {
+      // Reuse the checked numeric host ABI. The exact column spans and
+      // order are fixed at compile time. No dynamic pointer arguments.
+      const id=nativeLoops.push({kind:'group',keys:keys.addr,values:values.addr,totals:totals.addr,groups,n})-1;
+      optimizations.grouped++;
+      return [O.i32(id),O.i32(0),O.i32(n),O.i32(1),O.f64(0),O.f64(0),O.f64(0),O.f64(0),O.call(imp.lanes)];
+    }
     const j = tmp(I32), k = tmp(I32), L = label();
     const fast = [
       O.i32(totals.addr), O.i32(0), O.i32(groups*8), 0xfc, 11, 0,

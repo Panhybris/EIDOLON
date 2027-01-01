@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Lower checked ordered reductions and separate large native streams
+
+- **What.** Reuse the ordered-sum safety proof to emit native group accumulation in input order. Space large AOT double columns on 512-byte offsets. Compare identical point animation and fare aggregation inputs in scene-work.js and scene-work.cpp.
+- **Why.** The Wasm2C reduction paid repeated dynamic access overhead. The first fused native point loop was slower than the separate stages.
+- **Proof.** Two repeated 120-sample comparisons checked every result against scalar formulas. Final medians 1.246 versus C++ 1.267 ms for animation and 1.744 versus 1.683 ms for totals. native-layout.js: Native columns aligned, ordered totals validated, collisions and unproven groups rejected. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed.
+- **Proved by.** `test/native-layout.js`, `test/native.js`.
+- **What failed first.** 64-byte offsets gave inconsistent results. A scalar alignment prefix regressed. Removed the prefix. Measurements and unsuccessful variants are in the overhaul report.
+- **Files.** `src/compiler.js`, `tools/native-loops.js`.
+- **New files.** `benchmarks/scene-work.js`, `test/native-layout.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Two measured workloads now run closer to the optimized C++ versions, and the tests check every output.
+
 ## 2027-01-01 · Parallel build service, dependency-aware editor and isolated reloads
 
 - **What.** Add eid serve with project-local caches, JSON requests, dev and release builds, generated signatures and documentation, watch values, step, and transactional hot reload. The editor follows imports, verifies suggested edits, and refreshes only consumers. Fix a temporary type probe dropping functions during global and property inference.

@@ -13,6 +13,7 @@ b4b264020734 benchmarks/overhaul.js
 22078db0191e benchmarks/particles.eid
 1fb4206edd40 benchmarks/profile.js
 a4b07353e01c benchmarks/run.js
+af7533323d6a benchmarks/scene-work.js
 3fff7e992580 benchmarks/workloads.js
 0685c861b631 eid.cmd
 16a3655267aa examples/bodycam_courtyard.eid
@@ -137,7 +138,7 @@ bf98ba17a3d3 lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-48e3e4ff45f5 src/compiler.js
+19fb99101a69 src/compiler.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 f6af3208db25 src/keep.js
@@ -178,6 +179,7 @@ e3ee37fd7708 test/improvements.js
 ff8857efd96a test/materials.js
 87d029a16999 test/native-app.js
 1bf2362f064b test/native-game.js
+dfa450107b17 test/native-layout.js
 506c56950525 test/native.js
 56f252fb8003 test/neighborhood.js
 caaed0cd4ca0 test/optimizer-cycle.js
@@ -208,7 +210,7 @@ daff74cfa0a5 tools/editor.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js
 f7b9ac697295 tools/native-addon.js
-0296e902c15d tools/native-loops.js
+86735f4d1086 tools/native-loops.js
 212419413098 tools/native.js
 3362575f94e1 tools/package-node.js
 a1488debf558 tools/play.js
