@@ -302,6 +302,27 @@ public sealed class Folk {
         }
         return folk;
     }
+    /// Runs the swinging hair of some frames without a picture, measures it, and
+    /// writes the leading hairs for a look.
+    public string Measure(IEnumerable<int> frames,string file) {
+        using var raw=File.Create(file);
+        var lines=new List<string>();
+        foreach(var h in hair) {
+            if(h.sway==null) continue;
+            var s=swing[h];var clock=new System.Diagnostics.Stopwatch();double worst=0,all=0,work=0;int many=0;float stretch=0,deep=0,fast=0,middle=0;
+            h.sway.At(0,s);
+            var me=System.Diagnostics.Process.GetCurrentProcess();
+            foreach(int f in frames) {
+                me.Refresh();var busy=me.TotalProcessorTime;clock.Restart();h.sway.At(f,s);double t=clock.Elapsed.TotalMilliseconds;me.Refresh();if(f>0)work+=(me.TotalProcessorTime-busy).TotalMilliseconds;
+                if(f>0){worst=Math.Max(worst,t);all+=t;many++;}
+                var (a,b,c,d,now)=h.sway.Look();
+                stretch=Math.Max(stretch,a);deep=Math.Max(deep,b);fast=Math.Max(fast,c);middle=d;
+                raw.Write(MemoryMarshal.AsBytes(now.AsSpan()));
+            }
+            lines.Add(FormattableString.Invariant($"{{\"leaders\":{h.sway.count},\"points\":{h.sway.per},\"hairs\":{h.count},\"stretch\":{stretch:0.00000},\"inside\":{deep:0.00000},\"fastest\":{fast:0.000},\"speedAtEnd\":{middle:0.00000},\"frameMs\":{all/Math.Max(1,many):0.00},\"slowestMs\":{worst:0.00},\"processorMs\":{work/Math.Max(1,many):0.00}}}"));
+        }
+        return "["+string.Join(",",lines)+"]";
+    }
     public void Upload(Renderer r) {
         r.people=true;
         foreach(var h in hair) h.Prepare(r);
@@ -310,13 +331,17 @@ public sealed class Folk {
     }
     public void Update(Renderer r,float at) {
         var moved=new HashSet<Actor>();
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        double pose=0,hang=0,carry=0,card=0;
+        double Lap(){double t=clock.Elapsed.TotalMilliseconds;clock.Restart();return t;}
         foreach(var a in actors)if(a.Update(r,at))moved.Add(a);
         bool recording=false;
+        pose=Lap();
         foreach(var h in hair){
             if(wearer.TryGetValue(h,out var a)){
                 if(h.sway!=null){
                     // The film's own ways, turned back into the person's.
-                    var s=swing[h];h.sway.At(at,s);
+                    var s=swing[h];h.sway.At(at,s);hang+=Lap();
                     int f=(int)at;var m=place(f,h.item);if(at>f)m=Matrix4x4.Lerp(m,place(f+1,h.item),at-f);
                     Matrix4x4.Invert(m,out var back);
                     for(int i=0;i<s.Length;i++)s[i]=V.TransformNormal(s[i],back);
@@ -324,9 +349,13 @@ public sealed class Folk {
                 }else{if(!moved.Contains(a))continue;a.Carry(h);}
             }
             else if(h.item.g!=null)continue;
+            carry+=Lap();
             if(!recording){r.g.Begin();recording=true;}
             h.Record(r);
+            card+=Lap();
         }
-        if(recording)r.g.End();
+        if(recording){r.g.End();card+=Lap();}
+        if(Environment.GetEnvironmentVariable("EIDOLON_TIMES")!=null)
+            Console.Error.WriteLine($"people at {at:0.00}: pose {pose:0.0} ms, swing {hang:0.0} ms, hair to skin {carry:0.0} ms, hair to card {card:0.0} ms");
     }
 }
