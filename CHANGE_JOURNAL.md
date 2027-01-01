@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Compile desktop game logic to machine code for the Vulkan launcher
+
+- **What.** Add build-game --native with dev and release profiles, shared linear storage in a Node-API add-on, full live commands, traps, isolated instances, package memory reports and renderer process statistics. New sources include native-addon.c and native-addon.js.
+- **Why.** The previous native target could run command-line programs but could not drive the graphical host.
+- **Proof.** On Windows x64, matching saves across the two engines and two scripted 390-frame Vulkan runs per build on the RTX 5050. native-game.js: Native Citadel agrees over 150 ticks, movement, jumping, save/load, rendering, traps and multiple instances.
+- **Proved by.** `test/native-game.js`.
+- **What failed first.** Marking a Node external buffer untransferable again crashed process shutdown. Removed the redundant mark and covered detachment and shutdown. Host calls made native gameplay slower on Citadel.
+- **Not good enough yet.** Windows x64 only. Native game logic still uses a Node launcher and the existing renderer.
+- **Files.** `benchmarks/overhaul.js`, `film/src/LiveHost.cs`, `src/node.js`, `tools/build-game.js`, `tools/eid.js`, `tools/native.js`.
+- **New files.** `test/native-game.js`, `tools/native-addon.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A game can now run its own code directly on the processor and use the existing desktop graphics and sound.
+
 ## 2027-01-01 · Pack contacts, budget game buffers and pool replay memory
 
 - **What.** All physics, body and science readers use the 11-field contact layout. Set game instances, particles, fibers and memory in bytes. Builds list each region. Public snapshots remain owned and private replay uses an arena, sparse under an explicit budget. Added contact-yard, contact-pairs and overhaul benchmarks.

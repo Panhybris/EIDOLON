@@ -88,7 +88,7 @@ exports.build = function(E, src, options, args) {
 };
 
 // Shared by the command line and the in-process native benchmark.
-exports.link = function(E,c,output,profile,entry) {
+exports.link = function(E,c,output,profile,entry,addon=false) {
   const windows = process.platform === 'win32';
   new WebAssembly.Module(c.wasm);
   if (!process.env.WABT_ROOT) throw Error('Set WABT_ROOT to an unpacked WABT 1.0.39 distribution.');
@@ -99,17 +99,23 @@ exports.link = function(E,c,output,profile,entry) {
   const zig = process.env.ZIG || 'zig';
   const wabtVersion = tool(wasm2c,['--version'],parent), zigVersion = tool(zig,['version'],parent);
   const dir = fs.mkdtempSync(path.join(parent,'.eid-native-'));
-  const bin = windows ? 'kernel.exe' : 'kernel';
+  const bin = addon ? 'game.dll' : windows ? 'kernel.exe' : 'kernel';
   try {
     fs.writeFileSync(path.join(dir,'module.wasm'),c.wasm);
     tool(wasm2c,['module.wasm','--module-name=eid','-o','module.c'],dir);
     const generated = fs.readFileSync(path.join(dir,'module.h'),'utf8');
-    fs.writeFileSync(path.join(dir,'entry.h'),header(E,c,entry(c,generated)));
+    const glue = entry(c,generated);
+    fs.writeFileSync(path.join(dir,'entry.h'),addon ? glue : header(E,c,glue));
     const cc = ['cc','-std=gnu11','-'+profile,'-fno-fast-math','-ffp-contract=off','-fno-strict-aliasing',
       '-fno-math-errno','-DWASM_RT_USE_MMAP=0','-I.', '-I'+path.join(wabt,'include'), '-I'+runtime,
-      'module.c',path.join(__dirname,'kernel-main.c'),path.join(runtime,'wasm-rt-impl.c'),
+      'module.c',path.join(__dirname,addon?'native-addon.c':'kernel-main.c'),path.join(runtime,'wasm-rt-impl.c'),
       path.join(runtime,'wasm-rt-mem-impl.c'),path.join(runtime,'wasm-rt-exceptions-impl.c'),'-o',bin];
-    if (windows && c.standard) cc.push('-lshell32','-lnormaliz');
+    if (addon) {
+      if (!windows || process.arch!=='x64') throw Error('Native games currently target Windows x64.');
+      if (!process.env.NODE_INCLUDE || !process.env.NODE_LIB) throw Error('Set NODE_INCLUDE and NODE_LIB for Node-API.');
+      cc.push('-shared','-DBUILDING_NODE_EXTENSION','-DNAPI_VERSION=8','-I'+path.resolve(process.env.NODE_INCLUDE),
+        path.resolve(process.env.NODE_LIB));
+    } else if (windows && c.standard) cc.push('-lshell32','-lnormaliz');
     tool(zig,cc,dir);
     // Only publish once the compiler and linker have succeeded.
     fs.renameSync(path.join(dir,bin),dest);

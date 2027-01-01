@@ -30,7 +30,7 @@ const help = `EIDOLON
   native FILE.eid OUTPUT.exe FN [--O2] [--libm]      Build a numerical executable
   native FILE.eid OUTPUT.exe --app [--O2]            Build a headless command-line app
   play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
-  build-game FILE.eid OUT_DIR      Package a standalone desktop 3D Vulkan game folder (--web|--exe)
+  build-game FILE.eid OUT_DIR      Package a Vulkan game (--web|--exe|--native, --dev|--release)
   edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor
   bake-human --style tactical|casual --out F.glb  Bake a rigged, animated human .glb via Blender
   run FILE.eid [--steps N] [--seed N]

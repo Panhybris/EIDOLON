@@ -7,7 +7,7 @@ const play = require(path.join(root, 'tools/play.js'));
 const file = process.argv[3] || 'benchmarks/contact-yard.eid';
 const src = fs.readFileSync(file, 'utf8');
 const live = play.createLiveState();
-const opt = {seed:31337, shared:false};
+const opt = {seed:Number(process.env.EID_BENCH_SEED||31337), shared:false};
 const now = () => performance.now();
 const time = f => { const t = now(); f(); return now()-t; };
 function summary(values) {

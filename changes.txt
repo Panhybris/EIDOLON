@@ -7,7 +7,7 @@
 8c49cb396996 benchmarks/launch.js
 d3b037106944 benchmarks/native.js
 0568afadb3b4 benchmarks/oscillator.eid
-521fed4f3faa benchmarks/overhaul.js
+b4b264020734 benchmarks/overhaul.js
 22078db0191e benchmarks/particles.eid
 1fb4206edd40 benchmarks/profile.js
 a4b07353e01c benchmarks/run.js
@@ -63,7 +63,7 @@ b3da1fa4d513 film/src/Geo.cs
 33d3b8fe7a6a film/src/Gpu.cs
 1cd4d177e374 film/src/GpuSwapchain.cs
 fa49f32288bd film/src/Hud.cs
-c578cf7144b4 film/src/LiveHost.cs
+187f91b748ed film/src/LiveHost.cs
 bb56607bbb71 film/src/LiveMeshes.cs
 51f616ee6a51 film/src/Program.cs
 d5714352cb31 film/src/Render.cs
@@ -139,7 +139,7 @@ bf98ba17a3d3 lib/human.eid
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 f6af3208db25 src/keep.js
-5efdf4d63c90 src/node.js
+ac5ab771bd98 src/node.js
 29065eee2c4a src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
@@ -175,6 +175,7 @@ e3ee37fd7708 test/improvements.js
 91c3dd686974 test/loop-codegen.js
 ff8857efd96a test/materials.js
 87d029a16999 test/native-app.js
+1bf2362f064b test/native-game.js
 506c56950525 test/native.js
 56f252fb8003 test/neighborhood.js
 7e78933cbf26 test/particles.js
@@ -192,17 +193,18 @@ dd724be45e18 test/workloads.js
 3b9781a9a65a tools/bake_characters.py
 60f14c1ccfdd tools/bake_human_cc0.py
 c4fdc91f1ce1 tools/brief.js
-e1787fac69f7 tools/build-game.js
+ac2cd31bed8e tools/build-game.js
 bad38945ecb1 tools/build-studio.js
 71f8ba4fae6c tools/changes.js
 bc0d57aa100f tools/easy.js
 d60ed7c6fea0 tools/editor.js
-0b891b466271 tools/eid.js
+4e737765667d tools/eid.js
 40ddb630a480 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 d604c89a5856 tools/live-shared.js
+f7b9ac697295 tools/native-addon.js
 0296e902c15d tools/native-loops.js
-405e9bd87057 tools/native.js
+212419413098 tools/native.js
 3362575f94e1 tools/package-node.js
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
