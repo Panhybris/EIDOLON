@@ -1,0 +1,18 @@
+// The sun over the open sea through a long lens. Its disc has its true size in the sky.
+film "First light" 6s at 24 size 1920x1080 {
+  sky(#ffffff, exposure:9, bloom:0.008, spp:256, bounces:4)
+  day(3, 0, 0.20, 0.34)
+  grade(1.38, 1.22, 0.06, 0.30, 0.05)
+  starburst(0, 0)
+  paint(#0a2a33, 0.05)
+  surface("water")
+  for i in 0..26 {
+    let l = 24*pow(0.82, i)
+    wave(0.0095*l, l, 92+62*sin(i*2.4), 137.5*i)
+  }
+  sea(0, 0, 0, 30000, 30000, 511)
+  tide(60)
+  chop(0.8, 0.2)
+  lens(0, 0, 3.0, 0, 0, 3.0+3.6, -100, 210, 400, 8, 24)
+  lens(6, 0, 1.9, -9, 0, 1.9+1.5, -109, 85, 200, 8, 24)
+}

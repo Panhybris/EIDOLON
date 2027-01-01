@@ -31,6 +31,13 @@ ae1279932ece examples/faultline.eid
 8d147ec5e5f1 examples/first_cut.eid
 0e605e606b31 examples/first_light.eid
 40546ebc0dc3 examples/flotsam.eid
+889669bd579e examples/full-circle/edit.eid
+349c1b037d01 examples/full-circle/half.py
+6fb2967705bf examples/full-circle/marbles.eid
+4de795a5bfa0 examples/full-circle/render.py
+5bae92126f7b examples/full-circle/sound.eid
+d26e3b9d720b examples/full-circle/sun.eid
+ed0fd42129b4 examples/full-circle/wall.eid
 2ce2656fbd03 examples/human_bio_demo.eid
 89d997b40640 examples/intermission.eid
 9194133a3aef examples/kinetic.eid

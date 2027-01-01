@@ -1,0 +1,29 @@
+// Cut, captions and sound. Each caption is a real line of the program that made the shot.
+fn words(a: text, at: num, long: num, x: num, y: num, size: num) needs { film } {
+  film_title(a, at, long, x+1.5, y+1.5, size, "000000")
+  film_opacity(0.6)
+  film_fade(0.35, 0.35)
+  film_title(a, at, long, x, y, size, "ffffff")
+  film_opacity(0.95)
+  film_fade(0.35, 0.35)
+}
+on start {
+  film_begin(1920, 1080, 24, 18.5)
+  film_clip("shot_marbles.mkv", 0, 7, 0, 0, 0, 1920, 1080)
+  film_clip("shot_wall.mkv", 7, 5.5, 0, 0, 0, 1920, 1080)
+  film_clip("shot_sun.mkv", 12.5, 6, 0, 0, 0, 1920, 1080)
+  if film_num("captions", 1) == 1 {
+    words("glass(1.62, 0.5)", 0.4, 2.6, 84, 926, 28)
+    words("ball(0, 0.0401, 0, 0.04)", 0.4, 2.6, 84, 970, 28)
+    words("for i in 0..250", 3.2, 3.6, 84, 926, 28)
+    words("  body(2500, 0.25, 0.62)", 3.2, 3.6, 84, 970, 28)
+    words("""masonry(0, 0, 0, 2.64, 1.95, 0.115, 0.24, 0.075, "brick")""", 7.0, 5.3, 84, 926, 28)
+    words("velocity(5, 0.6, -18)", 7.0, 5.3, 84, 970, 28)
+    words("day(3, 0, 0.20, 0.34)", 12.7, 2.3, 84, 926, 28)
+    words("sea(0, 0, 0, 30000, 30000, 511)", 12.7, 2.3, 84, 970, 28)
+    words("EIDOLON", 15.3, 3.2, 84, 850, 84)
+    words("a programming language that renders films", 15.5, 3.0, 88, 962, 30)
+  }
+  film_audio("effect", "sound.wav", 0, 18.5, 0, 1)
+  film_master(-16, -1.5)
+}

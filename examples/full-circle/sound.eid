@@ -1,0 +1,49 @@
+// The soundtrack, worked out from arithmetic. No recordings and no samples.
+// Marbles 0 to 7 s, wall 7 to 12.5 s, sea 12.5 to 18.5 s.
+fn pick(i: num, k: num) -> num needs {} {
+  let h = sin(i*12.9898+k*78.233)*437.585
+  return h-floor(h)
+}
+film "Sound" 18.5s at 24 size 64x36 {
+  sky(#101010, spp:1, bounces:1)
+  camera(0, 0, 0, 3)
+  ball(0, 0, 0, 0.5)
+  // Air and sea under everything.
+  sound("sea", -2, 11, 5.2, 0.30, 0.3)
+  sound("wind", -2, 10.5, 260, 0.10, -0.3)
+  sound("sea", 11.6, 10, 4.6, 0.62, -0.1)
+  sound("wind", 11.5, 10, 300, 0.12, 0.3)
+  // D minor while the storm builds.
+  sound("strings", -1, 5.6, 146.83, 0.24, -0.4)
+  sound("strings", 0.5, 7.2, 220, 0.20, 0.4)
+  sound("choir", 2.6, 5.2, 349.23, 0.19, 0)
+  sound("strings", 4.0, 4.0, 73.42, 0.34, 0)
+  sound("bell", 0.15, 5, 587.33, 0.09, 0.2)
+  // Each marble rings when its fall reaches the table. Same formula as the fall itself.
+  for i in 0..250 {
+    let y = 0.725+0.0049*i
+    let t = (sqrt(2.6*2.6+2*9.81*y)-2.6)/9.81
+    if t < 0.69 {
+      knock(10*t, 1.6*(pick(i, 1)-0.5), 0, 0.8+1.2*pick(i, 2), 1500+2300*pick(i, 3), 0.05+0.09*pick(i, 4), 0.15)
+    }
+  }
+  // The ball meets the wall 1.5 m after its start, at 18 m/s: 0.083 s, or 0.83 s on screen.
+  let hit = 7+10*1.5/18
+  sound("wind", 6.2, 1.9, 120, 0.5, 0)
+  sound("thunder", hit, 5.0, 0, 1.25, 0)
+  knock(hit, 0, 0, 1, 48, 0.55, 0.95)
+  knock(hit+0.02, 0, 0, 1, 83, 0.30, 0.7)
+  knock(hit+0.03, 0.4, 0, 1, 190, 0.10, 0.4)
+  for i in 0..90 {
+    let when = hit+0.08+3.4*pick(i, 7)*pick(i, 8)
+    knock(when, 3*(pick(i, 1)-0.5), 0, 1+1.5*pick(i, 2), 170+760*pick(i, 3), 0.02+0.05*pick(i, 4), 0.16)
+  }
+  // D major when the sun stands over the sea.
+  sound("bell", 12.5, 6, 293.66, 0.24, 0)
+  sound("strings", 11.9, 7, 146.83, 0.26, -0.4)
+  sound("strings", 12.1, 7, 220, 0.20, 0.4)
+  sound("strings", 12.4, 6.6, 369.99, 0.16, 0.2)
+  sound("choir", 12.6, 6.4, 293.66, 0.20, 0)
+  sound("choir", 14.2, 5, 440, 0.13, -0.2)
+  sound("bell", 15.4, 5, 587.33, 0.12, 0.3)
+}

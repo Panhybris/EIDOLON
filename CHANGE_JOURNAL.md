@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · The source of the showcase film, and the last loose work
+
+- **What.** examples/full-circle holds the three shots, the soundtrack, the cut and the render script of the 18.5 second film. docs/CONTINUE.md names every branch with unfinished work, among them wip/smart-rays-join, a copy of a join that its session had not saved.
+- **Why.** The owner goes on from another computer. Both existed on one laptop only.
+- **Proof.** One small picture of each shot was drawn from the new folder, and the soundtrack came out the same byte for byte. catalog.js: 41 programs and 482 library functions compiled. documentation.js: 16 executable documentation blocks and 220 host signatures passed.
+- **Proved by.** `test/catalog.js`, `test/documentation.js`.
+- **Not good enough yet.** The finished video is not in the repository. The joined smart rays were not built or tested.
+- **New files.** `examples/full-circle/edit.eid`, `examples/full-circle/half.py`, `examples/full-circle/marbles.eid`, `examples/full-circle/render.py`, `examples/full-circle/sound.eid`, `examples/full-circle/sun.eid`, `examples/full-circle/wall.eid`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The film with the marbles, the wall and the sunset can now be made again on any computer.
+
 ## 2027-01-01 · People files small enough to share, and a small person for games
 
 - **What.** film/people holds both bodies packed to 4.3 MB each, the settled cloth and five films, so that any computer can build the woman and the man. tools/live_person.py builds a game version with under a third of the points, a coarse net for its clothes and fewer triangles for far away. The model reader understands it. New pages: docs/CONTINUE.md for going on from another computer, docs/PEOPLE.md for making and using people, with the design for games. tools/people_lab holds the checking tools.

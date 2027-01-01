@@ -11,6 +11,7 @@ film/out/
 *.wasm
 *.cjs
 *.mp4
+*.mkv
 *.mov
 *.exr
 *.wav

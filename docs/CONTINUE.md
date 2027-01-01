@@ -39,6 +39,7 @@ Before an agent makes its first commit there, set the e-mail of that copy to the
 | The same people in games | Begun. The small files are built and can be read. A game still shows the simpler body |
 | Human movement for games | Works on the simpler body, see [HUMAN_MOTION.md](HUMAN_MOTION.md) |
 | Sea, clouds, breaking walls, dust, light through glass, cut metal | Work in films. Games do not use most of them yet |
+| The showcase film of 18.5 seconds | Finished. Its source and how it was rendered are in [examples/full-circle](../examples/full-circle/README.md) |
 | Compiler, native games, packages | Work, see [COMPILER-LAB.md](COMPILER-LAB.md) |
 | A face from a photo | Not begun |
 | A mode for Windows calls and C | Planned, see [LOW-LEVEL-PLAN.md](LOW-LEVEL-PLAN.md) |
@@ -47,7 +48,8 @@ Unfinished work lives on other branches:
 
 | Branch | What it holds |
 | --- | --- |
-| `smart-rays` | `--smart`: film rays go where the grain is. Finished by itself. Joining it with `main` clashes in `studio.comp`, `build-studio.js` and `docs/CHANGES.html` |
+| `smart-rays` | `--smart`: film rays go where the grain is. Finished and tested by itself, not joined with `main` |
+| `wip/smart-rays-join` | The same, joined with the people, clothes and sea work. The clashes are solved and people keep their even rays, but it was not built or tested after that, and the watch is missing. Go on from here: join `main`, build, run `test/smart.js --gpu` |
 | `wip/faster-rays` | Rays that start the next one at once. Untested |
 | `low-level-mode` | First experiment that calls Windows and C |
 | `codex/compiler-kernels-01a2cf0e` | Two compiler commits that are not in `main` by name. Compare before use |

@@ -1,0 +1,34 @@
+// A steel ball comes through a brick wall with the sunset behind it. 240 pictures a
+// second, shown at 24. Stress in the joints decides what breaks. Nothing is animated by hand.
+film "Breakthrough" 0.55s at 240 size 1920x1080 {
+  sky(#ffffff, exposure:17, bloom:0.03, spp:128, bounces:5)
+  day(4, 180, 0.18, 0.34)
+  grade(1.26, 1.12, 0.10, 0.25, 0.02)
+  starburst(0.5, 13)
+  dust(1.6)
+  // The sea, seven metres below the terrace.
+  paint(#0a2a33, 0.05)
+  surface("water")
+  for i in 0..24 {
+    let l = 18*pow(0.81, i)
+    wave(0.010*l, l, 92+62*sin(i*2.4), 137.5*i)
+  }
+  sea(0, -7, 0, 30000, 30000, 511)
+  tide(60)
+  chop(0.8, 0.2)
+  paint(#8b857c, 0.7, clearcoat:0)
+  surface("plaster")
+  box(0, -0.25, -2, 9, 0.5, 6)
+  body(0, 0.7, 0.05)
+  // One large soft lamp on the left shows the face of the bricks.
+  area(-3.6, 2.4, -2.6, 0, 1.2, 0, 1.6, 1.6, 7.0, 6.2, 5.4)
+  paint(#a05a3e, 0.9, clearcoat:0)
+  surface("plaster")
+  masonry(0, 0, 0, 2.64, 1.95, 0.115, 0.24, 0.075, "brick")
+  paint(#c4c6c8, 0.06, 1, clearcoat:0)
+  ball(-0.74, 1.30, 1.76, 0.20)
+  body(7850, 0.4, 0.1)
+  velocity(5, 0.6, -18)
+  lens(0, -0.40, 1.10, -3.0, -0.10, 1.10, 0, 30, 2.95, 5.6, 24)
+  lens(0.55, -0.33, 1.18, -2.1, -0.22, 1.27, 0, 30, 2.15, 5.6, 24)
+}
