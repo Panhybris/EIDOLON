@@ -49,7 +49,7 @@ function assets(folder,contracts=[]) {
           else if(required)throw Error('Missing '+kind+' "'+n+'". Add it to the asset or declare a fallback.');
         }
       }
-      resolved.push({actor,file,requires,optional,fallbacks,used});
+      resolved.push({actor,file,provides,requires,optional,fallbacks,used});
     } catch(e) { throw Error('Actor '+actor+', asset '+file+' — '+e.message); }
   }
   return resolved;

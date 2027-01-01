@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Compile the handbook and reproduce portable releases
+
+- **What.** Execute every eid block with outcome checks and generate reference signatures from editor data. Pin Node and compiler separately. Add doctor, sample, release and diff-release commands and include notices.
+- **Why.** The quick reference held unbuildable fragments and portable outputs did not list their inputs.
+- **Proof.** documentation.js: 10 executable documentation blocks and 201 host signatures passed. release.js: Two clean builds matched byte for byte and a changed output was identified.
+- **Proved by.** `test/documentation.js`, `test/release.js`.
+- **Files.** `test/improvements.js`, `tools/eid.js`, `tools/project.js`.
+- **New files.** `test/documentation.js`, `test/release.js`, `tools/release.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A single command creates a working sample, and two fresh builds produced identical files.
+
 ## 2027-01-01 · Share typed diagnostics with tools and editors
 
 - **What.** Add E1401 placeholders with context and candidate names. Return diagnostics and quick fixes through check --json and the language server. Give array warnings precise spans.

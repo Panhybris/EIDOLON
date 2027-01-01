@@ -19,37 +19,32 @@ Concise single-page syntax & API map so AI agents hit zero-retry compiles.
 - **After every change:** `node tools/eid.js changes add ...` as shown in [AGENTS.md](../AGENTS.md). The tool runs the proof.
 
 ## 2. Live 3D Desktop Vulkan API
+[Full signatures](REFERENCE.md)
+
 ```eid
-live_begin(w, h, title, spp)                         // spp 1..4 (1280x720, 1 = real-time RT)
-live_sky(sx, sy, sz, sun_int, cloud, exposure, hdr)  // hdr="" for analytic physical sky
-live_ocean(levelY, waveH, wind, angle, foam, chop)   // waveH < 0 disables ocean
-live_mesh_preset(meshId, kind, a, b, c)              // box, bevel_box, cyl, sphere, human
-live_glb(meshId, path, targetHeight)                 // multi-material PBR + skin + morph targets
-live_material(matId, hex, rough, metal, coat, emit, preset, albedo, normal)
-// preset: "", "wool", "skin", "steel", "leather", "water", "wood", "plaster", "basalt", "glass", "wet_asphalt"
-live_instance(id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz)
-live_move(id, px, py, pz, rx, ry, rz, sx, sy, sz)
-live_hide(id, hidden)
-live_anim(id, clip, time, loop)                      // supports layered "walk+aim"
-live_camera(px, py, pz, lx, ly, lz, fov, ap, focus)
-live_camera_collide(px, py, pz, ex, ey, ez, margin)  // spring-arm zero-clip wall pull-in
-live_camera_lens(fisheye, vignette, chroma, grain)   // bodycam optics (0 = neutral)
-live_debug_wireframe(on)                             // barycentric triangle overlay
-live_light(slot, px, py, pz, rad, r, g, b, dx, dy, dz, coneDeg)
-live_particle(kind, x, y, z, vx, vy, vz, size, life)
-live_raycast(ox, oy, oz, dx, dy, dz, maxDist) -> num
-live_dt() -> num   live_fps() -> num   live_frame()
+on start {
+  live_begin(1280,720,"Sample",1)
+  live_sky(0.6,0.3,0.7,0.25,0.4,1.0,"")
+  live_ocean(-20,-1,0,0,0,0)
+  live_mesh_preset(MeshId(1),"box",1,1,1)
+  live_material(MaterialId(2),"a06845",0.4,0.0,0.1,0.0,"wood","","")
+  live_instance(1,MeshId(1),MaterialId(2),0,1,0,0,0,0,1,1,1)
+  live_camera(0,1,-5,0,1,0,60,0,5)
+  live_light(0,1,4,0,0.2,12,10,8,0,-1,0,45)
+  live_frame()
+}
 ```
 
 ## 3. HUD & Input
+[Full signatures](REFERENCE.md)
+
 ```eid
-live_hud_rect(x, y, w, h, hex, alpha, radius)
-live_hud_bar(x, y, w, h, ratio, fgHex, bgHex)
-live_hud_text(text, x, y, size, hex, alpha, align)
-live_hud_line(x0, y0, x1, y1, w, hex, alpha)
-live_hud_anchor(ax, ay, ox, oy, w, h, hex, alpha, r)
-live_key_down(vk) -> bool   live_key_pressed(vk) -> bool
-live_mouse_dx/dy/x/y() -> num   live_mouse_down/pressed(btn) -> bool
+on start {
+  if live_key_down(87) { live_hud_rect(8,8,240,40,"223344",1,4) }
+  live_hud_text("Move",18,16,16,"ffffff",1,0)
+  live_hud_bar(18,34,120,6,0.7,"72efdd","0d1620")
+  live_frame()
+}
 ```
 
 ## 4. Biological Humans (`use "human"`)

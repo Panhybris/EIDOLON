@@ -275,5 +275,6 @@ test('nominal and state contracts', () => require('./contracts'));
 test('scheduled simulation and streams', () => require('./simulation'));
 test('Unicode and text migration', () => require('./unicode'));
 test('shared diagnostics and typed holes', () => require('./diagnostics'));
+test('handbook examples and host reference', () => require('./documentation'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');
