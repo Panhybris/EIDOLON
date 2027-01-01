@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Carry enum tags and report changes of storage kind
+
+- **What.** Store four bytes per enum, keep initialized defaults when an older save omitted those bytes, validate field names and retired IDs, and check storage kind in compatibility reports. Test migrated globals, actor fields and arrays.
+- **Why.** A renamed enum restored the initial value and a move from a single balance to one per actor was called compatible.
+- **Proof.** save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed. project.js: Compatibility, editions, rollback and asset preflight passed. contracts.js: Nominal types, named argument order, pure contracts and state effects passed. conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded.
+- **Proved by.** `test/save-schema.js`, `test/project.js`, `test/contracts.js`, `test/conformance.js`.
+- **Files.** `src/keep.js`, `src/node.js`, `test/project.js`, `test/save-schema.js`, `tools/project.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The game keeps saved choices and warns when one shared value must be divided between actors.
+
 ## 2027-01-01 · Separate actor coordinates and prevent presentation from changing stored data
 
 - **What.** Use the actual width of each actor property in Wasm and Node. Load older vector saves with the original spacing and keep each triple separately. Reject save, load and file writes inside renderAt.

@@ -42,4 +42,16 @@ const retired=run('let newvalue:int=0',{version:4,retired:[balance.id]});
 const retiredBytes=E.pack(retired.game,retired.game.first);
 assert.match(E.unpack(later.game,retiredBytes).why,/retired/);
 assert.deepEqual(bytes,original);
+const shop='enum Mood { Sad, Happy }\nlet mood:Mood=Mood.Sad\narray stock:int[3]\nobject Actor { cash:int=5 }\non start { mood=Mood.Happy let guy=spawn Actor guy.cash=73 stock[2]=99 }';
+const saved=run(shop,{fields:{'g.mood':{id:'mood'},'p.cash':{id:'purse'},'a.stock':{id:'inventory'}}});
+const data=E.pack(saved.game,saved.game.first);
+const updated=run(shop.replaceAll('mood','feeling').replaceAll('cash','gold').replaceAll('stock','items').replace('73','0').replace('99','0').replace('Mood.Happy','Mood.Sad'),
+  {fields:{'g.feeling':{id:'mood'},'p.gold':{id:'purse'},'a.items':{id:'inventory'}}});
+assert.ok(E.unpack(updated.game,data).ok);
+assert.equal(updated.p('gold',1),73);
+assert.equal(new Int32Array(updated.mem.buffer,updated.c.arrays.items.a,3)[2],99);
+assert.equal(E.peek(data).head.dir.g.mood.z,4);
+assert.equal(updated.g('feeling'),1);
+assert.throws(()=>run('',{fields:{'g.toString':{id:'fake'}}}),/Invalid saved field/);
+assert.throws(()=>run('',{retired:['bad id']}),/retired/);
 console.log('Legacy balance, stable IDs, typed record migration, failure and reload passed.');
