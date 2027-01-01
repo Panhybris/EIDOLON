@@ -8,10 +8,10 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 9 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 10 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
-| `systematic-debugging` | 2 | 2 | Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
+| `systematic-debugging` | 3 | 3 | Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
 | `compare-screenshots` | 3 | 1 | Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck |
 | `blender-hair-grooming` | 2 | 2 | Hairs at the parting followed a guide on the other side, across the throat. "Inspect from all sides" showed the back: her hair sank into the shirt |
 | `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
@@ -23,6 +23,8 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 | `3d-ultra-realistic-water` | 1 | 0 | Waves smaller than a pixel fade out as they must |
 | `blender-clothing` | 1 | 1 | "Check it in motion, and from behind": both shirts go through themselves under the arms, and her shoulder blades come through the shirt when the arms go up |
 | `3d-cloth-material` | 1 | 0 | Weave, hems and seams hold. Backlit cloth and wear were not looked at |
+| `blender-character-rigging` | 1 | 1 | "Look at the arms raised": his arm overtook its sleeve in fast movement |
+| `blast-radius` | 1 | 0 | Only the clothes of film people use the felt body. Live games do not |
 | `dotnet-pinvoke` | 1 | 0 | The calls to the window system are healthy |
 
 ## Never looked at our work
@@ -31,10 +33,10 @@ For the look back. In the order of the owner's first wish, and the first one tha
 
 1. **Looks of characters:** `blender-pbr-materials`, `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa`
 2. **Places:** `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design`
-3. **Movement:** `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys`
+3. **Movement:** `scenario-blender-animation`, `blender-animation`, `blender-facial-shapekeys`
 4. **Light and finish:** `scenario-blender-lighting-rendering`, `game-visuals`, `shader-art-coding`, `scenario-video-color-grade`
 5. **Forces, chemistry, body, mathematics:** `blender-simulation`, `paper-to-claim-verifier`, `scientific-critical-thinking`, `medical-research-literature-reader-pro`, `nature-paper-xray`
 6. **Sound:** `sound-studio`, `audio-design`, `author-game-foley`
 7. **Memory and speed:** `csharp-unsafe-code`, `vectorization`, `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems`
 8. **Film and play:** `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`, `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue`, `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems`
-9. **Any code and any words:** `karpathy-guidelines`, `blast-radius`, `test-evidence`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `implementation-brief`, `skill-creator`
+9. **Any code and any words:** `karpathy-guidelines`, `test-evidence`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `implementation-brief`, `skill-creator`

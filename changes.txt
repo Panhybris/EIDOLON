@@ -83,11 +83,11 @@ bedb7d79db7f film/shaders/sihtir.glsl
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
 be526c4832e0 film/src/ClipPlayer.cs
-ed0520eb634e film/src/Cloth.cs
+df7e2163cdd0 film/src/Cloth.cs
 630f936f6653 film/src/Desktop.cs
-4a2309a97a3d film/src/Dress.cs
+1239b6961834 film/src/Dress.cs
 b3da1fa4d513 film/src/Geo.cs
-a30a6c4516f3 film/src/GltfAsset.cs
+cd8e863d18cb film/src/GltfAsset.cs
 f8847cbba318 film/src/Gpu.cs
 1cd4d177e374 film/src/GpuSwapchain.cs
 fa49f32288bd film/src/Hud.cs
@@ -99,7 +99,7 @@ bb56607bbb71 film/src/LiveMeshes.cs
 53a929649146 film/src/MotionFilm.cs
 d80c69edbb0c film/src/NativeBounds.cs
 cdb5cec4a0c0 film/src/NativeGame.cs
-f7cd2ceab7f4 film/src/People.cs
+ef9f3db470e1 film/src/People.cs
 0dd072a4578f film/src/Program.cs
 64b55088354b film/src/Render.cs
 6e121257ce60 film/src/ScenePacket.cs
@@ -200,7 +200,7 @@ ef4bd896dd0b test/breaking.js
 8fe0cc70a6ec test/changes.js
 7719bb5db864 test/chemistry.js
 c49b08801342 test/cinema.js
-16679e79a524 test/cloth_knots.js
+4ca8bbc35612 test/cloth_knots.js
 a71fe952c358 test/clouds.js
 6bcdb41e6580 test/comparisons.js
 1a43e28d11c7 test/components.js

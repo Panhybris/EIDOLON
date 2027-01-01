@@ -3,25 +3,25 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 7
+Round: 8
 Subject: Looks of characters
-Sign of life: 2027-01-01 19:50 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Sign of life: 2027-01-01 20:15 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
 Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch
-Skills used: `blender-clothing` asks for movement and a look from behind: both shirts went through themselves under the arms, now nearly gone, and her shoulder blades come through the shirt; `3d-cloth-material` found weave, hems and seams healthy; `fable-judge` ran the claims again, on old and new code
-Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 2 hold, 1 broken, 6 not looked at. Hold: hair lies on the clothes as they hang, hems have a thickness. Broken: small locks in big ones (P3.8). Not looked at: leaders of the hair, skin, joints of the skin, metal, waves, wear
-Still wrong: skin through her shirt (P6.11), a few knots under the arms, his more than hers, 0.08 s more a picture and 3.3 s once for each film
+Skills used: `systematic-debugging` found why skin came through her shirt: the body that the shirt feels swelled upward, the skin outward; `blender-character-rigging` asks for raised arms, and his arm overtook its sleeve; `blast-radius` showed that only film clothes use this; `fable-judge` ran every claim again, on old and new code
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 3 hold, 1 broken, 6 not looked at. Hold: hair lies on the clothes, cloth feels what is drawn, hems have a thickness. Broken: small locks in big ones (P3.8). Not looked at: leaders of the hair, shine of the skin, joints of the skin, metal, waves, wear
+Still wrong: some knots under the arms (P6.10), her hair hangs like a curtain (P3.8), covered skin is drawn on her back (P6.12)
 
 ## Next action
 
-Skin comes through the back of her shirt when both arms go up 60 degrees, old code too.
-Kind: repair, 1 of 2
-Skills: `systematic-debugging`, `blender-clothing`, `fable-judge`
+Two repairs are done, so now a look back: the skin of both faces and hands, close up, in hard side light.
+Kind: look back
+Skills: `blender-pbr-materials`, `screenshot-critique`, `fable-judge`
 Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first)
 
-1. Show it: `joint("UpperArm_L",1.1, 0,0,60)` and `UpperArm_R` with -60, from behind, at 1.4 s. The film is written in `test/cloth_knots.js`.
-2. The cloth is not inside the body that it feels, at most 2 mm. So the skin that is drawn differs from the body that is felt there. Compare both, and which skin `tools/film_person.py` leaves out.
-3. Control: `test/cloth_knots.js`, `test/people.js` and `test/hair_cloth.js`.
+1. Draw face, ear and hand of `woman.glb` and `man.glb` at 15 to 40 cm, lamp from the side and from behind. No such picture was judged yet.
+2. Lay both skills beside them, line by line. Find one real fault, or write down what is healthy.
+3. Control: `test/people.js` and `test/cloth_knots.js` pass.
 
 **Then, in this order:**
 - P3.8, small locks in each big one. Another launch began it: branch `claude/hair-locks`, only on this computer, unfinished. Ask there first.

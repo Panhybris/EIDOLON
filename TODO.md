@@ -368,7 +368,8 @@ Done when a coat folds and swings on a running body without passing through.
 - [ ] **P6.8** Belts, straps, buttons, armour plates.
 - [ ] **P6.9** A soft change under the arms of a shirt. Today it holds on to the side, and 3 mm further on to the arm.
 - [~] **P6.10** A shirt does not go through itself under the arms.
-- [ ] **P6.11** No skin comes through the shirt when the arms go up. Today both shoulder blades of the woman show as two holes in the back.
+- [x] **P6.11** No skin comes through the shirt when the arms go up and down, also fast. Done 2027-01-01.
+- [ ] **P6.12** Skin that is always covered is not drawn. Today a strip on her back is drawn under the shirt, because the cloth hangs more than 24 mm away there.
 
 ### P7 Many different people
 

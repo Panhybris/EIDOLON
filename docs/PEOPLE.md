@@ -71,7 +71,6 @@ The movement must stay calm. The owner saw an early version and found it too fas
 - The shirt has too few and too soft folds. Real cotton has more small ones.
 - Lit hair still shimmers a little, and it is too yellow.
 - A few pale hairs stand off beside her left shoulder while she turns. Long hair has big locks without small ones inside. With `mess` 3 some hairs still cross the throat. Hair of 80 cm still sinks into the clothes below the waist. After a nod it stands out over the shoulders. A small dark triangle lies on his shoulder beside the collar.
-- When her arms go up, the skin of both shoulder blades comes through the back of the shirt.
 - Under the arms the shirt holds on to the side in one place and to the arm 3 mm further on, so it can crease there sharply when an arm lifts.
 - Jeans have no pockets, fly, belt loops or buttons. His forearms have no hair.
 - Faces can only blink. No smile, speech, teeth or tear line yet.

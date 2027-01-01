@@ -292,13 +292,42 @@ public sealed class Actor {
     }
     // How fast the liveliest hundredth of the points goes, in metres a second.
     static float Shake(Cloth c){var all=c.v.Select(k=>k.Length()).Order().ToArray();return all[all.Length*99/100];}
+    bool[] sleeves;
+    bool[] Sleeves() {
+        if(sleeves!=null) return sleeves;
+        var all=new List<bool>();
+        foreach(var net in asset.nets) {
+            var p=net.points;var names=asset.skins[p.skinIndex].joints.Select(j=>asset.nodes[j].name.StartsWith("UpperArm",StringComparison.Ordinal)).ToArray();
+            for(int i=0;i<p.restPos.Length;i++){float sum=0;for(int c=0;c<p.reach;c++)if(names[p.joints0[p.reach*i+c]])sum+=p.weights0[p.reach*i+c];all.Add(sum>.8f);}
+        }
+        return sleeves=[..all];
+    }
+    /// For tests: the points of the drawn skin that lie outside the cloth over them, and
+    /// how far the farthest sticks out. The skin beside a collar or a hem does not count.
+    (int count,float most,string where) Bare() {
+        Matrix4x4.Invert(place(last),out var back);
+        var skin=new Flesh{now=Array.ConvertAll(cloth,p=>V.Transform(p,back)),tri=dress.cloth.tri};skin.was=skin.now;skin.Sort();
+        var found=new List<(V at,float off,int part,float felt)>();
+        // The sleeves go with the arms: there a bare arm counts, beside the trunk it does not.
+        var arms=Sleeves();bool Sleeve(V at){float near=9;bool arm=false;for(int i=0;i<skin.now.Length;i+=1){float e=V.DistanceSquared(skin.now[i],at);if(e<near){near=e;arm=arms[i];}}return arm;}
+        for(int i=0;i<asset.parts.Count;i++) {
+            if(!asset.parts[i].name.StartsWith("Skin",StringComparison.Ordinal)) continue;
+            foreach(var q in shape[i]) {
+                if(!skin.Near(q.p,out V at,out V n,out _)) continue;
+                V off=q.p-at;float l=off.Length(),d=V.Dot(off,n);
+                if(d>.0005f&&l<skin.Margin&&d>.9f*l&&(asset.parts[i].name=="Skin"||Sleeve(at))){dress.cloth.body.Near(V.Transform(q.p,place(last)),out V on,out V up,out _);found.Add((q.p,d,i,V.Dot(V.Transform(q.p,place(last))-on,up)));}
+            }
+        }
+        string where=string.Join(" ",found.GroupBy(k=>(k.part,MathF.Round(k.at.X*10)*10,MathF.Round(k.at.Y*10)*10,MathF.Round(k.at.Z*10)*10)).OrderByDescending(g=>g.Count()).Take(8).Select(g=>FormattableString.Invariant($"p{g.Key.Item1}({g.Key.Item2} {g.Key.Item3} {g.Key.Item4}):{g.Count()} off {g.Max(k=>k.off)*1000:0.0} felt {g.Average(k=>k.felt)*1000:0.0}")));
+        return (found.Count,found.Count>0?found.Max(k=>k.off):0,where);
+    }
     /// For tests: how the clothes do at a moment, as one line.
     public string Clothes(Renderer r,float at) {
         Update(r,at);if(dress==null) return "{}";
-        var c=dress.cloth;var l=c.Look();var cross=c.Crossings();int inside=0;
+        var c=dress.cloth;var l=c.Look();var bare=Bare();var cross=c.Crossings();int inside=0;
         for(int i=0;i<c.count;i++) if(c.body.Near(c.x[i],out V on,out V n,out _)&&V.Dot(c.x[i]-on,n)<-.001f) inside++;
         string Where(bool two)=>string.Join(" ",cross.Where(k=>k.two==two).GroupBy(k=>(MathF.Round(k.at.X*10)*10,MathF.Round(k.at.Y*10)*10,MathF.Round(k.at.Z*10)*10)).OrderByDescending(g=>g.Count()).Take(5).Select(g=>FormattableString.Invariant($"({g.Key.Item1} {g.Key.Item2} {g.Key.Item3}):{g.Count()}")));
-        return FormattableString.Invariant($"{{\"frame\":{at},\"points\":{c.count},\"stretch\":{l.stretch:0.0000},\"worst\":{l.worst:0.000},\"insideBody\":{inside},\"deepMm\":{l.deep*1000:0.0},\"fastest\":{l.fast:0.000},\"shake\":{Shake(c):0.0000},\"itself\":{cross.Count(k=>!k.two)},\"other\":{cross.Count(k=>k.two)},\"whereItselfCm\":\"{Where(false)}\",\"whereOtherCm\":\"{Where(true)}\"}}");
+        return FormattableString.Invariant($"{{\"frame\":{at},\"points\":{c.count},\"stretch\":{l.stretch:0.0000},\"worst\":{l.worst:0.000},\"insideBody\":{inside},\"deepMm\":{l.deep*1000:0.0},\"skinOut\":{bare.count},\"skinOutMm\":{bare.most*1000:0.0},\"whereSkinCm\":\"{bare.where}\",\"fastest\":{l.fast:0.000},\"shake\":{Shake(c):0.0000},\"itself\":{cross.Count(k=>!k.two)},\"other\":{cross.Count(k=>k.two)},\"whereItselfCm\":\"{Where(false)}\",\"whereOtherCm\":\"{Where(true)}\"}}");
     }
     /// A hair keeps its place beside its leaders, and that place turns with the head, so
     /// it can turn into the back. No point of a hair may end inside the clothed body.

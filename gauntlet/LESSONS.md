@@ -6,7 +6,7 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 
 | | |
 | --- | --- |
-| Rounds done | 7 |
+| Rounds done | 8 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
 | Claims we had to take back | 3 |
@@ -16,6 +16,7 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, twins that differ: skin and felt body agreed to 0.06 mm at rest, and by 2.3 mm in movement. My first guess, a switch in the call, was wrong. Reading the whole function showed the swelling. Rule: two things that must agree are compared in movement, never only at rest.
 - 2027-01-01, movement: the clothes looked healthy standing still from every side. One lift of the arms showed two holes in her shirt. Rule: move a person to the end of each joint before you call the clothes good.
 - 2027-01-01, two at once: another launch worked in the same folder, and the owner had stopped the loop meanwhile. Rule: read NOW.md again before you save, not only at the start.
 - 2027-01-01, looking: her hair sank into the back of the shirt in every film, and nobody knew, because every picture was taken from the front. Rule: look at a person from behind and from both sides before you work on detail.

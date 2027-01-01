@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · No skin comes through the shirts when the arms move
+
+- **What.** The body that the clothes feel, and the points that hold them, now have their outward directions (GltfAsset.Outward), so they swell with a turning joint as the drawn skin does. The push out of the body keeps up with a fast body (Cloth.Touching). No point of the cloth is shown under the skin (Cloth.Show). The clothes measure also counts skin outside the cloth. Skills: systematic-debugging (the cause), blender-character-rigging (raised arms), blast-radius (only film clothes use it), fable-judge (claims run again).
+- **Why.** All directions of the felt body were zero, so it swelled upward while the skin swelled outward through the cloth. And a fast arm went up to 9 mm in a step, where the cloth was pushed out by 4 mm at most.
+- **Proof.** Points of the skin outside the cloth, old and new: her back 383 to 0 with arms up, his sleeves 680 to 0 in fast movement, 0 in nine moments each. 240 pictures a second: 0. Time for a picture the same within the scatter, 0.30 to 0.34 s for the clothes. Hair on the shirt unchanged. Picture: gauntlet/pictures/2027-01-01-skin-in-shirt.jpg. cloth_knots.js: Cloth knots passed. hair_cloth.js: Hair on clothes passed. people.js: People files passed.
+- **Proved by.** `test/cloth_knots.js`, `test/hair_cloth.js`, `test/people.js`.
+- **What failed first.** Contact three and eight times as firm: knots came back, 24 to 175 and 434 in his shirt, and points trembled.
+- **Not good enough yet.** Arms were lifted by 60 degrees only, not overhead. A few knots stay under the arms. Skin that is always covered is still drawn on her back (P6.12).
+- **Files.** `film/src/Cloth.cs`, `film/src/Dress.cs`, `film/src/GltfAsset.cs`, `film/src/People.cs`, `test/cloth_knots.js`.
+- **Done on the list.** P6.11.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** When she or he lifts the arms, no skin shows through the shirt any more.
+
 ## 2027-01-01 · Shirts no longer go through themselves under the arms
 
 - **What.** Cloth.Untangle: where an edge of the cloth goes through a triangle of it, both are moved so that the line where they meet gets shorter. It pulls at 3 m/s before the film and at 1 m/s in it. New measure packet --clothes, new test/cloth_knots.js. Skills: blender-clothing (look from behind and in motion: found it), 3d-cloth-material (weave, hems and seams healthy), fable-judge (claims run again, the test fails on the old code).

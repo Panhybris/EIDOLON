@@ -283,8 +283,9 @@ public sealed class Cloth {
                 float gap=V.Dot(x[i]-at,n)-lift[i],next=gap+V.Dot(v[i],n)*h;
                 // The step is counted from the start, and the body already stands at its end.
                 if(Math.Min(gap,next)>=0){if(gap>.004f)load[i]=0;continue;}
-                // Out again gently when a point is deep inside.
-                float deep=Math.Max(gap,-.004f);
+                // Out again gently when a point is deep inside, but never slower than the
+                // body comes after it: a fast arm would overtake its sleeve.
+                float deep=Math.Max(gap,-.004f-Math.Max(0,V.Dot(went,n)));
                 away[i]=deep;pushed[i]=Firm;press[i]=n;
                 Outer(ref diag[i],n,n,Firm);aside[i]=n*(-deep*Firm);
                 float slip=(v[i]*h-went-n*V.Dot(v[i]*h-went,n)).Length();
@@ -295,6 +296,20 @@ public sealed class Cloth {
             }
         });
         Itself(h);
+    }
+    /// The cloth as it is drawn. A fast arm presses its sleeve a few millimetres into the
+    /// skin before the weave gives way. The work goes on from there, but no point is
+    /// shown under the skin. Where skin lies in skin, as in the armpit, there is no way out.
+    public void Show(V[] to) {
+        const float least=.0008f,most=.006f;
+        Each(count,(from,end)=>{
+            for(int i=from;i<end;i++) {
+                to[i]=x[i];
+                if(!body.Near(x[i],out V at,out V n,out _)) continue;
+                float gap=V.Dot(x[i]-at,n);
+                if(gap<least) to[i]+=n*Math.Min(least-gap,most);
+            }
+        });
     }
     // Cloth keeps off itself and off other clothes. Clothes have an order, so a shirt
     // that slipped into the trousers finds its way out again.
