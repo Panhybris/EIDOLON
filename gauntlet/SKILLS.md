@@ -8,7 +8,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 8 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 9 | 3 | The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 1 | 1 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake |
 | `systematic-debugging` | 2 | 2 | Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
@@ -21,13 +21,15 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 | `scenario-maya-lookdev` | 1 | 0 | Five of six metals agree. Titanium differs, and ours follows a published measurement |
 | `scenario-maya-groom` | 2 | 0 | The way light bends in our hair is healthy. Small locks inside big ones are missing, which we knew |
 | `3d-ultra-realistic-water` | 1 | 0 | Waves smaller than a pixel fade out as they must |
+| `blender-clothing` | 1 | 1 | "Check it in motion, and from behind": both shirts go through themselves under the arms, and her shoulder blades come through the shirt when the arms go up |
+| `3d-cloth-material` | 1 | 0 | Weave, hems and seams hold. Backlit cloth and wear were not looked at |
 | `dotnet-pinvoke` | 1 | 0 | The calls to the window system are healthy |
 
 ## Never looked at our work
 
 For the look back. In the order of the owner's first wish, and the first one that this computer can prove comes next.
 
-1. **Looks of characters:** `blender-pbr-materials`, `3d-cloth-material`, `blender-clothing`, `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa`
+1. **Looks of characters:** `blender-pbr-materials`, `blender-sculpting`, `blender-retopology-uv`, `blender-asset-qa`
 2. **Places:** `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design`
 3. **Movement:** `scenario-blender-animation`, `blender-animation`, `blender-character-rigging`, `blender-facial-shapekeys`
 4. **Light and finish:** `scenario-blender-lighting-rendering`, `game-visuals`, `shader-art-coding`, `scenario-video-color-grade`

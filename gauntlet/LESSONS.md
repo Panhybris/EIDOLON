@@ -6,7 +6,7 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 
 | | |
 | --- | --- |
-| Rounds done | 6 |
+| Rounds done | 7 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
 | Claims we had to take back | 3 |
@@ -16,6 +16,8 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-01, movement: the clothes looked healthy standing still from every side. One lift of the arms showed two holes in her shirt. Rule: move a person to the end of each joint before you call the clothes good.
+- 2027-01-01, two at once: another launch worked in the same folder, and the owner had stopped the loop meanwhile. Rule: read NOW.md again before you save, not only at the start.
 - 2027-01-01, looking: her hair sank into the back of the shirt in every film, and nobody knew, because every picture was taken from the front. Rule: look at a person from behind and from both sides before you work on detail.
 - 2027-01-01, causes: NOW.md offered two causes for the hairs on her throat, strays or the collar, and both were wrong. Printing the path of six of those hairs beside their leader showed the third in one minute. Rule: follow a few faulty ones by number before you choose between guesses.
 - 2027-01-01, speed: twice a new picture took double the time, once while other work ran and once alone. Five more in turn showed no difference. Rule: one slow run is neither proof nor noise, repeat it in turn.

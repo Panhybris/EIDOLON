@@ -90,6 +90,8 @@ public sealed class Dress {
             done++;
             Stand(done/(float)sub,Rest(done));cloth.body.Sort();
             (before,after)=(after,before);
+            // Knots come out fast while nobody looks yet, and gently in the film.
+            cloth.pull=Math.Clamp((-done/(float)(fps*sub)-.25f)*4,0,1)*(3-Cloth.Gentle)+Cloth.Gentle;
             cloth.Step(1f/(fps*sub));
             cloth.x.CopyTo(after,0);
         }

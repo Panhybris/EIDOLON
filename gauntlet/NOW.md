@@ -2,29 +2,29 @@
 
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
-Paused: no
-Round: 6
+Paused: yes
+Round: 7
 Subject: Looks of characters
-Sign of life: 2027-01-01 20:00 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
-Doing now: nothing. The next launch may begin
+Sign of life: 2027-01-01 19:50 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Doing now: nothing. The owner stopped the loop on 2027-01-01. Go on only when the owner says so
 Best version so far: the one in this branch
-Skills used: `blender-hair-grooming` says to look from all sides, and from behind her hair sank into the shirt: 63 of 100 hairs, now fewer than 1. `scenario-maya-groom` found the missing small locks that we knew. `fable-judge` ran every claim again: sound, with the open points below
-Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 2 hold, 1 broken, 5 not looked at. Hold: hair lies on the clothes as they hang, a hair follows a leader that goes its way. Broken: small locks in big ones (P3.8). Not looked at: skin, joints of the skin, cloth, metal, waves
-Still wrong: hair of 80 cm sinks in below the waist (P3.10), after a nod the hair stands out over the shoulders (P3.11), a picture of her takes about 0.4 s longer
+Skills used: `blender-clothing` asks for movement and a look from behind: both shirts went through themselves under the arms, now nearly gone, and her shoulder blades come through the shirt; `3d-cloth-material` found weave, hems and seams healthy; `fable-judge` ran the claims again, on old and new code
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 2 hold, 1 broken, 6 not looked at. Hold: hair lies on the clothes as they hang, hems have a thickness. Broken: small locks in big ones (P3.8). Not looked at: leaders of the hair, skin, joints of the skin, metal, waves, wear
+Still wrong: skin through her shirt (P6.11), a few knots under the arms, his more than hers, 0.08 s more a picture and 3.3 s once for each film
 
 ## Next action
 
-Two repairs are done, so now a look back: the clothes of both people, from behind and from both sides.
-Kind: look back
-Skills: `blender-clothing`, `3d-cloth-material`, `fable-judge`
+Skin comes through the back of her shirt when both arms go up 60 degrees, old code too.
+Kind: repair, 1 of 2
+Skills: `systematic-debugging`, `blender-clothing`, `fable-judge`
 Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first)
 
-1. Draw `film/people/stand.eid` and `film/people/man.eid` from behind and from both sides, standing and in the turn. No picture from there exists yet.
-2. Lay both skills beside them, line by line. Find one real fault, or write down what is healthy.
-3. Control: `test/people.js`, `test/hair.js` and `test/hair_cloth.js` pass.
+1. Show it: `joint("UpperArm_L",1.1, 0,0,60)` and `UpperArm_R` with -60, from behind, at 1.4 s. The film is written in `test/cloth_knots.js`.
+2. The cloth is not inside the body that it feels, at most 2 mm. So the skin that is drawn differs from the body that is felt there. Compare both, and which skin `tools/film_person.py` leaves out.
+3. Control: `test/cloth_knots.js`, `test/people.js` and `test/hair_cloth.js`.
 
 **Then, in this order:**
-- P3.8, three to five small locks in each big one, no two alike, in `film/tools/studio/groom.js`. It was due in round 6, but hair inside the shirt came first. Control: `test/hair.js`, and the parting and his short hair stay. Then P3.11.
+- P3.8, small locks in each big one. Another launch began it: branch `claude/hair-locks`, only on this computer, unfinished. Ask there first.
 - G7.18, lists that run full without a word: of 1,100 ropes in a flat game only 1,024 exist, and 76 weights fall. The line is `if j_n >= JMAX { return }` in `lib/physics.eid`, and once more in `lib/science.eid`. Control: `test/wide.js`.
 - P6.9, the shirt under the arms. G7.17, pieces of a broken wall on a thin sheet.
 

@@ -290,6 +290,16 @@ public sealed class Actor {
         }
         s.Wear(cloth,weave,last);
     }
+    // How fast the liveliest hundredth of the points goes, in metres a second.
+    static float Shake(Cloth c){var all=c.v.Select(k=>k.Length()).Order().ToArray();return all[all.Length*99/100];}
+    /// For tests: how the clothes do at a moment, as one line.
+    public string Clothes(Renderer r,float at) {
+        Update(r,at);if(dress==null) return "{}";
+        var c=dress.cloth;var l=c.Look();var cross=c.Crossings();int inside=0;
+        for(int i=0;i<c.count;i++) if(c.body.Near(c.x[i],out V on,out V n,out _)&&V.Dot(c.x[i]-on,n)<-.001f) inside++;
+        string Where(bool two)=>string.Join(" ",cross.Where(k=>k.two==two).GroupBy(k=>(MathF.Round(k.at.X*10)*10,MathF.Round(k.at.Y*10)*10,MathF.Round(k.at.Z*10)*10)).OrderByDescending(g=>g.Count()).Take(5).Select(g=>FormattableString.Invariant($"({g.Key.Item1} {g.Key.Item2} {g.Key.Item3}):{g.Count()}")));
+        return FormattableString.Invariant($"{{\"frame\":{at},\"points\":{c.count},\"stretch\":{l.stretch:0.0000},\"worst\":{l.worst:0.000},\"insideBody\":{inside},\"deepMm\":{l.deep*1000:0.0},\"fastest\":{l.fast:0.000},\"shake\":{Shake(c):0.0000},\"itself\":{cross.Count(k=>!k.two)},\"other\":{cross.Count(k=>k.two)},\"whereItselfCm\":\"{Where(false)}\",\"whereOtherCm\":\"{Where(true)}\"}}");
+    }
     /// A hair keeps its place beside its leaders, and that place turns with the head, so
     /// it can turn into the back. No point of a hair may end inside the clothed body.
     public void Rise(Strands h) {

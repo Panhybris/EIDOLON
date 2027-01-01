@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Shirts no longer go through themselves under the arms
+
+- **What.** Cloth.Untangle: where an edge of the cloth goes through a triangle of it, both are moved so that the line where they meet gets shorter. It pulls at 3 m/s before the film and at 1 m/s in it. New measure packet --clothes, new test/cloth_knots.js. Skills: blender-clothing (look from behind and in motion: found it), 3d-cloth-material (weave, hems and seams healthy), fable-judge (claims run again, the test fails on the old code).
+- **Why.** Cloth only kept a distance of 2.6 mm from itself. Once through, the same push held it there. The saved clothes were tangled from the first draping on, and more came when the arms went down.
+- **Proof.** Edges that go through the shirt, old and new: hers 178 to about 20, his 303 to about 30, standing. After lifting both arms: hers 88 to 15, his 311 to 45. Change between neighbouring pictures as before. 240 pictures a second: 70 in his. Time: 0.08 s more a picture, 3.3 s once at the start of a film. Picture: gauntlet/pictures/2027-01-01-underarm.jpg. cloth_knots.js: Cloth knots passed. hair_cloth.js: Hair on clothes passed. people.js: People files passed.
+- **Proved by.** `test/cloth_knots.js`, `test/hair_cloth.js`, `test/people.js`.
+- **What failed first.** Switching off the distance rule at a knot doubled the knots, 178 to 453. A pull of 0.06 m/s with 4 N/m did nothing. 3 m/s in the film makes single points tremble.
+- **Not good enough yet.** Skin of both shoulder blades comes through her shirt when the arms go up, old code too (P6.11). A few knots stay, his more than hers, because the skin of his arm goes into his side there. Cloth in games does not use this.
+- **Files.** `film/src/Cloth.cs`, `film/src/Dress.cs`, `film/src/People.cs`, `film/src/ScenePacket.cs`.
+- **New files.** `test/cloth_knots.js`.
+- **Begun on the list.** P6.10.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The crumpled, torn-looking seam under the arms of both shirts is smooth now.
+
 ## 2027-01-01 · Her long hair lies on the shirt, no longer inside it
 
 - **What.** The leading hairs feel the cloth as it hangs at this moment (Sway.Wear, Actor.Brush), and no point of any hair may end inside the clothed body (Actor.Rise). Flesh.Near has a faster form for many places in a row. The hair measure also counts hairs under the cloth. New test/hair_cloth.js. Skills: blender-hair-grooming (look from all sides: found it), scenario-maya-groom (nothing new), fable-judge (every claim run again).

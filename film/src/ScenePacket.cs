@@ -713,6 +713,7 @@ public static class ScenePacket {
                 return m;
             };
             r.UpdateWater=t=>{before?.Invoke(t);folk.Update(r,Math.Clamp(t*fps,0,frames-1));};
+            if(has("clothes")){foreach(int f in selected)foreach(var a in folk.actors)Console.WriteLine("clothes "+a.Clothes(r,f));return;}
             if(has("hair")){Console.WriteLine("hair "+folk.Measure(selected,opt("hair",""),r));return;}
         }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
