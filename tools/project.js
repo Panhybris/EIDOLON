@@ -117,7 +117,7 @@ function compare(before,after) {
       if(equal(old,next))continue;
       let status=['host','assets','bindings'].includes(kind)?'unresolved':'migration required';
       if(kind==='save'){
-        if(next&&next.type===old.type&&next.length===old.length)status='compatible';
+        if(next&&next.key[0]===old.key[0]&&next.type===old.type&&next.length===old.length)status='compatible';
         if(!next&&key.startsWith('id:')&&!after.retired.includes(key.slice(3)))status='unresolved';
       }
       if(kind==='enums'&&next&&old.every((n,i)=>next[i]===n))status='compatible';

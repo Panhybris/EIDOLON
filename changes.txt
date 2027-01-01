@@ -153,8 +153,8 @@ e034f14717e3 src/compiler.js
 114ea3444a2f src/debug.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
-6458ead6edd9 src/keep.js
-a33f5c9f053e src/node.js
+9b7d61fe2251 src/keep.js
+ac19c6070ef3 src/node.js
 d833101b50d3 src/parser.js
 fd839e815909 src/solid.js
 c1b1c8022e0d src/standard.js
@@ -212,10 +212,11 @@ c0c6f0f1e09e test/optimizer-cycle.js
 dd1a5028846b test/scratch.js
 4228a89adfd9 test/service.js
 f8948ed743b8 test/project.js
+336b3d36f542 test/project.js
 7404e375aa9e test/release.js
 766c59ad54a1 test/returns.js
 45bcc2328741 test/round.js
-44db2328711b test/save-schema.js
+65852600fa1a test/save-schema.js
 c54f4c09b3c7 test/simulation.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js
@@ -255,7 +256,7 @@ d604c89a5856 tools/live-shared.js
 9793c7dc1dd1 tools/package-node.js
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
-cbb967dd130e tools/project.js
+77ac66411e65 tools/project.js
 16e2b24433a9 tools/release.js
 2a8839f1347f tools/schema.js
 ec344cc09a0a tools/todo.js

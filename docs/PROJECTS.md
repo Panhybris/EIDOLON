@@ -49,7 +49,7 @@ Upgrade compiles the candidate and checks its assets before writing. It changes 
 
 ## Save a rename without losing a balance
 
-The configuration above reads the old name coins into gold. Later names keep the same ID. Only a save without an ID can use a legacy alias. Declare one explicit alias even for the same spelling when adopting an ID for an old field. Field keys use g for globals, a for arrays, and p for object properties. IDs must be unique across these groups. Fields without a declaration keep name-based loading. A rename without an alias still reports lost and fresh names.
+The configuration above reads the old name coins into gold. Later names keep the same ID. Only a save without an ID can use a legacy alias. Declare one explicit alias even for the same spelling when adopting an ID for an old field. Field keys use g for globals, a for arrays, and p for object properties. IDs must be unique across these groups. Fields without a declaration keep name-based loading. A rename without an alias still reports lost and fresh names. Moving a field between globals, arrays and properties requires a migration. Enums use four-byte tags. Keep variants in their published order. A pre-upgrade save that omitted the tag bytes reports a lost field and uses the initialized value.
 
 Pass `saveSchema` to E.run or E.compile when embedding. A trusted host can supply `migrations` to E.run. For example, the following converts an old integer balance to a record whose compiled fields are purse__amount and purse__level. Map the original ID to g.purse__amount and give g.purse__level a new ID.
 

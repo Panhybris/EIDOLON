@@ -6,6 +6,7 @@
 'use strict';
 const SZ = { num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 }, MAGIC = 'EIDSAVE1';
 for(const [name,base] of Object.entries(E.nominal||{})) SZ[name]=SZ[base];
+const sizeOf = E.storageSize = t => t.startsWith('enum:') ? 4 : SZ[t];
 // what belongs to the moment and the machine, not to the game: the keys held now, the size of the window, sounds under way
 const NOW = new Set('keys screen_w screen_h pixel_mode dt base_dt mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released snd_n want_restart full_said str_ring str_heap str_tab ring_p heap_p sb_start inst_n light_n poly_n hud_at free_n top_slot ent_n dead_n dead_i klist klist_n free_list dead_q mat_def ps_def rx_def rx_sub sp_def clip_def clip_frames'.split(' ')); // the last ones are written in the game's own text, so the newest text wins
 const CACHE = /^(k_key|k_touch|k_id|k_jn|k_jt|c_\w+|half)$/; // last step's contacts: only a head start for the next step, and only valid at the same size
@@ -76,14 +77,16 @@ const swell = r => { const len = new DataView(r.buffer, r.byteOffset).getUint32(
 E.validateSchema = (schema, tables) => {
   if (!schema) return;
   const {version=1,fields={},retired=[]}=schema;
-  if (!Number.isSafeInteger(version) || version<1 || !Array.isArray(retired)) throw Error('Invalid save schema version or retired list');
+  const validID=id=>typeof id==='string' && /^[\w.-]+$/.test(id);
+  if (!Number.isSafeInteger(version) || version<1 || !Array.isArray(retired) || !retired.every(validID) || new Set(retired).size!==retired.length)
+    throw Error('Invalid save schema version or retired list');
   const ids=new Set(), aliases=new Set();
   for (const [key,field] of Object.entries(fields)) {
     const [group,name,extra]=key.split('.');
-    const d=tables[group]?.[name];
+    const d=Object.hasOwn(tables,group) && Object.hasOwn(tables[group],name) && tables[group][name];
     if (extra!==undefined || !d || d.lib || NOW.has(name) || !field || !Array.isArray(field.aliases||[])) throw Error('Invalid saved field '+key);
     const {id}=field;
-    if (typeof id!=='string' || !/^[\w.-]+$/.test(id)) throw Error('Invalid persistent ID for '+key);
+    if (!validID(id)) throw Error('Invalid persistent ID for '+key);
     if (retired.includes(id)) throw Error('Cannot reuse retired save ID '+id);
     if (ids.has(id)) throw Error('Duplicate save ID '+id);
     ids.add(id);
@@ -108,6 +111,9 @@ function convertFields(G, H, body, lost) {
     dir[group][name]=d;
   }
   for(const [group,entries] of Object.entries(H.dir)) for(const [old,d] of Object.entries(entries)) {
+    // Older builds omitted enum storage. Keep the initialized value and
+    // report the missing data instead of treating an empty slot as a tag.
+    if(d.t?.startsWith('enum:') && d.z===undefined){lost.push(old);continue;}
     const oldKey=group+'.'+old;
     const target=d.id ? ids.get(d.id) : legacy.get(oldKey) || (fields[oldKey] ? null : oldKey);
     if (!target || target[0]!==group) { lost.push(old); continue; }
@@ -146,9 +152,9 @@ E.pack = function (G, first) {
   const c = G.c, B = new Uint8Array(G.mem.buffer), top = i32(G, 'top_slot')[0], parts = [], dir = { g: {}, p: {}, a: {} }, texts = [], tix = new Map(); let at = 0;
   const tx = p => { if (!p) return 0; if (!tix.has(p)) { texts.push(E.textAt(G, p)); tix.set(p, texts.length); } return tix.get(p); };
   const put = (o, n, t, a, bytes, more) => { let u = B.subarray(a, a + bytes); if (t === 'text') u = new Uint8Array(new Int32Array(G.mem.buffer, a, bytes >> 2).slice().map(tx).buffer); u = trim(u); o[n] = { t, o: at, n: u.length, z: bytes, ...more }; parts.push(u); at += u.length; };
-  for (const [n, d] of Object.entries(c.globals)) if (!NOW.has(n)) { const z = SZ[d.t], same = first && first[n] && first[n].every((v, i) => v === B[d.a + i]); put(dir.g, n, d.t, d.a, z, same ? { same: 1 } : undefined); }
-  for (const [n, d] of Object.entries(c.props)) put(dir.p, n, d.t, d.a, SZ[d.t] * top);
-  for (const [n, d] of Object.entries(c.arrays)) if (d.a >= c.stateStart && !NOW.has(n)) { if (n === 'fib_frame') { const f = B.slice(d.a, d.a + i32(G, 'fib_hi')[0] * 256), fn = arr(G, 'fib_fn'), on = arr(G, 'fib_act'), w = new Int32Array(f.buffer); for (let s = 0; s * 256 < f.length; s++) if (on[s]) for (const q of c.waits[fn[s]]?.texts || []) w[s * 64 + q * 2] = tx(w[s * 64 + q * 2]); dir.a[n] = { t: 'byte', o: at, n: f.length, z: f.length }; parts.push(f); at += f.length; } else put(dir.a, n, d.t, d.a, SZ[d.t] * d.n); }
+  for (const [n, d] of Object.entries(c.globals)) if (!NOW.has(n)) { const z = sizeOf(d.t), same = first && first[n] && first[n].every((v, i) => v === B[d.a + i]); put(dir.g, n, d.t, d.a, z, same ? { same: 1 } : undefined); }
+  for (const [n, d] of Object.entries(c.props)) put(dir.p, n, d.t, d.a, sizeOf(d.t) * top);
+  for (const [n, d] of Object.entries(c.arrays)) if (d.a >= c.stateStart && !NOW.has(n)) { if (n === 'fib_frame') { const f = B.slice(d.a, d.a + i32(G, 'fib_hi')[0] * 256), fn = arr(G, 'fib_fn'), on = arr(G, 'fib_act'), w = new Int32Array(f.buffer); for (let s = 0; s * 256 < f.length; s++) if (on[s]) for (const q of c.waits[fn[s]]?.texts || []) w[s * 64 + q * 2] = tx(w[s * 64 + q * 2]); dir.a[n] = { t: 'byte', o: at, n: f.length, z: f.length }; parts.push(f); at += f.length; } else put(dir.a, n, d.t, d.a, sizeOf(d.t) * d.n); }
   const kn = arr(G, 'klist_n'), kl = arr(G, 'klist'), order = c.kinds.map(k => Array.from(kl.subarray(k.id * c.max, k.id * c.max + kn[k.id])));
   for (const [key,field] of Object.entries(c.saveSchema?.fields||{})) {
     const [group,name]=key.split('.');
@@ -182,14 +188,14 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   catch(e) { return {why:e.message}; }
   const kindTo = new Map(H.kinds.map(k => [k.id, c.kinds.find(q => q.n === k.n)?.id ?? 0])), gone = H.kinds.filter(k => !kindTo.get(k.id)).map(k => k.n);
   // properties this version has and the save does not: a newly made object of each kind tells what they start as
-  const start = new Map(); for (const k of c.kinds) { if (!kindTo.size || ![...kindTo.values()].includes(k.id)) continue; const miss = k.own.filter(n => c.props[n] && !(H.dir.p[n] && H.dir.p[n].t === c.props[n].t)); if (!miss.length) continue; const e = G.x.fresh(k.id); if (e) start.set(k.id, miss.map(n => { const z = SZ[c.props[n].t]; return [n, B.slice(c.props[n].a + e * z, c.props[n].a + e * z + z), c.props[n].t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, c.props[n].a + e * 4, 1)[0]) : null]; })); }
+  const start = new Map(); for (const k of c.kinds) { if (!kindTo.size || ![...kindTo.values()].includes(k.id)) continue; const miss = k.own.filter(n => c.props[n] && !(H.dir.p[n] && H.dir.p[n].t === c.props[n].t)); if (!miss.length) continue; const e = G.x.fresh(k.id); if (e) start.set(k.id, miss.map(n => { const z = sizeOf(c.props[n].t); return [n, B.slice(c.props[n].a + e * z, c.props[n].a + e * z + z), c.props[n].t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, c.props[n].a + e * 4, 1)[0]) : null]; })); }
   const held = {}; for (const [n, d] of Object.entries(c.globals)) if (d.t === 'text') held[n] = E.textAt(G, new Int32Array(G.mem.buffer, d.a, 1)[0]); const heldA = {}; for (const [n, d] of Object.entries(c.arrays)) if (d.t === 'text' && d.a >= c.stateStart) heldA[n] = Array.from(new Int32Array(G.mem.buffer, d.a, d.n), p => p ? E.textAt(G, p) : null);
   arr(G, 'str_tab').fill(0); i32(G, 'heap_p')[0] = 0; const T = new Map(), tx = i => { if (!i) return 0; if (!T.has(i)) T.set(i, intern(G, H.texts[i - 1] ?? '')); return T.get(i); };
   const get = d => { if (d.converted) return d.converted; const u = new Uint8Array(d.z); u.set(body.subarray(d.o, d.o + d.n)); if (d.t === 'text') { const w = new Int32Array(u.buffer); for (let i = 0; i < w.length; i++) w[i] = tx(w[i]); } return u; };
-  for (const [n, d] of Object.entries(c.globals)) { if (NOW.has(n)) continue; const o = H.dir.g[n]; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + SZ[d.t]); continue; } if (o && o.t === d.t && !(o.same && !same)) B.set(get(o), d.a); else { if (!o && !d.lib) fresh.push(n); if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, 1)[0] = intern(G, held[n]); } }
+  for (const [n, d] of Object.entries(c.globals)) { if (NOW.has(n)) continue; const o = H.dir.g[n]; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + sizeOf(d.t)); continue; } if (o && o.t === d.t && !(o.same && !same)) B.set(get(o), d.a); else { if (!o && !d.lib) fresh.push(n); if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, 1)[0] = intern(G, held[n]); } }
   for (const n of Object.keys(H.dir.g)) if (!c.globals[n] && !/^_|^world_/.test(n)) lost.push(n);
   for (const [n, d] of Object.entries(c.props)) {
-    const o = H.dir.p[n], z = SZ[d.t];
+    const o = H.dir.p[n], z = sizeOf(d.t);
     B.fill(0, d.a, d.a + z * c.max);
     if (!o || o.t !== d.t) continue;
     const values=get(o);
@@ -199,11 +205,11 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
       for(let i=0;i<H.top;i++) B.set(values.subarray(i*16,i*16+z),d.a+i*z);
     } else B.set(values, d.a);
   }
-  for (const [n, d] of Object.entries(c.arrays)) { if (d.a < c.stateStart || NOW.has(n) || n === 'amt') continue; const o = H.dir.a[n], z = SZ[d.t] * d.n; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + z); continue; } if (o && o.t === d.t) { const u = get(o); if (u.length < z && !d.lib && !same && d.t === 'text') new Int32Array(G.mem.buffer, d.a, d.n).set(heldA[n].map(t => t === null ? 0 : intern(G, t))); else if (d.lib || same) B.fill(0, d.a, d.a + z); B.set(u.subarray(0, Math.min(u.length, z)), d.a); if (u.length > z && !d.lib) lost.push(`${n} from place ${d.n} on`); } else if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, d.n).set(heldA[n].map(t => t === null ? 0 : intern(G, t))); }
+  for (const [n, d] of Object.entries(c.arrays)) { if (d.a < c.stateStart || NOW.has(n) || n === 'amt') continue; const o = H.dir.a[n], z = sizeOf(d.t) * d.n; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + z); continue; } if (o && o.t === d.t) { const u = get(o); if (u.length < z && !d.lib && !same && d.t === 'text') new Int32Array(G.mem.buffer, d.a, d.n).set(heldA[n].map(t => t === null ? 0 : intern(G, t))); else if (d.lib || same) B.fill(0, d.a, d.a + z); B.set(u.subarray(0, Math.min(u.length, z)), d.a); if (u.length > z && !d.lib) lost.push(`${n} from place ${d.n} on`); } else if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, d.n).set(heldA[n].map(t => t === null ? 0 : intern(G, t))); }
   if (c.arrays.amt && H.dir.a.amt && c.species.length) { const u = new Float64Array(get(H.dir.a.amt).buffer), A = new Float64Array(G.mem.buffer, c.arrays.amt.a, c.arrays.amt.n), k = H.species.length; A.fill(0); c.species.forEach((f, j) => { const q = H.species.indexOf(f); if (q >= 0) for (let i = 0; i < H.top; i++) A[i * c.species.length + j] = u[i * k + q]; }); }
   // the lists of who is alive
   const P = n => new Int32Array(G.mem.buffer, c.props[n].a, c.max), kind = P('kind'), alive = P('alive'), kl = arr(G, 'klist'), kn = arr(G, 'klist_n'), fl = arr(G, 'free_list'); kn.fill(0); let live = 0, nf = 0; const freed = [];
-  H.kinds.forEach((k, j) => { const to = kindTo.get(k.id); for (const i of H.order[j]) { if (!to) { alive[i] = 0; P('gen')[i] = P('gen')[i] + 1 & 32767; freed.push(i); continue; } kind[i] = to; kl[to * c.max + kn[to]++] = i; live++; for (const [n, b, t] of start.get(to) || []) { const z = SZ[c.props[n].t], a = c.props[n].a + i * z; if (t !== null) new Int32Array(G.mem.buffer, a, 1)[0] = intern(G, t); else B.set(b, a); } } });
+  H.kinds.forEach((k, j) => { const to = kindTo.get(k.id); for (const i of H.order[j]) { if (!to) { alive[i] = 0; P('gen')[i] = P('gen')[i] + 1 & 32767; freed.push(i); continue; } kind[i] = to; kl[to * c.max + kn[to]++] = i; live++; for (const [n, b, t] of start.get(to) || []) { const z = sizeOf(c.props[n].t), a = c.props[n].a + i * z; if (t !== null) new Int32Array(G.mem.buffer, a, 1)[0] = intern(G, t); else B.set(b, a); } } });
   for (const i of [...H.free, ...freed]) fl[nf++] = i; i32(G, 'free_n')[0] = nf; i32(G, 'top_slot')[0] = H.top; i32(G, 'ent_n')[0] = live; i32(G, 'dead_n')[0] = 0; i32(G, 'dead_i')[0] = 0;
   // numbers that stand for a name: materials, paints, drawings
   if (JSON.stringify(H.names) !== JSON.stringify(c.names2)) for (const [p, off] of [['mat', 0], ['fill', 1], ['frame', 0], ['clip', 0]]) { const a = P(p), from = H.names[p], to = c.names2[p]; for (let i = 1; i < H.top; i++) if (alive[i] && a[i] - off >= 0 && (off === 0 || a[i])) { const q = to.indexOf(from[a[i] - off]); a[i] = q < 0 ? (p === 'clip' ? -1 : 0) : q + off; } }
@@ -217,8 +223,8 @@ E.fits = r => { const p = []; if (r.gone?.length) p.push(`objects that no longer
 
 // a fast copy for rewinding inside one running game: only the part of each column that is in use
 const USED = G => { // for each big table: which parts of it hold something. The rest of the memory is small and is looked through
-  const c = G.c, CM = c.max * 4, r = new Map(), put = (n, f) => { const d = c.arrays[n]; if (d) r.set(d.a, [SZ[d.t] * d.n, f, SZ[d.t]]); };
-  for (const d of Object.values(c.props)) r.set(d.a, [SZ[d.t] * c.max, u => [[0, u.top]], SZ[d.t]]);
+  const c = G.c, CM = c.max * 4, r = new Map(), put = (n, f) => { const d = c.arrays[n]; if (d) r.set(d.a, [sizeOf(d.t) * d.n, f, sizeOf(d.t)]); };
+  for (const d of Object.values(c.props)) r.set(d.a, [sizeOf(d.t) * c.max, u => [[0, u.top]], sizeOf(d.t)]);
   for (const n of ['k_key', 'k_touch']) put(n, u => [[0, u.hits], [CM, u.hits]]); for (const n of ['k_id', 'k_jn', 'k_jt']) put(n, u => [[0, u.hits * 2], [CM * 2, u.hits * 2]]); for (const n in c.arrays) if (/^c_/.test(n) && c.arrays[n].n === CM) put(n, u => [[0, u.hits]]);
   for (const n of ['poly_x', 'poly_y']) put(n, u => [[0, u.top * 8]]); put('amt', u => [[0, u.top * Math.max(1, c.species.length)]]); put('fib_frame', u => [[0, u.waits * 256]]);
   for (const n of ['x','y','vx','vy','t','life','rot','rnd','id','to','tint']) put('p_'+n, u => [[0, u.dust]]);
@@ -273,8 +279,8 @@ E.unshot = (G, s) => { const B = new Uint8Array(G.mem.buffer), n = counts(G), u 
 // what a running game asks of the machine it runs on. make(src, room) starts a game and gives back { c, mem, x }
 E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) }
   const asked = []; let since = [], last = null; const inputs = 'mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released'.split(' ');
-  const firstOf = G => { const B = new Uint8Array(G.mem.buffer), o = {}; for (const [n, d] of Object.entries(G.c.globals)) if (d.t !== 'text' && !d.lib || n.startsWith('world_')) o[n] = B.slice(d.a, d.a + SZ[d.t]); return o; };
-  const grow = (G, bytes) => { const N = H.make(Math.min(65000, G.c.max * 4)); N.x.init(); const r = E.unpack(N, bytes); if (r.why) throw new Error('The world could not be made bigger: ' + r.why); arr(N, 'keys').set(arr(G, 'keys')); for (const n of [...inputs, 'screen_w', 'screen_h', 'pixel_mode']) { const a = G.c.globals[n], b = N.c.globals[n]; new Uint8Array(N.mem.buffer, b.a, SZ[b.t]).set(new Uint8Array(G.mem.buffer, a.a, SZ[a.t])); } N.first = G.first; N.quiet = false; H.swap(N); last = null; since = []; return N; };
+  const firstOf = G => { const B = new Uint8Array(G.mem.buffer), o = {}; for (const [n, d] of Object.entries(G.c.globals)) if (d.t !== 'text' && !d.lib || n.startsWith('world_')) o[n] = B.slice(d.a, d.a + sizeOf(d.t)); return o; };
+  const grow = (G, bytes) => { const N = H.make(Math.min(65000, G.c.max * 4)); N.x.init(); const r = E.unpack(N, bytes); if (r.why) throw new Error('The world could not be made bigger: ' + r.why); arr(N, 'keys').set(arr(G, 'keys')); for (const n of [...inputs, 'screen_w', 'screen_h', 'pixel_mode']) { const a = G.c.globals[n], b = N.c.globals[n]; new Uint8Array(N.mem.buffer, b.a, sizeOf(b.t)).set(new Uint8Array(G.mem.buffer, a.a, sizeOf(a.t))); } N.first = G.first; N.quiet = false; H.swap(N); last = null; since = []; return N; };
   const told = G => { const h = G.hold; G.hold = null; for (const t of h || []) H.say(t); };
   const arena = {stats:{allocations:0,reuses:0,capacityBytes:0}}, pool = [];
   const K = {
@@ -284,7 +290,7 @@ E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) 
     step(G) {
       if (!last || since.length >= 6) { last = E.shot(G,arena); since.length = 0; }
       const c = G.c, keys = arr(G,'keys');
-      const slot = pool[since.length] ||= [new Int32Array(keys.length),inputs.map(n=>new Uint8Array(SZ[c.globals[n].t]))];
+      const slot = pool[since.length] ||= [new Int32Array(keys.length),inputs.map(n=>new Uint8Array(sizeOf(c.globals[n].t)))];
       slot[0].set(keys);
       inputs.forEach((n,i)=>slot[1][i].set(new Uint8Array(G.mem.buffer,c.globals[n].a,slot[1][i].length)));
       since.push(slot);

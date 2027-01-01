@@ -24,6 +24,10 @@ try {
   const changes=JSON.parse(ok('compat','before.json','shop.eid'));
   for (const kind of ['public','units','arguments','save','enums','bindings','host','assets'])assert.ok(changes.some(d=>d.kind===kind),kind);
   assert.equal(changes.find(d=>d.kind==='save').status,'compatible');
+  const moved=JSON.parse(before);
+  moved.save['id:purse'].key='p.coins';
+  const report=require('../tools/project').compare(JSON.parse(before),moved);
+  assert.equal(report.find(d=>d.kind==='save').status,'migration required');
   asset.file='actor.gltf';write('eidolon.json',next);
   assert.match(cli('check','shop.eid').stderr,/case/);
   asset.file='Actor.gltf';write('eidolon.json',next);
