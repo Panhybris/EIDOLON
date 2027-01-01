@@ -259,6 +259,8 @@ Done when The Walk in 2D passes a fresh jury, and the same person is known from 
 - [ ] **D2.8** Styles: ink, pencil, watercolour, flat colour, paper cut, pixel. One word changes the style and nothing else.
 - [ ] **D2.9** Pictures between two drawings, with the arcs kept.
 - [ ] **D2.10** Drawn hair and clothes that follow the same wind as deep ones.
+- [ ] **D2.11** One word gives a film another style: anime, cartoon, painting, pencil. The same scene, other light, lines and colours.
+- [ ] **D2.12** People with the proportions of anime and cartoon: large eyes, small nose, simple hair in few big locks.
 
 ### D3 Between flat and deep
 
@@ -376,6 +378,8 @@ Done when a coat folds and swings on a running body without passing through.
 - [~] **P6.10** A shirt does not go through itself under the arms.
 - [x] **P6.11** No skin comes through the shirt when the arms go up and down, also fast. Done 2027-01-01.
 - [ ] **P6.12** Skin that is always covered is not drawn. Today a strip on her back is drawn under the shirt, because the cloth hangs more than 24 mm away there.
+- [x] **P6.13** A hoodie with hood, cuffs and band, and loose trousers gathered at the ankle, from patterns. Done 2027-01-02.
+- [ ] **P6.14** Drawstrings, a front pocket, and a hem that does not go into the waistband under it.
 
 ### P7 Many different people
 
@@ -397,6 +401,7 @@ Done when a dog and a bird move like filmed ones.
 - [ ] **P8.2** Wings and flight.
 - [ ] **P8.3** Fish, snakes, insects.
 - [ ] **P8.4** Herds, flocks and swarms (boids).
+- [ ] **P8.5** Monsters: bodies put together from parts that do not belong to one animal, with joints, skin, horns and teeth that fit.
 
 ### P9 The living body
 
@@ -425,6 +430,8 @@ Done when the best friend names the person in two seconds, in 2D, 2.5D and 3D.
 - [ ] **P10.3** Shape from all views at once: outlines within 1% of the height, face within 2 mm.
 - [ ] **P10.4** Colour without the light of the photograph.
 - [ ] **P10.5** Hair, beard, glasses, jewellery and clothes as parts of their own.
+- [x] **P10.12** A person described in a small file: clothes, bare feet, face, brows, hair colour, jewellery. Done 2027-01-02.
+- [~] **P10.13** The face found from marks on one picture, and from several pictures of one sheet together.
 - [ ] **P10.6** The person as a short `.eid` file that anyone can change.
 - [ ] **P10.7** One person in three forms: deep, layered and drawn.
 - [ ] **P10.8** Guessed parts are marked as guessed.

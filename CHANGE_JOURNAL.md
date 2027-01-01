@@ -22,6 +22,22 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Why.** The owner asked that the skills are always used and that this is remembered. Agents do not remember between sessions, so the rule is in the file every agent reads first. The skills are other people's work and stay out of the product.
 - **By.** Claude.
 - **For the owner.** Every agent that works on EIDOLON is now told to use your checked skills whenever one fits, and to ask you before the ones that take hours.
+## 2027-01-02 · People from a description, and a face from marks on a picture
+
+- **What.** film_person.py --look reads a small file: clothes, bare feet, face, brows, lashes, lips, eye size, hair colour, bracelet. film_clothes.py sews a hoodie with hood, cuffs and band, and loose trousers gathered at the ankle. tools/fit_face.py finds the turn of a head from marks on one picture and pulls the base face there. New haircut swept. The clothes meter leaves out skin that stands free beside a hood. Skills: blender-sculpting (outline first), blender-clothing, fable-judge.
+- **Why.** The owner wants people made from pictures. Until now there were two people, in the same shirt, jeans and shoes.
+- **Proof.** On a phantom head, turned by -28, 0 and 20 degrees, it found -27, 0 and 20, and the marks to 0.2 mm. An invented person: 0 points of skin through the clothes below the neck. The old woman is the same to the last bit. Picture: gauntlet/pictures/2027-01-01-another-person.jpg. look.js: Look passed. cloth_knots.js: Cloth knots passed. hair.js: Hair passed.
+- **Proved by.** `test/look.js`, `test/cloth_knots.js`, `test/hair.js`.
+- **What failed first.** Pulling the face all the way onto the marks of one drawing gave sagging eyes and a fold in the lips. Dyed red hair cannot be made from the two natural pigments.
+- **Not good enough yet.** From one picture a face is only roughly alike, back and sides are guessed. The band of a hoodie goes into the waistband under it at 90 to 160 places, out of sight. Hair lies thin over a hood. No drawstrings, no pocket.
+- **Files.** `film/shaders/skin.glsl`, `film/src/People.cs`, `film/tools/studio/build.js`, `film/tools/studio/groom.js`, `tools/film_clothes.py`, `tools/film_person.py`.
+- **New files.** `test/look.js`, `tools/fit_face.py`.
+- **Done on the list.** P6.13, P10.12.
+- **Begun on the list.** P10.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A small text file now makes a new person, with other clothes, hair, face and bare feet. A face can be fitted to marks on a picture.
+
 ## 2027-01-01 · No white dots on skin that is far away
 
 - **What.** The split of the skin's fine shine fades out where a pixel is wider than the lines (studio.comp), and may change the light by half of it at most (post.comp). test/skin_lines.js also looks from five metres. Skills: compare-screenshots (near, far, three versions), fable-judge.
