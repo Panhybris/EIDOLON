@@ -269,6 +269,31 @@ const CUTS={
         curl:.0042,turn:v.lock2*2.2+v.long2*2};
     }},
 };
+// The long cut, parted on her left, with a fringe that is swept over the forehead to
+// the other side, shorter hair around the face and wide waves from the chin down.
+const SPLIT=.27,FRINGE=new Float64Array(3);
+CUTS.swept={...CUTS.long,count:110000,locks:300,swing:[11,.34,.30,1.6,1.2,1],
+  way(x,y,z,v,o) {
+    const side=x>SPLIT?1:-1,behind=smooth(-.12,-.42,z),top=smooth(.30,.80,y),front=smooth(.25,.80,z),fringe=side<0?smooth(.30,.70,z)*smooth(-.72,-.05,x):0;
+    lay(OVER,side,.05,-.30-.55*front+.80*fringe,x,y,z);
+    lay(AWAY,-.05,-.86,.50,x,y,z);
+    // The fringe comes forward before it goes aside. The other side is clear of the eye.
+    const clear=smooth(.30,.62,z)*smooth(.84,.60,Math.abs(x))*(1-.62*fringe);
+    lay(DOWN,side*(.12*(1-behind)+(side>0?.75:1.5)*clear),-1,-.10-.25*front-.35*clear+.30*fringe,x,y,z);
+    const a=top*(1-behind),b=top*behind,c=1-top,t=.20*(v.long1+v.lock1);
+    // From the parting the front hair runs along the hairline, a little down the forehead,
+    // and only falls when it has reached the other temple.
+    const over=smooth(.22,.55,z)*smooth(SPLIT+.02,SPLIT-.05,x)*smooth(-.80,-.52,x);
+    lay(FRINGE,-1,-.50-.25*v.long2,.20,x,y,z);
+    const e=1-over;
+    lay(o,e*(a*OVER[0]+b*AWAY[0]+c*DOWN[0]+t*(y*DOWN[2]-z*DOWN[1]))+over*FRINGE[0],e*(a*OVER[1]+b*AWAY[1]+c*DOWN[1]+t*(z*DOWN[0]-x*DOWN[2]))+over*FRINGE[1],e*(a*OVER[2]+b*AWAY[2]+c*DOWN[2]+t*(x*DOWN[1]-y*DOWN[0]))+over*FRINGE[2],x,y,z);
+  },
+  style(x,y,z,v) {
+    const top=smooth(.30,.80,y),front=smooth(.25,.70,z),part=smooth(.34,.06,Math.abs(x-SPLIT))*smooth(-.35,-.05,z),fringe=x<SPLIT?front*smooth(-.80,-.20,x):0;
+    // Around the face the hair is cut shorter, in steps.
+    const step=mix(1,.56+.22*(.5+.5*v.long2),smooth(.30,.75,z)*(1-.25*fringe));
+    return {long:.37*step*(1+.09*v.long2+.07*v.lock2),lift:mix(.34,.70,top)*(1-.25*part)+.22*fringe,rise:(.0075+.0095*top+.010*fringe)*(1-.25*part),hold:1.5,fall:1,curl:.0105,wave:.125,turn:v.lock2*1.6+v.long2*2.4};
+  }};
 // One hair, from its root to its tip, into a list of places.
 function grow(g,c,bodies,r,own,{length,mess,seed},into,at) {
   const per=c.per,[mx,my,mz]=g.mid;
@@ -292,7 +317,7 @@ function grow(g,c,bodies,r,own,{length,mess,seed},into,at) {
     into[o]=px;into[o+1]=py;into[o+2]=pz;
     if(s.curl&&j) {
       // A soft wave that begins below the ears.
-      const x=j/(per-1),y=s.curl*smooth(.30,.85,x)*mess,b=j*step/.075*6.283+s.turn;
+      const x=j/(per-1),y=s.curl*smooth(.30,.85,x)*mess,b=j*step/(s.wave||.075)*6.283+s.turn;
       into[o]+=y*Math.sin(b);into[o+2]+=y*Math.cos(b+.6);
     }
     for(let i=0;i<fine;i++) {
@@ -472,7 +497,8 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
   return h;
 }
 function brows(model,{seed=3,thick=1}={}) {
-  const g=ground(model),rnd=random(seed),area=field(g,i=>g.kind(i,KIND.brow)),n=Math.round(1150*thick),h=set(g,n,7);
+  // thick: more hairs, and each a little stronger.
+  const g=ground(model),rnd=random(seed),area=field(g,i=>g.kind(i,KIND.brow)),n=Math.round(1150*thick),h=set(g,n,7),strong=Math.min(1.35,Math.sqrt(thick));
   // The brow's own line, found from the skin it grows on.
   let lo=9,hi=-9;
   for(let i=0;i<g.p.length/3;i++)if(g.kind(i,KIND.brow)>.5){lo=Math.min(lo,Math.abs(g.p[3*i]));hi=Math.max(hi,Math.abs(g.p[3*i]));}
@@ -486,7 +512,7 @@ function brows(model,{seed=3,thick=1}={}) {
     // above and below lean toward the line between them.
     const rise=mix(1.25,-.25,smooth(0,.55,x))-.55*clamp(above,-1,1)*smooth(.08,.4,x)+.35*(rnd()-.5);
     const lie=flat([side*mix(.45,1,smooth(0,.25,x)),rise,0],r.up);
-    short(h,s,r,{lie,lift:mix(.16,.26,x)+.18*rnd(),long:mix(.0076,.0058,x)*(.5+.6*rnd()),thick:.000034*(.8+.4*rnd()),bend:.55,tip:.18});
+    short(h,s,r,{lie,lift:mix(.16,.26,x)+.18*rnd(),long:mix(.0076,.0058,x)*(.5+.6*rnd()),thick:.000034*strong*(.8+.4*rnd()),bend:.55,tip:.18});
   }
   return h;
 }
@@ -498,7 +524,7 @@ function nearest(g,at,close) {
   }
   return best;
 }
-function lashes(model,{seed=5,long=1}={}) {
+function lashes(model,{seed=5,long=1,thick=1}={}) {
   const g=ground(model),rnd=random(seed),lids=model.extras?.lids;
   if(!lids)return null;
   const many=[135,70],h=set(g,2*(many[0]+many[1]),9);
@@ -520,10 +546,10 @@ function lashes(model,{seed=5,long=1}={}) {
       // Inner lashes lean to the nose, outer ones to the temple, all curl away.
       const fan=mix(.95,-.55,u/.90)*out,length=(k?.0058:.0094)*long*mix(1,.62,smooth(.45,1,u/.90))*mix(.72,1,smooth(0,.14,u))*(.72+.4*rnd());
       let d=unit([fan*.55+.16*lean[0],k?-.42:-.10+.14*lean[1],1]),p=at.slice();
-      const bend=unit([fan*.45,k?-.15:1,.35]),thick=.000050*(.8+.35*rnd())*(k?.72:1);
+      const bend=unit([fan*.45,k?-.15:1,.35]),strong=.000050*thick*(.8+.35*rnd())*(k?.72:1);
       for(let m=0;m<h.per;m++) {
         const y=m/(h.per-1),o=4*(s*h.per+m);
-        h.points[o]=p[0];h.points[o+1]=p[1];h.points[o+2]=p[2];h.points[o+3]=thick*mix(1,.12,y**1.5);
+        h.points[o]=p[0];h.points[o+1]=p[1];h.points[o+2]=p[2];h.points[o+3]=strong*mix(1,.12,y**1.5);
         d=unit(blend(1,d,(k?.12:.22)*(.7+.6*y),bend));
         for(let c=0;c<3;c++)p[c]+=length/(h.per-1)*d[c];
       }

@@ -68,7 +68,22 @@ film "portrait" 4s at 24 fps size 480x720 {
 
 The movement must stay calm. The owner saw an early version and found it too fast and not human. Turns start and end softly, and weight shifts take one to two seconds.
 
+## Make another person
+
+A small file says what is different: clothes, feet, face, brows, lashes, hair colour, a bracelet. [example.json](../film/people/example.json) is one.
+
+```powershell
+python tools/film_person.py film/people female film/people/example.glb --fine 1.1 --look film/people/example.json
+```
+
+The haircut `swept` has a parting on the left, a fringe and waves: `groom("swept",.3,.5,0)`.
+
+To give the face of a picture, write where the corners of eyes and mouth, nose, brows, lips and chin lie in it, in pixels. [fit_face.py](../tools/fit_face.py) finds the turn of the head and pulls the face there. It says how many millimetres are left. Pictures of real people and the persons made from them belong into `private/`, which never goes to GitHub.
+
 ## Known faults
+
+- From one picture the face is only roughly alike. Depth, the back and the sides are guessed.
+- Under a loose hoodie the band goes into the trousers at about 90 places. It cannot be seen from outside.
 
 - The shirt has too few and too soft folds. Real cotton has more small ones.
 - Lit hair still shimmers a little, and it is too yellow.
