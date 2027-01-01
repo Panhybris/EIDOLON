@@ -102,7 +102,7 @@ const CASES=[
   ['flat games','ball 20 mm, 2 mm wall, 20 m/s','holds',flat,{shape:'circle 10',wall:2,speed:20000,metre:1000}],
   ['flat games','coin 25x2 mm, 2 mm wall, 5 m/s','open',flat,{shape:coin,wall:2,speed:5000,metre:1000}],
   ['flat games','floor 20,000 points wide, capacity 4096','holds',floor,{wide:20000,capacity:4096}],
-  ['flat games','floor 20,000 points wide, capacity 64','open',floor,{wide:20000,capacity:64}],
+  ['flat games','floor 20,000 points wide, capacity 64','holds',floor,{wide:20000,capacity:64}],
   ['3D solids','ball 20 mm, 2 mm wall, 1,000 m/s','holds',solid,{make:'solid_ball(0.01,0.03)',speed:1000}],
   ['3D solids','brick, 2 mm wall, 1,000 m/s','holds',solid,{make:brick,speed:1000}],
   ['3D solids','coin 25x2 mm, 2 mm wall, 100 m/s','holds',solid,{make:disc,speed:100}],

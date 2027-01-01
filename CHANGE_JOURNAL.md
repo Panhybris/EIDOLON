@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Floors, walls and ground of any size are felt in flat games
+
+- **What.** broad_phase in lib/physics.eid sorts things into squares. A thing with too many squares now goes into the list tmp_wide and is held against every other thing. Every thing still to come keeps room for 4 squares. The squares are counted as num. test/wide.js and test/shaders.js now run in eid test.
+- **Why.** A wide thing was given an outline without corners and no message, so everything fell through it. With capacity 64 and balls of 10 points that began at 8,577 points, with balls of 3 points at 1,721. A floor that only just fit took all the room, and 34 of 40 balls behind it fell.
+- **Proof.** Old code: test/wide.js fails at its first case. New code: 12 cases hold, at 20, 60 and 240 pictures a second. benchmarks/contact-yard.eid, benchmarks/jobs.eid and examples/verification.eid end identical to the last bit after 600 steps. 2,000 balls on a floor of 60,000 points: 1.80 ms a step before, 1.75 after, five turns each, ranges 1.73 to 1.89 and 1.71 to 1.88. Skills: systematic-debugging, physics-tuning, benchmark-checklist, fable-judge. wide.js: Wide things: 12 cases, nothing falls through and nothing is counted twice. contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed.
+- **Proved by.** `test/wide.js`, `test/contact-layout.js`, `test/resources.js`.
+- **What failed first.** The first two comparisons of old and new were worthless. One hashed nothing, the other loaded the new library twice.
+- **Not good enough yet.** A world in which everything is wide costs more: 2,000 planks of 2,000 points took 1.5 ms a step with some of them missing and take 5.8 ms now. Ropes still run full in silence at 1,024 (G7.18)
+- **Files.** `gauntlet/contact.js`, `lib/physics.eid`, `test/improvements.js`.
+- **New files.** `test/wide.js`.
+- **Done on the list.** G7.2.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** In flat games you can now stand on a floor of any width. Before, a wide floor could be a ghost, and nothing told you.
+
 ## 2027-01-01 · The gauntlet loop uses the owner's 95 skills in every step
 
 - **What.** PROMPT.md: a skill for the craft and a skill for the moment, loaded before planning, held against the work line by line, with a note of what each one found. A control in every round, the law behind every repair, the bottleneck before any speed work, five turns for each measurement, nothing done without fable-judge. CRAFT.md: a skill for each of the 16 subjects, and new rules for hair, skin, cloth, metal, light and key poses. NOW.md names the skills used and the skills of the next step.

@@ -490,7 +490,7 @@ Done when bullet drop matches a printed table.
 Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its limit, in all six worlds.
 
 - [~] **G7.1** The overlap meter: runs over any film or game and names the deepest overlap, both things and the picture.
-- [ ] **G7.2** Floors of any width in flat games. Today a very wide one is not felt when `capacity` is small, and no message says so.
+- [x] **G7.2** Floors, walls and ground of any size in flat games. Done 2027-01-01.
 - [x] **G7.3** Thin and fast things in films: coins, rods and balls, still or spinning, through a 2 mm sheet. Done 2027-01-01.
 - [ ] **G7.4** Thin and fast things in flat games. Today grazing shots at 10,000 points a second go through 28 times in 100.
 - [ ] **G7.5** Coins and rods among the solid things of `lib/solid.eid`. Today 3 of 40 go through.
@@ -506,6 +506,7 @@ Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its 
 - [ ] **G7.15** In front and behind in layered worlds.
 - [ ] **G7.16** The same contact 10 km from the middle of the world.
 - [ ] **G7.17** Pieces of a broken wall on a thin sheet, in films.
+- [ ] **G7.18** Lists that run full say so or grow. Today only 1,024 of 1,100 ropes in a flat game exist, without a message. Contacts and waves have such a limit too.
 
 ## H. Chemistry and heat
 

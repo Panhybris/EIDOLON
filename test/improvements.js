@@ -278,4 +278,6 @@ test('shared diagnostics and typed holes', () => require('./diagnostics'));
 test('handbook examples and host reference', () => require('./documentation'));
 test('target conformance', () => require('./conformance'));
 test('comparison rules', () => require('./comparisons'));
+test('wide things in flat games', () => require('./wide'));
+test('soft edges in shaders', () => require('./shaders'));
 console.log(passed+' regression groups passed');
