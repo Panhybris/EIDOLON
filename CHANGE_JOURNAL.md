@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Carry balances across field renames
+
+- **What.** Save persistent IDs with explicit aliases and retired IDs. Validate scalar to record conversions before loading. Include our own gzip fixture from 8899030.
+- **Why.** An old save marked the original 73 coins as an unchanged default and lost them on rename.
+- **Proof.** save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed.
+- **Proved by.** `test/save-schema.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/node.js`, `test/improvements.js`.
+- **New files.** `test/save-schema.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A game can rename coins to gold and keep all 73 coins through two more saves.
+
 ## 2027-01-01 · Make folded integer products agree with Wasm
 
 - **What.** Use Math.imul and narrow metadata at every integer step, including named constants. Preserve the seed divisor as num. Publish language rules and baseline evidence.

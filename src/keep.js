@@ -33,6 +33,70 @@ const trim = u => { let n = u.length; if (n > 64) { const w = new Uint32Array(u.
 // a game's memory is mostly empty: pieces of 64 bytes that hold nothing are only marked, not written
 const squeeze = u => { const n = u.length + 63 >> 6, map = new Uint8Array(n + 7 >> 3), keep = []; for (let i = 0; i < n; i++) { const q = u.subarray(i * 64, i * 64 + 64); if (q.some(v => v)) { map[i >> 3] |= 1 << (i & 7); keep.push(q); } } const r = new Uint8Array(4 + map.length + keep.reduce((s, q) => s + q.length, 0)); new DataView(r.buffer).setUint32(0, u.length, true); r.set(map, 4); let o = 4 + map.length; for (const q of keep) { r.set(q, o); o += q.length; } return r; };
 const swell = r => { const len = new DataView(r.buffer, r.byteOffset).getUint32(0, true), n = len + 63 >> 6, u = new Uint8Array(len); let o = 4 + (n + 7 >> 3); for (let i = 0; i < n; i++) if (r[4 + (i >> 3)] >> (i & 7) & 1) { const k = Math.min(64, len - i * 64); u.set(r.subarray(o, o + k), i * 64); o += k; } return u; };
+// IDs are globally unique across the three storage namespaces. Only saves
+// without an ID may use a legacy name. Never infer a rename from its type.
+E.validateSchema = (schema, tables) => {
+  if (!schema) return;
+  const {version=1,fields={},retired=[]}=schema;
+  if (!Number.isSafeInteger(version) || version<1 || !Array.isArray(retired)) throw Error('Invalid save schema version or retired list');
+  const ids=new Set(), aliases=new Set();
+  for (const [key,field] of Object.entries(fields)) {
+    const [group,name,extra]=key.split('.');
+    const d=tables[group]?.[name];
+    if (extra!==undefined || !d || d.lib || NOW.has(name) || !field || !Array.isArray(field.aliases||[])) throw Error('Invalid saved field '+key);
+    const {id}=field;
+    if (typeof id!=='string' || !/^[\w.-]+$/.test(id)) throw Error('Invalid persistent ID for '+key);
+    if (retired.includes(id)) throw Error('Cannot reuse retired save ID '+id);
+    if (ids.has(id)) throw Error('Duplicate save ID '+id);
+    ids.add(id);
+    for(const alias of field.aliases||[]) {
+      const old=group+'.'+alias;
+      if (typeof alias!=='string' || !alias || aliases.has(old) || (tables[group][alias] && alias!==name)) throw Error('Duplicate or ambiguous save alias '+old);
+      aliases.add(old);
+    }
+  }
+};
+function convertFields(G, H, body, lost) {
+  const {c}=G, fields=c.saveSchema?.fields||{}, tables={g:c.globals,p:c.props,a:c.arrays};
+  const ids=new Map(), legacy=new Map();
+  for(const [key,f] of Object.entries(fields)) {
+    ids.set(f.id,key);
+    for(const alias of f.aliases||[]) legacy.set(key[0]+'.'+alias,key);
+  }
+  const dir={g:Object.create(null),p:Object.create(null),a:Object.create(null)};
+  function place(group,name,d) {
+    if (dir[group][name]) throw Error('Ambiguous save data for '+name);
+    dir[group][name]=d;
+  }
+  for(const [group,entries] of Object.entries(H.dir)) for(const [old,d] of Object.entries(entries)) {
+    const oldKey=group+'.'+old;
+    const target=d.id ? ids.get(d.id) : legacy.get(oldKey) || (fields[oldKey] ? null : oldKey);
+    if (!target || target[0]!==group) { lost.push(old); continue; }
+    const name=target.slice(2), to=tables[group][name];
+    if (!fields[target]) { place(group,name,d); continue; }
+    const id=fields[target].id, migration=G.migrations?.[id];
+    if (d.t===to.t && !(migration && migration.version===(H.saveVersion??1) && migration.version!==(c.saveSchema.version??1))) {
+      place(group,name,{...d,same:0});
+      continue;
+    }
+    // Only trusted host functions can convert a scalar to one or more
+    // typed globals. Validate every destination before touching game memory.
+    const types={int:Int32Array,num:Float64Array,bool:Int32Array};
+    if (group!=='g' || !migration || migration.from!==d.t || !Object.hasOwn(types,d.t) || !Object.hasOwn(migration.to,name))
+      throw Error('Migration required for '+id+' from '+d.t+' to '+to.t);
+    const value=new types[d.t](1);
+    new Uint8Array(value.buffer).set(body.subarray(d.o,d.o+d.n));
+    const result=migration.convert(d.t==='bool'?!!value[0]:value[0]);
+    for (const [dest,type] of Object.entries(migration.to)) {
+      const v=result[dest], field=c.globals[dest];
+      if (!field || field.lib || field.t!==type || !Object.hasOwn(types,type) ||
+          !(type==='bool' ? typeof v==='boolean' : type==='int' ? (v|0)===v : Number.isFinite(v)))
+        throw Error('Wrong migration output for '+dest+' (expected '+type+')');
+      place('g',dest,{t:type,converted:new Uint8Array(new types[type]([v]).buffer)});
+    }
+  }
+  H.dir=dir;
+}
 E.pack = function (G, first) {
   const c = G.c, B = new Uint8Array(G.mem.buffer), top = i32(G, 'top_slot')[0], parts = [], dir = { g: {}, p: {}, a: {} }, texts = [], tix = new Map(); let at = 0;
   const tx = p => { if (!p) return 0; if (!tix.has(p)) { texts.push(E.textAt(G, p)); tix.set(p, texts.length); } return tix.get(p); };
@@ -41,7 +105,11 @@ E.pack = function (G, first) {
   for (const [n, d] of Object.entries(c.props)) put(dir.p, n, d.t, d.a, SZ[d.t] * top);
   for (const [n, d] of Object.entries(c.arrays)) if (d.a >= c.stateStart && !NOW.has(n)) { if (n === 'fib_frame') { const f = B.slice(d.a, d.a + i32(G, 'fib_hi')[0] * 256), fn = arr(G, 'fib_fn'), on = arr(G, 'fib_act'), w = new Int32Array(f.buffer); for (let s = 0; s * 256 < f.length; s++) if (on[s]) for (const q of c.waits[fn[s]]?.texts || []) w[s * 64 + q * 2] = tx(w[s * 64 + q * 2]); dir.a[n] = { t: 'byte', o: at, n: f.length, z: f.length }; parts.push(f); at += f.length; } else put(dir.a, n, d.t, d.a, SZ[d.t] * d.n); }
   const kn = arr(G, 'klist_n'), kl = arr(G, 'klist'), order = c.kinds.map(k => Array.from(kl.subarray(k.id * c.max, k.id * c.max + kn[k.id])));
-  const head = enc.encode(JSON.stringify({ title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
+  for (const [key,field] of Object.entries(c.saveSchema?.fields||{})) {
+    const [group,name]=key.split('.');
+    if(dir[group][name]) dir[group][name].id=field.id;
+  }
+  const head = enc.encode(JSON.stringify({ saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
   const raw = new Uint8Array(at); { let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; } } const body = squeeze(raw);
   const r = new Uint8Array(20 + head.length + 3 + body.length & ~3), v = new DataView(r.buffer); r.set(enc.encode(MAGIC)); v.setUint32(8, head.length, true); v.setUint32(12, body.length, true); r.set(head, 20); r.set(body, 20 + head.length); v.setUint32(16, hash(r.subarray(20)), true); return r;
 };
@@ -51,12 +119,14 @@ E.peek = function (r) { // reads and checks a save; says in plain words what is 
 };
 E.unpack = function (G, r) { // puts a copy into a game that has just been started. Gives back what did not fit
   const s = E.peek(r); if (s.why) return s; const { head: H, body } = s, c = G.c, B = new Uint8Array(G.mem.buffer), same = H.sig === c.sig && H.max === c.max, lost = [], fresh = []; if (H.top > c.max) return { why: `it holds ${H.top - 1} objects, and this game has room for ${c.max - 1}` };
+  try { convertFields(G,H,body,lost); }
+  catch(e) { return {why:e.message}; }
   const kindTo = new Map(H.kinds.map(k => [k.id, c.kinds.find(q => q.n === k.n)?.id ?? 0])), gone = H.kinds.filter(k => !kindTo.get(k.id)).map(k => k.n);
   // properties this version has and the save does not: a newly made object of each kind tells what they start as
   const start = new Map(); for (const k of c.kinds) { if (!kindTo.size || ![...kindTo.values()].includes(k.id)) continue; const miss = k.own.filter(n => c.props[n] && !(H.dir.p[n] && H.dir.p[n].t === c.props[n].t)); if (!miss.length) continue; const e = G.x.fresh(k.id); if (e) start.set(k.id, miss.map(n => { const z = SZ[c.props[n].t]; return [n, B.slice(c.props[n].a + e * z, c.props[n].a + e * z + z), c.props[n].t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, c.props[n].a + e * 4, 1)[0]) : null]; })); }
   const held = {}; for (const [n, d] of Object.entries(c.globals)) if (d.t === 'text') held[n] = E.textAt(G, new Int32Array(G.mem.buffer, d.a, 1)[0]); const heldA = {}; for (const [n, d] of Object.entries(c.arrays)) if (d.t === 'text' && d.a >= c.stateStart) heldA[n] = Array.from(new Int32Array(G.mem.buffer, d.a, d.n), p => p ? E.textAt(G, p) : null);
   arr(G, 'str_tab').fill(0); i32(G, 'heap_p')[0] = 0; const T = new Map(), tx = i => { if (!i) return 0; if (!T.has(i)) T.set(i, intern(G, H.texts[i - 1] ?? '')); return T.get(i); };
-  const get = d => { const u = new Uint8Array(d.z); u.set(body.subarray(d.o, d.o + d.n)); if (d.t === 'text') { const w = new Int32Array(u.buffer); for (let i = 0; i < w.length; i++) w[i] = tx(w[i]); } return u; };
+  const get = d => { if (d.converted) return d.converted; const u = new Uint8Array(d.z); u.set(body.subarray(d.o, d.o + d.n)); if (d.t === 'text') { const w = new Int32Array(u.buffer); for (let i = 0; i < w.length; i++) w[i] = tx(w[i]); } return u; };
   for (const [n, d] of Object.entries(c.globals)) { if (NOW.has(n)) continue; const o = H.dir.g[n]; if (!same && CACHE.test(n)) { B.fill(0, d.a, d.a + SZ[d.t]); continue; } if (o && o.t === d.t && !(o.same && !same)) B.set(get(o), d.a); else { if (!o && !d.lib) fresh.push(n); if (d.t === 'text') new Int32Array(G.mem.buffer, d.a, 1)[0] = intern(G, held[n]); } }
   for (const n of Object.keys(H.dir.g)) if (!c.globals[n] && !/^_|^world_/.test(n)) lost.push(n);
   for (const [n, d] of Object.entries(c.props)) { const o = H.dir.p[n], z = SZ[d.t]; B.fill(0, d.a, d.a + z * c.max); if (o && o.t === d.t) B.set(get(o), d.a); }
