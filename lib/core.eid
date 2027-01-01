@@ -473,7 +473,14 @@ let sb_start: int = 0
 
 fn str_begin() { ring_p = (ring_p + 3) & 2147483644  if ring_p > 64000 { ring_p = 0 }  sb_start = ring_p  ring_p += 4 }
 fn str_ch(c: int) { if ring_p < 65530 { str_ring[ring_p] = c  ring_p += 1 } }
-fn str_text(t: int) { let n = load32(t)  for i in 0..n { str_ch(load8(t + 4 + i)) } }
+fn str_text(t: int) {
+  let n = min(load32(t), 65530 - ring_p)
+  // Never split a code point when a temporary string fills the ring.
+  if n < load32(t) {
+    while n > 0 and (load8(t + 4 + n) & 192) == 128 { n -= 1 }
+  }
+  for i in 0..n { str_ch(load8(t + 4 + i)) }
+}
 fn str_int(v) {
   if v >= 10 { str_int(floor(v / 10)) }
   str_ch(48 + int(v - floor(v / 10) * 10))
@@ -842,6 +849,18 @@ fn d_sprite(f: int, p: vec, sx, sy, ang, col: color, glow, flash) {
   let q = f * 4
   put(p.x, p.y, tmp_frames[q + 2] / 2 * sx, tmp_frames[q + 3] / 2 * sy, ang, 2, tmp_frames[q], tmp_frames[q + 1], col, glow, tmp_frames[q + 2] + flash * 0.001, tmp_frames[q + 3])
 }
+array tmp_unicode: int[128]
+// Map one UTF-8 leading byte to the bitmap font. Skip continuation bytes.
+fn _glyph(p:int) -> int {
+  let c:int = load8(p)
+  if c < 128 { return max(0,c - 32) }
+  if c < 192 { return -1 }
+  let n:int = if c < 224 then 1 else if c < 240 then 2 else 3
+  let code:int = c & (63 >> n)
+  for j in 0..n { code = (code << 6) | (load8(p + 1 + j) & 63) }
+  for j in 0..128 { if tmp_unicode[j] == code { return 96 + j } }
+  return 31
+}
 fn d_text(t: text, p: vec, size, align: int, font: int, col: color, glow) {
   let a = as_int(t)
   let n = load32(a)
@@ -849,13 +868,15 @@ fn d_text(t: text, p: vec, size, align: int, font: int, col: color, glow) {
   let g = font * 1792
   if font > 0 { k = size / 64 }
   let total = 0.0
-  for i in 0..n { let c = clamp_i(load8(a + 4 + i) - 32, 0, 223)  total += tmp_glyph[g + c * 8 + 4] * k }
+  for i in 0..n { let c = _glyph(a + 4 + i)  if c >= 0 { total += tmp_glyph[g + c * 8 + 4] * k } }
   let px = p.x
   if align == 1 { px -= total / 2 }
   if align == 2 { px -= total }
   if pixel_mode == 1 { px = floor(px) }
   for i in 0..n {
-    let c = g + clamp_i(load8(a + 4 + i) - 32, 0, 223) * 8
+    let slot = _glyph(a + 4 + i)
+    if slot < 0 { continue }
+    let c = g + slot * 8
     let gw = tmp_glyph[c + 2]
     let gh = tmp_glyph[c + 3]
     if gw > 0 { put(px + (tmp_glyph[c + 5] + gw / 2) * k, p.y + (tmp_glyph[c + 6] + gh / 2) * k, gw / 2 * k, gh / 2 * k, 0, 4, tmp_glyph[c], tmp_glyph[c + 1], col, glow, gw, gh) }
@@ -866,7 +887,7 @@ fn text_width(t: text, size) -> num {
   let a = as_int(t)
   let n = load32(a)
   let total = 0.0
-  for i in 0..n { total += tmp_glyph[clamp_i(load8(a + 4 + i) - 32, 0, 223) * 8 + 4] * size / 8 }
+  for i in 0..n { let c = _glyph(a + 4 + i) if c >= 0 { total += tmp_glyph[c * 8 + 4] * size / 8 } }
   return total
 }
 fn clamp_i(v: int, a: int, b: int) -> int { return max(a, min(v, b)) }

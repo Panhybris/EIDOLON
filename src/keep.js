@@ -13,19 +13,24 @@ const i32 = (G, n) => new Int32Array(G.mem.buffer, G.c.globals[n].a, 1), arr = (
 const hash = b => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; };
 const enc = new TextEncoder(), dec = new TextDecoder();
 
-E.textAt = (G, p) => { if (!p) return ''; const b = new Uint8Array(G.mem.buffer), n = new Int32Array(G.mem.buffer, p, 1)[0]; let s = ''; for (let i = 0; i < n; i++) { const k = b[p + 4 + i]; s += k < 128 ? String.fromCharCode(k) : G.c.letters[k - 128] ?? '?'; } return s; };
+const utf8=new TextDecoder('utf-8',{ignoreBOM:true});
+E.textAt = (G, p) => { if (!p) return ''; const b = new Uint8Array(G.mem.buffer), n = new Int32Array(G.mem.buffer, p, 1)[0];
+  if(G.c.textLayout===2)return utf8.decode(b.subarray(p+4,p+4+n));
+  let s = ''; for (let i = 0; i < n; i++) { const k = b[p + 4 + i]; s += k < 128 ? String.fromCharCode(k) : G.c.letters[k - 128] ?? '?'; } return s; };
 E.storeText = (G, text) => {
   if (typeof text !== 'string') throw Error('Expected text from the host');
   const s = text.normalize('NFC');
-  const extra = new Set([...s].filter(ch => ch.codePointAt(0) >= 128 && !G.c.letters.includes(ch)));
-  if (extra.size + G.c.letters.length > 128) throw Error('More than 128 distinct non-ASCII characters in one program');
-  G.c.letters.push(...extra);
+  if(G.c.textLayout!==2){
+    const extra=new Set([...s].filter(ch=>ch.codePointAt(0)>=128&&!G.c.letters.includes(ch)));
+    if(extra.size+G.c.letters.length>128)throw Error('Legacy character table is full');
+    G.c.letters.push(...extra);
+  }
   const p = intern(G,s);
   if (!p) throw Error('Text storage is full');
   return p;
 };
 function intern(G, s) { // the same steps as str_keep in lib/core.eid
-  const b = [...s.normalize('NFC')].map(c => { const k = c.codePointAt(0); if (k < 128) return k; const i = G.c.letters.indexOf(c); return i < 0 ? 63 : 128 + i; }), tab = arr(G, 'str_tab'), H = G.c.arrays.str_heap, hp = i32(G, 'heap_p'), M = new Uint8Array(G.mem.buffer); let h = 5381; for (const v of b) h = Math.imul(h, 33) + v | 0; h = (h >> 4) & 4095;
+  const b = G.c.textLayout===2 ? enc.encode(s.normalize('NFC')) : [...s.normalize('NFC')].map(c => { const k = c.codePointAt(0); if (k < 128) return k; const i = G.c.letters.indexOf(c); return i < 0 ? 63 : 128 + i; }), tab = arr(G, 'str_tab'), H = G.c.arrays.str_heap, hp = i32(G, 'heap_p'), M = new Uint8Array(G.mem.buffer); let h = 5381; for (const v of b) h = Math.imul(h, 33) + v | 0; h = (h >> 4) & 4095;
   for (let k = 0; k < 4096; k++) { const q = (h + k) & 4095, a = tab[q]; if (!a) { if (hp[0] + b.length + 8 > H.n) return 0; const at = H.a + hp[0]; new Int32Array(G.mem.buffer, at, 1)[0] = b.length; M.set(b, at + 4); hp[0] = (hp[0] + b.length + 7) & ~3; tab[q] = at; return at; } if (new Int32Array(G.mem.buffer, a, 1)[0] === b.length && b.every((v, i) => M[a + 4 + i] === v)) return a; }
   return 0;
 }
@@ -110,7 +115,7 @@ E.pack = function (G, first) {
     const [group,name]=key.split('.');
     if(dir[group][name]) dir[group][name].id=field.id;
   }
-  const head = enc.encode(JSON.stringify({ saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
+  const head = enc.encode(JSON.stringify({ textLayout:c.textLayout??1, saveVersion:c.saveSchema?.version??1, title: c.title, max: c.max, top, sig: c.sig, dir, texts, order, free: Array.from(arr(G, 'free_list').subarray(0, i32(G, 'free_n')[0])), kinds: c.kinds, waits: c.waits, names: c.names2, species: c.species, tick: i32(G, 'tick')[0] }));
   const raw = new Uint8Array(at); { let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; } } const body = squeeze(raw);
   const r = new Uint8Array(20 + head.length + 3 + body.length & ~3), v = new DataView(r.buffer); r.set(enc.encode(MAGIC)); v.setUint32(8, head.length, true); v.setUint32(12, body.length, true); r.set(head, 20); r.set(body, 20 + head.length); v.setUint32(16, hash(r.subarray(20)), true); return r;
 };
@@ -120,6 +125,9 @@ E.peek = function (r) { // reads and checks a save; says in plain words what is 
 };
 E.unpack = function (G, r) { // puts a copy into a game that has just been started. Gives back what did not fit
   const s = E.peek(r); if (s.why) return s; const { head: H, body } = s, c = G.c, B = new Uint8Array(G.mem.buffer), same = H.sig === c.sig && H.max === c.max, lost = [], fresh = []; if (H.top > c.max) return { why: `it holds ${H.top - 1} objects, and this game has room for ${c.max - 1}` };
+  // Both save layouts carry JSON strings. Decode old saves by interning
+  // their Unicode values into the target layout, never copying text addresses.
+  if(![1,2].includes(H.textLayout??1))return {why:'Unknown text layout'};
   try { convertFields(G,H,body,lost); }
   catch(e) { return {why:e.message}; }
   const kindTo = new Map(H.kinds.map(k => [k.id, c.kinds.find(q => q.n === k.n)?.id ?? 0])), gone = H.kinds.filter(k => !kindTo.get(k.id)).map(k => k.n);

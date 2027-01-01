@@ -1871,10 +1871,21 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   tables.draw = M.table.length; M.table.push(mkv('nop', [I32])); for (const k of kinds.values()) M.table.push(k.drawF);
   const nop2 = mkv('nop2', [I32, I32]); for (const T of ['init', 'finish']) { tables[T] = M.table.length; M.table.push(mkv('nop_' + T, [I32])); for (const k of kinds.values()) M.table.push(k[T]); } tables.hit = M.table.length; M.table.push(nop2); for (const k of kinds.values()) M.table.push(k.hitF);
   const stateEnd = mem = (mem + 4095) & ~4095; const mark = [];
-  const letters = []; // every letter beyond plain A to z gets its own number from 128 on, so a text keeps one byte for each letter
-  const letter = c => { const k = c.codePointAt(0); if (k < 128) return k; let i = letters.indexOf(c); if (i < 0) { i = letters.push(c) - 1; if (i > 127) die(`This game uses more than 128 different special letters; "${c}" is one too many`, null); } return 128 + i; };
-  for (const t of texts.values()) { const b = [...t.s.normalize('NFC')].map(letter); t.ref = alloc(4 + b.length, 4); mark.push([t.ref, [b.length & 255, b.length >> 8 & 255, 0, 0, ...b]]); }
+  // Layout 2 uses an i32 byte count followed by NFC UTF-8. Only the
+  // optional bitmap HUD has a fixed number of non-ASCII glyph slots.
+  const encoder=new TextEncoder(),glyphs=new Set();
+  for (const t of texts.values()) {
+    const s=t.s.normalize('NFC'), b=encoder.encode(s);
+    for(const c of s){
+      if(glyphs.size===128)break;
+      if(c.codePointAt(0)>=128)glyphs.add(c);
+    }
+    t.ref=alloc(4+b.length,4);
+    mark.push([t.ref,[b.length&255,b.length>>>8&255,b.length>>>16&255,b.length>>>24,...b]]);
+  }
+  const letters=[...glyphs];
   const bytes = new ArrayBuffer(8), bv = new DataView(bytes); const poke = (n, i, v) => { const a = arrays.get(n), z = elSize(a.t); if (i >= a.len) die(`Too many entries for ${n}`, null); if (a.t === 'num') bv.setFloat64(0, v, true); else if (a.t === 'f32') bv.setFloat32(0, v, true); else bv.setInt32(0, v, true); mark.push([a.addr + i * z, [...new Uint8Array(bytes, 0, z)]]); };
+  if(arrays.has('tmp_unicode'))letters.forEach((s,i)=>poke('tmp_unicode',i,s.codePointAt(0)));
   for (const p of parts.values()) {
     const o = Object.fromEntries(p.o.map(q => [q.n, { v: rng(q.v), t: q.t }])); const okk = ['color', 'size', 'life', 'speed', 'angle', 'gravity', 'drag', 'glow', 'shape', 'spin', 'swirl', 'layer', 'fade', 'pull', 'stretch', 'light', 'area']; for (const n in o) if (!okk.includes(n)) die(`Particles have no setting "${n}"`, o[n].t, near(n, okk) ? `Did you mean "${near(n, okk)}"?` : `Settings: ${okk.join(', ')}`);
     const two = (n, a, b) => { const v = o[n]?.v; if (v === undefined) return [a, b ?? a]; if (typeof v === 'number') return [v, v]; if (v.from !== undefined) return [v.from, v.to]; if (v.a !== undefined) return [v.a, v.b]; return [v, v]; };
@@ -1900,7 +1911,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
-    wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
+    wasm: image, hands, shares, pages: M.pages, title, letters, textLayout:2, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
     files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
     fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },

@@ -273,5 +273,6 @@ test('integer products and edge cases', () => require('./integers'));
 test('persistent saved fields', () => require('./save-schema'));
 test('nominal and state contracts', () => require('./contracts'));
 test('scheduled simulation and streams', () => require('./simulation'));
+test('Unicode and text migration', () => require('./unicode'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');

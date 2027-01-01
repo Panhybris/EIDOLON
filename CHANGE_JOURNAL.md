@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Store dialogue as UTF-8 and edit displayed characters
+
+- **What.** Use version 2 UTF-8 strings and decode legacy JSON save text. Count bytes, code points and graphemes separately. The bitmap HUD uses fallback glyphs beyond its atlas. Include our own multilingual fixture.
+- **Why.** A 129th symbol rejected the whole program and code-point backspace could split an emoji.
+- **Proof.** unicode.js: UTF-8 literals, host input, grapheme backspace and two save layouts passed. save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed.
+- **Proved by.** `test/unicode.js`, `test/save-schema.js`.
+- **Files.** `lib/core.eid`, `src/compiler.js`, `src/keep.js`, `src/standard.js`, `test/improvements.js`.
+- **New files.** `test/unicode.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Greek, French and English dialogue survives an old save, and backspace removes a whole emoji.
+
 ## 2027-01-01 · Explain a write, a film pose or a replay difference
 
 - **What.** Add optional numeric assignment tracing and bounded Node replay comparisons. Track live instance declarations and transforms. Inspect static and keyed studio geometry using the packet interpolator.

@@ -25,6 +25,15 @@ define('write_text', 'text text', 'void', (h,k,s) => {
   h.written.add(k);
 }, 'files');
 
+define('byte_count','text','int',(_,s)=>new TextEncoder().encode(s).length);
+let segmenter;
+function graphemes(s){
+  segmenter??=new Intl.Segmenter('und',{granularity:'grapheme'});
+  return Array.from(segmenter.segment(s),x=>x.segment);
+}
+define('grapheme_count','text','int',(_,s)=>graphemes(s).length);
+define('grapheme_slice','text int int','text',(_,s,a,b)=>graphemes(s).slice(a,b).join(''));
+define('backspace_text','text','text',(_,s)=>graphemes(s).slice(0,-1).join(''));
 define('char_count', 'text', 'int', (_,s) => [...s].length);
 define('substring', 'text int int', 'text', (_,s,a,b) => [...s].slice(a,b).join(''));
 define('trim', 'text', 'text', (_,s) => s.trim());

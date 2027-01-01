@@ -113,7 +113,7 @@ fb20b284d335 film/tools/timeline.js
 3874c3c21df2 gauntlet/check.js
 8a9c9bc29788 gauntlet/rounds.js
 8b809d455bb7 lib/body.eid
-dafa37c34e8c lib/core.eid
+2201c53f2f33 lib/core.eid
 b2d9683df09f lib/crowd.eid
 1587fb3ab90a lib/game3d.eid
 ba00d390334d lib/gameplay.eid
@@ -123,15 +123,15 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-e1720b70acea src/compiler.js
+90c16f90ec93 src/compiler.js
 114ea3444a2f src/debug.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
-65a9c54b0b24 src/keep.js
+b2a9e603619f src/keep.js
 f06004f91870 src/node.js
 10644c77ab57 src/parser.js
 fd839e815909 src/solid.js
-8c7846912ce2 src/standard.js
+ab061739a81b src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
 ce13e94a54e6 src/wasm.js
@@ -157,7 +157,7 @@ af05b4b1491d test/ferry.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
 f842aa565698 test/human_bio.js
-12a6a7ee8aa0 test/improvements.js
+1fdfcec53fdd test/improvements.js
 9d4c34e732d2 test/integers.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
@@ -172,6 +172,7 @@ c3924847f629 test/soft.js
 2d5be3de312c test/studio.js
 0f4cbd1fe3e1 test/timeline.js
 eddf4578111d test/trace.js
+a7f62aa0b103 test/unicode.js
 77896b73a402 test/units.js
 7cba1a18e009 test/wake.js
 b9c4dfbc7bc0 test/weather.js
