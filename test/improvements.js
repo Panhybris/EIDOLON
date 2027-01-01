@@ -268,5 +268,6 @@ test('portable Node builds use the same host and publish only successful writes'
     fs.rmdirSync(dir);
   }
 });
+test('return paths', () => require('./returns'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');

@@ -404,7 +404,8 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
       ps.push({ n: pn, ty, bounds, ...q });
       if (!eat(',')) break;
     }
-    need(')'); depth--; const rq = {}, ret = eat('->') ? (foreign ? typeName() : quantityType(rq)) : null;
+    need(')'); depth--; const arrow = eat('->'), resultToken = arrow && peek();
+    const rq = {}, ret = arrow ? (foreign ? typeName() : quantityType(rq)) : null;
     if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;
@@ -430,7 +431,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
         fail('A loop budget needs a nonnegative 32-bit integer', size);
       budget = size.v;
     }
-    return N('fn', t, { n, ps, ret, ...rq, needs, budget, b: block(), src: null, nt });
+    return N('fn', t, { n, ps, ret, resultToken, ...rq, needs, budget, b: block(), close:T[p-1], src: null, nt });
   }
   function handler(t) { // shared by object bodies and top level; returns node or null
     switch (t.v) {

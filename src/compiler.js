@@ -911,7 +911,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     f.ps = d.ps.map((p, i) => { let t = p.ty ? typ(p.ty, d) : as && as[i] ? { int: 'num', raw: 'entity' }[as[i].t] || as[i].t : 'num', kind = p.ty ? kinds.get(p.ty) : as?.[i]?.kind; return { n: p.n, t, u: p.u, kind: p.ty ? kind : null }; });
     f.ret = d.ret ? typ(d.ret, d) : hasRet(d.b) ? undefined : 'void';
     if (f.timed && constrained(f)) die('A function with range checks or a loop budget cannot wait', d);
-    if (f.timed) { if (hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
+    if (f.timed) { if (d.ret || hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
     const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < npOf(p.t); i++) wp.push(wtOf(p.t));
     begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(npOf(f.ret)).fill(wtOf(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
     F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
@@ -929,10 +929,69 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     body(d.b);
     if (f.ret === undefined) f.ret = 'void';
-    if (f.ret !== 'void') { F.f.rs = Array(npOf(f.ret)).fill(wtOf(f.ret)); emit(Array.from({ length: npOf(f.ret) }, () => wtOf(f.ret) === F64 ? O.f64(0) : O.i32(0))); }
+    if (f.ret !== 'void') {
+      F.f.rs = Array(npOf(f.ret)).fill(wtOf(f.ret));
+      if (missingValue(d)) emit(F.f.rs.map(t=>t===F64 ? O.f64(0) : O.i32(0)));
+      else emit(0x00); // Wasm unreachable. The validator cannot infer exhaustive branches.
+    }
     end(); f.state = 2; return f;
   }
-  const hasRet = b => { if (!b) return false; return b.some(s => (s.k === 'return' && s.v) || hasRet(s.b?.length !== undefined ? s.b : null) || (s.k === 'if' && (hasRet(s.a)))); };
+  function hasRet(b) {
+    return Array.isArray(b) && b.some(s => (s.k==='return' && s.v) || hasRet(s.b) ||
+      (s.k==='if' && hasRet(s.a)) || (s.k==='match' && s.arms.some(a=>hasRet(a.blk))));
+  }
+  // Each possible exit carries one witness. A loop consumes only its own
+  // break/continue exits. An empty set means return-with-value or divergence.
+  function exits(block, start) {
+    const out = {next:start};
+    function merge(paths) {
+      for (const [k,v] of Object.entries(paths)) if (v) out[k] ||= v;
+    }
+    for (const s of block || []) {
+      if (!out.next) break;
+      if (s.k==='return') {
+        delete out.next;
+        if (!s.v) out.empty ||= s;
+      } else if (s.k==='break' || s.k==='continue') {
+        delete out.next;
+        out[s.k] ||= s;
+      } else if (s.k==='if') {
+        delete out.next;
+        if (s.c.k!=='bool' || s.c.v) merge(exits(s.a,s));
+        if (s.c.k!=='bool' || !s.c.v) merge(exits(s.b,s));
+      } else if (s.k==='match') {
+        // matchExprCode checks exhaustiveness and patterns during lowering.
+        if (s.arms.length) delete out.next;
+        for (const arm of s.arms) {
+          merge(exits(arm.blk,arm.t));
+          if (arm.pat.wild) break;
+        }
+      } else if (s.k==='while' || s.k==='for' || s.k==='each') {
+        const forever = s.k==='while' && s.c.k==='bool' && s.c.v;
+        const fixed = s.k==='for' && [s.a,s.z].every(n=>n.k==='num' && n.isInt && (n.v|0)===n.v);
+        if ((s.k==='while' && s.c.k==='bool' && !s.c.v) || (fixed && s.a.v>=s.z.v)) continue;
+        const inner = exits(s.b,s);
+        if (inner.empty) out.empty ||= inner.empty;
+        delete out.next;
+        if (inner.break) out.next=inner.break;
+        else if (!forever && (!fixed || inner.next || inner.continue)) out.next=s;
+      } else if (s.k==='background' && !isTimed(s.b)) {
+        delete out.next;
+        merge(exits(s.b,s));
+      }
+    }
+    return out;
+  }
+  function missingValue(d) {
+    const paths = exits(d.b,d.close || d);
+    const at = paths.empty || paths.next;
+    if (!at) return false;
+    const t=d.resultToken || d.nt || d, expected=d.was || d.ret || 'a value';
+    const details={code:'E1101',expected,actual:'void',related:[{s:t.s,e:t.e,line:t.line,message:'Result of '+d.n}]};
+    const report = paths.empty ? die : defect;
+    report('"'+d.n+'" can return without a value',at,'Return '+expected+' on this path or add a final return.',details);
+    return true; // only the explicitly selected legacy edition can fall through
+  }
   const localVar = (t, s, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => R(t, s.map(l => O.get(l)), [], { kind }), store: e => [e.pre, e.parts, s.slice().reverse().map(l => O.set(l))] }) });
   const frameVar = (t, off, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => { const e = loadAt(t, O.get(F.fp), off); e.kind = kind; return e; }, store: e => storeAt(t, O.get(F.fp), off, e) }) });
   function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
@@ -1007,6 +1066,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const seen = new Set(); let hasWild = false;
     const compiledArms = [];
     for (const arm of x.arms) {
+      if (needValue && arm.blk) die('Each arm of a match expression must return a value',arm.t,'Use a value after =>',{code:'E1101'});
       let tag = null;
       if (arm.pat.wild) {
         if (hasWild) die('Duplicate "_" arm in match', arm.t);
@@ -1183,6 +1243,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'break': case 'continue': { const l = F.loops[F.loops.length - 1]; if (!l) die(`"${x.k}" only works inside a loop`, x); emit(x.k === 'break' ? l.brk() : l.cont()); return; }
       case 'return': {
         if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
+        if (!x.v && F.ret && F.ret.ret !== 'void') { emit(0x00); return; }
         if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
@@ -1656,6 +1717,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
   // compile everything the program never calls too, so mistakes are still reported
   for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
+  for (const f of allFns) if (!f.d.lib && !f.state && (f.d.ret || hasRet(f.d.b))) missingValue(f.d);
   const known = new Set(['when', 'every', 'at', 'always', 'on', 'drawblock', 'keep']); for (const t of top) if (t.k === 'on' && ['hit', 'destroy', 'break'].includes(t.ev)) die(`"on ${t.ev}" belongs inside an object`, t);
 
   // ================================================================ paints (GPU code)

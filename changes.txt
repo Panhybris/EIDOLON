@@ -123,12 +123,12 @@ c82777510d0d lib/physics.eid
 329260bf0027 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-fba33357474e src/compiler.js
+8da73d361524 src/compiler.js
 f6bfccb4df8a src/glsl.js
 588bf4c9ef13 src/hands.js
 21d42adce220 src/keep.js
 89c9c4b52cc3 src/node.js
-cf6ca22fed37 src/parser.js
+c552284b7397 src/parser.js
 fd839e815909 src/solid.js
 90a5ccc19050 src/standard.js
 fcb8f97ed65a src/units.js
@@ -155,10 +155,11 @@ af05b4b1491d test/ferry.js
 9e6c0c3d2c52 test/fuzz.js
 839494c21360 test/game_lang.js
 f842aa565698 test/human_bio.js
-794dc50ce82b test/improvements.js
+7ea65f338f86 test/improvements.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 ff8857efd96a test/materials.js
+766c59ad54a1 test/returns.js
 45bcc2328741 test/round.js
 c3924847f629 test/soft.js
 9f3abee6ec77 test/splat.js

@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Check reachable returns
+
+- **What.** The compiler follows branches, exhaustive matches, loop exits and bare returns. E1101 links a path without a value to the result declaration. Legacy fallthrough warns.
+- **Why.** The fee probe at 8899030 silently charged zero when the pass was absent.
+- **Proof.** returns.js: Return paths passed in both compiler modes.
+- **Proved by.** `test/returns.js`.
+- **Files.** `src/compiler.js`, `src/parser.js`, `test/improvements.js`.
+- **New files.** `test/returns.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A price function now has to say what everyone pays.
+
 ## 2027-01-01 · Reject ambiguous comparisons
 
 - **What.** Strict builds reject text ordering (E1001) and ungrouped chains (E1002). A simple numeric range offers a safe edit. Legacy builds warn. The original probes are in docs/language-before.json.
