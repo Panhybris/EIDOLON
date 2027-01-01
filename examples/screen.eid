@@ -1,0 +1,6 @@
+// Ask Windows and the C library a question. An experiment: see docs/LOW-LEVEL-PLAN.md.
+// Build it with: node tools/eid.js native examples/screen.eid screen.exe width
+extern windows fn screen(which:int) -> int from GetSystemMetrics
+extern c fn cosine(x:num) -> num from cos
+fn width() -> int { return screen(0) }
+fn mixed(x:num) -> num { return cosine(x) * 2 }

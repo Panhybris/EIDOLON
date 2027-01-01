@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Try calling Windows and C from EIDOLON
+
+- **What.** Number-only files accept extern fn, and eid native connects it to the real function of Windows or the C library. It passes int and num only. examples/screen.eid asks Windows for the screen width and C for a cosine.
+- **Why.** First experiment for step 1 of docs/LOW-LEVEL-PLAN.md. Still open: a permission of its own, text and lists, apps and games, and a missing library file that stops wasm2c.
+- **Proof.** low-level.js: Low level: 4 checks passed.
+- **Proved by.** `test/low-level.js`.
+- **Files.** `src/compiler.js`, `tools/native.js`.
+- **New files.** `examples/screen.eid`, `test/low-level.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** An EIDOLON program can ask Windows a question. This is an experiment on a branch of its own.
+
 ## 2027-01-01 · Plan a low-level mode
 
 - **What.** A low-level mode gets files of its own. Ordinary films and games stay as they are. docs/LOW-LEVEL-PLAN.md has seven steps, and the work can stop after any of them.

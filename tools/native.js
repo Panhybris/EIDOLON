@@ -43,6 +43,15 @@ function appEntry(c) {
   ].join('\n');
 }
 
+// The real function of the operating system or C library, typed as the
+// program declares it.
+function outside(e) {
+  const C={num:'f64',int:'u32'},R={num:'double',int:'int'},back=e.result?C[e.result]:'void';
+  const names=e.parameters.map((t,i)=>'a'+i);
+  return back+' w2c_env_external_'+e.name+'(struct w2c_env *ctx'+e.parameters.map((t,i)=>', '+C[t]+' a'+i).join('')+') { '+
+    'extern '+(e.result?R[e.result]:'void')+' '+e.symbol+'('+(e.parameters.map(t=>R[t]).join(', ')||'void')+'); '+
+    (e.result?'return ('+back+')':'')+e.symbol+'('+names.join(', ')+'); }';
+}
 function header(E, c, main) {
   const source = c.standard ? 'app' : 'kernel';
   const literal = s => '"' + Array.from(Buffer.from(s), b => '\\' + b.toString(8).padStart(3,'0')).join('') + '"';
@@ -50,6 +59,7 @@ function header(E, c, main) {
     '#define INSTANTIATE wasm2c_eid_instantiate(&module' + (c.imports.length ? ', &env' : '') + ')',
     require('./native-loops')(c, E.wasm.O),
     main,
+    ...(c.externals||[]).map(outside),
     'static const char *contracts[] = {',
     ...c.contracts.map(d => literal((d.file || source) + ':' + d.line + ': ' + d.message) + ','),
     'NULL };',
@@ -112,6 +122,7 @@ exports.link = function(E,c,output,profile,entry,game=false) {
       if (!windows || process.arch!=='x64') throw Error('Native games currently target Windows x64.');
       cc.push('-shared');
     } else if (windows && c.standard) cc.push('-lshell32','-lnormaliz');
+    if (windows && c.externals?.some(e=>e.provider==='windows')) cc.push('-luser32','-lkernel32');
     tool(zig,cc,dir);
     // Only publish once the compiler and linker have succeeded.
     fs.renameSync(path.join(dir,bin),dest);

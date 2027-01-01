@@ -212,6 +212,7 @@ function kernelImports(M, files, opt) {
     if (x.k === 'index') imp.past ??= M.import('past',[I32,I32,I32],[]);
     if (x.k === 'while') imp.busy ??= M.import('busy',[I32],[]);
     if (x.k === 'call' && !names.has(x.f)) {
+      if (user.some(d=>d.k==='external'&&d.n===x.f)) { for (const q of x.args) visit(q); return; }
       if (!builtins.has(x.f)) throw new Err('A numerical kernel cannot call "' + x.f + '"',x);
       if (x.f === 'exp' || x.f === 'ln') imp[x.f] ??= M.import(x.f === 'ln' ? 'log' : x.f,[F64],[F64]);
       if (x.f === 'atan2' || x.f === 'pow' && !(opt.optimize !== false && x.args[1]?.k === 'num' && x.args[1].v === 2))
@@ -220,8 +221,8 @@ function kernelImports(M, files, opt) {
     for (const q of Object.values(x)) if (q && typeof q === 'object') visit(q);
   }
   for (const d of user) {
-    if (!['fn','array','const'].includes(d.k)) throw new Err('Kernel files contain functions, arrays and constants only',d);
-    visit(d);
+    if (!['fn','array','const','external'].includes(d.k)) throw new Err('Kernel files contain functions, arrays and constants only',d);
+    if (d.k!=='external') visit(d);
   }
   return imp;
 }
@@ -2268,6 +2269,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     return {
       wasm, entries, effects, contracts, warnings, pages:M.pages, names:M.funcs.map(f=>f.name), memory:memoryPlan(mem),
       ...(nativeLoops && { nativeLoops }),
+      externals:[...foreign.values()].map(({d})=>({provider:d.provider,symbol:d.symbol,name:d.n,parameters:d.ps.map(p=>p.ty),result:d.ret||null})),
       imports:M.imports.map(i=>i.name), files:files.map(f=>({name:f.name || '',base:f.base})),
       sourceFiles:contracts.length ? Object.fromEntries(files.map(f=>[f.name || '',f.src])) : {},
       arrays:Object.fromEntries([...arrays].map(([n,a])=>[n,{t:a.t,a:a.addr,n:a.len}])),

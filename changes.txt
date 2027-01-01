@@ -42,6 +42,7 @@ f463a74f7889 examples/pool.eid
 b39ec724ccb5 examples/report.eid
 37c84b34af14 examples/round.eid
 4f4c84a2121e examples/rubble.eid
+64ff1aa43dd1 examples/screen.eid
 6b1c962f2d0b examples/showreel.eid
 22034e3b2f5c examples/splash_wake.eid
 bfc40d22e0ed examples/still_life.eid
@@ -165,7 +166,7 @@ a171a946c2cb lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-0c4cab16b752 src/compiler.js
+eda85fa56499 src/compiler.js
 5e73e7feaec5 src/debug.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
@@ -215,6 +216,7 @@ f842aa565698 test/human_bio.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 91c3dd686974 test/loop-codegen.js
+f03eb1533265 test/low-level.js
 ff8857efd96a test/materials.js
 1fdf0bf11996 test/motion.js
 8c50c4aefb4a test/motion/FilmTake.cs
@@ -275,7 +277,7 @@ a77a6fd6707b tools/live-shared.js
 41dab1a4135c tools/motion.js
 48c0906a61ea tools/native-game.js
 c0186217ad8a tools/native-loops.js
-d5165ae41965 tools/native.js
+b1e369b19256 tools/native.js
 9793c7dc1dd1 tools/package-node.js
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
