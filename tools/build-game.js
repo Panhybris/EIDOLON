@@ -1,6 +1,7 @@
 // Package an EIDOLON 3D game as:
 //   - default: native Windows desktop 3D Vulkan bundle (game.wasm + play.cjs + Play.cmd + engine/)
-//   - --exe:   self-contained zero-prerequisite Windows x64 engine (dotnet publish single-file) + launcher
+//   - --native: Windows x64 game.dll + Play.exe, with the Film renderer in the same process
+//   - --exe:   self-contained Windows x64 engine (dotnet publish single-file)
 //   - --web:   Three.js ACES Filmic PBR Web build running the exact same compiled game.wasm & .glb assets
 'use strict';
 const fs = require('node:fs');
@@ -44,7 +45,7 @@ function copyAssets(srcRoot, dstRoot) {
   return count;
 }
 
-function buildLauncher(E, compiled, title, native=false) {
+function buildLauncher(E, compiled, title) {
   const sources = ['standard', 'keep', 'hands', 'solid'].map(name =>
     fs.readFileSync(path.join(__dirname, '../src', name + '.js'), 'utf8'));
   const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'where', 'show', 'headless']
@@ -62,8 +63,7 @@ function buildLauncher(E, compiled, title, native=false) {
     ...sources, ...api,
     'E.KEYS = ' + JSON.stringify(E.KEYS) + ';',
     "const c = JSON.parse(Buffer.from('" + encoded + "','base64').toString('utf8'));",
-    native ? "const instantiate = (" + require('./native-addon').instantiate.toString() + ")(require('./game.node'));" :
-      "const instantiate = undefined; c.wasm = fs.readFileSync(path.join(root, 'game.wasm'));",
+    "c.wasm = fs.readFileSync(path.join(root, 'game.wasm'));",
     'c.sourceFiles = {};',
     'const playMod = { exports: {} };',
     '(function(module, exports, require, __dirname, __filename) {\n' + playSrc + '\n})(playMod, playMod.exports, require, root, __filename);',
@@ -73,7 +73,7 @@ function buildLauncher(E, compiled, title, native=false) {
     'if (!opt.title) opt.title = ' + JSON.stringify(title) + ';',
     'const engineBin = findEngine(opt.engine, root);',
     'const live = createLiveState();',
-    'const game = E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, { folder: root, live, seed: opt.seed, instantiate });',
+    'const game = E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, { folder: root, live, seed: opt.seed });',
     'runLoop(game, live, opt, engineBin, root, E).then(code => { process.exitCode = code; }).catch(e => { console.error(e.message); process.exitCode = 1; });'
   ].join('\n');
 }
@@ -257,13 +257,14 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   const isExe = extraArgs.includes('--exe');
   const native = extraArgs.includes('--native'), dev = extraArgs.includes('--dev');
   if (native && isWeb) throw Error('Native games require the desktop launcher.');
+  if (native && (process.platform!=='win32' || process.arch!=='x64')) throw Error('Native games currently target Windows x64.');
   if (dev && extraArgs.includes('--release')) throw Error('Choose one build profile.');
   const file = path.resolve(filePath);
   const folder = path.dirname(file);
   const out = path.resolve(outDir);
   const src = fs.readFileSync(file, 'utf8');
   const compiled = E.compile(src, E.LIBS, {
-    folder, shared:false, simd: !native, optimize: !dev,
+    folder, shared:false, simd: !native, nativeLoops:native && !dev, optimize: !dev,
     read(name) { const p = path.join(folder, name); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; }
   });
   new WebAssembly.Module(compiled.wasm);
@@ -278,7 +279,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   let engineDir = engineSrc;
   if (isExe && process.platform === 'win32') {
     const pubExe = path.join(pubCache, 'eidolon-film.exe');
-    if (!fs.existsSync(pubExe)) {
+    if (native || !fs.existsSync(pubExe)) {
       const r = spawnSync('dotnet', [
         'publish', path.join(rootDir, 'film/film.csproj'),
         '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
@@ -296,26 +297,36 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   fs.mkdirSync(out, { recursive: true });
   let aot;
   if (native) {
-    if (fs.existsSync(path.join(out,'game.wasm'))) throw Error('Choose a fresh output directory for the native game.');
-    aot = require('./native').link(E,compiled,path.join(out,'game.node'),dev?'O0':'O3',require('./native-addon').glue,true);
+    if (['game.wasm','game.node','play.cjs','node.exe'].some(f=>fs.existsSync(path.join(out,f))))
+      throw Error('Choose a fresh output directory for the native game.');
+    const probe=spawnSync(engineExe,['--game-abi'],{encoding:'utf8',windowsHide:true});
+    if (probe.status!==0 || probe.stdout.trim()!=='1')
+      throw Error('Rebuild Film with dotnet build film/film.csproj -c Release for native games.');
+    const entry=(c,header)=>require('./native-game')(E,c,header,title);
+    aot = require('./native').link(E,compiled,path.join(out,'game.dll'),dev?'O0':'O3',entry,true);
     for (const name of ['THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt','licenses/native-runtime.txt','dependencies.json','docs/COMMERCIAL-REVIEW.md']) {
       if (!copyIfExists(path.join(rootDir,name),path.join(out,name))) throw Error('Missing redistribution notice '+name);
     }
-  } else fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
-  fs.writeFileSync(path.join(out, 'play.cjs'), buildLauncher(E, compiled, title, native));
+  } else {
+    fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
+    fs.writeFileSync(path.join(out, 'play.cjs'), buildLauncher(E, compiled, title));
+  }
   fs.writeFileSync(path.join(out,'memory.json'),JSON.stringify(compiled.memory,null,2));
-  fs.writeFileSync(path.join(out, 'Play.cmd'), '@echo off\r\ncd /d "%~dp0"\r\nnode "%~dp0play.cjs" %*\r\n');
+  const launcher=native ? '"%~dp0Play.exe"' : 'node "%~dp0play.cjs"';
+  fs.writeFileSync(path.join(out, 'Play.cmd'), '@echo off\r\ncd /d "%~dp0"\r\n'+launcher+' %*\r\n');
 
-  const engineDst = path.join(out, 'engine');
+  const engineDst = native ? out : path.join(out, 'engine');
   let engineCount = 0;
   for (const name of ENGINE_FILES) {
-    if (copyIfExists(path.join(engineDir, name), path.join(engineDst, name))) engineCount++;
+    const target = native && name==='eidolon-film.exe' ? 'Play.exe' : name;
+    if (copyIfExists(path.join(engineDir, name), path.join(engineDst, target))) engineCount++;
   }
   const shSrc = path.join(engineDir, 'shaders');
   const shFallback = path.join(rootDir, 'film/shaders');
   for (const spv of ['studio.spv', 'post.spv']) {
     const s = fs.existsSync(path.join(shSrc, spv)) ? path.join(shSrc, spv) : path.join(shFallback, spv);
     if (copyIfExists(s, path.join(engineDst, 'shaders', spv))) engineCount++;
+    else if (native) throw Error('Missing Film shader '+spv);
   }
 
   const assetCount = copyAssets(folder, out);

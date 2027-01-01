@@ -76,7 +76,7 @@
       "name": "Node.js",
       "version": "24.19.0",
       "license": "MIT and component terms",
-      "scope": "SDK for native games, runtime installed by owner",
+      "scope": "Build CLI and standard desktop launcher only. Native Film games have no Node runtime or SDK dependency.",
       "source": "https://github.com/nodejs/node/blob/v24.19.0/LICENSE"
     },
     {

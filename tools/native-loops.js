@@ -1,7 +1,7 @@
 'use strict';
 // Lower validated binary64 blocks to typed C. There are no source identifiers
 // here. Each array parameter covers its own proven, aligned memory interval.
-module.exports = function nativeLoops(c, O) {
+module.exports = function nativeLoops(c, O, instance='module') {
   if (!c.nativeLoops) return '';
   const unary = new Map([[O.fneg,'-'],[O.fabs,'fabs'],[O.fsqrt,'sqrt']]);
   const binary = new Map([[O.fadd,'+'],[O.fsub,'-'],[O.fmul,'*'],[O.fdiv,'/']]);
@@ -23,7 +23,7 @@ module.exports = function nativeLoops(c, O) {
   const lines = [
     '#include <string.h>',
     'void w2c_env_lanes(struct w2c_env *ctx, u32 id, u32 start, u32 end, u32 turns, f64 p0, f64 p1, f64 p2, f64 p3) {',
-    '  wasm_rt_memory_t *mem = w2c_eid_memory(&module);',
+    '  wasm_rt_memory_t *mem = w2c_eid_memory(&'+instance+');',
     '  switch (id) {'
   ];
   c.nativeLoops.forEach((block,id) => {

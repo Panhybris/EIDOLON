@@ -25,9 +25,8 @@ for (let i=0; i<11; i++) {
   edit.push(time(()=>build(src+'\nlet extra_probe = '+i)));
 }
 c = E.compile(src,E.LIBS,opt);
-const addon = process.argv[4] && path.resolve(process.argv[4]);
-const create = addon ? require('../tools/native-addon').instantiate(require(addon)) : undefined;
-const game = E.headless(()=>c, {live,instantiate:create});
+if(process.argv[4]) throw Error('Use Play.exe --logic-bench 360 for native games.');
+const game = E.headless(()=>c, {live});
 const frames=[], tick=[], render=[], copies=[];
 const step = () => {game.step(); game.render(); live.cmds.length=0;};
 for(let i=0;i<60;i++) step();
@@ -61,4 +60,4 @@ console.log(JSON.stringify({file, coldMs:summary(cold),editMs:summary(edit),hitM
   tickMs:summary(tick),renderCommandsMs:summary(render),frameCPUms:summary(frames),corePercent,
   snapshotBytes:summary(copies),typedSlicesPer120:slices,sliceBytes:bytes,arena:game.game.rewindStats,
   peakProcessKiB:process.resourceUsage().maxRSS,linearBytes:game.mem.buffer.byteLength,
-  codeBytes:addon?fs.statSync(addon).size:c.wasm.length,digest}));
+  codeBytes:c.wasm.length,digest}));
