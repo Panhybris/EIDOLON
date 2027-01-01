@@ -12,22 +12,65 @@ public static class ScenePacket {
     // Cache sin/cos at each grid vertex. Each shutter time needs only one
     // trigonometric evaluation per wave, regardless of the grid resolution.
     [StructLayout(LayoutKind.Sequential,Pack=4)] struct CloudData {
-        public V low;public float cell;public V tint;public float lean;public int x,y,z;public float mixed,peakA,peakB;public ulong a,b;
+        public V low;public float cell;public V tint;public float lean;public int x,y,z;public float mixed,peakA,peakB;public ulong a,b,tops;
     }
     // A grid of dust for every frame. The two around a moment are blended.
     sealed class Dust {
         public (int x,int y,int z) size;public V low,tint;public float cell,lean;public int frames;public byte[] data;
-        Buf grid,head;
+        Buf grid,head,tops;
         long Cells=>(long)size.x*size.y*size.z;
+        readonly Dictionary<int,byte[]> blocks=[];
+        float[][] levels;
+        // The thickest dust that a point in each block of 4 cells can meet.
+        // Smoothing reaches one cell further, so a cell counts next door too.
+        byte[] Blocks(int f){
+            if(blocks.TryGetValue(f,out var found))return found;
+            int nx=size.x/4,ny=size.y/4,nz=size.z/4;var most=new byte[nx*ny*nz];long from=Stride*f+Stride-Cells;
+            Parallel.For(0,nz,bz=>{
+                for(int z=Math.Max(0,4*bz-1);z<Math.Min(size.z,4*bz+5);z++)for(int y=0;y<size.y;y++){
+                    var row=data.AsSpan((int)(from+size.x*(y+(long)size.y*z)),size.x);
+                    if(row.IndexOfAnyExcept((byte)0)<0)continue;
+                    for(int by=Math.Max(0,(y-1)>>2);by<=Math.Min(ny-1,(y+1)>>2);by++){
+                        var to=most.AsSpan(nx*(by+ny*bz),nx);
+                        for(int x=0;x<size.x;x++){
+                            byte v=row[x];if(v==0)continue;
+                            for(int bx=Math.Max(0,(x-1)>>2);bx<=Math.Min(nx-1,(x+1)>>2);bx++)if(v>to[bx])to[bx]=v;
+                        }
+                    }
+                }
+            });
+            foreach(int old in blocks.Keys.Where(k=>Math.Abs(k-f)>2).ToArray())blocks.Remove(old);
+            return blocks[f]=most;
+        }
+        // Blocks without dust tell how wide the clean air around them is, so a
+        // ray crosses 8, 16 or 32 cells in one step.
+        unsafe void Tops(int a,int b,float pa,float pb,float mixed){
+            var (nx,ny,nz)=(size.x/4,size.y/4,size.z/4);byte[] A=Blocks(a),B=Blocks(b);
+            levels??=[new float[nx*ny*nz],..new[]{2,4,8}.Select(s=>new float[((nx+s-1)/s)*((ny+s-1)/s)*((nz+s-1)/s)])];
+            var fine=levels[0];
+            for(int i=0;i<fine.Length;i++){float u=A[i]/255f,v=B[i]/255f;fine[i]=cell*(pa*u*u*(1-mixed)+pb*v*v*mixed);}
+            for(int l=1;l<4;l++){
+                int s=1<<l,wx=(nx+s-1)/s,wy=(ny+s-1)/s;Array.Clear(levels[l]);
+                for(int z=0,i=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++,i++)if(fine[i]>0)levels[l][(x>>l)+wx*((y>>l)+wy*(z>>l))]=1;
+            }
+            var to=(float*)tops.map;
+            for(int z=0,i=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++,i++){
+                float top=fine[i];
+                if(!(top>0))for(int l=1;l<4;l++){int s=1<<l,wx=(nx+s-1)/s,wy=(ny+s-1)/s;if(levels[l][(x>>l)+wx*((y>>l)+wy*(z>>l))]>0)break;top=-4f*s;}
+                to[i]=top;
+            }
+        }
         public long Stride=>4+(Cells/512+3)/4*4+Cells;
         public float Peak(int f)=>BitConverter.ToSingle(data,(int)(Stride*f));
-        public void Upload(Renderer r){grid=r.g.Upload<byte>(data);head=r.g.Make((ulong)Marshal.SizeOf<CloudData>(),true);}
+        public void Upload(Renderer r){grid=r.g.Upload<byte>(data);head=r.g.Shared((ulong)Marshal.SizeOf<CloudData>());tops=r.g.Shared((ulong)(Cells/16));}
         public unsafe void At(Renderer r,float at){
             at=Math.Clamp(at,0,frames-1);int a=(int)at,b=Math.Min(a+1,frames-1);
             float pa=Peak(a),pb=Peak(b);
             r.F.dust=pa>0||pb>0?head.addr:0;
+            if(r.F.dust==0)return;
+            Tops(a,b,pa,pb,at-a);
             *(CloudData*)head.map=new CloudData{low=low,cell=cell,tint=tint,lean=lean,x=size.x,y=size.y,z=size.z,mixed=at-a,peakA=pa,peakB=pb,
-                a=grid.addr+(ulong)(Stride*a+4),b=grid.addr+(ulong)(Stride*b+4)};
+                a=grid.addr+(ulong)(Stride*a+4),b=grid.addr+(ulong)(Stride*b+4),tops=tops.addr};
         }
     }
     [StructLayout(LayoutKind.Sequential,Pack=4)] struct HeapData {
@@ -37,7 +80,7 @@ public static class ScenePacket {
     sealed class Heaps {
         public (int x,int y,int z) size;public V low;public float cell,windX,windZ,thick,edge,deep,haze;public byte[] data;
         Buf grid,head;
-        public void Upload(Renderer r){grid=r.g.Upload<byte>(data);head=r.g.Make((ulong)Marshal.SizeOf<HeapData>(),true);r.F.clouds=head.addr;}
+        public void Upload(Renderer r){grid=r.g.Upload<byte>(data);head=r.g.Shared((ulong)Marshal.SizeOf<HeapData>());r.F.clouds=head.addr;}
         public unsafe void At(float t)=>*(HeapData*)head.map=new HeapData{grid=grid.addr,x=size.x,y=size.y,z=size.z,
             low=low+new V(windX*t,0,windZ*t),cell=cell,thick=thick,edge=edge,deep=deep,haze=haze};
     }
@@ -142,9 +185,10 @@ public static class ScenePacket {
         Buf staging,foamB;
         Vector2[] rest;
         float[] lost,acrossX,acrossZ;
+        Vector4[] white;
         // Sharp crests: water moves sideways as well as up and down (Gerstner,
         // 1804). Where neighbours fold together the surface breaks into foam.
-        void Break(Renderer r,float t,float chop,float foam,float fps){
+        void Break(float t,float chop,float foam,float fps){
             var m=item.mesh;int n=speed.Length,side=(int)MathF.Round(MathF.Sqrt(m.nv));
             if(rest==null){
                 rest=new Vector2[m.nv];lost=new float[m.nv];
@@ -165,8 +209,7 @@ public static class ScenePacket {
                 Parallel.For(0,m.nv,i=>{
                     for(int j=0;j<n;j++){int to=((i>>3)*n+j)*8+(i&7);acrossX[to]=phase[i*n+j].X;acrossZ[to]=phase[i*n+j].Y;}
                 });
-                foamB=r.g.Make(16UL*(ulong)m.nv,true);
-                item.seed|=0x10000000u;
+                white=new Vector4[m.nv];
             }
             // Foam stays a while, so it needs the folds of the last seconds. Without
             // foam only this moment counts.
@@ -176,7 +219,6 @@ public static class ScenePacket {
                 var (s,c)=MathF.SinCos(speed[j]*(t-ago[l]));clocks[l*n+j]=new(c,-s);
             }
             var unit=k.Select(Vector2.Normalize).ToArray();
-            var white=new Vector4[m.nv];
             float limit=.30f+.45f*foam;
             var fade=ago.Select(a=>MathF.Exp(-a/1.5f)).ToArray();
             // Eight points at a time. Each point still adds its waves in the same
@@ -218,11 +260,15 @@ public static class ScenePacket {
                     }
                 }
             });
-            white.CopyTo(foamB.Span<Vector4>());
         }
-        public void Update(Renderer r,float t,float chop,float foam,float fps=24f) {
+        // The waves of the next moment are worked out while the card still draws
+        // this one. Work() touches plain arrays only, never the card.
+        Task ahead;
+        float aheadOf;
+        public void Ahead(float t,float chop,float foam,float fps){aheadOf=t;ahead=Task.Run(()=>Work(t,chop,foam,fps));}
+        void Work(float t,float chop,float foam,float fps) {
             var m=item.mesh;
-            if(chop>0)Break(r,t,chop,foam,fps);else{
+            if(chop>0)Break(t,chop,foam,fps);else{
             for(int j=0;j<speed.Length;j++) {
                 var (s,c)=MathF.SinCos(speed[j]*t);
                 clock[j]=new(c,-s);
@@ -246,6 +292,16 @@ public static class ScenePacket {
                 }
             });
             }
+        }
+        public void Update(Renderer r,float t,float chop,float foam,float fps=24f) {
+            var m=item.mesh;
+            ahead?.GetAwaiter().GetResult();
+            if(ahead==null||aheadOf!=t)Work(t,chop,foam,fps);
+            ahead=null;
+            if(chop>0){
+                if(foamB==null){foamB=r.g.Shared(16UL*(ulong)m.nv);item.seed|=0x10000000u;}
+                white.CopyTo(foamB.Span<Vector4>());
+            }
             var g=item.g;
             if(g==null) {
                 g=item.g=new GMesh {v=r.g.Make(16UL*(ulong)m.nv),ix=r.g.Upload<uint>(m.ix.AsSpan(0,m.nt*3)),nt=m.nt};
@@ -259,7 +315,7 @@ public static class ScenePacket {
             r.g.Copy(staging,g.v,16UL*(ulong)m.nv);
             r.g.Barrier();
             g.blas=r.g.Blas(g.v,m.nv,g.ix,m.nt,true,g.blas);
-            r.g.End();
+            r.g.End("card: sea tree");
         }
     }
     // Each batch needs one upload and one submission. Store the immutable
@@ -557,7 +613,7 @@ public static class ScenePacket {
         var dir = opt("out","film/out/frames");
         Directory.CreateDirectory(dir);
         var r = new Renderer() { things=objects, denoise=!has("raw") };
-        r.F = new FrameData { seed=137, set=3, keyDir=V.UnitY, skyLow=env, skyHigh=env,
+        r.F = new FrameData { seed=int.Parse(Environment.GetEnvironmentVariable("EID_SEED")??"137"), set=3, keyDir=V.UnitY, skyLow=env, skyHigh=env,
             exposure=exposure, bloom=bloom, bounces=depth, fogHeight=4 };
         r.F.vignette=float.Parse(opt("vignette","0"));
         r.F.grain=float.Parse(opt("grain","0"));
@@ -660,6 +716,7 @@ public static class ScenePacket {
                 r.F.keyCol=hi+new V(.085f);
                 foreach(var ocean in seas.Values)ocean.Update(r,t,chop,foam,fps);
             };
+            r.Foresee=t=>{foreach(var ocean in seas.Values)ocean.Ahead(t,chop,foam,fps);};
         }
         if(wakeData.field!=null&&seas.TryGetValue(objects[wakeData.seaIdx],out var targetSea)){
             targetSea.wake=wakeData.field;
@@ -728,7 +785,8 @@ public static class ScenePacket {
         int slots=Math.Clamp(48_000_000/(w*h*12),1,Math.Min(3,Environment.ProcessorCount));
         var writers=new Queue<Task>();
         try {
-        foreach(int f in selected) {
+        for(int turn=0;turn<selected.Length;turn++) {
+            int f=selected[turn];
             if(cache.Count>0) foreach(var past in cache.Keys.ToArray()) if(Math.Abs(past-f)>1) cache.Remove(past);
             var (cam,now)=At(f);
             var views=new Shot[samples];
@@ -750,9 +808,27 @@ public static class ScenePacket {
                 }
                 times[i]=new Moment { time=(f+delta)/fps, lights=moment.lights, transforms=world };
             }
+            if(Environment.GetEnvironmentVariable("EID_VERSUS") is {Length:>0} versus){
+                // Test only: draw one picture with several light programs in turn and compare the card's time.
+                var kits=versus.Split(';');int rounds=int.Parse(Environment.GetEnvironmentVariable("EID_ROUNDS")??"5");
+                var got=kits.Select(_=>new List<(double rays,double light,double all)>()).ToArray();byte[][] shown=new byte[kits.Length][];r.Prepare([..kits.Select(x=>Path.Combine(x,"shaders"))]);
+                for(int round=-1;round<rounds;round++)for(int q=0;q<kits.Length;q++){
+                    int a=round%2==0?kits.Length-1-q:q;r.Use(Path.Combine(kits[a],"shaders"));
+                    Gpu.Spent.Clear();double t0=clock.Elapsed.TotalMilliseconds;var px=r.Draw(times,views,w,h,spp,r.F.grain==0?0:f);double all=clock.Elapsed.TotalMilliseconds-t0;
+                    if(round<0){shown[a]=px;Renderer.Png(Path.Combine(dir,$"{f:D6}_{Path.GetFileName(kits[a])}.png"),px,w,h,fast:true);continue;}
+                    got[a].Add((Gpu.Spent.GetValueOrDefault("card: picture rays").ms,Gpu.Spent.GetValueOrDefault("card: light rays").ms,all));
+                }
+                double Mid(IEnumerable<double> v){var o=v.Order().ToArray();return o[o.Length/2];}
+                for(int a=0;a<kits.Length;a++){
+                    double best=got[a].Min(x=>x.rays),base_=got[0].Min(x=>x.rays);long diff=0;int most=0;for(int i=0;i<shown[a].Length;i++){int e=Math.Abs(shown[a][i]-shown[0][i]);if(e>0)diff++;most=Math.Max(most,e);}
+                    Console.WriteLine($"  {Path.GetFileName(kits[a]),-14} rays best {best,8:F1} ms  middle {Mid(got[a].Select(x=>x.rays)),8:F1}  = {base_/best:F3}x | light rays best {got[a].Min(x=>x.light),7:F1} | picture {(diff==0?"identical":$"differs in {100.0*diff/shown[a].Length:F2}% of values, most {most}")}");
+                }
+                continue;
+            }
             double t = clock.Elapsed.TotalSeconds;
             bool reuse=canHold && Identical(views,times);
-            var rgba = reuse ? lastPixels : r.Draw(times,views,w,h,spp,r.F.grain==0?0:f);
+            float? after=turn+1<selected.Length ? (selected[turn+1]+(.5f/samples-.5f)*shutter)/fps : null;
+            var rgba = reuse ? lastPixels : r.Draw(times,views,w,h,spp,r.F.grain==0?0:f,after);
             if(reuse)held++;
             if(canHold){lastViews=views;lastMoments=times;lastPixels=rgba;}
             draw += clock.Elapsed.TotalSeconds - t;
@@ -776,6 +852,11 @@ public static class ScenePacket {
             var profile=new {device=r.g.Name,prepareSeconds,samplesMs,drawSeconds=draw,rendererSeconds=clock.Elapsed.TotalSeconds};
             File.WriteAllText(opt("profile",""),System.Text.Json.JsonSerializer.Serialize(profile));
             return;
+        }
+        if(Environment.GetEnvironmentVariable("EID_TIMES")=="1"){
+            foreach(var (k,v) in Gpu.Spent)Console.WriteLine($"  time {k,-22} {v.ms/selected.Length,9:F1} ms a picture, {v.n/selected.Length} waits");
+            Console.WriteLine($"  time cpu: sea and dust      {Renderer.tWater/selected.Length,9:F1} ms a picture (holds 'sea tree')");
+            Console.WriteLine($"  time cpu: objects and lamps {Renderer.tBuild/selected.Length,9:F1} ms a picture (holds 'object tree')");
         }
         Console.WriteLine($"EIDOLON {r.g.Name} | {w}x{h} {spp} spp | {no} instances | {selected.Length} frames ({held} held) | draw {draw:F3}s total {clock.Elapsed.TotalSeconds:F3}s");
     }

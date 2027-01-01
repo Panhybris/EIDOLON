@@ -28,9 +28,22 @@ public class Moment {
 }
 public unsafe class Renderer {
     public Action<float> UpdateWater;
+    /// Told which moment comes next, so that its waves are ready when the card is.
+    public Action<float> Foresee;
     public readonly Gpu g=new();
-    readonly Pipe trace, post;
+    Pipe trace, post;
     Pipe shoot, glassy, cloudy;
+    public void Prepare(string[] folders){
+        var need=(Environment.GetEnvironmentVariable("EID_NEED")??"studio,post").Split(',');var names=new[]{"studio","post","photons","glass","clouds"};var said=new System.Collections.Concurrent.ConcurrentBag<string>();
+        foreach(var f in folders)kits[f]=new Pipe[5];
+        Parallel.ForEach(folders.SelectMany(f=>need.Select(n=>(f,n))),new ParallelOptions{MaxDegreeOfParallelism=8},x=>{var t=System.Diagnostics.Stopwatch.StartNew();kits[x.f][Array.IndexOf(names,x.n)]=g.Shader(Path.Combine(x.f,x.n+".spv"));if(t.Elapsed.TotalSeconds>.5)said.Add($"{Path.GetFileName(Path.GetDirectoryName(x.f))}/{x.n} {t.Elapsed.TotalSeconds:F1}s");});
+        if(!said.IsEmpty)Console.WriteLine("  compiled "+string.Join(", ",said));
+    }
+    // Test only: swap every light program for the ones in another folder.
+    readonly Dictionary<string,Pipe[]> kits=[];
+    public void Use(string folder){
+        var k=kits[folder];(trace,post,shoot,glassy,cloudy)=(k[0],k[1],k[2],k[3],k[4]);perSpp=40;
+    }
     Buf frameB, instB, tinst, horizonB, lampB, acc, aux, aux2, outp, pyr;
     Accel tlas;
     int W,H,tcap,instanceCapacity=256;
@@ -38,14 +51,15 @@ public unsafe class Renderer {
     public List<Thing> things=[];
     public bool denoise=true;
     double perSpp=40;
+    static readonly System.Diagnostics.Stopwatch Cpu=System.Diagnostics.Stopwatch.StartNew();public static double tWater,tBuild;
     public Renderer() {
         string sh = Path.Combine(AppContext.BaseDirectory, "shaders");
         trace=g.Shader(Path.Combine(sh,"studio.spv"));
         post=g.Shader(Path.Combine(sh,"post.spv"));
-        frameB=g.Make((ulong)sizeof(FrameData),true);
-        instB=g.Make((ulong)instanceCapacity*(ulong)sizeof(InstData),true);
-        lampB=g.Make(64*32,true);
-        tinst=g.Make((ulong)instanceCapacity*64,true);
+        frameB=g.Shared((ulong)sizeof(FrameData));
+        instB=g.Shared((ulong)instanceCapacity*(ulong)sizeof(InstData));
+        lampB=g.Shared(64*32);
+        tinst=g.Shared((ulong)instanceCapacity*64);
     }
     void Size(int w, int h) { if (w == W && h == H) return; foreach (var b in new[] { acc, aux, aux2, outp, pyr }) g.Free(b); W = w; H = h; ulong n = (ulong)(w * h); acc = g.Make(n * 16); aux = g.Make(n * 16); aux2 = g.Make(n * 16); outp = g.Make(n * 4); pyr = g.Make(n * 16 * 5 / 2); g.Bind(1, frameB); g.Bind(2, instB); g.Bind(3,horizonB??frameB);
         g.Bind(4,lampB); g.Bind(5,acc); g.Bind(6,aux); g.Bind(7,aux2); g.Bind(8,outp); g.Bind(9,pyr); g.Bind(14,frameB); g.Bind(15,frameB);
@@ -56,8 +70,8 @@ public unsafe class Renderer {
             if (required > 0xffffff) throw new InvalidOperationException("Too many ray tracing instances");
             instanceCapacity = checked((int)BitOperations.RoundUpToPowerOf2((uint)required));
             g.Free(instB); g.Free(tinst);
-            instB = g.Make((ulong)instanceCapacity * (ulong)sizeof(InstData), true);
-            tinst = g.Make((ulong)instanceCapacity * 64, true);
+            instB = g.Shared((ulong)instanceCapacity * (ulong)sizeof(InstData));
+            tinst = g.Shared((ulong)instanceCapacity * 64);
             g.Bind(2, instB);
         }
         int k = 0; var TI = (TInst*)tinst.map; var ID = (InstData*)instB.map;
@@ -71,7 +85,7 @@ public unsafe class Renderer {
             },t.hidden?0u:t.splats!=null?0x80u:wet?0x50u:0x40u);
         }
         Glows();
-        if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End(); g.Bind(tlas);
+        if (tlas != null && k > tcap) { g.Free(tlas.buf); g.Free(tlas.scratch); tlas = null; } bool fresh = tlas == null; if (fresh) tcap = k; g.Begin(); tlas = g.Tlas(tinst, k, tlas); g.End("card: object tree"); g.Bind(tlas);
         F.nLamps = Math.Min(24, o.lights.Count); float* lp = (float*)lampB.map; for (int i = 0; i < F.nLamps; i++) { var q = o.lights[i]; lp[i * 8] = q.p.X; lp[i * 8 + 1] = q.p.Y; lp[i * 8 + 2] = q.p.Z; lp[i * 8 + 3] = q.r; lp[i * 8 + 4] = q.c.X; lp[i * 8 + 5] = q.c.Y; lp[i * 8 + 6] = q.c.Z; lp[i * 8 + 7] = q.beam<0 ? 3f : q.across==default ? 0f : q.beam>0 ? 2f : 1f;
             // Each light has a second slot for the full edge vectors of the emitter.
             if(q.across!=default) {
@@ -120,7 +134,7 @@ public unsafe class Renderer {
         double total=sum;for(int k=0;k<F.nLamps*n;k++)chance[k]=(float)(chance[k]/total);
         shoot??=g.Shader(Path.Combine(AppContext.BaseDirectory,"shaders","photons.spv"));
         glassy??=g.Shader(Path.Combine(AppContext.BaseDirectory,"shaders","glass.spv"));
-        shotsB??=g.Make(2048,true);chanceB??=g.Make(24*64*4,true);headsB??=g.Make(8UL<<20);raysB??=g.Make(32UL*RAYS);
+        shotsB??=g.Shared(2048);chanceB??=g.Shared(24*64*4);headsB??=g.Make(8UL<<20);raysB??=g.Make(32UL*RAYS);
         chance.AsSpan().CopyTo(new Span<float>(chanceB.map,chance.Length));
         float spread=1.5f*F.lens/W,far=glass.Max(b=>V.Distance(F.cam,new(b.X,b.Y,b.Z))+MathF.Min(b.W,V.Distance(F.cam,new(b.X,b.Y,b.Z))));
         var head=(ulong*)shotsB.map;head[0]=headsB.addr;head[1]=raysB.addr;head[2]=chanceB.addr;
@@ -130,7 +144,7 @@ public unsafe class Renderer {
     }
     void Shoot(int pass) {
         g.Begin();g.Fill(headsB,0);g.Barrier();
-        g.Dispatch(shoot,new Push(pass,0,0,RAYS),256,256);g.Barrier();g.End();
+        g.Dispatch(shoot,new Push(pass,0,0,RAYS),256,256);g.Barrier();g.End("card: light rays");
     }
     Buf glowB, densityB;
     // List every glowing object so the kernel can aim at it. Objects are picked
@@ -161,8 +175,8 @@ public unsafe class Renderer {
         }
         if(lit.Count==0)return;
         ulong list=(ulong)(lit.Count*sizeof(GlowData)),chance=(ulong)things.Count*4;
-        if(glowB==null||glowB.size<list){g.Free(glowB);glowB=g.Make(list*2,true);}
-        if(densityB==null||densityB.size<chance){g.Free(densityB);densityB=g.Make(chance*2,true);}
+        if(glowB==null||glowB.size<list){g.Free(glowB);glowB=g.Shared(list*2);}
+        if(densityB==null||densityB.size<chance){g.Free(densityB);densityB=g.Shared(chance*2);}
         var row=(GlowData*)glowB.map;var density=(float*)densityB.map;
         new Span<float>(density,things.Count).Clear();
         double upTo=0;
@@ -179,7 +193,7 @@ public unsafe class Renderer {
     public void SetHorizon(Half[] channels) {
         const int area=2048*512;
         if(channels.Length!=3*area)throw new InvalidDataException("Invalid horizon dimensions");
-        horizonB ??= g.Make(area*16,true);
+        horizonB ??= g.Shared(area*16);
         var pixels=new Span<Vector4>(horizonB.map,area);
         for(int i=0;i<area;i++) pixels[i]=new Vector4((float)channels[i+2*area],
             (float)channels[i],(float)channels[i+area],1);
@@ -192,15 +206,21 @@ public unsafe class Renderer {
         return pixels;
     }
     /// draws a frame; giving several moments blurs what moves between them, as an open shutter does
-    public byte[] Draw(IReadOnlyList<Moment> ms, IReadOnlyList<Shot> cams, int w, int h, int spp, int frame = 0) { Size(w, h); int per = Math.Max(1, spp / ms.Count); spp = per * ms.Count; int G8(int v) => (v + 7) / 8;
+    public byte[] Draw(IReadOnlyList<Moment> ms, IReadOnlyList<Shot> cams, int w, int h, int spp, int frame = 0, float? after = null) { Size(w, h); int per = Math.Max(1, spp / ms.Count); spp = per * ms.Count; int G8(int v) => (v + 7) / 8;
         for (int i = 0; i < ms.Count; i++) { var c = cams[Math.Min(i, cams.Count - 1)]; V fw = V.Normalize(c.look - c.cam), rt = V.Normalize(V.Cross(fw, V.UnitY)), up = V.Cross(rt, fw); if (c.roll != 0) { (rt, up) = (rt * MathF.Cos(c.roll) + up * MathF.Sin(c.roll), up * MathF.Cos(c.roll) - rt * MathF.Sin(c.roll)); } F.lens = 2 * MathF.Tan(c.fov * MathF.PI / 360); if (c.lens > 0) { F.lens = c.lens; rt = c.rt; up = c.up; fw += rt * c.shift.X + up * c.shift.Y; } F.cam = c.cam; F.fwd = fw; F.right = rt; F.up = up; F.focus = c.focus > 0 ? c.focus : V.Distance(c.cam, c.look); F.aperture = c.aperture; F.W = w; F.H = h; F.spp = spp; F.time = ms[i].time; F.frame = frame;
             if (ms[i].transforms is {} matrices)
                 for(int j=0;j<things.Count;j++) things[j].m=matrices[j];
-            UpdateWater?.Invoke(ms[i].time);
-            Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;
+            double c0=Cpu.Elapsed.TotalMilliseconds;UpdateWater?.Invoke(ms[i].time);double c1=Cpu.Elapsed.TotalMilliseconds;
+            Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;tWater+=c1-c0;tBuild+=Cpu.Elapsed.TotalMilliseconds-c1;
+            if ((i + 1 < ms.Count ? ms[i + 1].time : after) is float soon) Foresee?.Invoke(soon);
             if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
-            int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
-        g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
+            // Each slice sends its own light through glass. The size of the picture sets
+            // how many slices there are, never the speed of the card, or a faster card
+            // would leave more grain. Strips keep every wait short, because Windows
+            // stops a graphics card that is silent for two seconds.
+            int most = F.shots != 0 ? Math.Clamp((int)(4L * 1920 * 1080 / ((long)w * h)), 1, 4) : Math.Clamp((int)(300 / perSpp), 1, 16);
+            int s = 0; while (s < per) { int n = Math.Min(most, per - s); if (F.shots != 0) Shoot(i * per + s); int rows = n * perSpp > 900 ? Math.Max(8, (int)(h * 450 / (n * perSpp)) / 8 * 8) : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End("card: picture rays"); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
+        g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End("card: cleaning");
         if ((it & 1) == 1) { } int lv = 1; while ((Math.Min(w, h) >> (lv + 1)) > 6 && lv < 8) lv++; g.Begin(); for (int i = 1; i <= lv; i++) { g.Dispatch(post, new Push(0, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); }
         // Diffraction reads the untouched highlight pyramid before upsampling.
         // Reuse the denoiser's spare ping-pong plane for both quarter-size maps.
@@ -215,7 +235,7 @@ public unsafe class Renderer {
             Pass(9,tilesX,tilesY);         // expand by the longest ray
             Pass(7,qw,qh);                 // diffraction in affected tiles
         }
-        for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); } g.Dispatch(post, new Push(2, 0, spp, 0), G8(w), G8(h)); g.End(); var o = new byte[w * h * 4]; g.Read<byte>(outp, o); return o; }
+        for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); } g.Dispatch(post, new Push(2, 0, spp, 0), G8(w), G8(h)); g.End("card: finish"); var o = new byte[w * h * 4]; g.Read<byte>(outp, o); return o; }
     public static void Png(string path, byte[] rgba, int w, int h, bool fast=false) { // written by hand so no imaging library is involved
         var raw = new byte[h * (w * 3 + 1)]; for (int y = 0; y < h; y++) { int o = y * (w * 3 + 1); raw[o++] = 1; int pr = 0, pg = 0, pb = 0; for (int x = 0; x < w; x++) { int i = (y * w + x) * 4; int r = rgba[i], gg = rgba[i + 1], b = rgba[i + 2]; raw[o++] = (byte)(r - pr); raw[o++] = (byte)(gg - pg); raw[o++] = (byte)(b - pb); pr = r; pg = gg; pb = b; } } using var ms = new MemoryStream(); using (var z = new System.IO.Compression.ZLibStream(ms, fast ? System.IO.Compression.CompressionLevel.Fastest : System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(raw);
         using var fs = File.Create(path); fs.Write([137, 80, 78, 71, 13, 10, 26, 10]); void Chunk(string n, byte[] d) { var t = System.Text.Encoding.ASCII.GetBytes(n); Span<byte> b = stackalloc byte[4]; System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(b, d.Length); fs.Write(b); fs.Write(t); fs.Write(d); uint c = 0xffffffff; foreach (var q in t) c = Tab[(c ^ q) & 255] ^ c >> 8; foreach (var q in d) c = Tab[(c ^ q) & 255] ^ c >> 8; System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(b, ~c); fs.Write(b); } var hd = new byte[13]; System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(hd, w); System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(hd.AsSpan(4), h); hd[8] = 8; hd[9] = 2; Chunk("IHDR", hd); Chunk("IDAT", ms.ToArray()); Chunk("IEND", []); }

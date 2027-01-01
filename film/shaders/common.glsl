@@ -24,7 +24,7 @@ layout(buffer_reference, scalar) readonly buffer WBuf { vec4 v[]; };
 struct Blob { vec4 at,a,b,c,red,green,blue; };
 layout(buffer_reference, scalar) readonly buffer PBuf { Blob b[]; };
 // Dust in the air: two moments of a grid of bytes and the share between them.
-struct Cloud { vec3 low; float cell; vec3 tint; float lean; ivec3 size; float mixed; vec2 peak; uvec2 a,b; };
+struct Cloud { vec3 low; float cell; vec3 tint; float lean; ivec3 size; float mixed; vec2 peak; uvec2 a,b,tops; };
 layout(buffer_reference, scalar) readonly buffer CBuf { Cloud c; };
 layout(buffer_reference, scalar) writeonly buffer OBuf { vec4 v[]; };
 layout(scalar, binding=1) readonly buffer B1 { Frame F; };

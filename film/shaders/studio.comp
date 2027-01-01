@@ -7,6 +7,13 @@
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0) uniform accelerationStructureEXT scene;
 layout(push_constant) uniform P { int s0,sn,y0,total; };
+// Films and live games each have a program of their own. Code that never runs
+// still costs time, because the card keeps room ready for it on every ray.
+#ifdef LIVE
+const bool live=true;
+#else
+const bool live=false;
+#endif
 uint pixel, sampleID;
 const vec3 Y=vec3(.2126,.7152,.0722);
 float peak(vec3 v){return max(v.x,max(v.y,v.z));}
@@ -528,7 +535,7 @@ bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3
 }
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
-  float maxDist = F.set_==4 ? 900. : 300.;
+  float maxDist = live ? 900. : 300.;
   rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,.00017,d,maxDist);
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
@@ -574,7 +581,7 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     s.broken=w.v[ix.i[j]]*(1.-uv.x-uv.y)+w.v[ix.i[j+1]]*uv.x+w.v[ix.i[j+2]]*uv.y;
   }
   s.water=obj.finish.w==9.;s.eta=0.;s.absorption=vec3(0);
-  if(F.set_==4)s.skin=obj.finish.w==2.?1.:0.;
+  if(live)s.skin=obj.finish.w==2.?1.:0.;
   if(obj.kind==4){
     applyGltfPbr(obj, a, b, c, ix.i[j], ix.i[j+1], ix.i[j+2], uv, m, d, bounce, s);
   }else if(obj.finish.w==13.){
@@ -607,7 +614,7 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     detailMaterial(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,int(obj.finish.w),uint(i),footprintDistance,s);
   else if(bounce==0&&F.wet>0.&&obj.finish.z==0.)
     patina(a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,obj.finish.w,s);
-  if(F.set_==4 && L.lensOpt.w>0.5) s.fibreAxis.x = min(uv.x, min(uv.y, 1.0 - uv.x - uv.y));
+  if(live && L.lensOpt.w>0.5) s.fibreAxis.x = min(uv.x, min(uv.y, 1.0 - uv.x - uv.y));
   if((obj.seed&0x80000000u)!=0u&&footprintDistance>=0.&&obj.finish.z==0.)
     microSurface(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
   return true;
@@ -886,7 +893,7 @@ vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
 // A latitude-longitude upper hemisphere lights all rays in scene-linear
 // space. Clamp the zenith, wrap longitude, and fade to the base colour
 // below the horizon where a sky-only photograph has no ground.
-// Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode (F.set_ == 4).
+// Seamless Rayleigh/Mie golden-hour sky + volumetric sunlit cumulus clouds for live 3D mode.
 // p is always a whole-number cell, so the project's integer hash applies.
 float liveHash2(vec2 p) {
   return r01(uint(int(p.x)) * 0x8da6b343u + hash(uint(int(p.y))));
@@ -983,7 +990,7 @@ float liveFoamAt(vec3 wp, float baseWaveY) {
   }
   return clamp(foamAmt, 0.0, 0.90);
 }
-// R2 / Interleaved Gradient Noise (IGN) low-discrepancy 2D sequence for 1-spp live RT sampling (F.set_ == 4)
+// R2 / Interleaved Gradient Noise (IGN) low-discrepancy 2D sequence for 1-spp live RT sampling
 vec2 liveSeq2(ivec2 px, uint frameIdx, uint dim) {
   float f = float(frameIdx & 1023u);
   float d = float(dim);
@@ -1010,7 +1017,7 @@ float liveCharlieD(float nh, float rough) {
   float sin2h = max(0.0001, 1.0 - cos2h);
   return (2.0 + invA) * pow(sin2h, invA * 0.5) / (2.0 * PI);
 }
-// Halton (2, 3) low-discrepancy sub-pixel jitter for TAA in live 3D mode (F.set_ == 4)
+// Halton (2, 3) low-discrepancy sub-pixel jitter for TAA in live 3D mode
 float liveHalton(uint idx, uint base) {
   float f = 1.0, r = 0.0;
   uint i = idx;
@@ -1239,7 +1246,7 @@ vec3 livePath(vec3 o, vec3 d, ivec2 px, out vec4 geo, out vec4 guide) {
   return lit;
 }
 vec3 environment(vec3 d){
-  if(F.set_==4 && L.prevUp.w < 0.5) return liveSky(d, true);
+  if(live && L.prevUp.w < 0.5) return liveSky(d, true);
   if(F.boxB.z<.5)return F.skyLow;
   float x=fract(.5+F.boxB.x+atan(d.x,-d.z)/TAU)*2048.-.5;
   float y=clamp(acos(clamp(d.y,0.,1.))*(1024./PI)-.5,0.,511.);
@@ -1350,7 +1357,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #else
       if(clear)sky+=T*sunFace(o,d);
 #endif
-      if(F.set_==4 && k==0){
+      if(live && k==0){
         geo=vec4(0,0,0,900.);
         guide=vec4(1,1,1,-1);
       }
@@ -1358,8 +1365,8 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     }
     travel+=s.t;
     if(k==0) primaryDist=s.t;
-    // Live ocean micro-ripple detail, Beer deep tint & dynamic Kelvin/hull foam (F.set_ == 4)
-    if(F.set_==4 && s.water){
+    // Live ocean micro-ripple detail, Beer deep tint & dynamic Kelvin/hull foam
+    if(live && s.water){
       float dFade = 1.0 - smoothstep(18.0, 190.0, s.t);
       if(dFade > 0.01){
         vec2 wp = s.p.xz;
@@ -1441,7 +1448,7 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     uint dim=4u+uint(k)*40u;
     o=s.p+s.g*.00032;
     // Live directional sunlight + crisp hardware ray-traced soft shadows
-    if(F.set_==4 && L.sunDir.w > 0.01){
+    if(live && L.sunDir.w > 0.01){
       vec3 sd = normalize(L.sunDir.xyz);
       float nl = dot(s.n, sd);
       if(nl > 0.0){
@@ -1589,12 +1596,12 @@ void main(){
   if(px.x>=F.W||px.y>=F.H)return;
   int id=px.y*F.W+px.x;
   pixel=hash(uint(id)+uint(F.seed)*7919u);
-  if(F.set_==4&&L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
+  if(live&&L.partMeta.z==9&&id<24*EYE*EYE)lampLooks(id);
   vec4 sum=vec4(0),geo=vec4(0),guide=vec4(0);
   for(int i=0;i<sn;i++){
     sampleID=uint(i+s0);
     vec2 jitter=sequence(0u);
-    if(F.set_==4){
+    if(live){
       uint hj = uint(F.frame % 16) + 1u;
       jitter = vec2(liveHalton(hj, 2u), liveHalton(hj, 3u));
     } else {
@@ -1615,8 +1622,8 @@ void main(){
     }
     vec4 g,al;
     vec3 rd = normalize(d);
-    vec3 c = F.set_==4 ? livePath(o,rd,px,g,al) : path(o,rd,g,al);
-    if(F.set_==4){
+    vec3 c = live ? livePath(o,rd,px,g,al) : path(o,rd,g,al);
+    if(live){
       // Seamless aerial perspective matching sky horizon color + analytic volumetric searchlights
       float fogK = L.sunCol.w;
       if(fogK > 0.00001 && g.w < 890.0){

@@ -60,20 +60,25 @@ public unsafe partial class Gpu {
         var dai = new VkDescriptorSetAllocateInfo { sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = dp, descriptorSetCount = 1, pSetLayouts = &slh }; ulong ds2; Ck(vkAllocateDescriptorSets(dev, &dai, &ds2), "make a descriptor set"); descSet = ds2;
     }
 
-    public Buf Make(ulong size, bool host = false) {
+    // Numbers the CPU writes and the card reads for every ray. They live in the card's own memory where the CPU can reach it.
+    static readonly bool near=Environment.GetEnvironmentVariable("EID_NEAR")=="1";
+    public Buf Shared(ulong size)=>Make(size,true,near);
+    public Buf Make(ulong size, bool host = false, bool close = false) {
         size = Math.Max(size, 16) + 15 & ~15ul; var b = new Buf { size = size };
         var ci = new VkBufferCreateInfo { sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, size = size, usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR };
         ulong h; Ck(vkCreateBuffer(dev, &ci, null, &h), "make a buffer"); b.h = h; VkMemoryRequirements rq; vkGetBufferMemoryRequirements(dev, h, &rq);
-        uint want = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; int type = -1; fixed (VkPhysicalDeviceMemoryProperties* m = &memProps) { var ty = &m->memoryTypes_0; for (int i = 0; i < m->memoryTypeCount && type < 0; i++) if ((rq.memoryTypeBits >> i & 1) != 0 && (ty[i].propertyFlags & want) == want) type = i; }
+        uint want = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; int type = -1; fixed (VkPhysicalDeviceMemoryProperties* m = &memProps) { var ty = &m->memoryTypes_0; if(close){uint both=VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;for(int i=0;i<m->memoryTypeCount&&type<0;i++)if((rq.memoryTypeBits>>i&1)!=0&&(ty[i].propertyFlags&both)==both)type=i;}
+            for (int i = 0; i < m->memoryTypeCount && type < 0; i++) if ((rq.memoryTypeBits >> i & 1) != 0 && (ty[i].propertyFlags & want) == want) type = i; }
         var fl = new VkMemoryAllocateFlagsInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT }; var ai = new VkMemoryAllocateInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, pNext = &fl, allocationSize = rq.size, memoryTypeIndex = (uint)type };
         ulong mem; Ck(vkAllocateMemory(dev, &ai, null, &mem), $"reserve {size >> 20} MB"); b.mem = mem; Ck(vkBindBufferMemory(dev, h, mem, 0), "bind memory"); if (host) { void* p; Ck(vkMapMemory(dev, mem, 0, size, 0, &p), "map memory"); b.map = p; } else used += rq.size;
         var bi = new VkBufferDeviceAddressInfo { sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, buffer = h }; b.addr = vkGetBufferDeviceAddress(dev, &bi); return b;
     }
     public void Free(Buf b) { if (b == null || b.h == 0) return; vkDestroyBuffer(dev, b.h, null); vkFreeMemory(dev, b.mem, null); if (b.map == null) used -= b.size; b.h = 0; }
     public void Begin() { var bi = new VkCommandBufferBeginInfo { sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, flags = 1 }; Ck(vkBeginCommandBuffer(cmd, &bi), "begin"); }
-    public void End() {
+    public static readonly SortedDictionary<string,(double ms,int n)> Spent=[];
+    public void End(string tag="other") {
         Ck(vkEndCommandBuffer(cmd), "end"); nint c = cmd; ulong f = fence; var si = new VkSubmitInfo { sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, commandBufferCount = 1, pCommandBuffers = &c }; var t = System.Diagnostics.Stopwatch.StartNew(); Ck(vkQueueSubmit(queue, 1, &si, f), "submit work");
-        Ck(vkWaitForFences(dev, 1, &f, 1, 60_000_000_000), "finish the work"); Ck(vkResetFences(dev, 1, &f), "reset"); lastMs = t.Elapsed.TotalMilliseconds;
+        Ck(vkWaitForFences(dev, 1, &f, 1, 60_000_000_000), "finish the work"); Ck(vkResetFences(dev, 1, &f), "reset"); lastMs = t.Elapsed.TotalMilliseconds;var (have,many)=Spent.GetValueOrDefault(tag);Spent[tag]=(have+lastMs,many+1);
     }
     public void Barrier() { var m = new VkMemoryBarrier { sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, srcAccessMask = 0x18000, dstAccessMask = 0x18000 }; vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, null, 0, null); }
     public void ComputeBarrier() { var m = new VkMemoryBarrier { sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, srcAccessMask = 0x18000, dstAccessMask = 0x18000 }; vkCmdPipelineBarrier(cmd, 0x0800u, 0x0800u, 0, 1, &m, 0, null, 0, null); }
