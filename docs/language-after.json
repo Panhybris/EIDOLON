@@ -209,8 +209,10 @@
       "id": "text_limit",
       "status": "INFO",
       "source": "on start { log char_count(\"一丁丂七丄丅丆万丈三上下丌不与丏丐丑丒专且丕世丗丘丙业丛东丝丞丟丠両丢丣两严並丧丨丩个丫丬中丮丯丰丱串丳临丵丶丷丸丹为主丼丽举丿乀乁乂乃乄久乆乇么义乊之乌乍乎乏乐乑乒乓乔乕乖乗乘乙乚乛乜九乞也习乡乢乣乤乥书乧乨乩乪乫乬乭乮乯买乱乲乳乴乵乶乷乸乹乺乻乼乽乾乿亀\") }",
-      "error": "This game uses more than 128 different special letters; \"亀\" is one too many",
-      "line": 0
+      "output": [
+        "129"
+      ],
+      "warnings": []
     },
     {
       "id": "seeded_draw",

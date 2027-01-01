@@ -147,7 +147,7 @@ fa3fd500398d test/conformance.js
 bfd1f74924b7 test/contracts.js
 a0e1f93ae9f1 test/crowd_and_hints.js
 47b9b3bb9344 test/diagnostics.js
-8db9de92a737 test/documentation.js
+50e158a5f37d test/documentation.js
 860d84e7b6ee test/drops.js
 16480f3ee392 test/dust.js
 ef8db007bccb test/eclipse.js

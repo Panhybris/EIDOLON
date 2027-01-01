@@ -9,6 +9,12 @@ Write films and native desktop 3D games as code. EIDOLON compiles typed `.eid` f
 
 A stone moon moves between the lens and a miniature sun. Two brass bands turn in opposite directions. A blue glass planet passes below the eclipse as the camera reveals the base of the instrument. The model, materials, movement and eight ticks of the clock are described in [one editable file](examples/eclipse.eid).
 
+## Building and upgrading a project
+
+Run `node tools/eid.js sample my-market` with the [pinned Node version](toolchain.lock.json) to create and build a small working project. Try `node my-market/dist/app.cjs` to see its balance.
+
+The [language rules and compatibility report](docs/LANGUAGE.md) and [project guide](docs/PROJECTS.md) cover save migrations, typed calls, releases, tracing and replay. The [host reference](docs/REFERENCE.md) shares its signatures with editor completion.
+
 ## Live 3D on the desktop
 
 `eidolon-film.exe live` runs `.eid` games in a native Windows window with **Vulkan 1.2 ray queries** and a Win32 swapchain. It has no browser layer and no NuGet dependencies.
@@ -23,7 +29,7 @@ A stone moon moves between the lens and a miniature sun. Two brass bands turn in
 
 Save as `harbor.eid` and run `node tools/eid.js play harbor.eid`.
 
-```text
+```eid
 on start {
   live_begin(1280, 720, "Harbor", 1)
   live_sky(0.6, 0.3, 0.7, 0.25, 0.4, 1.0, "")
@@ -101,7 +107,7 @@ The last command renders the full UHD shot. Allow several GB of temporary space 
 
 Save this as `pearl.eid` and run `.\eid make pearl.eid`. Distances are in metres and time is in seconds.
 
-```text
+```eid
 film "Pearl" 2s {
   sky(#273344)
   camera(0, -0.5, 1, 4)

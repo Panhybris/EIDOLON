@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Run the project guide examples and publish the upgrade steps
+
+- **What.** Test README and project guide snippets alongside the handbook and link the before and after probe records.
+- **Why.** Give authors working examples of upgrades, typed calls, clocks, debugging and reproducible packaging.
+- **Proof.** documentation.js: 14 executable documentation blocks and 201 host signatures passed.
+- **Proved by.** `test/documentation.js`.
+- **Files.** `test/documentation.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The project guide shows how to keep a balance across a rename and trace a surprising change.
+
 ## 2027-01-01 · Protect legacy defaults and intervening project edits
 
 - **What.** Keep unversioned player globals when runtime columns change. Check retired IDs in the save. Reject rollback over subsequent edits and compare complete compound units. Infer numeric hole context from a sibling operand.

@@ -28,7 +28,7 @@ for(const file of ['README.md',...fs.readdirSync(path.join(root,'docs'),{recursi
     }finally{game.game.team?.stop();}
   }
 }
-assert.ok(count>=10);
+assert.ok(count>=12);
 const schema=require('../tools/schema')(E.standard);
 const {signature}=require('../tools/editor');
 const reference=fs.readFileSync(path.join(root,'docs/REFERENCE.md'),'utf8');

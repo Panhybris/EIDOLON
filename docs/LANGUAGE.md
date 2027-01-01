@@ -4,7 +4,7 @@ The default source edition is `strict`. Pass `{edition:'legacy'}` to E.compile o
 
 ## Compatibility at 8899030
 
-[Original input, outputs and warnings](language-before.json) were captured with the submitted probes on Node 24.19.0. The suite runs the small cases with optimization on and off. Reproduce with `node tools/eid.js test`.
+Compare the [original inputs, outputs and warnings](language-before.json) with [the same probes after these changes](language-after.json). Both runs used Node 24.19.0. The balance probe deliberately omits an alias, so it still reports a lost name. [The project guide](PROJECTS.md) shows how to preserve the value. The suite runs the small cases with optimization on and off. Reproduce with `node tools/eid.js test`.
 
 | Source | Old result | New rule and repair |
 |---|---|---|
@@ -13,7 +13,7 @@ The default source edition is `strict`. Pass `{edition:'legacy'}` to E.compile o
 | `fn fee(p:bool) -> int { if p { return 12 } }` | False returned 0 | E1101. Return a price on the other path. An exhaustive statement match can return in every arm. Unknown loop bounds may mean no iterations. |
 | `2147483647 * 2147483647` | Stored 0, parameter path 1 | Both give 1. Integer literals, named integer constants, addition, subtraction and multiplication use signed 32-bit wrapping. Use 1.0 or num before multiplying for floating-point maths. |
 
-All 30 shipped examples and benchmarks/jobs.eid compiled before and after the checks. The benchmark already warns about array p. A separate compile forcing all 460 functions across ten libraries found no bad comparison or missing return. One library relied on an out-of-range integer during conversion to num. In lib/core.eid the random divisor is now 2147483648.0 so seed 1234 still begins with 0.89 and 0.23. Check other projects for out-of-range integer literals and overflowing named products. Return analysis is conservative for computed conditions and range lengths. It does not prove arbitrary loop termination.
+All 30 shipped examples and benchmarks/jobs.eid compiled before and after the checks. The benchmark already warns about array p. A separate compile forcing all 460 functions across ten libraries found no bad comparison or missing return. The current [catalog check](../test/catalog.js) compiles 471 functions including the new helpers. One library relied on an out-of-range integer during conversion to num. In lib/core.eid the random divisor is now 2147483648.0 so seed 1234 still begins with 0.89 and 0.23. Check other projects for out-of-range integer literals and overflowing named products. Return analysis is conservative for computed conditions and range lengths. It does not prove arbitrary loop termination.
 
 ## Numerical and memory boundaries
 
