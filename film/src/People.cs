@@ -266,18 +266,26 @@ public sealed class Folk {
                 int lead=Count(0,20000);
                 if(lead>0){
                     V[] Points(int many){var a=Row(3L*many);var v=new V[many];for(int j=0;j<many;j++)v[j]=new(a[3*j],a[3*j+1],a[3*j+2]);return v;}
-                    var how=Row(5);
-                    var w=h.sway=new Sway{count=lead,per=per,fps=fps,wind=wind,gust=gust,rootHertz=how[0],tipHertz=how[1],bend=how[2],air=how[3],settle=how[4],rest=Points(lead*per)};
+                    var how=Row(6);
+                    var w=h.sway=new Sway{count=lead,per=per,fps=fps,wind=wind,gust=gust,rootHertz=how[0],tipHertz=how[1],bend=how[2],air=how[3],settle=how[4],hang=how[5],rest=Points(lead*per)};
                     w.near=new int[3*n];stream.ReadExactly(MemoryMarshal.AsBytes(w.near.AsSpan()));
                     w.share=Row(3L*n);
                     foreach(int j in w.near)Check((uint)j<(uint)lead,"hair follows no leader");
                     w.middle=new(F(),F(),F());w.wide=Count(8,4096);w.high=Count(8,4096);w.skull=Row((long)w.wide*w.high);
                     var who=folk.actors[actor];int part=h.part[0],point=(int)parts[part].mesh.ix[3*h.tri[0]];
-                    w.head=at=>{
+                    Func<float,Matrix4x4> Along(int piece,int spot)=>at=>{
                         int f=(int)at;float u=at-f;
                         var a=folk.place(f,t);var m=u>0?Matrix4x4.Lerp(a,folk.place(f+1,t),u):a;
-                        return who.Joint(part,point,at)*m;
+                        return who.Joint(piece,spot,at)*m;
                     };
+                    w.head=Along(part,point);
+                    int bodies=Count(0,16);
+                    for(int j=0;j<bodies;j++){
+                        int piece=Count(0,parts.Count-1),spot=Count(0,parts[piece].mesh.nv-1);
+                        var b=new Solid{x=Count(2,1024),y=Count(2,1024),z=Count(2,1024)};
+                        b.low=new(F(),F(),F());b.cell=F();b.far=Row((long)b.x*b.y*b.z);b.place=Along(piece,spot);
+                        w.solids.Add(b);
+                    }
                     folk.swing[h]=new V[lead*per];
                 }
             }else h.now=h.rest;

@@ -58,6 +58,67 @@ function ground(model) {
   };
   return model.ground={part,p,n,ix,kind,mid,reach,wide:W,high:H,skull:far};
 }
+// The body as a grid of distances to its surface, in metres and below zero
+// inside, so that long hair can lie on it. One grid for the head, one for the
+// rest, each moving with its own joint.
+function solids(model) {
+  if(model.solids)return model.solids;
+  const g=ground(model),sets=[[],[]],cell=.006,room=.03;
+  model.parts.forEach((part,k)=>{
+    const a=part.attributes;
+    if(/eye/i.test(part.material)||a.JOINTS_0===undefined)return;
+    const p=part.numbers(a.POSITION),n=part.numbers(a.NORMAL),j=part.numbers(a.JOINTS_0),w=part.numbers(a.WEIGHTS_0);
+    for(let i=0;i<p.length/3;i++) {
+      let best=0;for(let c=1;c<4;c++)if(w[4*i+c]>w[4*i+best])best=c;
+      if(p[3*i+1]<g.mid[1]-.56||Math.abs(p[3*i])>.30)continue;
+      sets[model.joints[j[4*i+best]]==='Head'?0:1].push([p[3*i],p[3*i+1],p[3*i+2],n[3*i],n[3*i+1],n[3*i+2],k,i,w[4*i+best]]);
+    }
+  });
+  return model.solids=sets.filter(s=>s.length).map(s=>{
+    const lo=[9,9,9],hi=[-9,-9,-9];
+    for(const v of s)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],v[k]);hi[k]=Math.max(hi[k],v[k]);}
+    for(let k=0;k<3;k++){lo[k]-=room;hi[k]+=room;}
+    const size=lo.map((x,k)=>Math.ceil((hi[k]-x)/cell)+1),[X,Y,Z]=size,near=new Int32Array(X*Y*Z).fill(-1),far=new Float32Array(X*Y*Z).fill(9);
+    const ask=(c,x,y,z,i)=>{
+      if(i<0)return;
+      const v=s[i],l=(lo[0]+x*cell-v[0])**2+(lo[1]+y*cell-v[1])**2+(lo[2]+z*cell-v[2])**2;
+      if(l<far[c]){far[c]=l;near[c]=i;}
+    };
+    s.forEach((v,i)=>{
+      const x=Math.floor((v[0]-lo[0])/cell),y=Math.floor((v[1]-lo[1])/cell),z=Math.floor((v[2]-lo[2])/cell);
+      for(let k=0;k<8;k++){const a=x+(k&1),b=y+(k>>1&1),c=z+(k>>2);ask(c*X*Y+b*X+a,a,b,c,i);}
+    });
+    for(let pass=0;pass<4;pass++) {
+      const back=pass&1,step=back?-1:1;
+      for(let c=back?Z-1:0;c>=0&&c<Z;c+=step)for(let b=back?Y-1:0;b>=0&&b<Y;b+=step)for(let a=back?X-1:0;a>=0&&a<X;a+=step) {
+        const at=c*X*Y+b*X+a;
+        for(let dz=-1;dz<2;dz++)for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++) {
+          const x=a+dx,y=b+dy,z=c+dz;
+          if((dx||dy||dz)&&x>=0&&y>=0&&z>=0&&x<X&&y<Y&&z<Z)ask(at,a,b,c,near[z*X*Y+y*X+x]);
+        }
+      }
+    }
+    for(let c=0,at=0;c<Z;c++)for(let b=0;b<Y;b++)for(let a=0;a<X;a++,at++) {
+      const v=s[near[at]],l=Math.sqrt(far[at]),off=(lo[0]+a*cell-v[0])*v[3]+(lo[1]+b*cell-v[1])*v[4]+(lo[2]+c*cell-v[2])*v[5];
+      far[at]=l<2*cell?off:Math.sign(off||1)*l;
+    }
+    const tie=s.reduce((a,b)=>b[8]>a[8]?b:a);
+    const at=(x,y,z)=>far[clamp(z,0,Z-1)*X*Y+clamp(y,0,Y-1)*X+clamp(x,0,X-1)];
+    // Distance at a place, and the way out.
+    const feel=p=>{
+      const q=p.map((x,k)=>(x-lo[k])/cell),i=q.map(Math.floor),f=q.map((x,k)=>x-i[k]);
+      if(i.some((x,k)=>x<0||x>=size[k]-1))return null;
+      let d=0;const way=[0,0,0];
+      for(let k=0;k<8;k++) {
+        const o=[k&1,k>>1&1,k>>2],v=at(i[0]+o[0],i[1]+o[1],i[2]+o[2]),w=o.map((x,c)=>x?f[c]:1-f[c]);
+        d+=v*w[0]*w[1]*w[2];
+        way[0]+=(o[0]?v:-v)*w[1]*w[2];way[1]+=(o[1]?v:-v)*w[0]*w[2];way[2]+=(o[2]?v:-v)*w[0]*w[1];
+      }
+      return {d,way:unit(way)};
+    };
+    return {part:tie[6],point:tie[7],lo,cell,size,far,feel};
+  });
+}
 // Triangles of one kind of skin, with their share of the strands.
 function field(g,share,within) {
   const list=[],sums=[];let total=0;
@@ -111,17 +172,20 @@ const CUTS={
         rise:top*mix(mix(.014,.008,back),.030,front)*(1-.6*left)*(1+.45*v.lock2),hold:mix(5,2.1,top)};
     }},
   // Long, parted near the middle, falling behind the shoulders.
-  long:{count:100000,per:26,clumps:1400,swing:[3,.45,.12,3.2,2],
+  long:{count:100000,per:32,clumps:1500,swing:[5,.25,.10,2.6,1.6,1],body:true,
     comb(d,g,v) {
-      const part=.10,side=d[0]>part*(1-.2*d[2])?1:-1,front=smooth(.1,.9,d[2]);
-      const way=flat(blend(.85,[side*(1.05-.35*front),-.15,-.55-.45*front],.18*v.long1,[0,0,1]),d);
-      return {way,long:.40*(1+.10*v.long2),lift:.42,rise:.011,hold:1.15,fall:1};
+      // From the part outward and back, then down. Behind the crown, down at once.
+      const side=d[0]>.12?1:-1,top=smooth(.30,.80,d[1]),behind=smooth(.05,-.55,d[2]),front=smooth(.25,.80,d[2]);
+      const over=flat([side,.05,-.30-.55*front],d),down=flat([side*.12,-1,-.10-.25*front],d);
+      const way=flat(blend(top*(1-.8*behind),over,1-top*(1-.8*behind),down,.16*v.long1+.16*v.lock1,cross(d,down)),d);
+      return {way,long:.40*(1+.07*v.long2+.05*v.lock2),lift:mix(.30,.85,top*(.35+.65*front)),rise:.006+.011*top,hold:1.5,fall:1,
+        curl:.0042,turn:v.lock2*2.2+v.long2*2};
     }},
 };
 function head(model,{cut,length=1,mess=1,seed=7}) {
   const g=ground(model),c=CUTS[cut];
   if(!c)throw Error('Unknown haircut '+cut+'. Try '+Object.keys(CUTS).join(', '));
-  const rnd=random(seed),area=field(g,i=>g.kind(i,KIND.scalp)**1.7),h=set(g,c.count,c.per),per=c.per;
+  const feel=c.body?solids(model):[],rnd=random(seed),area=field(g,i=>g.kind(i,KIND.scalp)**1.7),h=set(g,c.count,c.per),per=c.per;
   const grow=(r,own,into,at)=>{
     const v0=r.at.map((x,k)=>x-g.mid[k]),d0=unit(v0);
     const look={long1:wave(r.at,.045,seed+1),long2:wave(r.at,.028,seed+2),lock1:wave(r.at,.011,seed+3),lock2:wave(r.at,.014,seed+4)};
@@ -141,7 +205,16 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
       d=unit(blend(1-pull,d,pull,unit(to)));
       for(let k=0;k<3;k++)p[k]+=step*d[k];
       const v2=p.map((x,k)=>x-g.mid[k]),l2=Math.hypot(...v2),least=g.reach(v2)+.0006+.5*layer*Math.min(1,j/3);
-      if(l2<least&&!(s.fall&&p[1]<g.mid[1]-.085))for(let k=0;k<3;k++)p[k]=g.mid[k]+v2[k]*least/l2;
+      if(l2<least&&!(s.fall&&p[1]<g.mid[1]-.045))for(let k=0;k<3;k++)p[k]=g.mid[k]+v2[k]*least/l2;
+      if(j>2)for(const b of feel) {
+        const t=b.feel(p),room=.0035+.5*layer;
+        if(t&&t.d<room){for(let k=0;k<3;k++)p[k]+=(room-t.d)*t.way[k];const into=dot(d,t.way);if(into<0)d=unit(blend(1,d,-into,t.way));}
+      }
+      if(s.curl) {
+        // A soft wave that begins below the ears.
+        const x=(j+1)/(per-1),y=s.curl*smooth(.30,.85,x)*mess,b=j*step/.075*6.283+s.turn;
+        into[o]+=y*Math.sin(b);into[o+2]+=y*Math.cos(b+.6);
+      }
     }
     return long;
   };
@@ -178,7 +251,7 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
   }
   // How it swings: beats a second at the root and at the tip, how well it keeps
   // its bends, how much the air holds it, and seconds to settle in wind.
-  h.lead={count:c.clumps,per,points:lines,how:c.swing,mid:g.mid,wide:g.wide,high:g.high,skull:g.skull};
+  h.lead={count:c.clumps,per,points:lines,how:[...c.swing,0].slice(0,6),solids:feel,mid:g.mid,wide:g.wide,high:g.high,skull:g.skull};
   return h;
 }
 function brows(model,{seed=3,thick=1}={}) {

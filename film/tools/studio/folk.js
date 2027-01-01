@@ -32,7 +32,8 @@ function pack(scene) {
     if(person>=0){
       const lead=h.lead;
       parts.push(h.part,h.tri,h.spot,words(lead?.count??0));
-      if(lead)parts.push(new Float32Array(lead.how),lead.points,h.near,h.share,new Float32Array(lead.mid),words(lead.wide,lead.high),lead.skull);
+      if(lead)parts.push(new Float32Array(lead.how),lead.points,h.near,h.share,new Float32Array(lead.mid),words(lead.wide,lead.high),lead.skull,words(lead.solids.length));
+      for(const b of lead?.solids??[])parts.push(words(b.part,b.point,...b.size),new Float32Array([...b.lo,b.cell]),b.far);
     }
   }
   return parts;

@@ -10,7 +10,26 @@ using Q = System.Numerics.Quaternion;
 
 namespace EidolonFilm;
 
+/// A body as a grid of distances to its surface, in metres and below zero inside.
+public sealed class Solid {
+    public int x,y,z;public V low;public float cell;public float[] far;
+    public Func<float,Matrix4x4> place;
+    public Matrix4x4 m,back;
+    public float Feel(V p,out V way) {
+        V q=(p-low)/cell;int i=(int)MathF.Floor(q.X),j=(int)MathF.Floor(q.Y),k=(int)MathF.Floor(q.Z);
+        way=V.UnitY;
+        if(i<0||j<0||k<0||i>=x-1||j>=y-1||k>=z-1) return 9;
+        float f=q.X-i,g=q.Y-j,h=q.Z-k;int o=(k*y+j)*x+i,up=x,on=x*y;
+        float a=far[o],b=far[o+1],c=far[o+up],d=far[o+up+1],e=far[o+on],r=far[o+on+1],s=far[o+on+up],t=far[o+on+up+1];
+        float low0=a+(b-a)*f,low1=c+(d-c)*f,high0=e+(r-e)*f,high1=s+(t-s)*f,lower=low0+(low1-low0)*g,upper=high0+(high1-high0)*g;
+        V grad=new(((b-a)*(1-g)+(d-c)*g)*(1-h)+((r-e)*(1-g)+(t-s)*g)*h,(low1-low0)*(1-h)+(high1-high0)*h,upper-lower);
+        float l=grad.Length();if(l>1e-9f) way=grad/l;
+        return lower+(upper-lower)*h;
+    }
+}
 public sealed class Sway {
+    public readonly List<Solid> solids=[];
+    public float hang;            // 1: the hair hangs by its weight, 0: the cut already counts it
     public int count, per;
     public V[] rest;              // leaders in the model's own pose
     public int[] near;            // three leaders for every hair, and their shares
@@ -52,7 +71,7 @@ public sealed class Sway {
         for(int i=0;i<x.Length;i++)x[i]=old[i]=V.Transform(rest[i],m);
         for(int i=0;i<x.Length;i++)far[i]=i%per==0?0:V.Distance(x[i],x[i-1]);
         done=-(long)MathF.Ceiling(settle*fps*sub);
-        if(wind==V.Zero)done=0;
+        if(wind==V.Zero&&hang==0)done=0;
         Array.Clear(before);Array.Clear(after);
     }
     /// Brings the leaders to a moment, in frames, and gives how far each of their
@@ -71,7 +90,8 @@ public sealed class Sway {
         Matrix4x4.Invert(m,out var back);
         float scale=V.TransformNormal(V.UnitX,m).Length();
         // The cut already hangs as it should. Only a tilted head adds weight.
-        V lean=new V(0,-9.81f,0)+V.Normalize(V.TransformNormal(V.UnitY,m))*9.81f;
+        V lean=new V(0,-9.81f,0)+V.Normalize(V.TransformNormal(V.UnitY,m))*(9.81f*(1-hang));
+        foreach(var b in solids){b.m=b.place(Math.Max(0,done)/(float)sub);Matrix4x4.Invert(b.m,out b.back);}
         (before,after)=(after,before);
         Parallel.For(0,count,g=>{
             int o=g*per;
@@ -107,6 +127,16 @@ public sealed class Sway {
             for(int j=2;j<per;j++) {
                 V d=p[j]-p[j-1];float l=d.Length();
                 if(l>1e-9f) p[j]=p[j-1]+d*(far[o+j]/l);
+                // Hair lies on the head, the neck and the shoulders, in layers.
+                float layer=.003f+.008f*((g*2654435761u>>8)%1000)/1000f;
+                foreach(var b in solids) {
+                    V s=V.Transform(p[j],b.back);
+                    float deep=(layer-b.Feel(s,out V way))*Math.Min(1,(j-1)/3f);
+                    if(deep<=0) continue;
+                    p[j]=V.Transform(s+way*deep,b.m);
+                    V slide=p[j]-old[o+j];old[o+j]+=slide*.35f;
+                }
+                if(solids.Count>0) continue;
                 // Never into the head, and not flatter on it than half as high as the cut.
                 V q=V.Transform(p[j],back)-middle;float r=q.Length();
                 if(r<.16f) {
