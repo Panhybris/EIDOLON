@@ -33,14 +33,18 @@ function compile(file,params=new Map(),options={}) {
     if (!cache.has(id)) cache.set(id,fn());
     return cache.get(id);
   }
+  let declaration;
   let current,paint=[.65,.65,.65,.4,0,0,0],labelStart=0;
   function add(matrix,parts,shape) {
     const owner=current={matrix,keys:[],shape};
+    // Keep source locations available to inspect() without changing serialized scenes.
+    Object.defineProperties(owner,{declaration:{value:declaration},keySources:{value:[]}});
     for (let i=0;i<parts.length;i++) scene.objects.push({owner,child:i>0,paint,...parts[i]});
     lit={kind:1,object:scene.objects.at(-parts.length)};
   }
   const last=()=>{ if (!current) throw Error('Create an object first'); return current; };
   for (const {kind,values:v,line} of film.edits) {
+    declaration={kind,line,values:v};
     try {
       if (v.some(n=>typeof n==='number'&&!Number.isFinite(n))) throw Error('Non-finite argument');
       if (kind!=='begin' && !scene.width) throw Error('Start with studio_begin');
@@ -436,7 +440,7 @@ function compile(file,params=new Map(),options={}) {
         case 'key':
           if(last().water)throw Error('Tide controls the water motion');
           if (last().body) throw Error('Cannot keyframe a simulated body');
-          range(v[7],.0001,1e4,'Scale'); key(current.keys,v);break;
+          range(v[7],.0001,1e4,'Scale'); key(current.keys,v);current.keySources.push(declaration);break;
         case 'body':
           if(last().buoy)throw Error('Use either a buoy or a rigid body');
           if (!last().shape || current.keys.length || current.body) throw Error('Use body once on an unkeyed box or ball');
@@ -549,4 +553,15 @@ async function bake(scene,output,review) {
     return write(output,scene,world,steps,review,afloat,wakeCtx);
   } finally { world?.free(); }
 }
-module.exports={compile,bake};
+// Read the same key track as the packet writer without advancing dynamics.
+function inspect(scene,index,seconds) {
+  const part=scene.objects[index];
+  if(!part||!Number.isFinite(seconds)||seconds<0||seconds>scene.frames/scene.fps)throw Error('Choose an object and time inside this film');
+  const a=part.owner;
+  if(a.body||a.buoy||a.cell||a.line||a.deform||a.water||!a.declaration)
+    throw Error('This object needs a simulated or procedural pose. Inspect static or keyed geometry.');
+  const base=a.keys.length?pose(...require('./packet').sample(a.keys,seconds,scene.curve)):a.matrix.clone();
+  const local=typeof part.local==='function'?part.local(base,seconds):part.local;
+  return {index,seconds,declaration:a.declaration,keys:a.keySources||[],matrix:(local?base.multiply(local):base).elements,paint:[...part.paint]};
+}
+module.exports={compile,bake,inspect};

@@ -9,7 +9,7 @@ module.exports=function schema(api,group='all'){
     if(group!=='all' && kind!==group && !control)continue;
     const label=api[name].labels;
     if((kind==='studio'||kind==='film') && label?.length!==params.length)throw Error('Missing parameter names for '+name);
-    functions.push({name,parameters:params.map((type,i)=>({name:label?.[i]??'arg'+(i+1),type})),result,effect});
+    functions.push({name,parameters:params.map((type,i)=>({name:label?.[i]??'arg'+(i+1),type:api[name].ids?.[i]||type})),result,effect});
   }
   return {version:1,group,functions};
 };

@@ -3,9 +3,17 @@
 'use strict';
 
 class EidError extends Error {
-  constructor(msg, tok, hint) { super(msg); this.line = tok?.line ?? 0; this.s = tok?.s ?? 0; this.e = tok?.e ?? this.s + 1; this.hint = hint; this.lib = tok?.lib; this.file = tok?.file; }
+  constructor(msg, tok, hint, details = {}) { super(msg);
+    Object.assign(this, { code:'E1000', expected:null, actual:null, edits:[], related:[] }, details); this.line = tok?.line ?? 0; this.s = tok?.s ?? 0; this.e = tok?.e ?? this.s + 1; this.hint = hint; this.lib = tok?.lib; this.file = tok?.file; }
 }
 E.EidError = EidError;
+E.diagnostic = (err, base = err.base || 0) => {
+  const relative = ({s,e,...rest}) => ({...rest,s:s-base,e:e-base});
+  return {code:err.code || 'E1000',message:err.message,line:err.line,file:err.file || err.lib || '',
+    s:(err.s??base)-base,e:(err.e??base)-base,hint:err.hint,expected:err.expected,actual:err.actual,
+    unit:err.unit,candidates:err.candidates,allowedEffects:err.allowedEffects,
+    edits:(err.edits||[]).map(relative),related:(err.related||[]).map(relative)};
+};
 
 // ---------------------------------------------------------------- units
 // Lengths are stored in pixels, times in seconds, angles in radians, everything else in SI.
@@ -19,7 +27,7 @@ const UNITS = {
   'kJ/mol': ['molar', 1e3], 'J/mol': ['molar', 1], 'kg/m3': ['dens', 1], 'kg/m³': ['dens', 1],
   hz: ['freq', 1], Hz: ['freq', 1], bpm: ['tempo', 1], x: ['times', 1], '%': ['frac', .01],
 };
-const OPS = ['"""', '->', '=>', '..', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<<', '>>', '+', '-', '*', '/', '%', '^', '<', '>', '=', '(', ')', '{', '}', '[', ']', ',', ':', '.', ';', '&', '|', '²', '³'];
+const OPS = ['?', '"""', '->', '=>', '..', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<<', '>>', '+', '-', '*', '/', '%', '^', '<', '>', '=', '(', ')', '{', '}', '[', ']', ',', ':', '.', ';', '&', '|', '²', '³'];
 
 const UNIT_RE = /^(kJ\/mol|J\/mol|kg\/m³|kg\/m3|kPa|MPa|GPa|mmol|px|cm|mm|km|ms|min|mol|deg|°C|°|rad|hz|Hz|bpm|kg|kJ|MJ|kW|kN|mL|Pa|m|s|x|K|g|J|W|N|L|t)(?![A-Za-z0-9_])/;
 function lex(src, lib, file, base = 0) {
@@ -95,7 +103,7 @@ const COMMANDS = {
 const OPTWORDS = new Set('at radius color glow angle size alpha fill width arc sides end upper lower bend align font frame scale flip power cone flicker strength round outline to from over'.split(' '));
 
 E.PPM = 16;
-function parse(src, lib, file, base = 0) {
+function parse(src, lib, file, base = 0, legacyWarnings) {
   const T = lex(src, lib, file, base); let p = 0, depth = 0;
   const peek = (k = 0) => { let q = p; if (depth) while (T[q].t === 'nl') q++; for (; k > 0; k--) { q++; if (depth) while (T[q].t === 'nl') q++; } return T[q]; };
   const next = () => { if (depth) while (T[p].t === 'nl') p++; return T[p++]; };
@@ -119,13 +127,30 @@ function parse(src, lib, file, base = 0) {
   function and() { let a = not(); while (is('and')) { const t = next(); a = N('logic', t, { op: 'and', a, b: not() }); } return a; }
   function not() { if (is('not')) { const t = next(); return N('not', t, { a: not() }); } return cmp(); }
   function cmp() {
-    let a = add();
-    for (;;) {
-      const t = peek();
-      if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { next(); a = N('bin', t, { op: t.v, a, b: add() }); }
-      else if (is('within')) { next(); const r = add(); a = N('within', t, { a, r, of: eat('of') ? add() : null }); }
-      else return a;
+    const comparison = () => is('within') || (peek().t === 'op' && ['==','!=','<','>','<=','>='].includes(peek().v));
+    const first = peek();
+    let a = add(), count = 0;
+    while (comparison()) {
+      const t = next(), prev = a, b = add();
+      if (++count === 2) {
+        const edits = [];
+        // Never duplicate a call, change its order or discard a comment.
+        if (!comparison() && prev.k === 'bin' && ['<','<=','>','>='].includes(prev.op) &&
+            ['<','<=','>','>='].includes(t.v) && prev.b.k === 'id' &&
+            [prev.a,b].every(v => v.k === 'num' || v.k === 'id') && first.line === T[p-1].line) {
+          const s = first.s, e = T[p-1].e;
+          const left = src.slice(s-base,t.s-base).trimEnd(), right = src.slice(t.s-base,e-base);
+          edits.push({s,e,text:'('+left+' and '+prev.b.n+' '+right+')'});
+        }
+        const hint = edits.length ? 'Use '+edits[0].text :
+          'Evaluate operands once in order, bind the middle value to a local, then join the comparisons with and.';
+        const err = new EidError('Chained comparisons are ambiguous',t,hint,{code:'E1002',edits});
+        if (!legacyWarnings) throw err;
+        legacyWarnings.push(E.diagnostic(err,base));
+      }
+      a = t.v === 'within' ? N('within', t, { a, r:b, of:eat('of') ? add() : null }) : N('bin', t, {op:t.v,a,b});
     }
+    return a;
   }
   function add() { let a = mul(); while (is('+') || is('-') || is('|') || is('&') || is('<<') || is('>>')) { const t = next(); a = N('bin', t, { op: t.v, a, b: mul() }); } return a; }
   function mul() { let a = unary(); while (is('*') || is('/') || is('%')) { const t = next(); a = N('bin', t, { op: t.v, a, b: unary() }); } return a; }
@@ -142,13 +167,26 @@ function parse(src, lib, file, base = 0) {
       else return a;
     }
   }
-  function args() { return paren(() => { const r = []; while (!is(')')) { r.push(expr()); if (!eat(',')) break; } return r; }); }
+  function args() {
+    return paren(()=>{
+      const r=[];
+      while(!is(')')){
+        const label=peek().t==='id' && is(':',1) ? next() : null;
+        if(label) next();
+        const value=expr();
+        if(label)value.label=label;
+        r.push(value);
+        if(!eat(','))break;
+      }
+      return r;
+    });
+  }
   function interp(t) {
     if (t.raw || !t.v.includes('{')) return N('str', t, { v: t.v });
     const parts = []; const re = /\{([^}:]+)(?::(\d))?\}/g; let m, last = 0;
     while ((m = re.exec(t.v))) {
       if (m.index > last) parts.push({ v: t.v.slice(last, m.index) });
-      let sub; try { sub = parse(`__x = ${m[1]}`, lib === undefined ? undefined : lib); } catch (e) { fail(`The part {${m[1]}} inside this text isn't right: ${e.message}`, t, e.hint); }
+      let sub; try { sub = parse(`__x = ${m[1]}`, lib, file, 0, legacyWarnings); } catch (e) { if(e.code==="E1002") throw new EidError(e.message,t,e.hint,{code:e.code}); fail(`The part {${m[1]}} inside this text isn't right: ${e.message}`, t, e.hint); }
       const fix = o => { if (o && typeof o === 'object') { if (Array.isArray(o)) o.forEach(fix); else { if ('line' in o) { o.line = t.line; o.s = t.s; o.e = t.e; } Object.values(o).forEach(fix); } } };
       const x = sub[0].e2 ?? sub[0].v; fix(x);
       parts.push({ x, d: m[2] === undefined ? -1 : +m[2] }); last = re.lastIndex;
@@ -192,6 +230,7 @@ function parse(src, lib, file, base = 0) {
   }
   function atom() {
     const t = next();
+    if (t.t==='op' && t.v==='?') return N('hole',t);
     if (t.t === 'num') return N('num', t, { v: t.v, unit: t.unit, text: t.text, isInt: t.isInt });
     if (t.t === 'color') return N('color', t, { v: t.v });
     if (t.t === 'str') return interp(t);
@@ -350,7 +389,7 @@ function parse(src, lib, file, base = 0) {
       if (!assignish && COMMANDS[t.v] && !(is('(', 1) && !peek(1).sp)) { next(); return command(t); }
     }
     const l = post(), o = peek();
-    if (o.t === 'op' && ['=', '+=', '-=', '*=', '/='].includes(o.v)) { next(); const v = expr(); return N('set', o, { l, op: o.v, v }); }
+    if (o.t === 'op' && ['=', '+=', '-=', '*=', '/='].includes(o.v)) { next(); const v = expr(); return N('set', o, { l, op: o.v, v, end:T[p-1].e }); }
     if (is('->')) { next(); return tween(t, l, null); }
     if ((l.k === 'id' || l.k === 'get') && (o.t === 'num' || o.t === 'color' || (o.t === 'id' && o.v === 'from') || is('-'))) { eat('from'); const from = add(); need('->', 'in this animation, like: x 0 -> 100 over 2s'); return tween(t, l, from); }
     if (l.k === 'call' || l.k === 'method' || l.k === 'spawn') return N('do', t, { v: l });
@@ -380,12 +419,15 @@ function parse(src, lib, file, base = 0) {
       ps.push({ n: pn, ty, bounds, ...q });
       if (!eat(',')) break;
     }
-    need(')'); depth--; const rq = {}, ret = eat('->') ? (foreign ? typeName() : quantityType(rq)) : null;
+    need(')'); depth--; const arrow = eat('->'), resultToken = arrow && peek();
+    const rq = {}, ret = arrow ? (foreign ? typeName() : quantityType(rq)) : null;
+    if(resultToken)resultToken.e=T[p-1].e;
     if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;
       return N('external', t, { n, ps, ret, nt, provider: foreign, symbol });
     }
+    const pure=!!eat('pure');
     let needs = null;
     if (eat('needs')) {
       needs = [];
@@ -406,7 +448,7 @@ function parse(src, lib, file, base = 0) {
         fail('A loop budget needs a nonnegative 32-bit integer', size);
       budget = size.v;
     }
-    return N('fn', t, { n, ps, ret, ...rq, needs, budget, b: block(), src: null, nt });
+    return N('fn', t, { n, ps, ret, resultToken, ...rq, pure, needs, budget, b: block(), close:T[p-1], src: null, nt });
   }
   function handler(t) { // shared by object bodies and top level; returns node or null
     switch (t.v) {

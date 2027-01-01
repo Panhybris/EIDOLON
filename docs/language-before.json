@@ -1,0 +1,288 @@
+{
+  "node": "v24.19.0",
+  "reference": "889903098030758c78bd9a26a9aa90a9864992b5",
+  "scope": "Local checkout. The reference is the original baseline, not a check of the checkout version.",
+  "results": [
+    {
+      "id": "control",
+      "name": "valid numeric checks and explicit returns",
+      "optimize": false,
+      "status": "OK",
+      "source": "fn inside(x: int) -> bool { return 0 < x and x < 10 }\nfn fee(pass: bool) -> int { if pass { return 12 } else { return 2 } }\nfn square(x: int) -> int { return x * x }\non start {\n  log inside(-1)\n  log inside(1)\n  log inside(10)\n  log inside(100)\n  log \"alpha\" == \"beta\"\n  log fee(true)\n  log fee(false)\n  log 5 * 5\n  log square(5)\n}",
+      "expected": [
+        "0",
+        "1",
+        "0",
+        "0",
+        "0",
+        "12",
+        "2",
+        "25",
+        "25"
+      ],
+      "output": [
+        "0",
+        "1",
+        "0",
+        "0",
+        "0",
+        "12",
+        "2",
+        "25",
+        "25"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "order",
+      "name": "text order should be consistent or unsupported",
+      "optimize": false,
+      "status": "REVIEW",
+      "source": "fn before(a: text,b: text) -> bool { return a < b }\non start {\n  log before(\"alpha\",\"beta\")\n  log before(\"beta\",\"alpha\")\n  log \"x\" <= \"x\"\n  log \"x\" > \"x\"\n  log \"x\" == \"x\"\n  log \"alpha\" != \"beta\"\n}",
+      "expected": [
+        "1",
+        "0",
+        "1",
+        "0",
+        "1",
+        "1"
+      ],
+      "output": [
+        "1",
+        "1",
+        "0",
+        "0",
+        "1",
+        "1"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "chain",
+      "name": "range should be mathematical or rejected",
+      "optimize": false,
+      "status": "REVIEW",
+      "source": "fn inside(x: int) -> bool { return 0 < x < 10 }\non start {\n  log inside(-1)\n  log inside(0)\n  log inside(1)\n  log inside(10)\n  log inside(100)\n}",
+      "expected": [
+        "0",
+        "0",
+        "1",
+        "0",
+        "0"
+      ],
+      "output": [
+        "1",
+        "1",
+        "1",
+        "1",
+        "1"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "return",
+      "name": "missing return must be diagnosed",
+      "optimize": false,
+      "status": "REVIEW",
+      "source": "fn fee(pass: bool) -> int {\n  if pass { return 12 }\n}\non start { log fee(true)\n  log fee(false) }",
+      "expected": "diagnostic",
+      "output": [
+        "12",
+        "0"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "integer",
+      "name": "folded and runtime i32 multiply should agree or report overflow",
+      "optimize": false,
+      "status": "REVIEW",
+      "source": "fn square(x: int) -> int { return x * x }\non start {\n  let a: int = 2147483647 * 2147483647\n  let b: int = square(2147483647)\n  log a\n  log b\n  log a == b\n}",
+      "expected": [
+        "1",
+        "1",
+        "1"
+      ],
+      "output": [
+        "0",
+        "1",
+        "0"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "control",
+      "name": "valid numeric checks and explicit returns",
+      "optimize": true,
+      "status": "OK",
+      "source": "fn inside(x: int) -> bool { return 0 < x and x < 10 }\nfn fee(pass: bool) -> int { if pass { return 12 } else { return 2 } }\nfn square(x: int) -> int { return x * x }\non start {\n  log inside(-1)\n  log inside(1)\n  log inside(10)\n  log inside(100)\n  log \"alpha\" == \"beta\"\n  log fee(true)\n  log fee(false)\n  log 5 * 5\n  log square(5)\n}",
+      "expected": [
+        "0",
+        "1",
+        "0",
+        "0",
+        "0",
+        "12",
+        "2",
+        "25",
+        "25"
+      ],
+      "output": [
+        "0",
+        "1",
+        "0",
+        "0",
+        "0",
+        "12",
+        "2",
+        "25",
+        "25"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "order",
+      "name": "text order should be consistent or unsupported",
+      "optimize": true,
+      "status": "REVIEW",
+      "source": "fn before(a: text,b: text) -> bool { return a < b }\non start {\n  log before(\"alpha\",\"beta\")\n  log before(\"beta\",\"alpha\")\n  log \"x\" <= \"x\"\n  log \"x\" > \"x\"\n  log \"x\" == \"x\"\n  log \"alpha\" != \"beta\"\n}",
+      "expected": [
+        "1",
+        "0",
+        "1",
+        "0",
+        "1",
+        "1"
+      ],
+      "output": [
+        "1",
+        "1",
+        "0",
+        "0",
+        "1",
+        "1"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "chain",
+      "name": "range should be mathematical or rejected",
+      "optimize": true,
+      "status": "REVIEW",
+      "source": "fn inside(x: int) -> bool { return 0 < x < 10 }\non start {\n  log inside(-1)\n  log inside(0)\n  log inside(1)\n  log inside(10)\n  log inside(100)\n}",
+      "expected": [
+        "0",
+        "0",
+        "1",
+        "0",
+        "0"
+      ],
+      "output": [
+        "1",
+        "1",
+        "1",
+        "1",
+        "1"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "return",
+      "name": "missing return must be diagnosed",
+      "optimize": true,
+      "status": "REVIEW",
+      "source": "fn fee(pass: bool) -> int {\n  if pass { return 12 }\n}\non start { log fee(true)\n  log fee(false) }",
+      "expected": "diagnostic",
+      "output": [
+        "12",
+        "0"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "integer",
+      "name": "folded and runtime i32 multiply should agree or report overflow",
+      "optimize": true,
+      "status": "REVIEW",
+      "source": "fn square(x: int) -> int { return x * x }\non start {\n  let a: int = 2147483647 * 2147483647\n  let b: int = square(2147483647)\n  log a\n  log b\n  log a == b\n}",
+      "expected": [
+        "1",
+        "1",
+        "1"
+      ],
+      "output": [
+        "0",
+        "1",
+        "0"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "state",
+      "status": "INFO",
+      "source": "let coins: int = 0\nfn read_shop() needs {} { coins += 1 }\non start { read_shop()\n  log coins }",
+      "output": [
+        "1"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "graphemes",
+      "status": "INFO",
+      "source": "on start { log char_count(\"👩🏽‍💻\")\n  log substring(\"👩🏽‍💻\",0,1)\n  log \"é\" == \"é\" }",
+      "output": [
+        "4",
+        "👩",
+        "1"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "text_limit",
+      "status": "INFO",
+      "source": "on start { log char_count(\"一丁丂七丄丅丆万丈三上下丌不与丏丐丑丒专且丕世丗丘丙业丛东丝丞丟丠両丢丣两严並丧丨丩个丫丬中丮丯丰丱串丳临丵丶丷丸丹为主丼丽举丿乀乁乂乃乄久乆乇么义乊之乌乍乎乏乐乑乒乓乔乕乖乗乘乙乚乛乜九乞也习乡乢乣乤乥书乧乨乩乪乫乬乭乮乯买乱乲乳乴乵乶乷乸乹乺乻乼乽乾乿亀\") }",
+      "error": "This game uses more than 128 different special letters; \"亀\" is one too many",
+      "line": 0
+    },
+    {
+      "id": "seeded_draw",
+      "status": "INFO",
+      "source": "on start { log random() }",
+      "output": [
+        "0.89"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "seeded_extra",
+      "status": "INFO",
+      "source": "on start { let sparkle = random()\n  log random() }",
+      "output": [
+        "0.23"
+      ],
+      "warnings": []
+    },
+    {
+      "id": "save_coins",
+      "status": "INFO",
+      "saved": 73,
+      "restored": 73,
+      "ok": true,
+      "lost": [],
+      "fresh": []
+    },
+    {
+      "id": "save_gold",
+      "status": "INFO",
+      "saved": 73,
+      "restored": 0,
+      "ok": true,
+      "lost": [
+        "coins"
+      ],
+      "fresh": [
+        "gold"
+      ]
+    }
+  ]
+}

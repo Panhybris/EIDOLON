@@ -33,7 +33,7 @@ The compiler emits typed host imports for the operations a program calls. Indexi
 | JSON arrays and objects | `json_array()`, `json_push(array,value)`, `json_count(array)`, `json_at(array,i)`, `json_object()`, `json_put(obj,key,value)`, `json_has(obj,key)`, `json_get(obj,key)`, `json_keys(obj)` |
 | CSV | `csv_rows(text)` returns JSON arrays of strings. `csv_text(rows)` encodes them with CRLF separators. Quotes, doubled quotes, commas and embedded newlines are supported. |
 
-JSON values travel as serialized text. Use `json_quote` to encode a string and `json_string` to extract it. Updates return new text. Operations report a source line for invalid inputs. Text is NFC-normalized and counts Unicode code points. The existing game runtime has 128 distinct non-ASCII symbols per program and a 256 KiB text heap with 4,096 intern slots. Use small documents. This host is unsuitable for streaming large datasets or lossless preservation of arbitrary Unicode and large JSON integers.
+JSON values travel as serialized text. Use `json_quote` to encode a string and `json_string` to extract it. Updates return new text. Operations report a source line for invalid inputs. Text is NFC-normalized and counts Unicode code points. Layout 2 uses length-prefixed UTF-8 with a 256 KiB text heap and 4,096 intern slots. Only the bitmap HUD atlas still has 128 extra glyph slots. Use byte_count for bytes and grapheme_count, grapheme_slice or backspace_text for displayed clusters. Use small documents. This host is unsuitable for streaming large datasets or lossless preservation of arbitrary Unicode and large JSON integers.
 
 ## Contracts, tests and build reuse
 

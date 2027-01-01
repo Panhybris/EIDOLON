@@ -1,0 +1,22 @@
+name: Language checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  language:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+      - run: node tools/eid.js doctor
+      - run: node tools/eid.js test
+      - run: node test/catalog.js
+      - run: node test/project.js
+      - run: node test/release.js
+      - run: node tools/eid.js fuzz 48291 60 150
+      - run: npm ci --ignore-scripts --prefix film/tools/studio
+      - run: node test/trace.js

@@ -25,6 +25,15 @@ define('write_text', 'text text', 'void', (h,k,s) => {
   h.written.add(k);
 }, 'files');
 
+define('byte_count','text','int',(_,s)=>new TextEncoder().encode(s).length);
+let segmenter;
+function graphemes(s){
+  segmenter??=new Intl.Segmenter('und',{granularity:'grapheme'});
+  return Array.from(segmenter.segment(s),x=>x.segment);
+}
+define('grapheme_count','text','int',(_,s)=>graphemes(s).length);
+define('grapheme_slice','text int int','text',(_,s,a,b)=>graphemes(s).slice(a,b).join(''));
+define('backspace_text','text','text',(_,s)=>graphemes(s).slice(0,-1).join(''));
 define('char_count', 'text', 'int', (_,s) => [...s].length);
 define('substring', 'text int int', 'text', (_,s,a,b) => [...s].slice(a,b).join(''));
 define('trim', 'text', 'text', (_,s) => s.trim());
@@ -589,6 +598,21 @@ defLive('live_raycast', 'num num num num num num num', 'num', 'film',
     return best < maxDist ? best : -1;
   });
 }
+// Nominal types share an ABI with the positional host interface.
+E.nominal=Object.assign(Object.create(null),{CameraId:'int',MeshId:'int',MaterialId:'int',
+  WallTime:'num',Tick:'int',AudioSample:'int',RenderTime:'num'});
+for(const space of ['Local','World','Screen'])for(const kind of ['Point','Vector','Direction'])
+  E.nominal[space+kind]=space==='Screen'?'vec':'vec3';
+for(const [name,labels,ids] of [
+  ['live_instance','id mesh material px py pz rx ry rz sx sy sz',{1:'MeshId',2:'MaterialId'}],
+  ['live_glb','mesh file height',{0:'MeshId'}],
+  ['live_mesh_preset','mesh kind a b c',{0:'MeshId'}],
+  ['live_material','material hex rough metal coat emit preset albedo normal',{0:'MaterialId'}],
+  ['live_move','id px py pz rx ry rz sx sy sz'],
+  ['live_camera','px py pz lx ly lz fov aperture focus'],
+  ['live_light','slot px py pz radius r g b dx dy dz cone'],
+  ['live_anim','id clip time loop'],['live_raycast','ox oy oz dx dy dz distance']
+]) Object.assign(api[name],{labels:labels.split(' '),ids});
 E.standard = api;
 E.standardEnv = (game, opt) => {
   const env = Object.create(null);
@@ -632,8 +656,10 @@ E.standardEnv = (game, opt) => {
     const { run, params, result } = api[name];
     env['std_' + name] = (line,...values) => {
       try {
+        if(game.presenting && name==='write_text')throw Error('Cannot write files during presentation');
         const args = values.map((v,i) => params[i] === 'text' ? E.textAt(game,v) : v);
         host.line = E.where?.(game.c,line) || line;
+        game.observe?.(name,line,args);
         const value = run(host,...args);
         return result === 'text' ? E.storeText(game,value) : value;
       } catch (e) {

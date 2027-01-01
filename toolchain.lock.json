@@ -1,0 +1,7 @@
+{
+  "node": "24.19.0",
+  "compiler": 1,
+  "edition": "strict",
+  "target": "node",
+  "packages": {}
+}

@@ -49,6 +49,14 @@ The revised take incorporates Claude's `db57eb9` layer for hair, dynamic eyelids
 - The walking reference was the [Louis Le Prince sequence](https://commons.wikimedia.org/wiki/File:Man_Walking_Around_A_Corner.gif). In the 19-frame copy, frames 11–12 show the legs apart, followed by the feet passing around 14–16. The projected separation in the wider step is roughly 0.37 of standing height. Frames 19–29 of the render show the same ordering and opposing arm swing, with about 0.33 of standing height at frame 19. Perspective, damaged frames and uncertain playback speed preclude reliable timing or force estimates. This is a visual walking comparison only. No reference material is distributed.
 - The model uses approximate segment masses, forces and a controlled recovery. A fully simulated active ragdoll, general manipulation of articulated props, full anatomical validation and calibrated comparisons for the other actions remain open. Shoulder and hand poses can look stiff, loose hair can swing high, and two shutter samples can show separate contours on fast limbs. The triangle-only caustic photon pass is disabled with people. Glass still refracts and reflects.
 
+## Compiler comparison
+
+The published [language update](https://github.com/Panhybris/EIDOLON/commit/74e784f64eeb6a73e2bc796c0dae6cd7c5c51f8f) and the separate [compiler branch](https://github.com/Panhybris/EIDOLON/commit/0e911e5b8fb4f4e76182aac460a9ceb330ebb0b3) both predate publication of the motion bindings. Running the shot directly in either clean checkout reported an unknown `human_drive`.
+
+The motion branch incorporates the language update. We kept its `hm_gaze_time` alongside the integrated breath phase and removed the duplicate eye timer. Replaying all 1,801 instants after the merge gave byte-identical commands, poses and staged scene to the render inputs. The object debugger now reports the root placement and the 16 physiological signals separately, including the source line for each. The trace test exercises both quiet breathing and displacement.
+
+An isolated copy of the compiler branch with only `lib/human.eid` and `src/standard.js` from motion commit `964337a` produced an identical WebAssembly command stream and identical poses with the motion branch's native solver. That check covers WebAssembly playback. The compiler branch's separate native Windows game host was not merged or tested as a host for this scene.
+
 ## Source and release review
 
 The previously locked Studio packages used here are Three 0.180.0, opentype.js 1.3.4, tiny-inflate 1.0.3 and string.prototype.codepointat 0.2.1 (MIT) and @dimforge/rapier3d-compat 0.19.3 (Apache 2.0). External local tools included Blender 5.2.2, Python 3.11, NumPy 2.4.6 and FFmpeg 9.0.2. The source extractor checks both the bundle digest and collection metadata. See [the notices](../THIRD_PARTY_NOTICES.md#intermission-and-human-movement).
