@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Schedule updates and isolate saved random streams
+
+- **What.** Add stage plans, writer checks, ordered key buffering, explicit time conversions, presentation snapshots and saved streams. Give gaze a separate phase from the physiology clock.
+- **Why.** Extra particle draws shifted gameplay. Gaze and physiology advanced hm_time twice.
+- **Proof.** simulation.js: Scheduled writes, presentation isolation, human time and saved stream isolation passed. human_bio.js: human_bio tests passed (21/21 groups)
+- **Proved by.** `test/simulation.js`, `test/human_bio.js`.
+- **Files.** `lib/core.eid`, `lib/human.eid`, `src/compiler.js`, `src/node.js`, `test/improvements.js`, `tools/project.js`.
+- **New files.** `test/simulation.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Cosmetic effects can change without changing rewards, and looking around no longer ages an actor twice as fast.
+
 ## 2027-01-01 · Type host handles and coordinates and expose state effects
 
 - **What.** Check nominal storage types and explicit raw conversions. Evaluate named arguments in source order. Report transitive state reads and writes and enforce pure separately from needs.

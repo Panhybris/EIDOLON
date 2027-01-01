@@ -11,7 +11,7 @@ E.fileStore = dir => { const file = (t, n) => path.join(dir, (t + ' - ' + n).rep
 E.run = (src, opt = {}) => {
   if(opt.folder && fs.existsSync(path.join(opt.folder,'eidolon.json'))) opt={...require('../tools/project').options(opt.folder),...opt};
   const read = opt.read || (opt.folder ? q => { const p = path.join(opt.folder, q); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; } : undefined), names = () => opt.folder ? fs.readdirSync(opt.folder).filter(f => f.endsWith('.eid')) : [];
-  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, edition: opt.edition, saveSchema:opt.saveSchema, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
+  return E.headless(room => E.compile(src, E.LIBS, { read, names, name: '', room, shared: E.canShare(), cache: opt.cache, edition: opt.edition, saveSchema:opt.saveSchema, schedule:opt.schedule, seed: opt.seed, tests: opt.tests, optimize: opt.optimize }), opt);
 };
 // A packaged program and a source run use the same host and diagnostics.
 E.headless = (build, opt = {}) => {
@@ -26,6 +26,29 @@ E.headless = (build, opt = {}) => {
   const of = k => { const id = G.c.kinds.find(q => q.n === k).id, r = []; for (let i = 1; i < g('top_slot'); i++) if (p('alive', i) && p('kind', i) === id) r.push(i); return r; };
   const key = (n, down) => { const a = new Int32Array(G.mem.buffer, G.c.arrays.keys.a, 64), k = E.KEYS.indexOf(n); a[k] = down ? 3 : 4; };
   E.PATIENCE ??= 60; const run = f => { began = performance.now(); try { f(); } catch (e) { throw E.deep(e); } }; run(() => { G = start(); G = K.begin(G); });
-  return { get c() { return G.c; }, log, get mem() { return G.mem; }, get x() { return G.x; }, get game() { return G; }, g, p, of, key, test: i => run(G.x['test_' + i]), step: (n = 1) => { for (let i = 0; i < n; i++) run(() => { G = K.step(G); }); }, render: () => run(G.x.render) };
+  // Evaluate presentation against a snapshot. Even a draw helper that
+  // writes state or consumes randomness cannot advance the simulation.
+  function renderAt(seconds) {
+    if(!Number.isFinite(seconds)||seconds<0)throw Error('Expected nonnegative render seconds');
+    const memory=new Uint8Array(G.mem.buffer), before=memory.slice();
+    try {
+      new DataView(G.mem.buffer).setFloat64(G.c.globals.time.a,seconds,true);
+      run(G.x.render);
+    } finally { memory.set(before); }
+  }
+  // Events with the same tick are consumed in insertion order, before
+  // input tasks. The last transition for a key determines its sampled state.
+  const pending=new Map();
+  function queueKey(tick,name,down) {
+    if(!Number.isSafeInteger(tick)||tick<=g('tick')||!E.KEYS.includes(name)||typeof down!=='boolean')throw Error('Expected a future tick, key and boolean');
+    if(!pending.has(tick))pending.set(tick,[]);
+    pending.get(tick).push([name,down]);
+  }
+  return { renderAt, queueKey, get c() { return G.c; }, log, get mem() { return G.mem; }, get x() { return G.x; }, get game() { return G; }, g, p, of, key, test: i => run(G.x['test_' + i]), step: (n = 1) => { for (let i = 0; i < n; i++) run(() => {
+    const next=g('tick')+1;
+    for(const event of pending.get(next)||[])key(...event);
+    pending.delete(next);
+    G = K.step(G);
+  }); }, render: () => run(G.x.render) };
 };
 module.exports = E;

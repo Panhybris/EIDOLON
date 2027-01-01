@@ -272,5 +272,6 @@ test('return paths', () => require('./returns'));
 test('integer products and edge cases', () => require('./integers'));
 test('persistent saved fields', () => require('./save-schema'));
 test('nominal and state contracts', () => require('./contracts'));
+test('scheduled simulation and streams', () => require('./simulation'));
 test('comparison rules', () => require('./comparisons'));
 console.log(passed+' regression groups passed');

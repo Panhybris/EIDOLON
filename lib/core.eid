@@ -122,17 +122,41 @@ let want_restart: int = 0
 let music_now: int = -1
 let snd_n: int = 0
 let seed: int = 77003
+let seed_world: int = 1
+let seed_idle: int = 1
+let seed_camera: int = 1
+let seed_particles: int = 1
 array keys: int[64]
 array tmp_snd: num[256]
 array hand_frame: num[64]     // what the turns of a "together" loop need from outside it
 
 // ------------------------------------------------ maths
-fn rng() -> num {
-  // xorshift: the same seed always gives the same game
-  seed = xor(seed, seed << 13)
-  seed = xor(seed, seed >> 17)
-  seed = xor(seed, seed << 5)
-  return num(seed & 7) / 8 + num((seed >> 3) & 268435455) / 2147483648.0
+// Each stream advances just its own saved state.
+fn _next_draw(s:int) -> int {
+  s = xor(s, s << 13)
+  s = xor(s, s >> 17)
+  return xor(s, s << 5)
+}
+fn _draw_fraction(s:int) -> num {
+  return num(s & 7) / 8 + num((s >> 3) & 268435455) / 2147483648.0
+}
+fn rng() -> num { seed = _next_draw(seed) return _draw_fraction(seed) }
+fn random_gameplay() -> num { return rng() }
+fn random_world() -> num {
+  seed_world = _next_draw(seed_world)
+  return _draw_fraction(seed_world)
+}
+fn random_idle() -> num {
+  seed_idle = _next_draw(seed_idle)
+  return _draw_fraction(seed_idle)
+}
+fn random_camera() -> num {
+  seed_camera = _next_draw(seed_camera)
+  return _draw_fraction(seed_camera)
+}
+fn random_particles() -> num {
+  seed_particles = _next_draw(seed_particles)
+  return _draw_fraction(seed_particles)
 }
 fn sin(a) -> num {
   let q = floor(a * 0.15915494309189535 + 0.5)
@@ -593,25 +617,25 @@ particles splash { color #bfe8ff -> #5aa9d600  size 2 -> 1  life 0.3s..0.7s  spe
 
 fn emit_particles(id: int, count, at: vec, spread, speed, angle, tint: color, to: entity) {
   let d = id * 32
-  let n = int(floor(count + rng()))
+  let n = int(floor(count + random_particles()))
   let packed = 0
   if tint.a > 0 { packed = (int(clamp(tint.r) * 255) << 24) | (int(clamp(tint.g) * 255) << 16) | (int(clamp(tint.b) * 255) << 8) | 255 }
   let area = max(spread, ps_def[d + 25])
   for i in 0..n {
     if p_n >= PMAX { return }
     let k = p_n
-    let a = ps_def[d + 14] + (ps_def[d + 15] - ps_def[d + 14]) * rng() + angle
-    let v = (ps_def[d + 12] + (ps_def[d + 13] - ps_def[d + 12]) * rng()) * speed
-    let q = rng() * 6.283185307179586
-    let r = sqrt(rng()) * area
+    let a = ps_def[d + 14] + (ps_def[d + 15] - ps_def[d + 14]) * random_particles() + angle
+    let v = (ps_def[d + 12] + (ps_def[d + 13] - ps_def[d + 12]) * random_particles()) * speed
+    let q = random_particles() * 6.283185307179586
+    let r = sqrt(random_particles()) * area
     p_x[k] = at.x + cos(q) * r
     p_y[k] = at.y + sin(q) * r
     p_vx[k] = cos(a) * v
     p_vy[k] = sin(a) * v
     p_t[k] = 0
-    p_life[k] = ps_def[d + 10] + (ps_def[d + 11] - ps_def[d + 10]) * rng()
-    p_rot[k] = rng() * 6.283185307179586
-    p_rnd[k] = rng()
+    p_life[k] = ps_def[d + 10] + (ps_def[d + 11] - ps_def[d + 10]) * random_particles()
+    p_rot[k] = random_particles() * 6.283185307179586
+    p_rnd[k] = random_particles()
     p_id[k] = id
     p_to[k] = to
     p_tint[k] = packed
@@ -939,6 +963,13 @@ fn render_front() { hud_at = inst_n  cur_flags = 0 }
 fn render_end() { }
 
 // ------------------------------------------------ the heartbeat
+// Explicit clock boundaries use complete ticks or samples.
+fn wall_ticks(seconds:WallTime, rate:num) -> Tick {
+  return Tick(int(floor(raw_value(seconds) * rate)))
+}
+fn render_samples(seconds:RenderTime, rate:num) -> AudioSample {
+  return AudioSample(int(floor(raw_value(seconds) * rate)))
+}
 fn core_init() { }
 fn step_begin() {
   if base_dt == 0 { base_dt = dt }

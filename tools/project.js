@@ -63,7 +63,7 @@ function options(folder,project) {
       throw Error('Project needs compiler '+JSON.stringify(range)+', installed '+compiler);
   }
   if(p.runtime && p.runtime!==process.versions.node)throw Error('Project needs Node '+p.runtime+', found '+process.versions.node);
-  return {folder,edition:p.edition??'strict',saveSchema:p.saveSchema,bindings:p.bindings||{},assets:assets(folder,p.assets),
+  return {folder,edition:p.edition??'strict',saveSchema:p.saveSchema,schedule:p.schedule,bindings:p.bindings||{},assets:assets(folder,p.assets),
     read(name){const f=path.join(folder,name);return fs.existsSync(f)?read(f):null;}};
 }
 function manifest(E,file,project) {

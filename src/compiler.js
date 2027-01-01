@@ -114,7 +114,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const files = E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [JSON.stringify(opt.saveSchema), edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
+  const key = [JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   const last = cache && cache.build;
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -589,7 +589,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const selfRaw = () => R('raw', [O.get(F.self)], [], { kind: F.kind, stable: true, whose: F.selfOwn ? 'own' : 'self' });
   function globalRef(g) { gtype(g); if (g.addr === undefined) return die(`"${g.n}" is used before it has a value`, g.d); return { t: g.t, kind: g.kind, pre: [], g, load: () => { if (g.lib && ['dt','time','base_dt'].includes(g.n)) service('clock');
       if (g.lib && g.n.startsWith('mouse_')) service('input');
-      if (g.lib && g.n === 'seed') service('random');
+      if (g.lib && /^seed($|_)/.test(g.n)) service('random');
       touch('r', g.n, 'other'); return loadAt(g.t, O.i32(0), g.addr); }, store: e => { touch('w', g.n, 'other'); return storeAt(g.t, O.i32(0), g.addr, e); } }; }
   function gtype(g) {
     if (g.t) return; if (g.busy) die(`"${g.n}" depends on itself`, g.d); g.busy = true;
@@ -1741,8 +1741,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // ================================================================ whole-program functions
   const exp = (n, ps, fn, rs = []) => { const f = mkv(n, ps); f.rs = rs; M.exports.push([n, f]); into(f, {}, fn); return f; };
   top.forEach((it, i) => { if (['when', 'every'].includes(it.k)) { it.hid = `_top${it.k}${i}`; globals.set(it.hid, { n: it.hid, lib: 'x', t: it.k === 'when' ? 'int' : 'num', addr: alloc(8), d: {} }); layoutSig.push(it.hid); } });
+  // Fixed stream tags are part of the save and replay contract.
+  const streams={seed:0,seed_world:0x619ba215,seed_idle:0x6a52057b,seed_camera:0x492c7949,seed_particles:0x799dd683};
   exp('init', [], () => {
-    for (const g of globals.values()) if (g.lib && g.d?.v) { let e = g.n === 'seed' && opt.seed !== undefined ? int(opt.seed | 0) : ex(g.d.v); emit(globalRef(g).store(conv(e, g.t, g.d.v))); }
+    for (const g of globals.values()) if (g.lib && g.d?.v) {
+      const tag=streams[g.n], e=Object.hasOwn(streams,g.n) ?
+        int(((opt.seed??77003)^tag) || (tag^1)) : ex(g.d.v);
+      emit(globalRef(g).store(conv(e,g.t,g.d.v)));
+    }
     emit(callLib('core_init', []).pre0); F.lib = undefined;
     emit(globalRef(globals.get('dt')).store(num(1 / cfg.tick)), globalRef(globals.get('screen_w')).store(num(cfg.width)), globalRef(globals.get('screen_h')).store(num(cfg.height)), globalRef(globals.get('pixel_mode')).store(int(cfg.pixel ? 1 : 0)));
     if (worldNode) for (const o of worldNode.o) { const g = globals.get('world_' + o.n); if (!g) { const l = [...globals.keys()].filter(k => k.startsWith('world_')).map(k => k.slice(6)); die(`"world" has no setting "${o.n}"`, o.t, near(o.n, l) ? `Did you mean "${near(o.n, l)}"?` : `Settings: ${l.join(', ')}`); } if (o.v === null) die(`"${o.n}" needs a value`, o.t); emit(globalRef(g).store(conv(ex(o.v), g.t, o.v, `"${o.n}"`))); }
@@ -1763,19 +1769,56 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const starts = top.filter(t => t.k === 'on' && t.ev === 'start'); for (const it of starts) run(it.b, 'start', it);
     if (!starts.length) { const sc = [...fns.values()].find(f => f.d.scene); if (sc) emit(invoke(sc, { args: [], f: sc.n, line: sc.d.line, s: sc.d.s, e: sc.d.e }, null).pre); }
   });
+  const stages=['input','simulation','animation','physics','presentation'];
+  for(const name of Object.keys(opt.schedule||{}))if(!stages.includes(name))die('Unknown stage '+name,null);
+  function stage(name) {
+    const plan=opt.schedule?.[name];
+    if(!plan)return;
+    if(!Array.isArray(plan.tasks)||new Set(plan.tasks).size!==plan.tasks.length)die('Expected distinct tasks for '+name,null);
+    for(const n of plan.tasks){
+      const f=fns.get(n);
+      if(!f || f.d.lib || f.timed || f.d.ps.length)die('Expected a non-waiting zero-argument task '+n,f?.d);
+      const task=need(f);
+      if(task.ret!=='void')die('A scheduled task must return no value',f.d);
+      emit(O.call(task.f.i));
+    }
+  }
+  function checkStages() {
+    for(const [stage,plan] of Object.entries(opt.schedule||{})){
+      const writers=new Map();
+      for(const task of plan.tasks){
+        for(const field of stateEffects[task].writes){
+          const first=writers.get(field);
+          if(first && plan.ordered!==true){
+            const sum=n=>fns.get(n).d.b.every(s=>s.k==='set'&&s.l.k==='id'&&s.l.n===field&&s.op==='+=');
+            if(plan.reductions?.[field]!=='sum'||!sum(first)||!sum(task))
+              die(stage+' has multiple writers for '+field+': '+first+' and '+task,fns.get(task).d,
+                'Declare ordered execution or use a sum reduction for additive tasks.',{code:'E1302'});
+          }
+          writers.set(field,task);
+        }
+      }
+    }
+  }
   exp('step', [], () => {
     emit(callLib('step_begin', []).pre0);
+    stage('input');
+    stage('simulation');
     top.forEach((it, i) => { if (['when', 'every', 'at', 'always'].includes(it.k) || (it.k === 'on' && ['press', 'release', 'click'].includes(it.ev))) emit(O.call(isolated(null, it, i).i)); });
     for (const k of kinds.values()) emit(O.call(k.tick.i));
-    emit(callLib('fibers_tick', []).pre0, callLib('physics_step', []).pre0); if (fns.has('solid_tick')) emit(callLib('solid_tick', []).pre0); if (fns.has('scene_tick')) emit(callLib('scene_tick', []).pre0);
+    emit(callLib('fibers_tick', []).pre0);
+    stage('animation');
+    stage('physics');
+    emit(callLib('physics_step', []).pre0); if (fns.has('solid_tick')) emit(callLib('solid_tick', []).pre0); if (fns.has('scene_tick')) emit(callLib('scene_tick', []).pre0);
     for (const k of kinds.values()) emit(O.call(k.keepF.i));
     const ks = top.filter(t => t.k === 'keep'); ks.forEach(it => assign({ k: 'set', op: '=', l: it.l, v: it.v, line: it.line, s: it.s, e: it.e }));
     emit(callLib('step_end', []).pre0);
     const i = tmp(I32); emit({ blk: 'block', L: F.x = label(), body: [{ blk: 'loop', L: F.y = label(), body: sub(() => { emit(callLib('next_dead', []).parts, O.tee(i), O.eqz, { br: F.x, cond: true }); for (const k of kinds.values()) if (k.items.some(t => t.k === 'on' && t.ev === 'destroy')) emit(O.get(i), O.i32(2), O.shl, O.ld(0x28, props.get('kind').addr), O.i32(k.id), O.eq, { iff: 1, a: [O.get(i), O.call(k.dieF.i)] }); emit({ br: F.y }); }) }] });
     emit(callLib('sweep_dead', []).pre0);
-    for (const p of props.values()) for (let i = 0; i < NP[p.t]; i++) emit(O.i32(0), wt(p.t) === F64 ? O.f64(0) : O.i32(0), O.ld(ST[p.t], p.addr + i * 8)); // slot 0 is "nothing" and stays empty
+    for (const p of props.values()) for (let i = 0; i < NP[p.t]; i++) emit(O.i32(0), wt(p.t) === F64 ? O.f64(0) : O.i32(0), O.ld(stOp(p.t), p.addr + i * 8)); // slot 0 is "nothing" and stays empty
   });
   exp('render', [], () => {
+    stage('presentation');
     emit(callLib('render_world', []).pre0);
     for (const t of top) if (t.k === 'drawblock') { if (isTimed(t.b)) die("Drawing code can't wait", t.b.find(isTimed)); body(t.b); }
     emit(callLib('render_front', []).pre0); for (const h of huds) { if (isTimed(h.b)) die("The hud is drawn every frame, so it can't wait", h.b.find(isTimed)); body(h.b); } emit(callLib('render_end', []).pre0);
@@ -1822,12 +1865,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const total = mem; M.pages = Math.ceil((total + 65536) / 65536); M.data = mark;
   checkShared();
   const effects = checkEffects();
+  checkStages();
   // External instances have their own memory and cannot be cloned into workers.
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   if (opt.saveSchema) E.validateSchema(opt.saveSchema,{g:G,p:PP,a:A});
   return {
     saveSchema: opt.saveSchema && structuredClone(opt.saveSchema),
-    edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
+    streams:Object.keys(streams), stages, edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
