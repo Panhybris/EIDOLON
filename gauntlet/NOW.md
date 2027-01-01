@@ -3,25 +3,25 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 9
+Round: 11
 Subject: Looks of characters
-Sign of life: 2027-01-01 21:05 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
-Doing now: the look back below, faces and hands, by the session of 18:14 UTC. Another launch takes the next point after it, in its own worktree
-Best version so far: the one in this branch
-Skills used: `scenario-maya-groom` asks for small locks in each big one, now they are there; `blender-hair-grooming` asks for a look from all sides, front and back are drawn; `fable-judge` found a comment in my test that the numbers did not bear out, now corrected
-Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 4 hold, 0 broken, 7 not looked at. Hold: flow before locks before hairs, a lock can be seen, a hair follows a leader that goes its way, hair lies on the clothes. Not looked at: what cloth feels, knots, skin, joints of the skin, cloth, metal, waves
-Still wrong: some knots under the arms (P6.10), very messy hair bends sharply (P3.12), after a nod the hair stands out over the shoulders (P3.11)
+Sign of life: 2027-01-01 21:40 UTC, the computer with the RTX 3080, branch `claude/picture-job-3080`
+Doing now: nothing. The next launch may begin
+Best version so far: the one in this branch. Build people and light again after a pull
+Skills used: `screenshot-critique` showed his short hair in tufts, now an even cut; `blender-pbr-materials` found the hands as smooth as wax, now with veins, and the cause of the lost fine lines; `fable-judge` ran the claims again: faces unchanged, time the same
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first). 4 hold, 1 broken, 7 not looked at. Hold: short hair leans little, veins by anatomy, oil and shine uneven, light goes 1 mm deep. Broken: fine lines do not reach the picture (P4.12)
+Still wrong: skin looks too smooth (P4.12), no veins on the face (P4.11), some knots under the arms (P6.10)
 
 ## Next action
 
-Two repairs are done, so now a look back: the skin of both faces and hands, close up, in hard side light.
-Kind: look back
-Skills: `blender-pbr-materials`, `screenshot-critique`, `fable-judge`
-Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which fault first](CRAFT.md#which-fault-first)
+The noise filter wipes pores, fine lines and the wrinkles over the knuckles out of the skin, even at 200 rays.
+Kind: repair, 1 of 2
+Skills: `shader-programming`, `compare-screenshots`, `fable-judge`
+Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Light and finish](CRAFT.md#light-and-finish)
 
-1. Draw face, ear and hand of `woman.glb` and `man.glb` at 15 to 40 cm, lamp from the side and from behind. No such picture was judged yet.
-2. Lay both skills beside them, line by line. Find one real fault, or write down what is healthy.
-3. Control: `test/people.js` and `test/cloth_knots.js` pass.
+1. Show it: a hand from 40 cm with a lens of 130, once with the filter and once with `--raw` at 384 rays. Without it the lines are there.
+2. The filter is in `film/shaders/post.comp`, from "Pores and single hairs". It compares light and the large form, and the lean of the skin by its pores may not reach it. Prove that first.
+3. Control: noise in flat walls and cloth may not grow. `GLSLC` lies in the Android tools: `Android/Sdk/ndk/27.1.12297006/shader-tools`.
 
 **Then, in this order:**
 - P3.11, after a nod the hair falls back from the shoulders. The body that the hair feels still holds its arms as in the resting pose, which may be the cause. Not proven.
@@ -35,10 +35,9 @@ Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal), [Which
 Newest first, close to their own words. A line goes only when its proof is named.
 
 - On the RTX 3080: the picture job first, then looks of characters, places, movement, light. Change one thing, prove it, search for the same mistake. Ask before each download. End with three plain lines.
-- Do not forget veins and the like: what lies under the skin has to be seen on hands, arms and faces.
+- Do not forget veins and the like. Hands and arms have them, `test/veins.js`. Open: the face (P4.11).
 - There should be one loop on. Exactly one, the local task `eidolon-gauntlet` every 15 minutes, until the owner says stop. Do not forget the skills.
 - Helper agents are too expensive. Work alone.
-- Stop the loop. Until then: a launch every 30 minutes that never stops. The first one came at 09:42 UTC.
 - Improve the loop with the skills even more. Done: [LOOP.md](LOOP.md), and a look back after every two repairs.
 - Put the Craft into the loop, and start the loop now. Done in round 2: `test/gauntlet-prompt.js` fails without it.
 - Always use the skills, in the prompt too, and look through the finished work with them for mistakes. All 95 are installed.

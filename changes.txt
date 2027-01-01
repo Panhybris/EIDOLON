@@ -78,7 +78,7 @@ b2b41b0d881a film/shaders/people.glsl
 948a48f0570f film/shaders/photons.glsl
 dffc059c46b9 film/shaders/post.comp
 bedb7d79db7f film/shaders/sihtir.glsl
-53b188a81330 film/shaders/skin.glsl
+7b5cd13fff51 film/shaders/skin.glsl
 314bc72e0cb7 film/shaders/studio.comp
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
@@ -270,6 +270,7 @@ c3924847f629 test/soft.js
 ca6dd43ff7bf test/trace.js
 a7f62aa0b103 test/unicode.js
 77896b73a402 test/units.js
+0b477a200a72 test/veins.js
 7cba1a18e009 test/wake.js
 f4c2051721f7 test/watch.js
 b9c4dfbc7bc0 test/weather.js
@@ -291,9 +292,10 @@ c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
 5f29a8fe8420 tools/film_clothes.py
-020099381cbb tools/film_person.py
+894cf455c88a tools/film_person.py
 0d968ececa33 tools/film_pose.py
 6aa9bd1d5ac6 tools/film_shoes.py
+dcb10e8e613c tools/film_veins.py
 a34db47b4c83 tools/finish_motion.js
 236770269424 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
@@ -311,6 +313,7 @@ d5165ae41965 tools/native.js
 3e7b462ba4bd tools/people_lab/raster.py
 2c5bd7eab265 tools/people_lab/shoes.py
 e08ad13e7942 tools/people_lab/tears.py
+fa5b04606ee2 tools/people_lab/veins.py
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
 77ac66411e65 tools/project.js

@@ -36,7 +36,8 @@ float softNoise(vec3 p,uint salt){
   }
   return sum;
 }
-struct Zones { float lips,flush,oily,socket,scalp,beard,brow,wet; };
+// On an arm, where socket and beard are both full: limb 1, and how much it folds.
+struct Zones { float lips,flush,oily,socket,scalp,beard,brow,wet,limb,fold; };
 // Height of the skin in metres, at a place on the resting body. Loops instead
 // of repeated calls: a driver copies a function to every place that calls it.
 float skinHeight(vec3 q,Zones z){
@@ -52,6 +53,11 @@ float skinHeight(vec3 q,Zones z){
     h-=k==0?(1.-.75*z.lips)*.000024*exp(-(a.y-a.x)*7.)
       :k==1?(1.-.75*z.lips)*.000010*exp(-(a.y-a.x)*6.)
       :(1.-z.lips)*mix(.000018,.000065,z.oily)*exp(-sq(a.x/wide)*.5);
+  }
+  if(z.limb>.5){
+    // The back of a hand has a net of deeper lines, and loose skin over each knuckle.
+    vec2 a=nearestTwo(q/mix(.0013,.0019,z.fold),17u),b=nearestTwo(q*vec3(1.,.42,1.)/.0021,18u);
+    h-=.000034*(1.+.6*z.fold)*exp(-(a.y-a.x)*8.)+z.fold*.00016*exp(-(b.y-b.x)*7.);
   }
   return h;
 }
@@ -78,8 +84,10 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     q+=w[k]*r[k];
     z0+=w[k]*unpackUnorm4x8(tab.d[at+3u]);z1+=w[k]*unpackUnorm4x8(tab.d[at+4u]);
   }
-  Zones z=Zones(z0.x,z0.y,z0.z,z0.w,z1.x,z1.y,z1.z,z1.w);
+  Zones z=Zones(z0.x,z0.y,z0.z,z0.w,z1.x,z1.y,z1.z,z1.w,0.,0.);
   float nail=smoothstep(.35,.65,z.brow*z.wet),edge=nail*smoothstep(.35,.65,z.scalp);z.wet*=1.-nail;
+  float vein=0.;
+  if(min(z.socket,z.beard)>.5){vein=z.lips*(1.-nail);z.limb=1.;z.fold=z.scalp*(1.-nail);z.lips=z.socket=z.beard=z.scalp=0.;}
   // No skin has one colour. Blood gathers in patches, melanin in freckles.
   const float sizes[5]=float[5](55.,160.,520.,38.,900.);
   float tone[5];
@@ -101,6 +109,12 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     float point=1.-smoothstep(.10,.30,nearestTwo(q/.00115,28u).x);
     loss+=z.beard*obj.tint*(vec3(.15,.085,.03)*(1.+.5*patches)+.42*point);
   }
+  // Blood in a vein takes red light away. Little blue light ever gets that deep, so the
+  // place looks bluish (Kienle and others, "Why do veins appear blue?", 1996).
+  // A deep one hardly lifts the skin and still shows its colour.
+  loss+=pow(vein,.6)*vec3(.30,.14,.035)*exp(-1.4*melanin);
+  // Stretched or folded skin over a knuckle is a little redder and darker.
+  loss+=z.fold*vec3(.03,.09,.08);
   loss=mix(loss,mix(vec3(.17,.56,.60),vec3(.16,.24,.36),edge),nail);
   s.diffuse=exp(-loss);
   // Oil makes the middle of the face shine, water the rims of the eyes.

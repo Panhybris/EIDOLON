@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Veins on hands and arms
+
+- **What.** tools/film_veins.py lays the veins under the skin of both arms by anatomy and lifts the skin over them. film/shaders/skin.glsl colours them by the red light that they take away, and adds a net of fine lines and folds over the knuckles. New tools/people_lab/veins.py and test/veins.js. Skills: blender-pbr-materials (side light: hands like wax), screenshot-critique (edges like scars, teeth, pits, all repaired), fable-judge. The skill anatomy draws machines and did not fit.
+- **Why.** The owner asked for veins. Close up, hands and arms were as smooth as wax.
+- **Proof.** Under 13 percent of the back of his hand and none in the palm. No two of the four hands alike. Faces unchanged: 0.061 between old and new, 0.059 between two runs of the old one. Time for a picture 15.5 and 16.0 s old, 15.6 and 16.0 s new. The small people still build. Picture: gauntlet/pictures/2027-01-01-veins.jpg. veins.js: Veins passed. They lie under 13% of the back of his hand, none in the palm, and no two of the four hands are the same. people.js: People files passed.
+- **Proved by.** `test/veins.js`, `test/people.js`.
+- **What failed first.** Veins of 1.3 mm half width looked like scars and got teeth on the forearm, where the net of points is coarser. One pattern of luck for both people gave her his veins.
+- **Not good enough yet.** No veins on the face yet, and they do not fill or empty (P4.11). The fine lines and knuckle folds are in the skin, but the noise filter wipes them away (P4.12). How high and how blue the veins are was judged by eye, not beside a photograph. Games do not draw these people yet.
+- **Files.** `film/shaders/skin.glsl`, `tools/film_person.py`.
+- **New files.** `test/veins.js`, `tools/film_veins.py`, `tools/people_lab/veins.py`.
+- **Done on the list.** P4.10.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Hands and arms of both people now have veins: full on his hands, faint on hers, and bluish under the skin of the forearm.
+
 ## 2027-01-01 · Short hair covers the skin, no longer in tufts
 
 - **What.** A short hair leans to its lock by 8 percent of its own length at most (groom.js, follow). test/hair.js counts the hairs over each cell of the scalp. Skills: screenshot-critique (argued against the close-ups, found it), blender-pbr-materials (shine and colour of the skin healthy, hands too smooth), fable-judge.
