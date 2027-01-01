@@ -30,6 +30,8 @@ const help = `eid studio check|inspect|probe|proof|bake|frame|board|plates|rende
   render --out movie.mp4               Render all frames using FFmpeg
   --start N --end N                    Select a range (exclusive end)
   --font PATH                          Set a lettering font
+  --smart                              Send rays where the grain is, and stop when
+                                       the picture is as clean as --spp everywhere
   --raw                                Disable denoising`;
 // Interleaved float RGBA to planar GBRA. No colour conversion or display curve.
 function exr(raw,scene,out) {
@@ -61,7 +63,7 @@ async function main(args) {
   const params=new Map(), options={};
   while (rest.length) {
     const k=rest.shift();
-    if (k==='--raw'||k==='--strict'||k==='--linear'||k==='--foley'||k==='--contacts') { options[k.slice(2)]=true; continue; }
+    if (k==='--raw'||k==='--smart'||k==='--strict'||k==='--linear'||k==='--foley'||k==='--contacts') { options[k.slice(2)]=true; continue; }
     const val=rest.shift();
     if (!val || val.startsWith('--')) throw Error('Missing value for '+k);
     if(k==='--set') {
@@ -145,7 +147,7 @@ async function main(args) {
     const renderer=path.resolve(__dirname,'../../build/bin/eidolon-film'+(process.platform==='win32'?'.exe':''));
     const profileFile=path.join(temp,'timing.json');
     run(renderer,['packet','--in',packet,'--out',temp,'--start',String(first),'--end',String(end),
-      ...(cmd==='probe'?['--profile',profileFile]:[]),...settings,'--shutter',String(shutter),'--samples',String(samples),...(sparse?['--picks',picks.join(',')]:[]),...(options.raw?['--raw']:[]),...(hdr||options.linear?['--linear']:[])]);
+      ...(cmd==='probe'?['--profile',profileFile]:[]),...settings,'--shutter',String(shutter),'--samples',String(samples),...(sparse?['--picks',picks.join(',')]:[]),...(options.raw?['--raw']:[]),...(options.smart?['--smart']:[]),...(hdr||options.linear?['--linear']:[])]);
     if(cmd==='probe'){
       const data=JSON.parse(fs.readFileSync(profileFile,'utf8'));
       const result={...info,shutter,samples,...require('./review').profile(data,picks,end-first,temp)};

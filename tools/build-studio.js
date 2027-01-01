@@ -20,7 +20,8 @@ const localCandidates=[
 const localGlslang=localCandidates.find(p=>fs.existsSync(p));
 const compiler=process.env.GLSLC||(sdkCompiler&&fs.existsSync(sdkCompiler)?sdkCompiler:localGlslang)||'glslc';
 const isGlslang=/glslang/i.test(path.basename(compiler));
-for(const [shader,from=shader,...extra] of [['studio'],['post'],['glass','studio','-DGLASS'],['clouds','studio','-DGLASS','-DCLOUDS'],['photons','studio','-DGLASS','-DPHOTONS']]){
+for(const [shader,from=shader,...extra] of [['studio'],['post'],['glass','studio','-DGLASS'],['clouds','studio','-DGLASS','-DCLOUDS'],['photons','studio','-DGLASS','-DPHOTONS'],
+  ['smart'],['studio-smart','studio','-DSMART'],['glass-smart','studio','-DSMART','-DGLASS']]){
   const base='film/shaders/'+from,out='film/shaders/'+shader+'.spv';
   const args=isGlslang
     ? ['-V','--target-env','vulkan1.2','-Ifilm/shaders',...extra,base+'.comp','-o',out]

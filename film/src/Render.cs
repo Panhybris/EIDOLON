@@ -191,13 +191,91 @@ public unsafe class Renderer {
         for (int i=0; i<pixels.Length; i++) pixels[i] /= spp;
         return pixels;
     }
+    // Smart rays. A quarter of the rays look at the whole picture first. Then each
+    // block of 8 x 8 pixels gets rays in step with its grain and out of step with
+    // the root of what a ray costs there, the best split there is (Neyman, 1934).
+    // The work is the least that leaves no more grain in the whole picture than
+    // `spp` rays in every pixel would.
+    public bool smart;
+    public double raysUsed;
+    Pipe measure, traceSmart, glassySmart;
+    Buf shareB;
+    void Smart(Action<int> pose, int moments, int per, int spp) {
+        string sh=Path.Combine(AppContext.BaseDirectory,"shaders");
+        measure??=g.Shader(Path.Combine(sh,"smart.spv"));
+        int across=(W+7)/8,down=(H+7)/8,blocks=across*down;
+        if(shareB==null||shareB.size<(ulong)blocks*8){g.Free(shareB);shareB=g.Make((ulong)blocks*8,true);}
+        g.Bind(10,shareB);
+        int first=Math.Max(2,Math.Max(1,per/4)*moments);
+        // The cut into slices is fixed, so a film comes out the same on a busy
+        // computer. Only the height of the strips follows the time they take,
+        // because Windows stops a graphics card that is silent for two seconds.
+        void Look(int share,double each){
+            for(int q0=0;q0<moments;q0++){
+                // The second look runs backwards. Its first moment is still in place.
+                int i=share>0?q0:moments-1-q0;
+                if(share>0||q0>0)pose(i);
+                bool glass=F.shots!=0;
+                var pipe=glass?glassySmart??=g.Shader(Path.Combine(sh,"glass-smart.spv")):traceSmart??=g.Shader(Path.Combine(sh,"studio-smart.spv"));
+                int cuts=(int)Math.Ceiling(each/(glass?4:16)),slices=moments*cuts;
+                if(raysUsed==0&&q0==0&&share>0)perSpp=Math.Max(perSpp,W*H/2e6*(glass?160:40));
+                for(int q=0;q<cuts;q++){
+                    int slice=i*cuts+q;
+                    if(glass)Shoot((share>0?0:1<<20)+slice);
+                    double spent=0;
+                    int rows=Math.Clamp((int)(down*200/(each/cuts*perSpp)),8,down)*8;
+                    for(int y=0;y<H;y+=rows){
+                        g.Begin();g.Dispatch(pipe,new Push(slice,slices,y,share),across,rows/8);g.Barrier();g.End();spent+=g.lastMs;
+                    }
+                    perSpp=Math.Max(1,spent/(each/cuts));
+                }
+            }
+        }
+        Look(first,(double)first/moments);
+        g.Begin();g.Dispatch(measure,new Push(0,first,spp,0),(across+7)/8,(down+7)/8);g.Barrier();g.End();
+        var raw=new Span<float>(shareB.map,2*blocks).ToArray();var want=new double[blocks];var grains=new double[blocks];
+        double total=0;
+        for(int y=0;y<down;y++)for(int x=0;x<across;x++){
+            // A short look can miss a rare glint. Its neighbours give it away.
+            double near=0,peak=0;int n=0;
+            for(int v=Math.Max(0,y-1);v<=Math.Min(down-1,y+1);v++)for(int u=Math.Max(0,x-1);u<=Math.Min(across-1,x+1);u++){
+                double e=raw[v*across+u];if(!double.IsFinite(e))e=0;near+=e;peak=Math.Max(peak,e);n++;
+            }
+            double own=raw[y*across+x];if(!double.IsFinite(own))own=0;
+            double grain=Math.Max(.6*own+.4*near/n,.1*peak);
+            int at=y*across+x;grains[at]=grain;want[at]=Math.Sqrt(grain/Math.Max(1,raw[blocks+at]));total+=grain;
+        }
+        double Rays(double s,double k)=>Math.Clamp(k*s,first,6.0*spp);
+        double low=0,high=1e9;
+        for(int i=0;i<60;i++){
+            double k=.5*(low+high),left=0;
+            for(int j=0;j<blocks;j++)left+=grains[j]/Rays(want[j],k);
+            if(left>total/spp)low=k;else high=k;
+        }
+        var share=new Span<uint>(shareB.map,blocks);double extra=0;
+        for(int i=0;i<blocks;i++){int more=total>0?(int)Math.Round(Rays(want[i],high))-first:0;share[i]=(uint)more;extra+=more;}
+        extra/=blocks;
+        if(extra>0)Look(-first,extra/moments);
+        raysUsed+=first+extra;
+        g.Begin();g.Dispatch(measure,new Push(1,first,spp,0),(W+7)/8,(H+7)/8);g.Barrier();g.End();
+    }
     /// draws a frame; giving several moments blurs what moves between them, as an open shutter does
     public byte[] Draw(IReadOnlyList<Moment> ms, IReadOnlyList<Shot> cams, int w, int h, int spp, int frame = 0) { Size(w, h); int per = Math.Max(1, spp / ms.Count); spp = per * ms.Count; int G8(int v) => (v + 7) / 8;
-        for (int i = 0; i < ms.Count; i++) { var c = cams[Math.Min(i, cams.Count - 1)]; V fw = V.Normalize(c.look - c.cam), rt = V.Normalize(V.Cross(fw, V.UnitY)), up = V.Cross(rt, fw); if (c.roll != 0) { (rt, up) = (rt * MathF.Cos(c.roll) + up * MathF.Sin(c.roll), up * MathF.Cos(c.roll) - rt * MathF.Sin(c.roll)); } F.lens = 2 * MathF.Tan(c.fov * MathF.PI / 360); if (c.lens > 0) { F.lens = c.lens; rt = c.rt; up = c.up; fw += rt * c.shift.X + up * c.shift.Y; } F.cam = c.cam; F.fwd = fw; F.right = rt; F.up = up; F.focus = c.focus > 0 ? c.focus : V.Distance(c.cam, c.look); F.aperture = c.aperture; F.W = w; F.H = h; F.spp = spp; F.time = ms[i].time; F.frame = frame;
+        // Put the lens, the objects and the light where they are at one moment.
+        void Pose(int i) { var c = cams[Math.Min(i, cams.Count - 1)]; V fw = V.Normalize(c.look - c.cam), rt = V.Normalize(V.Cross(fw, V.UnitY)), up = V.Cross(rt, fw); if (c.roll != 0) { (rt, up) = (rt * MathF.Cos(c.roll) + up * MathF.Sin(c.roll), up * MathF.Cos(c.roll) - rt * MathF.Sin(c.roll)); } F.lens = 2 * MathF.Tan(c.fov * MathF.PI / 360); if (c.lens > 0) { F.lens = c.lens; rt = c.rt; up = c.up; fw += rt * c.shift.X + up * c.shift.Y; } F.cam = c.cam; F.fwd = fw; F.right = rt; F.up = up; F.focus = c.focus > 0 ? c.focus : V.Distance(c.cam, c.look); F.aperture = c.aperture; F.W = w; F.H = h; F.spp = spp; F.time = ms[i].time; F.frame = frame;
             if (ms[i].transforms is {} matrices)
                 for(int j=0;j<things.Count;j++) things[j].m=matrices[j];
             UpdateWater?.Invoke(ms[i].time);
             Build(ms[i]); Aim(); *(FrameData*)frameB.map = F;
+        }
+        // Every moment is set up twice with smart rays. That pays when each moment
+        // gets many rays: 4K with 4 of them, or full HD with 8 and more. Sunlight
+        // through glass comes in batches, one for each slice. Fewer than 16 rays
+        // a moment would mean fewer batches, and grain under the glass. Clouds gain
+        // nothing. Ask the objects, because F.shots is not known before Aim(), and
+        // count hidden glass too, so that a whole film is drawn in one way.
+        if (smart && F.clouds == 0 && per >= (things.Any(t => t.finish.W == 13) ? 16 : 2) && spp >= 32 && (long)w * h * per >= 16_000_000) Smart(Pose, ms.Count, per, spp);
+        else for (int i = 0; i < ms.Count; i++) { Pose(i);
             if (F.clouds != 0) cloudy ??= g.Shader(Path.Combine(AppContext.BaseDirectory, "shaders", "clouds.spv"));
             int s = 0; while (s < per) { int n = Math.Clamp((int)(300 / perSpp), 1, Math.Min(F.shots != 0 ? 4 : 16, per - s)); if (F.shots != 0) Shoot(i * per + s); int rows = perSpp > 900 ? 128 : (h + 7) / 8 * 8; double tot = 0; for (int y = 0; y < h; y += rows) { g.Begin(); g.Dispatch(F.clouds != 0 ? cloudy : F.shots != 0 ? glassy : trace, new Push(i * per + s, n, y, spp), G8(w), G8(rows)); g.Barrier(); g.End(); tot += g.lastMs; } perSpp = Math.Max(1, tot / n); s += n; } }
         g.Begin(); g.Dispatch(post, new Push(4, 0, spp, denoise?0:1), G8(w), G8(h)); g.Barrier(); int it = 0; if (denoise) for (; it < 3; it++) { g.Dispatch(post, new Push(3, 22, spp, it), G8(w), G8(h)); g.Barrier(); } g.Dispatch(post, new Push(5, 0, spp, it), G8(w), G8(h)); g.Barrier(); g.End();
