@@ -466,6 +466,10 @@ public static class ScenePacket {
                 float finish=F(),glass=F(),coat=F();
                 Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
                       glass>=1 && glass<=3 && (finish==13?coat>=.001f&&coat<=100:finish==14?coat>=0&&coat<=2000:coat>=1&&coat<=3),"invalid layered surface");
+                // The general surface trailer describes the placeholder that was
+                // present while building the scene. The actor has its own skin,
+                // iris and strand finishes. Never replace those with the last prop.
+                if(folk?.things.Contains(o)==true)continue;
                 o.finish.W=finish;
                 if(finish>=5 && finish<=6){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
                 if(finish is 13 or 14 or 16){o.tint=glass;o.seed=(uint)MathF.Round(coat*100000f);}
@@ -510,7 +514,7 @@ public static class ScenePacket {
                         slot-=64;o.seed=0x40000000u;
                     }
                     Check(slot<=levels,"invalid material slot");
-                    if(slot==0)continue;
+                    if(slot==0||folk?.things.Contains(o)==true)continue;
                     Check(o.finish.W is <=4 or 7 or 8 or 10 or 11 or 12 or 15 && !seas.ContainsKey(o),"invalid material target");
                     bindings.Add((o,slot-1));
                 }

@@ -500,6 +500,7 @@ defLive('live_instance', 'int int int num num num num num num num num num', 'voi
   (h, id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz) => {
     const ls = liveState(h);
     syncMeshBox(ls, id, meshId, px, py, pz, rx, ry, rz, sx, sy, sz);
+    ls.profiles?.delete(id);
     ls.cmds.push(['inst', id, meshId, matId, px, py, pz, rx, ry, rz, sx, sy, sz]);
   });
 defLive('live_move', 'int num num num num num num num num num', 'void', 'film',
@@ -551,6 +552,25 @@ defLive('live_frame', '', 'void', 'film', h => liveState(h).cmds.push(['frame'])
 // Skeletal animation, GPU VFX particles, anchored HUD & raycast query
 defLive('live_anim', 'int text num bool', 'void', 'film', (h, instId, clip, t, loop) =>
   liveState(h).cmds.push(['anim', instId, clip, t, loop ? 1 : 0]));
+// Anatomical profile, per-tick physiology, reach target, support frame and external impulse.
+defLive('live_human','int int','void','film',(h,instance,id)=>{
+  const ls=liveState(h), {c,mem}=h.game;
+  const used=c.arrays.hm_used;
+  if(!used || id<0 || id>=used.n || !new Int32Array(mem.buffer,used.a,used.n)[id])
+    throw Error('Call human_create and human_drive before live_human');
+  const values=(name,n)=>new Float64Array(mem.buffer,c.arrays[name].a+8*n*id,n);
+  const profiles=ls.profiles??=new Map();
+  if(profiles.get(instance)!==id){
+    ls.cmds.push(['profile',instance,...values('hm_seg_l',13),...values('hm_seg_m',13),...values('hm_seg_i',13)]);
+    profiles.set(instance,id);
+  }
+  ls.cmds.push(['biology',instance,...values('hm_output',16)]);
+});
+for (const [command,signature] of [
+  ['contact','int text num num num num num num num'],
+  ['support','int num num num num num num'],
+  ['impulse','int num num num']
+]) defLive('live_'+command,signature,'void','film',(h,...args)=>liveState(h).cmds.push([command,...args]));
 defLive('live_particle', 'int num num num num num num num num', 'void', 'film',
   (h, kind, x, y, z, vx, vy, vz, size, life) =>
     liveState(h).cmds.push(['particle', kind | 0, x, y, z, vx, vy, vz, size, life]));
@@ -600,6 +620,7 @@ E.standardEnv = (game, opt) => {
   let previous, separator, pieces;
   const documents = new Map(), tables = new Map();
   const host = {
+    game,
     live: opt.live,
     film: opt.film, args: opt.args || [], stdin: opt.stdin ?? '', files: opt.files || new Map(),
     outputs: opt.outputs, written: opt.written || new Set(),

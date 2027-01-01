@@ -1,7 +1,10 @@
 # Toolchain and rendered outputs
 node_modules/
+__pycache__/
 film/build/
 film/obj/
+test/motion/bin/
+test/motion/obj/
 film/out/
 *.spv
 *.eid3

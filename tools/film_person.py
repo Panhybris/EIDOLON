@@ -173,7 +173,7 @@ class Glb:
         if bounds: e['min']=[float(x) for x in a.min(0)]; e['max']=[float(x) for x in a.max(0)]
         if norm: e['normalized']=True
         s.accessors.append(e); return len(s.accessors)-1
-    def write(s,path,parts,joints,extras):
+    def write(s,path,parts,joints,extras,animate=None):
         f=lambda a:np.ascontiguousarray(a,'<f4'); nodes=[]; meshes=[]; materials=[]; names=[j[0] for j in joints]
         for name,parent,at in joints:
             base=joints[names.index(parent)][2] if parent else np.zeros(3)
@@ -200,6 +200,9 @@ class Glb:
             meshes.append(mesh); nodes.append(dict(name=part['name'],mesh=len(meshes)-1,skin=0)); roots.append(len(nodes)-1)
         doc=dict(asset=dict(version='2.0',generator='EIDOLON film_person'),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
             materials=materials,skins=[skin],accessors=s.accessors,bufferViews=s.views,buffers=[dict(byteLength=len(s.bin))],extras=extras)
+        if animate:
+            animate(s,doc)
+            doc['buffers'][0]['byteLength']=len(s.bin)
         text=json.dumps(doc,separators=(',',':')).encode(); text+=b' '*(-len(text)%4); s.bin+=b'\0'*(-len(s.bin)%4)
         with open(path,'wb') as out:
             out.write(struct.pack('<III',0x46546C67,2,28+len(text)+len(s.bin))+struct.pack('<II',len(text),0x4E4F534A)+text+struct.pack('<II',len(s.bin),0x004E4942)+s.bin)
@@ -318,7 +321,9 @@ def person(source,sex,out):
         part['j'],part['w']=bones(part['p']); part['w'][:,1]*=.6; part['w']/=part['w'].sum(1,keepdims=True); parts.append(part)
     places=lambda v:np.round(gl(v),6).tolist()
     edges={side:[dict(edge=places(e),way=places(w)) for e,w in edges[side]] for side in 'LR'}
-    Glb().write(out,parts,joints,dict(standing=float(p[:,2].max()),lids=edges))
+    extras=dict(standing=float(p[:,2].max()),lids=edges)
+    if out is None: return parts,joints,extras,d
+    Glb().write(out,parts,joints,extras)
     print(out,[(x['name'],len(x['p']),len(x['t'])) for x in parts])
 if __name__=='__main__':
     a=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]

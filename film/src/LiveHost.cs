@@ -7,7 +7,6 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using V = System.Numerics.Vector3;
-using Q = System.Numerics.Quaternion;
 
 namespace EidolonFilm;
 
@@ -36,35 +35,90 @@ public static unsafe class LiveHost {
         public Buf texBuf;
     }
     sealed class LiveInst {
-        public int id, groupId, meshId, matId, partIdx;
+        public int matId, partIdx;
         public PbrPart pbr, part;
-        public GltfAsset asset;
         public GMesh gpu;
         public Buf texBuf;
         public Matrix4x4 m = Matrix4x4.Identity;
         public bool hidden;
-        // Skeletal animation state (zero-alloc scratch buffers allocated once on first skin)
-        public string animClip = "";
-        public float animTime = 0f, lastEvalTime = -999f;
-        public bool animLoop = true, animDirty;
-        public string lastEvalClip = "";
+        public Vector4? costume;
         public Vtx[] skinScratch;
-        public Matrix4x4[] jointMats, localMats, worldMats;
-        public V[] scratchT, scratchS, blendFromT, blendFromS;
-        public Q[] scratchR, blendFromR;
-        public float blendElapsed = 1f, blendDuration = 0.18f;
     }
-    sealed class PoseBucket {
-        public GMesh gpu;
-        public bool ready;
-        public int meshId, partIdx, slot;
-        public string clip = "";
-        public float time;
-        public bool loop;
-        public PbrPart pbr;
-        public GltfAsset asset;
+    sealed class LiveActor(GltfAsset asset, List<LiveInst> pieces) {
+        public readonly List<LiveInst> Parts = pieces;
+        readonly Dictionary<int,ClipPlayer> players = new();
+        string clip = "";
+        float time;
+        bool loop = true;
+        public bool Dirty = true;
+        readonly Anatomy anatomy=asset.Human==null?null:new Anatomy(asset.height);
+        HumanRig rig;
+        HumanMotion motion;
+        MotionInput input;
+        Vector3 previous,preview;
+        float heading;
+        bool moved;
+        public bool Procedural=>anatomy!=null;
+        public void Read(JsonElement row) {
+            if (Procedural) input.Read(row,anatomy);
+        }
+
+        public void Animate(string name,float at,bool repeat) {
+            Dirty |= clip!=name || time!=at || loop!=repeat;
+            (clip,time,loop)=(name,at,repeat);
+        }
+
+        public void Draw(V camera,bool parallel) {
+            float distance = V.Distance(camera,Parts[0].m.Translation);
+            if (Procedural) {
+                var world=Parts[0].m;
+                var pos=world.Translation;
+                float yaw=MathF.Atan2(world.M31,world.M33);
+                rig??=new(anatomy);
+                if (motion==null) { motion=new(anatomy); previous=pos; heading=yaw; }
+                moved|=V.DistanceSquared(pos,previous-preview)>1e-10f;
+                input.Clip=clip;input.Time=time;
+                // In-place preview when a clip has no driving transform.
+                if (!moved && !input.Driven) {
+                    float speed=clip switch { "walk"=>1.32f,"run"=>3.45f,"sprint"=>5.5f,"sidestep"=>1.12f,_=>0 };
+                    preview+=HumanMath.Turn((clip=="sidestep"?V.UnitX:V.UnitZ)*speed/60,yaw);
+                }
+                pos+=preview;
+                HumanTargets targets=default;
+                for(int k=1;k<=2;k++) {
+                    input.Position=V.Lerp(previous,pos,k*.5f);
+                    input.Yaw=HumanMath.BlendAngle(heading,yaw,k*.5f);
+                    targets=motion.Tick(input,1f/120);
+                    input.Impulse=default;
+                }
+                previous=pos;heading=yaw;
+                bool detail=distance<18;
+                rig.Solve(targets,detail);
+                foreach (var it in Parts) {
+                    asset.Human.Skin(rig,it.partIdx,it.skinScratch,detail);
+                    it.skinScratch.AsSpan().CopyTo(it.gpu.v.Span<Vtx>());
+                }
+                return;
+            }
+            int hz = distance>28 ? 12 : distance>12 ? 24 : 0;
+            Dirty=false;
+            foreach (var it in Parts) {
+                if (!it.part.skinned || players.ContainsKey(it.part.skinIndex)) continue;
+                players.Add(it.part.skinIndex,new ClipPlayer(asset,it.part.skinIndex));
+            }
+            foreach (var player in players.Values) {
+                player.Update(clip,time,loop,hz,1f/60);
+                Dirty |= player.Fading;
+            }
+            foreach (var it in Parts) {
+                var pp=it.part;
+                if (!pp.skinned) continue;
+                var player=players[pp.skinIndex];
+                asset.SkinInto(pp,player.Joints,it.skinScratch,parallel,player.Local.Weights[it.partIdx]);
+                it.skinScratch.AsSpan().CopyTo(it.gpu.v.Span<Vtx>());
+            }
+        }
     }
-    const int POSE_BUCKETS = 24;
     struct LiveParticle {
         public int kind;
         public V pos, vel;
@@ -171,13 +225,11 @@ public static unsafe class LiveHost {
         var sharedIdxAttr = new Dictionary<Mesh, (Buf ix, Buf at)>();
         var texCache = new Dictionary<uint[], Buf>();
         var mats = new Dictionary<int, LiveMat>();
-        var instances = new Dictionary<int, LiveInst>();
+        var instances = new Dictionary<(int id,int part), LiveInst>();
         var byGroup = new Dictionary<int, List<LiveInst>>();
-        var meshInstCounts = new Dictionary<int, int>();
-        var poseBuckets = new Dictionary<(int meshId, int partIdx, string clip, int slot), PoseBucket>();
-        var pendingBuckets = new List<PoseBucket>();
+        var actors = new Dictionary<int,LiveActor>();
+        var jobs = new List<LiveActor>();
         var refitList = new List<(LiveInst it, PbrPart pp)>();
-        var groupJoints = new Dictionary<(int grp, int skin), Matrix4x4[]>();
         var keysOut = new List<int>(16);
         var pressedOut = new List<int>(16);
         var mdOut = new List<int>(4);
@@ -240,15 +292,6 @@ public static unsafe class LiveHost {
             m.v.AsSpan(0, m.nv).CopyTo(vb.Span<Vtx>());
             return new GMesh { v = vb, ix = ia.ix, at = ia.at, nt = m.nt };
         }
-        GMesh MakeBucketGpu(Mesh m) {
-            if (!sharedIdxAttr.TryGetValue(m, out var ia)) {
-                ia = (g.Upload<uint>(m.ix.AsSpan(0, m.nt * 3)), g.Upload<uint>(m.at.AsSpan(0, m.nt)));
-                sharedIdxAttr[m] = ia;
-            }
-            var vb = g.Make((ulong)m.nv * (ulong)sizeof(Vtx), host: true);
-            return new GMesh { v = vb, ix = ia.ix, at = ia.at, nt = m.nt };
-        }
-
         void UpdateParticlesAndPack(LiveExtraGpu* extra, float dt) {
             int active = 0;
             for (int i = 0; i < particles.Length; i++) {
@@ -287,105 +330,22 @@ public static unsafe class LiveHost {
             extra->ocean.W = simTime;
             UpdateParticlesAndPack(extra, 1f / 60f);
 
-            // Evaluate poses: hero path (< 4 instances of mesh) keeps continuous 60 Hz crossfade;
-            // crowd path (>= 4 instances of mesh) shares <= 24 quantized pose buckets across ALL instances!
-            pendingBuckets.Clear();
+            // Allocate and submit Vulkan objects on the host. Workers only write their own mapped vertices.
+            jobs.Clear();
             refitList.Clear();
-            groupJoints.Clear();
-            foreach (var it in instances.Values) {
-                if (it.hidden || it.part is not { skinned: true } pp || it.asset == null) continue;
-                bool isCrowd = meshInstCounts.GetValueOrDefault(it.meshId) >= 4;
-                if (isCrowd) {
-                    string clip = it.animClip ?? "";
-                    float dur = MathF.Max(0.1f, it.asset.ClipDuration(clip));
-                    float u = it.animLoop ? (it.animTime / dur) - MathF.Floor(it.animTime / dur) : Math.Clamp(it.animTime / dur, 0f, 0.9999f);
-                    int slot = Math.Clamp((int)(u * POSE_BUCKETS), 0, POSE_BUCKETS - 1);
-                    var bk = (it.meshId, it.partIdx, clip, slot);
-                    if (!poseBuckets.TryGetValue(bk, out var bucket)) {
-                        bucket = new PoseBucket {
-                            gpu = MakeBucketGpu(pp.mesh),
-                            ready = false,
-                            meshId = it.meshId,
-                            partIdx = it.partIdx,
-                            slot = slot,
-                            clip = clip,
-                            time = (slot + 0.5f) / POSE_BUCKETS * dur,
-                            loop = it.animLoop,
-                            pbr = pp,
-                            asset = it.asset
-                        };
-                        poseBuckets[bk] = bucket;
-                        pendingBuckets.Add(bucket);
-                    }
-                    if (!ReferenceEquals(it.gpu, bucket.gpu)) {
-                        it.gpu = bucket.gpu;
-                        tlasDirty = true;
-                    }
-                    it.animDirty = false;
-                } else {
-                    bool needInit = it.gpu == null;
-                    if (needInit || it.animDirty || it.blendElapsed < it.blendDuration) {
-                        if (needInit) { it.gpu = UploadMeshDynamic(pp.mesh); tlasDirty = true; }
-                        float dCam = V.Distance(camPos, it.m.Translation);
-                        int stride = dCam > 28f ? 4 : dCam > 12f ? 2 : 1;
-                        if (!needInit && stride > 1 && ((frameIdx + it.groupId) % stride) != 0 && it.lastEvalTime > -900f) continue;
-                        bool blending = it.blendElapsed < it.blendDuration && it.blendFromT != null;
-                        bool samePose = !needInit && !blending && it.lastEvalClip == it.animClip && MathF.Abs(it.lastEvalTime - it.animTime) < 0.032f;
-                        if (!samePose) {
-                            var gk = (it.groupId, pp.skinIndex);
-                            if (!groupJoints.TryGetValue(gk, out var jm)) {
-                                var sk = it.asset.skins[pp.skinIndex];
-                                int nn = it.asset.nodes.Count;
-                                it.jointMats ??= new Matrix4x4[sk.joints.Length];
-                                it.localMats ??= new Matrix4x4[nn];
-                                it.worldMats ??= new Matrix4x4[nn];
-                                it.scratchT ??= new V[nn];
-                                it.scratchS ??= new V[nn];
-                                it.scratchR ??= new Q[nn];
-                                if (blending) it.blendElapsed = MathF.Min(it.blendDuration, it.blendElapsed + 1f / 60f);
-                                float alpha = blending ? Math.Clamp(it.blendElapsed / MathF.Max(0.01f, it.blendDuration), 0f, 1f) : 1f;
-                                it.asset.EvaluatePose(pp.skinIndex, it.animClip, it.animTime, it.animLoop,
-                                    it.jointMats, it.localMats, it.worldMats, it.scratchT, it.scratchR, it.scratchS,
-                                    blending ? it.blendFromT : null, blending ? it.blendFromR : null, blending ? it.blendFromS : null, alpha);
-                                jm = it.jointMats;
-                                groupJoints[gk] = jm;
-                            }
-                            it.asset.SkinInto(pp, jm, it.skinScratch ??= new Vtx[pp.mesh.nv]);
-                            it.skinScratch.AsSpan(0, pp.mesh.nv).CopyTo(it.gpu.v.Span<Vtx>());
-                            it.lastEvalClip = it.animClip;
-                            it.lastEvalTime = it.animTime;
-                            refitList.Add((it, pp));
-                            tlasDirty = true;
-                        }
-                        it.animDirty = false;
-                    }
+            foreach (var actor in actors.Values) {
+                if ((!actor.Dirty && !actor.Procedural) || actor.Parts[0].hidden) continue;
+                jobs.Add(actor);
+                foreach (var it in actor.Parts) {
+                    if (!it.part.skinned) continue;
+                    it.gpu ??= UploadMeshDynamic(it.part.mesh);
+                    it.skinScratch ??= new Vtx[it.part.mesh.nv];
+                    refitList.Add((it,it.part));
                 }
             }
-
-            if (pendingBuckets.Count > 0) {
-                Parallel.For(0, pendingBuckets.Count, bIdx => {
-                    var b = pendingBuckets[bIdx];
-                    var pp = b.pbr;
-                    var asset = b.asset;
-                    var sk = asset.skins[pp.skinIndex];
-                    int nn = asset.nodes.Count;
-                    var jm = new Matrix4x4[sk.joints.Length];
-                    var lm = new Matrix4x4[nn];
-                    var wm = new Matrix4x4[nn];
-                    var st = new V[nn];
-                    var ss = new V[nn];
-                    var sr = new Q[nn];
-                    float[] mSnap = null;
-                    lock (asset) {
-                        asset.EvaluatePose(pp.skinIndex, b.clip, b.time, b.loop, jm, lm, wm, st, sr, ss);
-                        if (pp.morphWeights != null) mSnap = (float[])pp.morphWeights.Clone();
-                    }
-                    var tmpV = new Vtx[pp.mesh.nv];
-                    asset.SkinInto(pp, jm, tmpV, parallel: false, morphOverride: mSnap);
-                    tmpV.AsSpan(0, pp.mesh.nv).CopyTo(b.gpu.v.Span<Vtx>());
-                });
-                tlasDirty = true;
-            }
+            if (jobs.Count==1) jobs[0].Draw(camPos,true);
+            else if (jobs.Count>1) Parallel.For(0,jobs.Count,i=>jobs[i].Draw(camPos,false));
+            if (jobs.Count>0) tlasDirty=true;
 
             int need = instances.Count + (ocean != null ? 1 : 0);
             if (need > instCap) {
@@ -440,12 +400,7 @@ public static unsafe class LiveHost {
                 var (it, pp) = refitList[ri];
                 it.gpu.blas = g.Soup2(it.gpu.v, pp.mesh.nv, it.gpu.ix, pp.mesh.nt, pp.mesh.nt, it.gpu.blas);
             }
-            for (int bi = 0; bi < pendingBuckets.Count; bi++) {
-                var b = pendingBuckets[bi];
-                b.gpu.blas = g.Soup2(b.gpu.v, b.pbr.mesh.nv, b.gpu.ix, b.pbr.mesh.nt, b.pbr.mesh.nt, b.gpu.blas);
-                b.ready = true;
-            }
-            if (refitList.Count > 0 || pendingBuckets.Count > 0) g.Barrier();
+            if (refitList.Count > 0) g.Barrier();
 
             var TI = (TInst*)tinstB.map;
             var ID = (InstData*)instB.map;
@@ -483,7 +438,7 @@ public static unsafe class LiveHost {
                     var mt = mats.GetValueOrDefault(it.matId) ?? new LiveMat();
                     PushInst(it.m, it.gpu, new InstData {
                         vtx = it.gpu.v.addr, idx = it.gpu.ix.addr, att = mt.texBuf?.addr ?? it.gpu.at.addr,
-                        kind = 3, tint = mt.tint, seed = mt.seed, surface = mt.surface, finish = mt.finish
+                        kind = 3, tint = mt.tint, seed = mt.seed, surface = it.costume??mt.surface, finish = it.costume!=null?default:mt.finish
                     }, mt.water ? 0x20u : 0x40u);
                 }
             }
@@ -627,6 +582,13 @@ public static unsafe class LiveHost {
                         case "mesh_preset": {
                             int mid = cmd[1].GetInt32();
                             string kind = cmd[2].GetString() ?? "box";
+                            if (kind=="human") {
+                                var body=new HumanSkin(Math.Clamp(cmd[3].GetSingle(),.5f,3)).Asset;
+                                assets[mid]=body;
+                                meshes[mid]=body.parts;
+                                break;
+                            }
+                            assets.Remove(mid);
                             var m = LiveMeshes.CreatePreset(kind, cmd[3].GetSingle(), cmd[4].GetSingle(), cmd[5].GetSingle());
                             meshes[mid] = [new PbrPart { mesh = m }];
                             UploadMesh(m);
@@ -652,58 +614,37 @@ public static unsafe class LiveHost {
                                                cmd[10].GetSingle(), cmd[11].GetSingle(), cmd[12].GetSingle());
                             if (!meshes.TryGetValue(mid, out var parts)) break;
                             if (byGroup.TryGetValue(id, out var oldList) && oldList.Count > 0) {
-                                int oldMid = oldList[0].meshId;
-                                meshInstCounts[oldMid] = Math.Max(0, meshInstCounts.GetValueOrDefault(oldMid) - 1);
-                                for (int oi = 0; oi < oldList.Count; oi++) instances.Remove(oldList[oi].id);
+                                actors.Remove(id);
+                                for (int oi = 0; oi < oldList.Count; oi++) instances.Remove((id,oi));
                                 oldList.Clear();
                             } else {
                                 byGroup[id] = oldList = new List<LiveInst>(parts.Count);
                             }
-                            meshInstCounts[mid] = meshInstCounts.GetValueOrDefault(mid) + 1;
                             assets.TryGetValue(mid, out var ass);
+                            if (ass?.HasSkin==true) actors[id]=new LiveActor(ass,oldList);
                             for (int p = 0; p < parts.Count; p++) {
                                 var pr = parts[p];
-                                int key = p == 0 ? id : id * 1000 + p;
                                 var li = new LiveInst {
-                                    id = key, groupId = id, meshId = mid, matId = matId, partIdx = p,
-                                    asset = ass,
+                                    matId = matId, partIdx = p,
+                                    costume = ass?.Human!=null && p!=HumanSkin.SkinTone ? ParseColor(pr.name,.69f) : null,
                                     part = pr,
                                     gpu = pr.skinned ? null : UploadMesh(pr.mesh),
                                     pbr = pr.table != null ? pr : null,
                                     texBuf = pr.table != null ? UploadTex(pr.table) : null,
-                                    m = mat4,
-                                    animDirty = pr.skinned
+                                    m = mat4
                                 };
-                                instances[key] = li;
+                                instances[(id,p)] = li;
                                 oldList.Add(li);
                             }
                             tlasDirty = true;
                             break;
                         }
+                        case "profile": case "biology": case "contact": case "support": case "impulse":
+                            if (actors.TryGetValue(cmd[1].GetInt32(),out var bodyActor)) bodyActor.Read(cmd);
+                            break;
                         case "anim": {
-                            int id = cmd[1].GetInt32();
-                            if (!byGroup.TryGetValue(id, out var gl)) break;
-                            string clip = cmd[2].GetString() ?? "";
-                            float at = cmd[3].GetSingle();
-                            bool loop = cmd[4].GetInt32() != 0;
-                            for (int gi = 0; gi < gl.Count; gi++) {
-                                var it = gl[gi];
-                                // Trigger smooth 0.18s TRS crossfade when switching clips (hero path)
-                                if (!string.IsNullOrEmpty(it.animClip) && !string.Equals(it.animClip, clip, StringComparison.OrdinalIgnoreCase) && it.scratchT != null) {
-                                    int nn = it.scratchT.Length;
-                                    it.blendFromT ??= new V[nn];
-                                    it.blendFromS ??= new V[nn];
-                                    it.blendFromR ??= new Q[nn];
-                                    Array.Copy(it.scratchT, it.blendFromT, nn);
-                                    Array.Copy(it.scratchS, it.blendFromS, nn);
-                                    Array.Copy(it.scratchR, it.blendFromR, nn);
-                                    it.blendElapsed = 0f;
-                                }
-                                it.animClip = clip;
-                                it.animTime = at;
-                                it.animLoop = loop;
-                                it.animDirty = true;
-                            }
+                            if (actors.TryGetValue(cmd[1].GetInt32(),out var actor))
+                                actor.Animate(cmd[2].GetString()??"",cmd[3].GetSingle(),cmd[4].GetInt32()!=0);
                             break;
                         }
                         case "particle": {
