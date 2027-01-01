@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Always use the owner's checked skills that fit the task
+
+- **What.** Every agent looks at the skills it has before each task and uses every one that fits. AGENTS.md says so, and docs/SKILLS.md names the 95 skills of the owner's plugin handpicked-skills 2.0.0 by task, which of them need her yes first, and what must never be copied from them into EIDOLON. No skill file is in the repository.
+- **Why.** The owner asked that the skills are always used and that this is remembered. Agents do not remember between sessions, so the rule is in the file every agent reads first. The skills are other people's work and stay out of the product.
+- **By.** Claude.
+- **For the owner.** Every agent that works on EIDOLON is now told to use your checked skills whenever one fits, and to ask you before the ones that take hours.
+
 ## 2027-01-01 · The source of the showcase film, and the last loose work
 
 - **What.** examples/full-circle holds the three shots, the soundtrack, the cut and the render script of the 18.5 second film. docs/CONTINUE.md names every branch with unfinished work, among them wip/smart-rays-join, a copy of a join that its session had not saved.

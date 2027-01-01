@@ -12,6 +12,8 @@ Before you start:
 4. `node tools/eid.js changes todo` shows what is still to build, in order. `changes todo hair` shows the boxes about hair.
 5. Work in your own clone or git worktree on your own branch. Say which files you are changing. Another agent may be working right now.
 
+Skills: the owner keeps 95 checked skills in the plugin `handpicked-skills` on her Claude account. Before each task, look at the skills you have and use every one that fits. [docs/SKILLS.md](docs/SKILLS.md) names them by task, and says which need her yes first and what must never be copied from them.
+
 EIDOLON will be sold. Add only code, models, motion, textures, sounds and fonts whose licence allows that: CC0, MIT, BSD, Apache-2.0, zlib, or CC BY with the credit. Never use anything marked non-commercial or research only, or without a licence. Write techniques from their papers in your own code and check for patents. List every source in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 After every change:
