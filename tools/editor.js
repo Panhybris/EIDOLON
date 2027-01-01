@@ -17,12 +17,13 @@ function span(src,a,b){
 function analysis(E,doc,docs){
   const src=doc.text,uri=doc.uri;
   const dir=uri.startsWith('file:')?path.dirname(fileURLToPath(uri)):null;
-  const result={diagnostics:[],symbols:[]};
+  const result={diagnostics:[],symbols:[],dependencies:new Map(),actions:[],visible:[]};
   const read=name=>{
     if(!dir)return null;
-    const filename=path.resolve(dir,name),pending=docs.get(pathToFileURL(filename).href);
-    if(pending)return pending.text;
-    return fs.existsSync(filename)?fs.readFileSync(filename,'utf8'):null;
+    const filename=path.resolve(dir,name),url=pathToFileURL(filename).href,pending=docs.get(url);
+    const text=pending?.text??(fs.existsSync(filename)?fs.readFileSync(filename,'utf8'):null);
+    result.dependencies.set(url,text);
+    return text;
   };
   try{
     const tokens=E.lex(src);
@@ -34,6 +35,13 @@ function analysis(E,doc,docs){
     }
     const c=E.compile(src,E.LIBS,{cache:doc.cache,read,tests:true});
     new WebAssembly.Module(c.wasm);
+    for (const sym of c.symbols) {
+      const owner=sym.file?pathToFileURL(path.resolve(dir,sym.file)).href:uri;
+      const text=sym.file?result.dependencies.get(owner):src;
+      const start=sym.offset;
+      const detail=describeSymbol(sym);
+      result.visible.push({name:sym.name,detail,location:{uri:owner,range:span(text,start,start+sym.name.length)}});
+    }
     for(const w of c.warnings||[]){
       const line=Math.max(0,(w.line||1)-1);
       result.diagnostics.push({range:{start:{line,character:0},end:{line,character:1}},
@@ -45,8 +53,23 @@ function analysis(E,doc,docs){
     const b=fromImport?0:Math.min(src.length,Math.max(a,err.e??a+1));
     result.diagnostics.push({range:span(src,a,b),severity:1,source:'eidolon',
       message:(fromImport?(err.file||err.lib)+' line '+(err.line||1)+' — ':'')+err.message+(err.hint?'\n'+err.hint:'')});
+    const replacement=err.hint?.match(/^Did you mean ([\p{L}_][\p{L}\d_]*)\(/u)?.[1];
+    if (!fromImport && replacement && /^[\p{L}_][\p{L}\d_]*$/u.test(src.slice(a,b))) {
+      try {
+        const fixed=src.slice(0,a)+replacement+src.slice(b);
+        const candidate=E.compile(fixed,E.LIBS,{read,tests:true,cache:false});
+        new WebAssembly.Module(candidate.wasm);
+        result.actions.push({title:'Replace with '+replacement,kind:'quickfix',diagnostics:result.diagnostics.slice(),
+          edit:{documentChanges:[{textDocument:{uri,version:doc.version},edits:[{range:span(src,a,b),newText:replacement}]}]}});
+      } catch { /* Never offer an edit that leaves compiler errors. */ }
+    }
   }
   return result;
+}
+function describeSymbol(sym){
+  return sym.name+(sym.generic?'<'+sym.generic+'>':'')+'('+sym.parameters.map(p=>
+    p.name+': '+(p.type||'inferred')+(p.optional?' = '+p.defaultText:'')).join(', ')+')'+
+    (sym.result?' -> '+sym.result:'');
 }
 function session(E,send){
   const docs=new Map(),api=require('./schema')(E.standard).functions;
@@ -70,10 +93,11 @@ function session(E,send){
     return depth>0?short.get(active):null;
   }
   let shutdown=false;
-  function refresh(){
+  function refresh(changed){
     for(const doc of docs.values()){
-      const {diagnostics,symbols}=analysis(E,doc,docs);
-      doc.symbols=symbols;
+      if(changed && doc.uri!==changed && !doc.dependencies?.has(changed)) continue;
+      const {diagnostics,symbols,dependencies,visible,actions}=analysis(E,doc,docs);
+      Object.assign(doc,{symbols,dependencies,visible,actions});
       send({method:'textDocument/publishDiagnostics',params:{uri:doc.uri,version:doc.version,diagnostics}});
     }
   }
@@ -92,34 +116,42 @@ function session(E,send){
     switch(method){
       case 'initialize':
         reply({capabilities:{textDocumentSync:1,hoverProvider:true,definitionProvider:true,
-          documentSymbolProvider:true,completionProvider:{triggerCharacters:['_']}},
+          documentSymbolProvider:true,codeActionProvider:true,completionProvider:{triggerCharacters:['_']}},
           serverInfo:{name:'EIDOLON'}});
         break;
       case 'shutdown':shutdown=true;reply(null);break;
       case 'textDocument/didOpen':
         docs.set(file.uri,{uri:file.uri,text:file.text,version:file.version,cache:E.createCompileCache()});
-        refresh();break;
+        refresh(file.uri);break;
       case 'textDocument/didChange':
         if(doc&&file.version>doc.version&&p.contentChanges.length){
-          doc.text=p.contentChanges.at(-1).text;doc.version=file.version;refresh();
+          doc.text=p.contentChanges.at(-1).text;doc.version=file.version;refresh(file.uri);
         }
         break;
       case 'textDocument/didClose':
         docs.delete(file.uri);
         send({method:'textDocument/publishDiagnostics',params:{uri:file.uri,diagnostics:[]}});
-        refresh();break;
-      case 'textDocument/documentSymbol':reply(doc?.symbols||[]);break;
-      case 'textDocument/completion':
-        reply([...(local(doc,p.position)||[]),...library].map(([label,detail])=>({label,kind:3,detail})).concat((doc?.symbols||[]).map(s=>({label:s.name}))));
+        refresh(file.uri);break;
+      case 'workspace/didChangeWatchedFiles':
+        for(const uri of new Set((p.changes||[]).map(c=>c.uri))) refresh(uri);
         break;
+      case 'textDocument/codeAction': reply(doc?.actions||[]);break;
+      case 'textDocument/documentSymbol':reply(doc?.symbols||[]);break;
+      case 'textDocument/completion': {
+        const names=new Map([...(local(doc,p.position)||[]),...library]);
+        for(const s of doc?.symbols||[]) if(!names.has(s.name)) names.set(s.name,s.name);
+        for(const s of doc?.visible||[]) names.set(s.name,s.detail);
+        reply([...names].map(([label,detail])=>({label,kind:3,detail})));
+        break;
+      }
       case 'textDocument/hover':{
         const key=doc&&word(doc,p.position);
-        const help=local(doc,p.position)?.get(key)||library.get(key);
+        const help=doc?.visible.find(s=>s.name===key)?.detail||local(doc,p.position)?.get(key)||library.get(key);
         reply(help?{contents:{kind:'plaintext',value:help}}:null);break;
       }
       case 'textDocument/definition':{
         const key=doc&&word(doc,p.position);
-        reply(doc?.symbols.find(s=>s.name===key)?.location??null);break;
+        reply(doc?.visible.find(s=>s.name===key)?.location??doc?.symbols.find(s=>s.name===key)?.location??null);break;
       }
       default:if(id!==undefined)fail(-32601,'Unknown method '+method);
     }
@@ -155,4 +187,4 @@ function start(E,input=process.stdin,output=process.stdout){
     }
   });
 }
-module.exports={signature,session,start};
+module.exports={signature,session,start,describeSymbol};

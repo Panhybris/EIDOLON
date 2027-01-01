@@ -203,6 +203,7 @@ public static unsafe class LiveHost {
             catch { useSwapchain = false; }
         }
         var frameTimes = new List<double>(Math.Max(64, benchFrames));
+        long allocatedAtStart = GC.GetTotalAllocatedBytes();
         var sw = new Stopwatch();
         int frameIdx = 0;
         float simTime = 0f;
@@ -867,9 +868,13 @@ public static unsafe class LiveHost {
         if (frameTimes.Count > 0) {
             var sorted = frameTimes.OrderBy(x => x).ToArray();
             double avg = sorted.Average();
-            double p95 = sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.95))];
-            double p99 = sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.99))];
+            double Quantile(double p) => sorted[(int)Math.Ceiling(p * sorted.Length) - 1];
+            double p95 = Quantile(.95), p99 = Quantile(.99);
             Console.Error.WriteLine($"LIVE_STATS frames={sorted.Length} res={curW}x{curH} spp={spp} avg={avg:F2}ms p95={p95:F2}ms p99={p99:F2}ms min={sorted[0]:F2}ms max={sorted[^1]:F2}ms gpu=\"{g.Name}\"");
+            if (benchFrames > 0) {
+                using var process = Process.GetCurrentProcess();
+                Console.Error.WriteLine($"RENDER_STATS median={Quantile(.5):F4}ms managedBytes={GC.GetTotalAllocatedBytes()-allocatedAtStart} privateBytes={process.PrivateMemorySize64} peakWorkingSetBytes={process.PeakWorkingSet64} cpuMs={process.TotalProcessorTime.TotalMilliseconds:F1}");
+            }
         }
         hud.Dispose();
         win?.Dispose();

@@ -2,6 +2,19 @@
 
 The repository includes source, a lockfile and rendered examples. Install packages separately. Keep the notices when redistributing the corresponding materials.
 
+The [dependency inventory](dependencies.json) identifies the reviewed Studio archives, development tools and platform inputs. Run `node tools/audit-dependencies.js` to check the pinned direct and transitive packages and notices. [Release review](docs/COMMERCIAL-REVIEW.md) describes the scope and unresolved checks.
+
+## Compiler measurements and optional build tools
+
+The project owner supplied the EIDOLON speed prompt and speed lab for local comparisons. The [speed report](docs/SPEED-LAB.md) includes measurements from those probes. The archive, scripts and supplied third-party measurements are excluded from the repository. The compiler changes, local workload programs and benchmark harness were written for this project.
+
+The numerical compiler, loop optimizations, benchmark and native command-line driver are written for this project. The following tools are installed separately. No third-party tool binaries or benchmark executables are in the repository.
+
+- [WABT 1.0.39](https://github.com/WebAssembly/wabt/releases/tag/1.0.39) supplies wasm2c and its C runtime. Copyright 2018 WebAssembly Community Group participants, Apache-2.0. The optional native executable includes that runtime. Include the [license](licenses/Apache-2.0.txt) and applicable upstream notices with distributions.
+- [Zig 0.14.1](https://ziglang.org/download/) supplies the C and C++ toolchain used for native tests and measurements. The Zig distribution includes its own license and separate compiler, platform and runtime notices. Review the notices for the chosen target when distributing linked binaries.
+- [Node.js 24.19.0](https://github.com/nodejs/node/blob/v24.19.0/LICENSE) supplies the Node-API development interface for desktop games. Keep the [Node, Zig and Windows runtime notices](licenses/native-runtime.txt) with linked builds. The desktop launcher requires an independently installed Node runtime. The package does not include Node, the SDK, the Zig compiler or the WABT tools.
+- [MinGW-w64](https://github.com/mingw-w64/mingw-w64/blob/master/COPYING) is part of the existing Windows toolchain. Its general ZPL-2.1 notice has component-specific exceptions. Check the linked objects for each release. No authorization to bundle the whole toolchain is implied.
+
 ## @dimforge/rapier3d-compat 0.19.3 (Apache-2.0)
 
 [Package source](https://registry.npmjs.org/@dimforge/rapier3d-compat/-/rapier3d-compat-0.19.3.tgz)

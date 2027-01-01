@@ -31,7 +31,39 @@ function intern(G, s) { // the same steps as str_keep in lib/core.eid
 const trim = u => { let n = u.length; if (n > 64) { const w = new Uint32Array(u.buffer, u.byteOffset, n >> 2); let k = n % 4 ? -1 : w.length; if (k >= 0) { while (k > 0 && !w[k - 1]) k--; return u.subarray(0, k * 4); } } while (n && !u[n - 1]) n--; return u.subarray(0, n); };
 
 // a game's memory is mostly empty: pieces of 64 bytes that hold nothing are only marked, not written
-const squeeze = u => { const n = u.length + 63 >> 6, map = new Uint8Array(n + 7 >> 3), keep = []; for (let i = 0; i < n; i++) { const q = u.subarray(i * 64, i * 64 + 64); if (q.some(v => v)) { map[i >> 3] |= 1 << (i & 7); keep.push(q); } } const r = new Uint8Array(4 + map.length + keep.reduce((s, q) => s + q.length, 0)); new DataView(r.buffer).setUint32(0, u.length, true); r.set(map, 4); let o = 4 + map.length; for (const q of keep) { r.set(q, o); o += q.length; } return r; };
+const squeeze = u => {
+  // The input is an owned, aligned save image. Scan words directly and
+  // keep one bit per non-empty 64-byte block in the existing EIDSAVE1 map.
+  const n=Math.ceil(u.length/64), map=new Uint8Array(Math.ceil(n/8));
+  const words=new Uint32Array(u.buffer,u.byteOffset,Math.floor(u.length/4));
+  let bytes=0;
+  for (let i=0;i<n;i++) {
+    const stop=Math.min(words.length,(i+1)*16);
+    let at=i*16;
+    while (at<stop && words[at]===0) at++;
+    if (at===stop) {
+      let tail=at*4;
+      const end=Math.min(u.length,(i+1)*64);
+      while (tail<end && !u[tail]) tail++;
+      if (tail===end) continue;
+    }
+    map[i>>3] |= 1<<(i&7);
+    bytes+=Math.min(64,u.length-i*64);
+  }
+  const r=new Uint8Array(4+map.length+bytes);
+  new DataView(r.buffer).setUint32(0,u.length,true);
+  r.set(map,4);
+  let offset=4+map.length;
+  for (let i=0;i<n;i++) {
+    if (!(map[i>>3] & (1<<(i&7)))) continue;
+    const start=i;
+    while (i+1<n && (map[(i+1)>>3] & (1<<((i+1)&7)))) i++;
+    const chunk=u.subarray(start*64,(i+1)*64);
+    r.set(chunk,offset);
+    offset+=chunk.length;
+  }
+  return r;
+};
 const swell = r => { const len = new DataView(r.buffer, r.byteOffset).getUint32(0, true), n = len + 63 >> 6, u = new Uint8Array(len); let o = 4 + (n + 7 >> 3); for (let i = 0; i < n; i++) if (r[4 + (i >> 3)] >> (i & 7) & 1) { const k = Math.min(64, len - i * 64); u.set(r.subarray(o, o + k), i * 64); o += k; } return u; };
 E.pack = function (G, first) {
   const c = G.c, B = new Uint8Array(G.mem.buffer), top = i32(G, 'top_slot')[0], parts = [], dir = { g: {}, p: {}, a: {} }, texts = [], tix = new Map(); let at = 0;
@@ -51,6 +83,16 @@ E.peek = function (r) { // reads and checks a save; says in plain words what is 
 };
 E.unpack = function (G, r) { // puts a copy into a game that has just been started. Gives back what did not fit
   const s = E.peek(r); if (s.why) return s; const { head: H, body } = s, c = G.c, B = new Uint8Array(G.mem.buffer), same = H.sig === c.sig && H.max === c.max, lost = [], fresh = []; if (H.top > c.max) return { why: `it holds ${H.top - 1} objects, and this game has room for ${c.max - 1}` };
+  // Check live counts before mutating the destination, including when a
+  // smaller budget is selected for hot reload. Trimmed integer tails are zero.
+  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
+    const d = H.dir.g[name];
+    if (!d || !d.n) continue;
+    const bytes = new Uint8Array(4);
+    bytes.set(body.subarray(d.o,d.o+Math.min(d.n,4)));
+    const value = new DataView(bytes.buffer).getInt32(0,true);
+    if (value < 0 || value > capacity) return {why: name + ' exceeds the new capacity of ' + capacity};
+  }
   const kindTo = new Map(H.kinds.map(k => [k.id, c.kinds.find(q => q.n === k.n)?.id ?? 0])), gone = H.kinds.filter(k => !kindTo.get(k.id)).map(k => k.n);
   // properties this version has and the save does not: a newly made object of each kind tells what they start as
   const start = new Map(); for (const k of c.kinds) { if (!kindTo.size || ![...kindTo.values()].includes(k.id)) continue; const miss = k.own.filter(n => c.props[n] && !(H.dir.p[n] && H.dir.p[n].t === c.props[n].t)); if (!miss.length) continue; const e = G.x.fresh(k.id); if (e) start.set(k.id, miss.map(n => { const z = SZ[c.props[n].t]; return [n, B.slice(c.props[n].a + e * z, c.props[n].a + e * z + z), c.props[n].t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, c.props[n].a + e * 4, 1)[0]) : null]; })); }
@@ -81,12 +123,54 @@ const USED = G => { // for each big table: which parts of it hold something. The
   const c = G.c, CM = c.max * 4, r = new Map(), put = (n, f) => { const d = c.arrays[n]; if (d) r.set(d.a, [SZ[d.t] * d.n, f, SZ[d.t]]); };
   for (const d of Object.values(c.props)) r.set(d.a, [SZ[d.t] * c.max, u => [[0, u.top]], SZ[d.t]]);
   for (const n of ['k_key', 'k_touch']) put(n, u => [[0, u.hits], [CM, u.hits]]); for (const n of ['k_id', 'k_jn', 'k_jt']) put(n, u => [[0, u.hits * 2], [CM * 2, u.hits * 2]]); for (const n in c.arrays) if (/^c_/.test(n) && c.arrays[n].n === CM) put(n, u => [[0, u.hits]]);
-  for (const n of ['poly_x', 'poly_y']) put(n, u => [[0, u.top * 8]]); put('amt', u => [[0, u.top * Math.max(1, c.species.length)]]); put('fib_frame', u => [[0, u.waits * 256]]); for (const n in c.arrays) if (/^p_/.test(n) && c.arrays[n].n === 16384) put(n, u => [[0, u.dust]]);
+  for (const n of ['poly_x', 'poly_y']) put(n, u => [[0, u.top * 8]]); put('amt', u => [[0, u.top * Math.max(1, c.species.length)]]); put('fib_frame', u => [[0, u.waits * 256]]);
+  for (const n of ['x','y','vx','vy','t','life','rot','rnd','id','to','tint']) put('p_'+n, u => [[0, u.dust]]);
   put('klist', u => c.kinds.map(k => [k.id * c.max, u.top])); put('free_list', u => [[0, u.top]]); put('dead_q', u => [[0, u.top]]);
   const out = []; let at = c.stateStart; for (const [a, [z, f, w]] of [...r].sort((x, y) => x[0] - y[0])) { if (a < c.stateStart) continue; if (a > at) out.push([at, a - at, null, 1]); out.push([a, z, f, w]); at = a + z; } if (at < c.stateEnd) out.push([at, c.stateEnd - at, null, 1]); return out;
 };
 const counts = G => { const v = n => G.c.globals[n] ? i32(G, n)[0] : 0; return { top: v('top_slot'), hits: G.hits = Math.max(G.hits || 0, v('c_count'), v('c_old')), waits: v('fib_hi'), dust: v('p_n') }; };
-E.shot = G => { const B = new Uint8Array(G.mem.buffer), u = counts(G), o = []; for (const [a, z, f, w] of G.plan ||= USED(G)) { if (!f) { const q = trim(B.subarray(a, a + z)); if (q.length) o.push([a, q.slice()]); } else for (const [i, n] of f(u)) if (n) o.push([a + i * w, B.slice(a + i * w, a + (i + n) * w)]); } return { u, o, bytes: o.reduce((s, q) => s + q[1].length, 0) }; };
+// An escaping public snapshot owns its contents. Only the keeper supplies
+// an arena, after its previous six-input replay window has expired.
+E.shot = (G, arena) => {
+  const B = new Uint8Array(G.mem.buffer), u = counts(G), o = [];
+  let bytes = 0;
+  const add = (a,q) => { if (q.length) { o.push([a,q]); bytes += q.length; } };
+  for (const [a,z,f,w] of G.plan ||= USED(G)) {
+    if (f) {
+      for (const [i,n] of f(u)) if (n) add(a+i*w,B.subarray(a+i*w,a+(i+n)*w));
+    } else if (arena && G.c.memory?.budgetBytes && z >= 16384 && !(a & 3)) {
+      // Cold component tables and text pools can have a small live tail
+      // far beyond a large untouched span. Never infer dirtiness from the
+      // last checkpoint: host writes and transitions back to zero matter.
+      const words = new Uint32Array(B.buffer,a,Math.floor(z/4));
+      for (let k=0;k<words.length;k+=1024) {
+        const end = Math.min(k+1024,words.length);
+        let last = end;
+        while (last > k && !words[last-1]) last--;
+        if (last > k) add(a+k*4,B.subarray(a+k*4,a+last*4));
+      }
+      if (z & 3) add(a+z-(z&3),B.subarray(a+z-(z&3),a+z));
+    } else add(a,trim(B.subarray(a,a+z)));
+  }
+  if (!arena) {
+    for (const row of o) row[1] = row[1].slice();
+  } else {
+    if (!arena.data || arena.data.length < bytes) {
+      arena.data = new Uint8Array(Math.ceil(bytes/65536)*65536);
+      arena.stats.allocations++;
+      arena.stats.capacityBytes = arena.data.length;
+    } else arena.stats.reuses++;
+    let at = 0;
+    for (const row of o) {
+      const end = at + row[1].length;
+      arena.data.set(row[1],at);
+      row[1] = arena.data.subarray(at,end);
+      at = end;
+    }
+    G.rewindStats = arena.stats;
+  }
+  return {u,o,bytes};
+};
 E.unshot = (G, s) => { const B = new Uint8Array(G.mem.buffer), n = counts(G), u = Object.fromEntries(Object.keys(n).map(k => [k, Math.max(n[k], s.u[k])])); for (const [a, z, f, w] of G.plan ||= USED(G)) if (!f) B.fill(0, a, a + z); else for (const [i, m] of f(u)) B.fill(0, a + i * w, a + (i + m) * w); for (const [a, q] of s.o) B.set(q, a); };
 
 // what a running game asks of the machine it runs on. make(src, room) starts a game and gives back { c, mem, x }
@@ -95,12 +179,18 @@ E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) 
   const firstOf = G => { const B = new Uint8Array(G.mem.buffer), o = {}; for (const [n, d] of Object.entries(G.c.globals)) if (d.t !== 'text' && !d.lib || n.startsWith('world_')) o[n] = B.slice(d.a, d.a + SZ[d.t]); return o; };
   const grow = (G, bytes) => { const N = H.make(Math.min(65000, G.c.max * 4)); N.x.init(); const r = E.unpack(N, bytes); if (r.why) throw new Error('The world could not be made bigger: ' + r.why); arr(N, 'keys').set(arr(G, 'keys')); for (const n of [...inputs, 'screen_w', 'screen_h', 'pixel_mode']) { const a = G.c.globals[n], b = N.c.globals[n]; new Uint8Array(N.mem.buffer, b.a, SZ[b.t]).set(new Uint8Array(G.mem.buffer, a.a, SZ[a.t])); } N.first = G.first; N.quiet = false; H.swap(N); last = null; since = []; return N; };
   const told = G => { const h = G.hold; G.hold = null; for (const t of h || []) H.say(t); };
+  const arena = {stats:{allocations:0,reuses:0,capacityBytes:0}}, pool = [];
   const K = {
     ask: (what, name) => { if (H.game()?.quiet) return; asked.push([what, name]); }, has: name => { try { return !E.peek(H.store.get(H.game().c.title, name)).why; } catch { return false; } },
     begin(G) { // the first moment. If the start alone makes more objects than fit, it starts again with more room
       G.hold = []; G.x.init(); while (i32(G, 'full_said')[0] && G.c.max < 65000) { asked.length = 0; G = H.make(Math.min(65000, G.c.max * 4)); G.hold = []; G.x.init(); } told(G); G.first = firstOf(G); last = null; since = []; return G; },
     step(G) {
-      if (!last || since.length >= 6) { last = E.shot(G); since = []; } const c = G.c; since.push([arr(G, 'keys').slice(), inputs.map(n => new Uint8Array(G.mem.buffer, c.globals[n].a, SZ[c.globals[n].t]).slice())]);
+      if (!last || since.length >= 6) { last = E.shot(G,arena); since.length = 0; }
+      const c = G.c, keys = arr(G,'keys');
+      const slot = pool[since.length] ||= [new Int32Array(keys.length),inputs.map(n=>new Uint8Array(SZ[c.globals[n].t]))];
+      slot[0].set(keys);
+      inputs.forEach((n,i)=>slot[1][i].set(new Uint8Array(G.mem.buffer,c.globals[n].a,slot[1][i].length)));
+      since.push(slot);
       const before = asked.length; G.hold = []; G.x.step(); G.hits = Math.max(G.hits || 0, c.globals.c_count ? i32(G, 'c_count')[0] : 0); const full = i32(G, 'full_said')[0] && c.max < 65000; if (!full) told(G);
       if (full) { // no room: go back a moment, make the world bigger, and do the moment again
         G.hold = null; asked.length = before; const redo = since; E.unshot(G, last); i32(G, 'full_said')[0] = 0; G = grow(G, E.pack(G, G.first)); try { for (const [j, [k, m]] of redo.entries()) { G.quiet = j < redo.length - 1;  arr(G, 'keys').set(k); inputs.forEach((n, i) => new Uint8Array(G.mem.buffer, G.c.globals[n].a, m[i].length).set(m[i])); G.x.step(); if (i32(G, 'full_said')[0] && G.c.max < 65000) { E.shot(G); throw new Error('one moment made more objects than four times the room there was'); } } } finally { G.quiet = false; } last = null; since = []; }

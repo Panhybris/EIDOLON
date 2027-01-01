@@ -44,7 +44,7 @@ function copyAssets(srcRoot, dstRoot) {
   return count;
 }
 
-function buildLauncher(E, compiled, title) {
+function buildLauncher(E, compiled, title, native=false) {
   const sources = ['standard', 'keep', 'hands', 'solid'].map(name =>
     fs.readFileSync(path.join(__dirname, '../src', name + '.js'), 'utf8'));
   const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'where', 'show', 'headless']
@@ -62,7 +62,8 @@ function buildLauncher(E, compiled, title) {
     ...sources, ...api,
     'E.KEYS = ' + JSON.stringify(E.KEYS) + ';',
     "const c = JSON.parse(Buffer.from('" + encoded + "','base64').toString('utf8'));",
-    "c.wasm = fs.readFileSync(path.join(root, 'game.wasm'));",
+    native ? "const instantiate = (" + require('./native-addon').instantiate.toString() + ")(require('./game.node'));" :
+      "const instantiate = undefined; c.wasm = fs.readFileSync(path.join(root, 'game.wasm'));",
     'c.sourceFiles = {};',
     'const playMod = { exports: {} };',
     '(function(module, exports, require, __dirname, __filename) {\n' + playSrc + '\n})(playMod, playMod.exports, require, root, __filename);',
@@ -72,7 +73,7 @@ function buildLauncher(E, compiled, title) {
     'if (!opt.title) opt.title = ' + JSON.stringify(title) + ';',
     'const engineBin = findEngine(opt.engine, root);',
     'const live = createLiveState();',
-    'const game = E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, { folder: root, live, seed: opt.seed });',
+    'const game = E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, { folder: root, live, seed: opt.seed, instantiate });',
     'runLoop(game, live, opt, engineBin, root, E).then(code => { process.exitCode = code; }).catch(e => { console.error(e.message); process.exitCode = 1; });'
   ].join('\n');
 }
@@ -80,6 +81,7 @@ function buildLauncher(E, compiled, title) {
 function buildWebBundle(E, compiled, file, out, title) {
   const folder = path.dirname(file);
   fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out,'memory.json'),JSON.stringify(compiled.memory,null,2));
   fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
   const { wasm, sourceFiles, stats, ...metadata } = compiled;
   fs.writeFileSync(path.join(out, 'game.meta.json'), JSON.stringify(metadata));
@@ -253,15 +255,20 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   E = E || require('../src/node.js');
   const isWeb = extraArgs.includes('--web');
   const isExe = extraArgs.includes('--exe');
+  const native = extraArgs.includes('--native'), dev = extraArgs.includes('--dev');
+  if (native && isWeb) throw Error('Native games require the desktop launcher.');
+  if (dev && extraArgs.includes('--release')) throw Error('Choose one build profile.');
   const file = path.resolve(filePath);
   const folder = path.dirname(file);
   const out = path.resolve(outDir);
   const src = fs.readFileSync(file, 'utf8');
   const compiled = E.compile(src, E.LIBS, {
-    folder,
+    folder, shared:false, simd: !native, optimize: !dev,
     read(name) { const p = path.join(folder, name); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; }
   });
   new WebAssembly.Module(compiled.wasm);
+  if (native && (compiled.blood.length || compiled.externals.length))
+    throw Error('Native games cannot package external modules.');
   const title = path.basename(file, path.extname(file));
   if (isWeb) return buildWebBundle(E, compiled, file, out, title);
 
@@ -287,8 +294,16 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   if (!fs.existsSync(engineExe)) throw new Error('Missing ' + engineExe + '. Run `node tools/build-studio.js` first.');
 
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
-  fs.writeFileSync(path.join(out, 'play.cjs'), buildLauncher(E, compiled, title));
+  let aot;
+  if (native) {
+    if (fs.existsSync(path.join(out,'game.wasm'))) throw Error('Choose a fresh output directory for the native game.');
+    aot = require('./native').link(E,compiled,path.join(out,'game.node'),dev?'O0':'O3',require('./native-addon').glue,true);
+    for (const name of ['THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt','licenses/native-runtime.txt','dependencies.json','docs/COMMERCIAL-REVIEW.md']) {
+      if (!copyIfExists(path.join(rootDir,name),path.join(out,name))) throw Error('Missing redistribution notice '+name);
+    }
+  } else fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
+  fs.writeFileSync(path.join(out, 'play.cjs'), buildLauncher(E, compiled, title, native));
+  fs.writeFileSync(path.join(out,'memory.json'),JSON.stringify(compiled.memory,null,2));
   fs.writeFileSync(path.join(out, 'Play.cmd'), '@echo off\r\ncd /d "%~dp0"\r\nnode "%~dp0play.cjs" %*\r\n');
 
   const engineDst = path.join(out, 'engine');
@@ -305,7 +320,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
 
   const assetCount = copyAssets(folder, out);
   return {
-    file, outDir: out, mode: isExe ? 'desktop-vulkan-self-contained' : 'desktop-vulkan',
+    file, outDir: out, mode: native ? 'native-vulkan' : isExe ? 'desktop-vulkan-self-contained' : 'desktop-vulkan', aot,
     wasmBytes: compiled.wasm.length, engineFiles: engineCount, assetsCopied: assetCount,
     effects: compiled.effects, stats: compiled.stats
   };

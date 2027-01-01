@@ -539,7 +539,7 @@ fn heat_tick() {
     let eb = at_slot(b)
     if ea.mat > 0 and eb.mat > 0 and abs(ea.skin - eb.skin) > 0.01 and ea.sensor + eb.sensor == 0 {
       let l = 0.05 * min(ea.w, eb.w)
-      if c_n[c] == 2 { let z = c * 32  l = sqrt((tmp_q[z] - tmp_q[z + 16]) * (tmp_q[z] - tmp_q[z + 16]) + (tmp_q[z + 1] - tmp_q[z + 17]) * (tmp_q[z + 1] - tmp_q[z + 17])) }
+      if c_n[c] == 2 { let z = c * CONTACT_PAIR  l = sqrt((tmp_q[z] - tmp_q[z + CONTACT_FIELDS]) * (tmp_q[z] - tmp_q[z + CONTACT_FIELDS]) + (tmp_q[z + 1] - tmp_q[z + CONTACT_FIELDS + 1]) * (tmp_q[z + 1] - tmp_q[z + CONTACT_FIELDS + 1])) }
       let ka = mat_def[ea.mat * 16 + 5]
       let kb = mat_def[eb.mat * 16 + 5]
       let g = l / PPM / (0.005 / ka + 0.005 / kb + 0.001)

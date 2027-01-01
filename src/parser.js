@@ -361,9 +361,17 @@ function parse(src, lib, file, base = 0) {
 
   // ------------------------------------------------------------ declarations
   function fnDecl(t, foreign = false) {
-    const nt = peek(), n = ident('a function name'); need('('); depth++; const ps = [];
+    const nt = peek(), n = ident('a function name');
+    let generic;
+    if (!foreign && eat('<')) {
+      generic=ident('a type parameter');
+      if (!/^[A-Z][A-Za-z0-9_]*$/.test(generic)) fail('Use a capitalized type parameter',nt);
+      need('>');
+    }
+    const parameterType=q=>foreign || generic && is(generic) ? typeName() : quantityType(q);
+    need('('); depth++; const ps = [];
     while (!is(')')) {
-      const pn = ident('a parameter name'), q = {}, ty = eat(':') ? (foreign ? typeName() : quantityType(q)) : null;
+      const pn = ident('a parameter name'), q = {}, ty = eat(':') ? parameterType(q) : null;
       let bounds = null;
       if (eat('[')) {
         if (foreign || ty !== 'int') fail('Only EIDOLON int parameters accept a range');
@@ -377,10 +385,21 @@ function parse(src, lib, file, base = 0) {
         bounds = [lo, hi];
       }
       if (ps.some(p => p.n === pn)) fail('Repeated parameter "' + pn + '"', nt);
+      if (!foreign && eat('=')) {
+        const value=expr();
+        if (!['num','bool','str','color'].includes(value.k) && !(value.k==='neg' && value.a.k==='num'))
+          fail('Use a literal default value',value);
+        q.defaultValue=value;
+      } else if (ps.at(-1)?.defaultValue) fail('Parameters after a default also need a default',nt);
       ps.push({ n: pn, ty, bounds, ...q });
       if (!eat(',')) break;
     }
-    need(')'); depth--; const rq = {}, ret = eat('->') ? (foreign ? typeName() : quantityType(rq)) : null;
+    need(')'); depth--; const rq = {}, ret = eat('->') ? parameterType(rq) : null;
+    if (generic) {
+      if (!ps.some(p=>p.ty===generic)) fail('A type parameter must appear in an argument',nt);
+      if (ps.some(p=>!p.ty)) fail('Give every generic parameter a type',nt);
+      rq.generic=generic;
+    }
     if (foreign === true) return N('blood', t, { n, ps, ret, nt });
     if (foreign) {
       const symbol = eat('from') ? ident('the exported function name') : n;
@@ -544,7 +563,7 @@ function parse(src, lib, file, base = 0) {
     else if (t.v === 'law') { next(); const n = ident('a name for this law'); need('for', 'and what it applies to'); const f = ident(); out.push({ ...kindBody(t, n), k: 'law', target: f }); }
     else if (t.v === 'let') { next(); const n = ident(), q = {}; const ty = eat(':') ? quantityType(q) : null; let v = null; if (eat('=')) v = expr(); out.push(N('global', t, { n, ty, ...q, v })); }
     else if (t.v === 'const') { next(); const n = ident(); need('='); out.push(N('const', t, { n, v: expr() })); }
-    else if (t.v === 'array') { next(); const n = ident(), q = {}; need(':'); const ty = quantityType(q); need('['); const z = expr(); need(']'); out.push(N('array', t, { n, ty, ...q, z })); }
+    else if (t.v === 'array' || t.v === 'scratch') { next(); const n = ident(), q = {}; need(':'); const ty = quantityType(q); need('['); const z = expr(); need(']'); if(t.v==='scratch') q.scratch=true; out.push(N('array', t, { n, ty, ...q, z })); }
     else if (t.v === 'prop') { next(); const n = ident(); need(':'); const ty = typeName(); out.push(N('baseprop', t, { n, ty, v: eat('=') ? expr() : null })); }
     else if (t.v === 'game') { next(); const title = peek().t === 'str' ? next().v : ''; out.push(N('game', t, { title, o: is('{') ? settings() : [] })); }
     else if (t.v === 'world') { next(); if (peek().t === 'id') next(); out.push(N('world', t, { o: settings() })); }

@@ -1,0 +1,29 @@
+// Update one fare each tick and total the day's receipts at each depot.
+// The final two codes are off-network and do not belong to any depot.
+array destination:int[6143]
+array fare:num[6143]
+array receipts:num[73]
+let next_fare:int = 0
+
+fn settle() {
+  for depot in 0..73 {
+    let daily:num = 0.0
+    for ticket in 0..6143 {
+      if depot == destination[ticket] { daily += fare[ticket] }
+    }
+    receipts[depot] = daily
+  }
+}
+
+on start {
+  for i in 0..6143 {
+    destination[i] = (i * 17 + 11) % 75
+    fare[i] = ((i * 7) % 211 + 3) / 100.0
+  }
+}
+
+always {
+  fare[next_fare] += 0.25
+  next_fare = (next_fare + 101) % 6143
+  settle()
+}

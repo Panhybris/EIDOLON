@@ -1,0 +1,21 @@
+// Smooth a strip of height samples. Leave a border of two cells at each end.
+array heights:num[131075]
+array surface_y:num[131075]
+let changed:int = 0
+
+fn smooth(end_at:int) {
+  for i in 2..end_at {
+    let edge = heights[i-2] + heights[i+2]
+    let near_pair = heights[i-1] + heights[i+1]
+    surface_y[i] = (edge + near_pair * 4.0 + heights[i] * 6.0) / 16.0
+  }
+}
+
+on start {
+  for i in 0..131075 { heights[i] = ((i * 13) % 211 - 80) * 0.125 }
+}
+always {
+  heights[changed] += 0.0625
+  changed = (changed + 557) % 131075
+  smooth(131073)
+}

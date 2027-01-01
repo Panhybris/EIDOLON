@@ -24,7 +24,7 @@ function near(name, list) {
 function lev(a, b) { const r = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = r[0]; r[0] = i; for (let j = 1; j <= b.length; j++) { const q = r[j]; r[j] = Math.min(r[j] + 1, r[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = q; } } return r[b.length]; }
 E.near = near;
 
-E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_', game3d: 'g3d_', nav3d: 'nav_', gameplay: 'gp_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
+E.ONCALL = { solid: 'solid_', likeness: 'likeness_', marks: 'marks_work', scene: 'scene_', drop: 'drop_', hair: 'hair_', mend: 'mend_', human: 'human_', crowd: 'crowd_', game3d: 'g3d_', nav3d: 'nav_', gameplay: 'gp_', components:'sparse_' }; // libraries that join a program only when it calls them, so nobody else pays for their memory
 // every file of the game, each one once, those that others need first. A place in the text is counted on through all files, so no two places are the same
 // how many points one metre has. A film is measured in metres, a game in points. This must be known before a single line is read, because "2m" becomes points while reading
 const metre = src => { const m = /\bgame\b[^{}]*\{[^}]*?\bmet(?:re|er)\s+(\d+(?:\.\d+)?)/.exec(src.replace(/\/\/[^\n]*/g, '')); return m ? +m[1] : /(^|[\n;}])\s*film\b[^\n{]*\{|\bstudio_begin\s*\(/.test(src.replace(/\/\/[^\n]*/g, '')) ? 1 : 16; };
@@ -69,7 +69,7 @@ E.linkModules = (c, modules) => {
 };
 // The last build and a bounded set of syntax trees survive edits. Dependencies
 // are still read each time, so add/remove/rename and changes in units are visible.
-E.createCompileCache = () => ({ trees: new Map(), build: null });
+E.createCompileCache = () => ({ trees: new Map(), functions:new Map(), build: null });
 let defaultCache = E.createCompileCache();
 E.clearCompileCache = () => { defaultCache = E.createCompileCache(); };
 function parsed(s, lib, name, base, opt) {
@@ -97,22 +97,63 @@ E.gather = function (src, opt = {}) {
   E.PPM = metre(src);
   const out = [], state = new Map(); let base = 1 << 24; const join = (from, n) => { const p = from.includes('/') ? from.slice(0, from.lastIndexOf('/')).split('/') : []; for (const q of n.replace(/\\/g, '/').split('/')) { if (q === '..') { if (!p.length) return null; p.pop(); } else if (q && q !== '.') p.push(q); } return p.join('/'); };
   const visit = (s, name, main) => { state.set(name, 1); const b = main ? 0 : base; if (!main) base += s.length + 2; const f = main ? undefined : name; let ast; try { ast = parsed(s, undefined, f, b, opt); } catch (e) { if (e instanceof Err) { e.file ??= f; e.base = b; e.text = s; } throw e; }
-    for (const d of ast) if (d.k === 'use') { if (E.LIBS && E.LIBS[d.n.replace(/\.eid$/, '')]) continue; const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid'); if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b }); if (state.has(q)) continue; const t = opt.read?.(q); if (t === undefined || t === null) { const near_ = near(q, opt.names?.() || []); throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b }); } visit(String(t), q, false); }
-    out.push({ name: f, src: s, base: b, ast: ast.filter(d => d.k !== 'use' && (main || d.k !== 'game')) }); };
+    for (const d of ast) if (d.k === 'use') {
+      if (E.LIBS && E.LIBS[d.n.replace(/\.eid$/, '')]) {
+        if (opt.kernel) throw Object.assign(new Err('Kernels cannot import a game library',d),{text:s,base:b});
+        continue;
+      }
+      const q = /^([a-z]+:|\/|\\)/i.test(d.n) ? null : join(name, /\.eid$/.test(d.n) ? d.n : d.n + '.eid');
+      if (!q) throw Object.assign(new Err(`"${d.n}" is outside this game's folder`, d, 'Write the file next to the game, like: use "enemies.eid"'), { text: s, base: b });
+      if (state.has(q)) continue;
+      const t = opt.read?.(q);
+      if (t === undefined || t === null) {
+        const near_ = near(q, opt.names?.() || []);
+        throw Object.assign(new Err(`There is no file called "${q}"`, d, near_ ? `Did you mean "${near_}"?` : 'It is looked for next to the file that asks for it'), { text: s, base: b });
+      }
+      visit(String(t), q, false);
+    }
+    out.push({ name: f, src: s, base: b, ast: ast.filter(d => d.k !== 'use' && (main || opt.kernel || d.k !== 'game')) }); };
   visit(src, opt.name || '', true); return out;
+};
+E.compileKernel = (src, entries, options = {}) => {
+  if (!Array.isArray(entries) || !entries.length || entries.some(n => typeof n !== 'string' || !n))
+    throw Error('Name at least one entry function for the kernel');
+  if (new Set(entries).size !== entries.length) throw Error('Duplicate kernel entry');
+  if (entries.includes('memory')) throw Error('The kernel reserves the export name "memory"');
+  return E.compile(src, {}, { ...options, kernel:entries.slice(), tests:false, shared:false });
 };
 E.compile = function (src, libs = E.LIBS, options = {}) {
   const t = performance.now(), cache = options.cache ?? defaultCache;
   if (options.seed !== undefined && (!Number.isInteger(options.seed) || options.seed < -2147483648 || options.seed > 4294967295 || options.seed === 0)) throw new Error('The seed must be a nonzero 32-bit integer');
-  const reuse = { parsed: 0, reused: 0, image: false };
-  const opt = { ...options, cache, reuse };
-  const files = E.gather(src, opt);
+  const reuse = { parsed: 0, reused: 0, functions:0, image: false };
+  const simd = options.optimize !== false && options.simd !== false && E.wasm.simd;
+  const opt = { ...options, cache, reuse, simd };
+  const last = cache && cache.build;
+  // Recheck the entire previous import closure before copying a user AST.
+  // A changed source invalidates this shortcut, including added/removed uses.
+  let files;
+  if (last && last.name===opt.name && last.files.at(-1).src===src &&
+      last.builtins===Object.keys(E.LIBS||{}).join('|') && !!opt.kernel===last.kernel) {
+    const reads=new Map();
+    const read=opt.read;
+    opt.read=name=>{
+      if (!reads.has(name)) reads.set(name,read?.(name));
+      return reads.get(name);
+    };
+    if (last.files.every(f=>!f.name || opt.read(f.name)===f.src)) {
+      E.PPM=last.key[0];
+      files=last.files;
+    }
+  }
+  files ||= E.gather(src, opt);
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
-  const key = [E.PPM, !!opt.tests, opt.optimize !== false, opt.seed, opt.room, !!opt.shared, Module.prototype.build, ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
-  const last = cache && cache.build;
+  const key = [E.PPM, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, opt.grouping !== false,
+    opt.neighborhoods !== false, !!opt.loopReport, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
+    ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
+    reuse.reused = files.length;
     const c = structuredClone(last.data);
     c.hands = last.hands;
     c.stats.cache = reuse;
@@ -120,11 +161,20 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
     return c;
   }
   try {
+    if (files===last?.files) files=E.gather(src,opt);
     const c = compile(files, used, opt);
+    c.symbols = files.flatMap(file=>file.ast.filter(d=>d.k==='fn').map(d=>({
+      id:JSON.stringify([file.name||'',d.n]), name:d.n, file:file.name||'',
+      offset:d.nt.s-file.base,line:d.line,
+      parameters:d.ps.map(p=>({name:p.n,type:p.u||p.ty,optional:!!p.defaultValue,
+        defaultText:p.defaultValue && file.src.slice(p.defaultValue.s-file.base,
+          (p.defaultValue.a||p.defaultValue).e-file.base)})), result:d.u||d.ret, generic:d.generic
+    })));
     c.stats.cache = reuse;
     if (cache) {
       const { hands, ...data } = c;
-      cache.build = { key, data: structuredClone(data), hands };
+      cache.build = { key, data: structuredClone(data), hands, name:opt.name, kernel:!!opt.kernel,
+        builtins:Object.keys(E.LIBS||{}).join('|'), files:files.map(({name,base,src})=>({name,base,src})) };
     }
     c.stats.ms = performance.now() - t;
     return c;
@@ -136,9 +186,54 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
     throw e;
   }
 };
+// Kernel builds have no game host or implicit libraries. Check the boundary
+// before allocating imports so calls keep stable Wasm function indices.
+function kernelImports(M, files, opt) {
+  const user = files.flatMap(f => f.ast);
+  const names = new Set(user.filter(d => d.k === 'fn').map(d => d.n));
+  const builtins = new Set('abs sqrt floor ceil round fract min max sq cube sign clamp mix int num exp ln pow atan2'.split(' '));
+  const nodes = new Set(('fn const array let set if for while break continue return assert do ' +
+    'num bool id neg bin call index cond logic not').split(' '));
+  const scalar = t => ['int','num','bool'].includes(t);
+  const imp = {};
+  function visit(x) {
+    if (!x || typeof x !== 'object') return;
+    if (x.k && !nodes.has(x.k)) throw new Err('A numerical kernel cannot use "' + x.k + '"',x);
+    if (x.k === 'fn' && (x.ps.some(p => !scalar(p.ty) && p.ty!==x.generic) || (x.ret && !scalar(x.ret) && x.ret!==x.generic)))
+      throw new Err('Kernel functions need typed int, num or bool parameters and scalar results',x);
+    if (x.k === 'array' && !scalar(x.ty) && !['byte','f32'].includes(x.ty))
+      throw new Err('A kernel array needs a scalar element type',x);
+    if (x.k === 'let' && x.ty && !scalar(x.ty)) throw new Err('A kernel local must be scalar',x);
+    if (x.k === 'index') imp.past ??= M.import('past',[I32,I32,I32],[]);
+    if (x.k === 'while') imp.busy ??= M.import('busy',[I32],[]);
+    if (x.k === 'call' && !names.has(x.f)) {
+      if (!builtins.has(x.f)) throw new Err('A numerical kernel cannot call "' + x.f + '"',x);
+      if (x.f === 'exp' || x.f === 'ln') imp[x.f] ??= M.import(x.f === 'ln' ? 'log' : x.f,[F64],[F64]);
+      if (x.f === 'atan2' || x.f === 'pow' && !(opt.optimize !== false && x.args[1]?.k === 'num' && x.args[1].v === 2))
+        imp[x.f] ??= M.import(x.f,[F64,F64],[F64]);
+    }
+    for (const q of Object.values(x)) if (q && typeof q === 'object') visit(q);
+  }
+  for (const d of user) {
+    if (!['fn','array','const'].includes(d.k)) throw new Err('Kernel files contain functions, arrays and constants only',d);
+    visit(d);
+  }
+  return imp;
+}
 function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n');
   const M = new Module(), t0 = performance.now();
-  const imp = { sin_: 0, exp: M.import('exp', [F64], [F64]), ln: M.import('log', [F64], [F64]), pow: M.import('pow', [F64, F64], [F64]), atan2: M.import('atan2', [F64, F64], [F64]), print: M.import('print', [I32], []), busy: M.import('busy', [I32], []), past: M.import('past', [I32, I32, I32], []), save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]), together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32]) };
+  const imp = opt.kernel ? kernelImports(M, files, opt) : {
+    exp: M.import('exp', [F64], [F64]), ln: M.import('log', [F64], [F64]), pow: M.import('pow', [F64, F64], [F64]), atan2: M.import('atan2', [F64, F64], [F64]),
+    print: M.import('print', [I32], []), busy: M.import('busy', [I32], []), past: M.import('past', [I32, I32, I32], []),
+    save: M.import('save', [I32], []), load: M.import('load', [I32], []), saved: M.import('saved', [I32], [I32]),
+    together: M.import('together', [I32, I32, I32], []), numbers: M.import('numbers', [I32, I32, I32, I32], [I32])
+  };
+  // One private AOT dispatch slot, reserved before assigning function IDs.
+  const nativeLoops = opt.nativeLoops && opt.optimize !== false && /\bfor\b/.test(src) ? [] : null;
+  if (nativeLoops) imp.lanes = M.import('lanes', [I32,I32,I32,I32,F64,F64,F64,F64], []);
+  const loopReport = opt.loopReport ? [] : undefined;
+  const sharedObservers = opt.shared && /\btogether\b/.test(src);
+  if (loopReport && !sharedObservers) imp.loopHit = M.import('loopHit',[I32,I32],[]);
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
   const user = files.flatMap(f => f.ast), ast = [];
@@ -229,7 +324,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const uniq = new Map();
   const claim = (n, d, what) => { if (!d.lib) { if (uniq.has(n)) die(`"${n}" is already used as ${uniq.get(n)}`, d.nt || d); uniq.set(n, what + (files.length > 1 ? ` in ${d.file || 'the main file'}` : '')); } };
   // memory
-  let mem = 64; const alloc = (bytes, al = 8) => { mem = (mem + al - 1) & ~(al - 1); const a = mem; mem += bytes; return a; };
+  let mem = 64;
+  const alloc = (bytes, al = 8) => {
+    const a = Math.ceil(mem / al) * al;
+    if (!Number.isSafeInteger(bytes) || bytes < 0 || a + bytes > 0x7ffe0000)
+      die('This layout exceeds the signed address space', null);
+    mem = a + bytes;
+    return a;
+  };
   const elSize = t => isEnum(t) ? 4 : ({ num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 16, vec3: 24, color: 32 })[t];
   const isEnum = t => typeof t === 'string' && t.startsWith('enum:');
   const enumNameOf = t => t.slice(5);
@@ -241,8 +343,61 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const addProp = (n, t, base, extra) => { const p = { n, t, base, addr: alloc(elSize(t) * MAX), ...extra }; props.set(n, p); layoutSig.push(n + t); return p; };
 
   { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
-  for (const d of ast) if (d.k === 'const') consts.set(d.n, cev(d.v));
+  const limits = new Map();
+  for (const [name, id, max] of [['instances','IMAX',1000000], ['particles','PMAX',1000000],
+    ['fibers','FIBERS',65535], ['component_rows','COMPONENT_ROWS',65000], ['memory','bytes',0x7fffffff]]) {
+    const o = gameOpts[name];
+    if (!o) continue;
+    const n = cev(o.v);
+    if (!Number.isSafeInteger(n) || n < 1 || n > max) die(name + ' must be a whole number from 1 to ' + max, o.t);
+    limits.set(id, n + (id === 'FIBERS' ? 1 : 0));
+  }
+  const constant = d => d.lib && limits.has(d.n) ? limits.get(d.n) : cev(d.v);
+  for (const d of ast) if (d.k === 'const') consts.set(d.n, constant(d));
   for (const d of ast) if (d.k === 'array' && d.lib && d.n.startsWith('tmp_')) { const n = cev(d.z) | 0; arrays.set(d.n, { n: d.n, t: d.ty, len: n, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); }
+  // Scratch belongs to a single non-suspending leaf activation. Whole
+  // arrays cannot escape, and two owners cannot be live simultaneously.
+  // Materialize the largest frame once, before the saved state boundary.
+  const scratchOwners=new Map();
+  const scratchBase=Math.ceil(mem/8)*8;
+  let scratchBytes=0, scratchTotal=0;
+  const temporaries=user.filter(d=>d.k==='array' && d.scratch);
+  if (temporaries.length) {
+    const definitions=new Map(temporaries.map(d=>[d.n,d]));
+    const simple=new Set('let for if set return num bool id index cond bin neg not logic'.split(' '));
+    const owners=new Map();
+    for (const d of user) {
+      let leaf=d.k==='fn' && !d.generic;
+      const used=new Set();
+      function scan(x,parent) {
+        if (!x || typeof x!=='object') return;
+        if (x!==d && x.k && !simple.has(x.k)) leaf=false;
+        if (x.k==='id' && definitions.has(x.n)) {
+          if (parent?.k!=='index' || parent.o!==x) die('A scratch buffer cannot escape through a reference',x);
+          used.add(x.n);
+        }
+        for (const v of Object.values(x)) scan(v,x);
+      }
+      scan(d);
+      for (const n of used) {
+        if (!leaf || sharedObservers || owners.has(n)) die('A scratch buffer needs one non-shared leaf function without calls or waits',d);
+        owners.set(n,d);
+      }
+    }
+    for (const d of temporaries) {
+      const owner=owners.get(d.n), n=cev(d.z);
+      if (!owner || ast.some(a=>a.lib && a.n===d.n) || !['num','f32','int','byte','bool'].includes(d.ty) ||
+          !Number.isSafeInteger(n) || n<=0 || n>0x7fffffff)
+        die('Use a positive numeric scratch buffer inside one leaf function',d);
+      const offset=Math.ceil((scratchOwners.get(owner)||0)/8)*8;
+      const bytes=elSize(d.ty)*(n+1);
+      arrays.set(d.n,{n:d.n,t:d.ty,len:n,addr:scratchBase+offset,u:d.u,owner:owner.n});
+      scratchOwners.set(owner,offset+bytes);
+      scratchBytes=Math.max(scratchBytes,offset+bytes);
+    }
+    for (const bytes of scratchOwners.values()) scratchTotal+=bytes;
+    alloc(scratchBytes);
+  }
   const stateStart = mem = (mem + 4095) & ~4095;
   for (const d of ast) if (d.k === 'enum') {
     claim(d.n, d, 'an enum');
@@ -264,8 +419,18 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   for (const d of ast) switch (d.k) {
     case 'enum': case 'struct': break;
-    case 'const': consts.set(d.n, cev(d.v)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
-    case 'array': claim(d.n, d, 'an array'); if (structs.has(d.ty)) {
+    case 'const': consts.set(d.n, constant(d)); if (!d.lib) constDim.set(d.n, Q.known(dim(d.v))); break;
+    case 'array': claim(d.n, d, 'an array');
+    if (!d.lib && !opt.kernel) {
+      const count = cev(d.z);
+      if (!Number.isSafeInteger(count) || count < 1 || count > 0x7fffffff) die('Invalid array size for "' + d.n + '"', d);
+    }
+    if (opt.kernel) {
+      const count = cev(d.z);
+      if (!Number.isSafeInteger(count) || count < 1 || mem + 8 + elSize(d.ty)*(count+1) > 0x7fffffff)
+        die('Invalid kernel array size for "' + d.n + '"',d);
+    }
+    if (structs.has(d.ty)) {
       const n = cev(d.z) | 0, sdef = structs.get(d.ty);
       if (n < 1) die(`Array "${d.n}" needs a positive size`, d);
       const cols = new Map();
@@ -279,7 +444,17 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       }
       structArrays.set(d.n, { n: d.n, s: sdef, len: n, cols });
       break;
-    } if (!arrays.has(d.n)) { const n = cev(d.z) | 0; if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d); arrays.set(d.n, { n: d.n, t: d.ty, len: n, u: d.u, addr: alloc(elSize(d.ty) * (n + 1)), lib: d.lib }); layoutSig.push(d.n + d.ty + n); } break;
+    }
+    if (!arrays.has(d.n)) {
+      const n = cev(d.z) | 0;
+      if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d);
+      // Separate large AOT streams in the linear address space. The
+      // allocator makes no assumption about the host pointer's alignment.
+      const alignment = nativeLoops && !d.lib && d.ty==='num' && n>=1024 ? 512 : 8;
+      const addr=alloc(elSize(d.ty)*(n+1),alignment);
+      arrays.set(d.n,{n:d.n,t:d.ty,len:n,u:d.u,addr,lib:d.lib});
+      layoutSig.push(d.n+d.ty+n);
+    } break;
     case 'baseprop': addProp(d.n, d.ty, true, { init: d.v }); break;
     case 'test': {
       if (opt.tests) {
@@ -325,7 +500,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const o of Object.values(gameOpts)) {
     if (o.n === 'size') { if (!Array.isArray(o.v)) die('Write the size like: size 480 x 270', o.t); [cfg.width, cfg.height] = o.v.map(cev); }
     else if (o.n === 'pixel') cfg.pixel = o.v === null || (o.v.k === 'bool' ? o.v.v : true); else if (o.n === 'smooth') cfg.pixel = false;
-    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre');
+    else if (o.n === 'tick') cfg.tick = cev(o.v); else if (!['capacity', 'metre', 'meter', 'instances', 'particles', 'fibers', 'component_rows', 'memory'].includes(o.n)) die(`"game" has no setting "${o.n}"`, o.t, 'Settings: size, pixel, smooth, tick, capacity, metre, instances, particles, fibers, component_rows, memory');
   }
   function keyId(k, n) { const a = { return: 'enter', control: 'ctrl' }[k.toLowerCase()] || k.toLowerCase(); const i = KEYS.indexOf(a); if (i < 0) { die(`I don't know the key "${k}"`, n, near(k, KEYS) ? `Did you mean ${near(k, KEYS)}?` : undefined); } return i; }
   function mkfn(d, kind) { return { n: d.n, d, kind, f: null, ps: null, ret: undefined, timed: false, state: 0 }; }
@@ -354,7 +529,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     for (const v of Object.values(node)) if (v && typeof v === 'object') discoverHost(v);
   }
-  discoverHost(user);
+  if (!opt.kernel) discoverHost(user);
   const contracts = [];
   const constrained = f => f.d.budget != null || f.d.ps.some(p => p.bounds);
   if (allFns.some(constrained) || /\bassert\b/.test(src) || tests.length) imp.contract = M.import('contract', [I32], []);
@@ -380,6 +555,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   };
   for (let ch = true; ch;) { ch = false; for (const f of allFns) if (!f.timed && isTimed(f.d.b)) { f.timed = true; timedNames.add(f.n); ch = true; } }
   for (const f of allFns) if (timedNames.has(f.n)) f.timed = true;
+  for (const f of allFns) if (f.d.generic && (f.kind || f.timed))
+    die('Use a top-level function without waits for a generic',f.d);
 
   // ================================================================ static data
   const statics = [], texts = new Map(); let sdata = [];
@@ -389,7 +566,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const stack = []; let shares = 0;
   // what a function reads and writes outside itself. Needed to know whether several cores may run it at the same time
   const touch = (how, n, whose) => { const f = F.fx ||= newFx(); (f[how].get(n) || f[how].set(n, new Set()).get(n)).add(whose); }, newFx = () => ({ r: new Map(), w: new Map(), calls: [], services: new Set(), bad: null });
-  const service = name => (F.fx ||= newFx()).services.add(name);
+  const hostServices = new Set();
+  const service = name => { hostServices.add(name); (F.fx ||= newFx()).services.add(name); };
   // Effects are host services. Local state changes are checked separately by
   // checkShared. Walk the completed call graph so recursion works in any order.
   function checkEffects() {
@@ -494,9 +672,26 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   // Bind writes to declarations, not spellings. A read on the right, a shadow
   // in an inner block or a different function cannot invalidate this binding.
   const written = new WeakSet(), locals = new WeakSet();
+  // Match arms are nested scopes, including when a match is an expression.
+  // Visit initializers before the declaration shadows its previous binding.
+  const hasMatch = /\bmatch\b/.test(src);
+  function armWrites(node, env) {
+    if (!node || typeof node !== 'object') return;
+    if (node.k === 'match') {
+      armWrites(node.v,env);
+      for (const arm of node.arms) {
+        if (arm.blk) writes(arm.blk,env);
+        else armWrites(arm.expr,env);
+      }
+    } else for (const [k,v] of Object.entries(node)) {
+      if (Array.isArray(v) && (k === 'b' || (k === 'a' && node.k === 'if'))) continue;
+      armWrites(v,env);
+    }
+  }
   function writes(block, outer = new Map()) {
     const env = new Map(outer);
     for (const x of block) {
+      if (hasMatch) armWrites(x,env);
       if (x.k === 'let') { locals.add(x); env.set(x.n, x); }
       if (x.k === 'place' && x.as) env.delete(x.as);
       if (['set', 'tween', 'spring'].includes(x.k) && x.l.k === 'id') {
@@ -520,7 +715,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   const optimize = opt.optimize !== false;
   const fixedLocal = x => optimize && locals.has(x) && !written.has(x);
-  const bounds = Object.create(null), optimizations = { paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0 };
+  const bounds = Object.create(null), optimizations = {
+    paired: 0, unrolled: 0, hoisted: 0, bulk: 0, stride: 0, squares: 0, vectorized: 0, forwarded: 0,
+    tiled: 0, grouped: 0, neighborhoods: 0, fused:0, common:0, folded:0, dead:0, specialized:0, reusedSlots:0
+  };
   function checkedIndex(proven) {
     const counts = bounds[F.f.name] ||= { proved: 0, checked: 0 };
     counts[proven ? 'proved' : 'checked']++;
@@ -571,7 +769,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       return;
     }
     if (g.d.ty) { g.t = typ(g.d.ty, g.d); g.kind = kinds.get(g.d.ty); }
-    else if (!g.d.v) die(`"${g.n}" needs a value`, g.d, `Like: let ${g.n} = 0`); else { begin('_t', [], [], { lib: g.lib }); const e = ex(g.d.v); end(); M.funcs.pop(); g.t = e.t === 'int' && !g.lib ? 'num' : e.t === 'raw' ? 'entity' : e.t; g.kind = e.kind; if (g.t === 'void') die(`"${g.n}" needs a value`, g.d); }
+    else if (!g.d.v) die(`"${g.n}" needs a value`, g.d, `Like: let ${g.n} = 0`); else { begin('_t', [], [], { lib: g.lib }); M.funcs.pop(); const e = ex(g.d.v); end(); g.t = e.t === 'int' && !g.lib ? 'num' : e.t === 'raw' ? 'entity' : e.t; g.kind = e.kind; if (g.t === 'void') die(`"${g.n}" needs a value`, g.d); }
     if (g.d.v && g.d.v.k === 'num' && g.lib && g.d.v.isInt && !g.d.ty) g.t = 'int';
     g.addr = alloc(elSize(g.t)); layoutSig.push(g.n + g.t);
   }
@@ -652,6 +850,30 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       const es = elSize(a.t); let ad; if (i.lit !== undefined && F.lib) ad = O.i32(i.lit * es);
       else { const l = tmp(I32), sh = Math.log2(es); i.pre = [i.pre, i.parts, Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(l)]; ad = O.get(l); }
       const base = a.addr + fold * es, whose = ownPlace(x.i);
+      // An immutable induction variable identifies disjoint lanes. Keep the
+      // scalar address and its guards for the remainder and fallback.
+      const shift = ix.k === 'bin' && (ix.op === '+' || ix.op === '-') && ix.a.k === 'id' &&
+        ix.b.k === 'num' && ix.b.isInt && !ix.b.unit && ix.b.v > 0;
+      const lanes = (ix.k === 'id' ? lookup(ix.n) : shift && lookup(ix.a.n))?.lanes;
+      if (lanes && a.t === 'num' && !a.lib && a.len > 0 && a.addr >= 0 &&
+          a.addr + a.len * 8 <= 0x7fffffff) {
+        const delta = shift ? (ix.op === '-' ? -ix.b.v : ix.b.v) : 0;
+        if (delta) lanes.shifted = true;
+        // The shifted address is relative to the byte cursor. Bound both
+        // endpoints here in JS integers, never by adding to an i32 limit.
+        if (!delta || (lanes.neighbors && lanes.low + delta >= 0 && delta < a.len &&
+            a.addr + delta * 8 >= 0 && Math.abs(delta) < 0x10000000)) {
+          let stream = a;
+          if (delta) {
+            const key = a.addr + '/' + delta;
+            if (!lanes.streams.has(key)) lanes.streams.set(key, { base:a, addr:a.addr + delta * 8 });
+            stream = lanes.streams.get(key);
+          }
+          lanes.setup.add(i.pre);
+          lanes.addresses.set(ad, stream);
+          lanes.length = Math.min(lanes.length, a.len, a.len - delta);
+        }
+      }
       return { t: a.t === 'f32' ? 'num' : a.t === 'byte' ? 'int' : a.t, pre: i.lit !== undefined && F.lib ? [] : i.pre, load: () => { touch('r', a.n, whose); return loadAt(a.t, ad, base); }, store: e => { touch('w', a.n, whose); return storeAt(a.t, ad, base, e); } };
     }
     return null;
@@ -812,7 +1034,15 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     atan2: a => { const [p, q] = a.map(e => conv(e, 'num')); return R('num', [[p.parts, q.parts, O.call(imp.atan2)]], [p.pre, q.pre]); },
     dir: a => { const t = reg(conv(a[0], 'num')); return R('vec', [[t.parts, call0('cos')], [t.parts, call0('sin')]], t.pre); },
     rotate: a => { const v = reg(a[0]), t = reg(conv(a[1], 'num')), c = tmp(F64), s = tmp(F64); return R('vec', [[v.parts[0], O.get(c), O.fmul, v.parts[1], O.get(s), O.fmul, O.fsub], [v.parts[0], O.get(s), O.fmul, v.parts[1], O.get(c), O.fmul, O.fadd]], [v.pre, t.pre, t.parts, call0('cos'), O.set(c), t.parts, call0('sin'), O.set(s)]); },
-    exp: (a, x) => lift(a, x, p => [p, O.call(imp.exp)]), ln: (a, x) => lift(a, x, p => [p, O.call(imp.ln)]), pow: (a, x) => lift(a, x, (p, q) => [p, q, O.call(imp.pow)]),
+    exp: (a, x) => lift(a, x, p => [p, O.call(imp.exp)]), ln: (a, x) => lift(a, x, p => [p, O.call(imp.ln)]),
+    pow: (a, x) => {
+      // Only a literal exponent can be discarded. lift evaluates the base once.
+      if (optimize && x.args[1].k === 'num' && a[1].lit === 2) {
+        optimizations.squares++;
+        return B.sq([a[0]], x);
+      }
+      return lift(a, x, (p, q) => [p, q, O.call(imp.pow)]);
+    },
     int: a => conv(a[0], 'int'), num: a => conv(a[0], 'num'),
     idiv: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.div]], [p.pre, q.pre]); },
     xor: a => { const [p, q] = a.map(e => conv(e, 'int')); return R('int', [[p.parts, q.parts, O.xor]], [p.pre, q.pre]); },
@@ -890,6 +1120,26 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function need(f, as, x) { // compile a function the first time it is used
     if (F) (F.fx ||= newFx()).calls.push({ f, self: F.callSelf || 'other' }); return need_(f, as, x);
   }
+  // Only fully typed scalar leaves without relocations, service calls,
+  // captures, diagnostics or layout dependencies can reuse an encoded body.
+  function leafKey(f) {
+    const d=f.d;
+    if (!opt.cache?.functions || f.kind || f.timed || d.lib || d.generic || d.u || constrained(f) ||
+        d.b.length!==1 || d.b[0].k!=='return' || !d.b[0].v) return;
+    const plain=t=>['int','num','bool'].includes(t) && !enums.has(t) && !structs.has(t) && !kinds.has(t);
+    if (!plain(d.ret) || !d.ps.every(p=>plain(p.ty) && !p.u)) return;
+    const parts=[d.file || '',d.n,optimize,d.ret,d.ps.map(p=>[p.n,p.ty])];
+    function read(x) {
+      if (x.k==='id' && d.ps.some(p=>p.n===x.n)) return parts.push('id',x.n);
+      if (x.k==='num' && !x.unit && Number.isFinite(x.v)) return parts.push('num',x.v,x.isInt);
+      if (x.k==='bool') return parts.push('bool',x.v);
+      if (x.k==='neg' || x.k==='not') return parts.push(x.k) && read(x.a);
+      if (x.k==='bin' && ['+','-','*','<','>','==','>=','<=','!='].includes(x.op))
+        return parts.push(x.op) && read(x.a) && read(x.b);
+      return false;
+    }
+    if (read(d.b[0].v)) return JSON.stringify(parts);
+  }
   function need_(f, as, x) {
     if (f.state === 2) return f;
     if (f.state === 1) { if (f.ret === undefined) { if (hasRet(f.d.b)) die(`"${f.n}" calls itself, so say what it returns, like: fn ${f.n}(...) -> num`, f.d.nt || f.d); f.ret = 'void'; } return f; }
@@ -900,7 +1150,16 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (f.timed) { if (hasRet(d.b)) die(`"${f.n}" waits, so it can't return a value`, d.nt || d); f.fib = fiberFn(f.n, d.b, f.kind, f.ps, d); f.fx = f.fib.fx; f.ret = 'void'; f.state = 2; return f; }
     const wp = f.kind ? [I32] : []; for (const p of f.ps) for (let i = 0; i < npOf(p.t); i++) wp.push(wtOf(p.t));
     begin(f.n, wp, f.ret && f.ret !== 'void' ? Array(npOf(f.ret)).fill(wtOf(f.ret)) : [], { kind: f.kind, self: f.kind ? 0 : null, lib: d.lib, ret: f, node: d });
-    F.fx = f.fx = newFx(); f.f = F.f; let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
+    F.fx = f.fx = newFx(); f.f = F.f;
+    const key=leafKey(f), reuse=key && opt.cache.functions.get(key);
+    if (reuse) {
+      f.f.encoded=reuse;
+      opt.reuse.functions++;
+      end(); f.state=2; return f;
+    }
+    const warningCount=warnings.length;
+    if (scratchOwners.has(d)) emit(O.i32(scratchBase),O.i32(0),O.i32(scratchOwners.get(d)),0xfc,11,0);
+    let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
     for (const p of d.ps) {
       if (!p.bounds) continue;
       const v = lookup(p.n), [lo, hi] = p.bounds, value = v.ref().load().parts;
@@ -916,6 +1175,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     body(d.b);
     if (f.ret === undefined) f.ret = 'void';
     if (f.ret !== 'void') { F.f.rs = Array(npOf(f.ret)).fill(wtOf(f.ret)); emit(Array.from({ length: npOf(f.ret) }, () => wtOf(f.ret) === F64 ? O.f64(0) : O.i32(0))); }
+    if (key && warnings.length===warningCount && !f.fx.calls.length && !f.fx.services.size && !f.fx.r.size && !f.fx.w.size) {
+      f.f.remember=bytes=>{
+        const table=opt.cache.functions;
+        if (table.size>=1024) table.delete(table.keys().next().value);
+        table.set(key,bytes);
+      };
+    }
     end(); f.state = 2; return f;
   }
   const hasRet = b => { if (!b) return false; return b.some(s => (s.k === 'return' && s.v) || hasRet(s.b?.length !== undefined ? s.b : null) || (s.k === 'if' && (hasRet(s.a)))); };
@@ -924,7 +1190,23 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
+    if (x.args.length<f.d.ps.length && f.d.ps[x.args.length].defaultValue)
+      x={...x,args:x.args.concat(f.d.ps.slice(x.args.length).map(p=>p.defaultValue))};
     const as = x.args.map((a, i) => fit(ex(a), a, declared(f.d.ps[i]), `"${f.d.ps[i]?.n}"`)); if (as.length !== f.d.ps.length) die(`"${f.n}" needs ${f.d.ps.length} value${f.d.ps.length === 1 ? '' : 's'}, but got ${as.length}`, x);
+    if (f.d.generic) {
+      const d=f.d, matches=as.filter((v,i)=>d.ps[i].ty===d.generic);
+      const t=matches[0].t;
+      if (!['num','int','bool','text','vec','vec3','color'].includes(t) || matches.some(v=>v.t!==t))
+        die('Generic arguments must have the same type (numbers, booleans, text, vectors or colors)',x);
+      const variants=f.variants ||= new Map();
+      if (!variants.has(t)) {
+        const name=d.n+'<'+t+'>';
+        const spec=mkfn({...d,n:name,generic:undefined,ret:d.ret===d.generic?t:d.ret,
+          ps:d.ps.map(p=>p.ty===d.generic?{...p,ty:t}:p)},null);
+        variants.set(t,spec); allFns.push(spec); optimizations.specialized++;
+      }
+      f=variants.get(t);
+    }
     order(as); F.callSelf = self?.whose; need(f, as, x); F.callSelf = null; const cs = as.map((a, i) => conv(a, f.ps[i].t, x.args[i], `"${f.ps[i].n}"`));
     f.d.ps.forEach((p, i) => {
       if (p.bounds && cs[i].lit !== undefined && (cs[i].lit < p.bounds[0] || cs[i].lit >= p.bounds[1]))
@@ -1033,7 +1315,34 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     emit(val.pre, chain);
   }
-  function body(b) { scoped(() => b.forEach(st)); }
+  // Only consecutive loops over exactly the same proven interval. Every
+  // load and store names the current element. No carried dependencies,
+  // user calls, trapping integer division, budgets, or waiting code.
+  function fusible(loop) {
+    if (loop.k!=='for' || !fixedLocal(loop) || loop.by || !loop.a?.isInt || !loop.z?.isInt || loop.a.unit || loop.z.unit ||
+        loop.a.v<0 || loop.a.v>=loop.z.v || loop.b.length!==1) return false;
+    const indexed=x=>x?.k==='index' && x.o.k==='id' && x.i.k==='id' && x.i.n===loop.n &&
+      arrays.get(x.o.n)?.t==='num' && arrays.get(x.o.n).len>=loop.z.v;
+    const pure=x=>indexed(x) || x.k==='num' && !x.unit ||
+      x.k==='bin' && ['+','-','*','/'].includes(x.op) &&
+      (x.op!=='/' || x.b.k==='num' && !x.b.isInt && x.b.v!==0) && pure(x.a) && pure(x.b);
+    const s=loop.b[0];
+    return s.k==='set' && s.op==='=' && indexed(s.l) && pure(s.v);
+  }
+  function body(b) { scoped(()=>{
+    if (!optimize || F.lib || F.timed || F.limit || F.share || sharedObservers || b.length<2) return b.forEach(st);
+    for (let i=0;i<b.length;i++) {
+      let x=b[i];
+      if (fusible(x)) while (i+1<b.length && fusible(b[i+1])) {
+        const y=b[i+1];
+        if (x.n!==y.n || x.a.v!==y.a.v || x.z.v!==y.z.v) break;
+        x={...x,b:x.b.concat(y.b)};
+        locals.add(x);
+        i++; optimizations.fused++;
+      }
+      st(x);
+    }
+  }); }
   const nested = b => sub(() => body(b));
   function st(x) {
     if (F.timed && isTimed(x)) {
@@ -1058,7 +1367,28 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           F.scopes[F.scopes.length - 1].set(x.n, { t: 'struct:' + sdef.n, struct: sdef, fields, ref: () => die(`Use a field like ${x.n}.${sdef.fields[0]?.n || 'x'}`, x) });
           return;
         }
-        const u = declared(x); let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t; if (t === 'void') die(`"${x.n}" needs a value`, x); if (t === 'int' && !F.lib && !x.ty) t = 'num'; const kind = x.ty ? kinds.get(x.ty) : e.kind; if (t === 'raw') t = F.timed ? 'entity' : 'raw'; let w = null, wr = null; if (t === 'num' && e.t === 'int' && !F.lib && !F.timed && fixedLocal(x)) { wr = range(x.v); const l = tmp(I32); emit(flat(e), O.set(l)); e = w = R('int', [O.get(l)], [], { stable: true }); } e = conv(e, t, x.v, `"${x.n}"`); if (t === 'text' && e.temp) e = callLib('str_keep', [e]); const v = declare(x.n, t, kind, x); if (!F.lib) v.dim = u || Q.known(dim(x.v)); if (w) { v.whole = w; v.range = wr; } emit(v.ref().store(e)); return;
+        const u = declared(x);
+        let e = fit(ex(x.v), x.v, u, `"${x.n}"`), t = x.ty ? typ(x.ty, x) : e.t;
+        if (t === 'void') die(`"${x.n}" needs a value`, x);
+        if (t === 'int' && !F.lib && !x.ty) t = 'num';
+        const kind = x.ty ? kinds.get(x.ty) : e.kind;
+        if (t === 'raw') t = F.timed ? 'entity' : 'raw';
+        const fixedInt = !F.lib && !F.timed && fixedLocal(x) && e.t === 'int';
+        // Read the range before the local shadows a name in its initializer.
+        const wr = fixedInt && !u && range(x.v);
+        let w = null;
+        if (t === 'num' && fixedInt) {
+          const l = tmp(I32);
+          emit(flat(e), O.set(l));
+          e = w = R('int', [O.get(l)], [], { stable: true });
+        }
+        e = conv(e, t, x.v, `"${x.n}"`);
+        if (t === 'text' && e.temp) e = callLib('str_keep', [e]);
+        const v = declare(x.n, t, kind, x);
+        if (!F.lib) v.dim = u || Q.known(dim(x.v));
+        if (w) v.whole = w;
+        if (wr && (w || t === 'int')) v.range = wr;
+        emit(v.ref().store(e)); return;
       }
       case 'match': matchExprCode(x, false); return;
       case 'set': {
@@ -1112,9 +1442,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         z = z.t === 'num' && T === 'int' && z.lit === undefined ? R('int', [[z.parts, O.fceil, O.toI]], z.pre) : z;
         const known = T === 'int' && !F.lib && !by && fixedLocal(x);
         const first = known && range(x.a), last = known && range(x.z);
+        const parent = F.repeat;
+        // Check the binding before the induction variable can shadow it.
+        const invariant = parent?.child === x && z.t === 'int' && !z.pre.length &&
+          (x.z.k === 'num' || (x.z.k === 'id' && x.z.n !== parent.counter && lookup(x.z.n)?.t === 'int'));
         const v = declare(x.n, T, null, x), vr = v.ref();
         if (first && last) v.range = [first[0], Math.max(first[0], last[1] - 1)];
-        emit(vr.store(conv(a, T, x.a, 'A range')));
+        const initial = [vr.store(conv(a, T, x.a, 'A range'))];
+        emit(initial);
         const zr = hold(conv(z, T, x.z, 'A range')), br = by ? hold(conv(by, T, x.by, 'A range')) : T === 'int' ? int(1) : num(1);
         const Lo = label(), Br = label(), Co = label(); F.loops.push({ brk: () => ({ br: Br }), cont: () => ({ br: Co }) });
         // Specialize a small, fixed outer loop before compiling any dependent
@@ -1139,15 +1474,27 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           F.loops.pop();
           return;
         }
-        // Version only one loop at a time to bound emitted code size. The
-        // counter is immutable in the body and increments by exactly one.
-        if (first && first[0] >= 0 && !last && !F.share && !F.timed && !F.versioning &&
+        // Prefer the innermost useful range test. A dynamic outer count
+        // should not prevent hoisting checks from the loop doing the work.
+        const outer = F.versioning;
+        if (first && first[0] >= 0 && !last && !F.share && !F.timed &&
             !(x.b.length === 1 && byteWrite(x.b[0], x.n))) {
-          v.proof = { length: Infinity, checks: new Set() };
-          F.versioning = true;
+          F.versioning = v.proof = { length: Infinity, checks: new Set(), nested: false };
         }
+        const neighbors = opt.neighborhoods !== false && !nativeLoops && !sharedObservers;
+        if ((opt.simd || nativeLoops || neighbors) && first && first[0] >= 0 && !expand && !F.share && !F.timed &&
+            !F.limit && simpleBlock(x.b, 24)) {
+          v.lanes = { first:F.nl, setup:new Set(), addresses:new Map(), length:Infinity,
+            neighbors, low:first[0], streams:new Map() };
+        }
+        const zeroStart = first && x.a.k === 'num' && x.a.v === 0;
+        const repeat = (opt.simd || nativeLoops) && zeroStart && !expand && !F.share && !F.timed && !F.limit &&
+          x.b.length === 1 && x.b[0].k === 'for' && { child:x.b[0], counter:x.n, turns:zr.parts, vr };
+        F.repeat = repeat;
         const step = { blk: 'block', L: Co, body: [charge(), nested(x.b)] };
-        if (v.proof) F.versioning = false;
+        F.repeat = parent;
+        F.versioning = outer;
+        if (v.proof?.nested && outer) outer.nested = true;
         const loop = { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [
           vr.load().parts, zr.parts, T === 'int' ? O.ge : O.fge, { br: Br, cond: true }, step,
           vr.store(R(T, [[vr.load().parts, br.parts, T === 'int' ? O.add : O.fadd]])), { br: Lo }
@@ -1156,11 +1503,29 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           optimizations.unrolled++;
           emit({ blk: 'block', L: Br, body: Array.from({ length: count }, (_, n) => [vr.store(int(first[0] + n)), step]) });
         } else {
-          if (v.proof?.checks.size) {
+          const shifted = v.lanes?.shifted;
+          const block = v.lanes && (shifted ? neighbors : opt.simd || nativeLoops) &&
+            E.wasm.doubleBlock(step.body, F.f, v.lanes, optimizations);
+          if (shifted && !block) decision(x,'neighborhood','original',
+            neighbors ? 'dependency, effect or unproven offset' : 'disabled, shared or native target');
+          const canTile = !shifted && invariant && zeroStart && block && block.values.length <= 24 && block.offsets.length <= 4;
+          const packed = block && (shifted ? neighborhood(x,v,zr,block) :
+            nativeLoops ? nativePrefix(v, zr, block, canTile && parent, z) : vectorPrefix(v, zr, block));
+          if (repeat?.prefix) emit(repeat.prefix);
+          if (packed) {
+            if (canTile && !nativeLoops) {
+              const cursor = tmp(I32);
+              parent.prefix = tilePrefix(block, cursor, z.parts, parent.turns);
+              initial[0] = vr.store(R('int', [O.get(cursor)]));
+            }
+            if (outer) outer.nested = true;
+            emit(packed, loop);
+          } else if (v.proof?.checks.size && !v.proof.nested) {
+            if (outer) outer.nested = true;
             optimizations.hoisted += v.proof.checks.size;
             emit(zr.parts, O.i32(v.proof.length), O.leu, { iff: 1,
               a: [withoutChecks(loop, v.proof.checks)], b: [loop] });
-          } else emit(optimize ? bulkStores(x, v, zr, loop) : loop);
+          } else emit(optimize ? orderedGroups(x, loop) || bulkStores(x, v, zr, loop) : loop);
         }
         F.loops.pop();
       });
@@ -1215,6 +1580,81 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'wait': case 'until': case 'tween': case 'parallel': die(`This code runs every frame, so it can't wait`, x, 'Move it into an animation or fn and start it with: when, every, or on');
     }
     die('internal: statement ' + x.k, x);
+  }
+  // Developer instrumentation is absent from ordinary modules. Byte deltas
+  // cover instructions, excluding local declarations and the counters.
+  function decision(x, pass, variant, reason, guards = 0, extraBytes = 0) {
+    if (!loopReport) return;
+    let end = x.e;
+    function span(q) {
+      if (!q || typeof q !== 'object') return;
+      if (q.e > end) end = q.e;
+      Object.values(q).forEach(span);
+    }
+    span(x);
+    const site = loopReport.push({ file:x.file || '', line:x.line, start:x.s, end,
+      pass, variant, reason, guards, extraBytes })-1;
+    return fallback => [O.i32(site), O.i32(+fallback), O.call(imp.loopHit)];
+  }
+  // Match a whole, already type-checked reduction. The original loop has no
+  // observable intermediate values. The one-pass version still adds each
+  // group's terms in increasing source index order, skipping invalid keys.
+  function orderedGroups(x, slow) {
+    if (F.lib || x.b.length !== 3) return;
+    const [sum,scan,put] = x.b;
+    if (sum.k !== 'let' || scan.k !== 'for' || put.k !== 'set' || scan.b[0]?.k !== 'if') return;
+    const reject = why => { decision(x,'grouping','original',why); };
+    if (opt.grouping === false) return reject('disabled');
+    if (F.timed || F.limit || F.share || sharedObservers) return reject('timing, budget or sharing');
+    const count = q => !q.by && q.a.k === 'num' && q.a.isInt && !q.a.unit && q.a.v === 0 &&
+      q.z.k === 'num' && q.z.isInt && !q.z.unit && fixedLocal(q) ? q.z.v : 0;
+    const groups = count(x), n = count(scan);
+    if (groups < 8 || groups > 4096 || n < 32) return reject('requires 8..4096 fixed groups and at least 32 items');
+    const id = (q,name) => q.k === 'id' && q.n === name;
+    if (new Set([x.n,scan.n,sum.n]).size !== 3 || sum.u || sum.ty && sum.ty !== 'num' ||
+        sum.v.k !== 'num' || !Object.is(sum.v.v,0) || sum.v.unit || put.op !== '=' || !id(put.v,sum.n))
+      return reject('requires a distinct binary64 accumulator starting at positive zero');
+    const test = scan.b[0], add = test.a[0], cmp = test.c;
+    if (scan.b.length !== 1 || test.b || test.a.length !== 1 || cmp.k !== 'bin' || cmp.op !== '==' ||
+        add.k !== 'set' || add.op !== '+=' || !id(add.l,sum.n))
+      return reject('requires one conditional addition');
+    const key = id(cmp.a,x.n) ? cmp.b : id(cmp.b,x.n) ? cmp.a : null;
+    function column(node,index,type,len) {
+      if (node?.k !== 'index' || node.o.k !== 'id' || !id(node.i,index)) return;
+      const a = arrays.get(node.o.n);
+      if (a && !a.lib && !a.u && a.t === type && a.len >= len && a.addr >= 0 &&
+          a.addr + len * elSize(type) <= 0x7fffffff) return a;
+    }
+    const keys = column(key,scan.n,'int',n), values = column(add.v,scan.n,'num',n);
+    const totals = column(put.l,x.n,'num',groups);
+    if (!keys || !values || !totals) return reject('unproven bounds, type or indexing');
+    const spans = [keys,values,totals].sort((a,b)=>a.addr-b.addr);
+    if (spans.some((a,i)=>i && spans[i-1].addr + spans[i-1].len * elSize(spans[i-1].t) > a.addr))
+      return reject('overlapping columns');
+    if (nativeLoops && nativeLoops.length<128 && !loopReport) {
+      // Reuse the checked numeric host ABI. The exact column spans and
+      // order are fixed at compile time. No dynamic pointer arguments.
+      const id=nativeLoops.push({kind:'group',keys:keys.addr,values:values.addr,totals:totals.addr,groups,n})-1;
+      optimizations.grouped++;
+      return [O.i32(id),O.i32(0),O.i32(n),O.i32(1),O.f64(0),O.f64(0),O.f64(0),O.f64(0),O.call(imp.lanes)];
+    }
+    const j = tmp(I32), k = tmp(I32), L = label();
+    const fast = [
+      O.i32(totals.addr), O.i32(0), O.i32(groups*8), 0xfc, 11, 0,
+      O.i32(0), O.set(j), { blk:'loop', L, body:[
+        O.get(j), O.i32(2), O.shl, O.ld(0x28,keys.addr), O.tee(k), O.i32(groups), O.ltu,
+        { iff:1, a:[
+          O.get(k), O.i32(3), O.shl, O.tee(k), O.get(k), O.ld(0x2b,totals.addr),
+          O.get(j), O.i32(3), O.shl, O.ld(0x2b,values.addr), O.fadd, O.ld(0x39,totals.addr)
+        ] },
+        O.get(j), O.i32(1), O.add, O.tee(j), O.i32(n), O.lt, { br:L, cond:true }
+      ] }
+    ];
+    optimizations.grouped++;
+    if (!loopReport) return fast;
+    const hit = decision(x,'grouping','ordered','fixed disjoint i32 keys and f64 values and totals',0,
+      E.wasm.codeSize(fast)-E.wasm.codeSize(slow));
+    return [hit(false),fast];
   }
   // Pair independent searches with an early exit. Interleave two recurrence
   // chains until one stops, then finish the other scalar. Numeric operations
@@ -1287,6 +1727,91 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     optimizations.paired++;
     body(program);
     return true;
+  }
+  // AOT fallback is the ordinary checked loop. Only the guard proves that
+  // the generated C helper may access every array directly for [i, end).
+  function nativePrefix(v, z, block, parent, bound) {
+    if (block.parameters.length > 4 || block.offsets.some(n=>n%8) || nativeLoops.length >= 128) return null;
+    const r = v.ref(), i = r.load().parts, id = nativeLoops.push(block)-1;
+    const params = Array.from({length:4},(_,j)=>j < block.parameters.length ? O.get(block.parameters[j]) : O.f64(0));
+    if (parent) {
+      block.repeated = true;
+      parent.prefix = [bound.parts, O.i32(block.length), O.leu, parent.turns, O.i32(0), O.gt, O.and,
+        { iff:1, a:[O.i32(id), O.i32(0), bound.parts, parent.turns, params, O.call(imp.lanes),
+          parent.vr.store(R('int', parent.turns))] }];
+      return [];
+    }
+    return [z.parts, O.i32(block.length), O.leu, i, z.parts, O.lt, O.and, { iff:1, a:[
+      O.i32(id), i, z.parts, O.i32(1), params, O.call(imp.lanes), r.store(z)
+    ] }];
+  }
+  // Only for a perfect nest with invariant bounds and a fully independent
+  // double block. Run all time steps for each tile in registers. The old
+  // loop starts at cursor for the remainder, or zero if either guard fails.
+  function tilePrefix(block, cursor, end, turns) {
+    const pairs = block.offsets.length <= 2 ? 5 : 3, width = pairs * 2, t = tmp(I32);
+    const p = E.wasm.packDoubles(block, O.get(cursor), tmp, {pairs});
+    optimizations.reusedSlots+=p.reused;
+    const L = label(), done = label(), T = label(), last = label();
+    optimizations.tiled++;
+    return [O.i32(0), O.set(cursor),
+      end, O.i32(block.length), O.leu, turns, O.i32(1), O.gt, O.and, { iff:1, a:[
+        p.invariant, { blk:'block', L:done, body:[{ blk:'loop', L, body:[
+          O.get(cursor), end, O.i32(width), O.sub, O.gt, { br:done, cond:true },
+          p.load, turns, O.set(t),
+          { blk:'block', L:last, body:[{ blk:'loop', L:T, body:[
+            p.step, O.get(t), O.i32(1), O.sub, O.tee(t), O.eqz, { br:last, cond:true },
+            p.carry, { br:T }
+          ] }] },
+          p.store, O.get(cursor), O.i32(width), O.add, O.set(cursor), { br:L }
+        ] }] }
+      ] }];
+  }
+  function neighborhood(x, v, z, block) {
+    const r = v.ref(), start = r.load().parts, at = tmp(I32), stop = tmp(I32);
+    const L = label(), done = label(), width = opt.simd ? 16 : 8;
+    const p = E.wasm.packDoubles(block, O.get(at), tmp, {cursor:true, scalar:!opt.simd});
+    optimizations.reusedSlots+=p.reused;
+    const fast = [
+      p.invariant,
+      start, O.i32(3), O.shl, O.set(at),
+      z.parts, O.i32(3), O.shl, O.i32(width), O.sub, O.set(stop),
+      { blk:'block', L:done, body:[{ blk:'loop', L, body:[
+        O.get(at), O.get(stop), O.gt, { br:done, cond:true },
+        p.load, p.step, p.store, O.get(at), O.i32(width), O.add, O.set(at), { br:L }
+      ] }] },
+      r.store(R('int',[[O.get(at), O.i32(3), O.shru]]))
+    ];
+    const branch = { iff:1, a:fast };
+    const code = [z.parts, O.i32(block.length), O.leu, start, z.parts, O.lt, O.and, branch];
+    if (loopReport) {
+      const hit = decision(x,'neighborhood',opt.simd ? 'f64x2' : 'scalar',
+        'independent fixed offsets, nonempty range ending at or below '+block.length,1,E.wasm.codeSize(code));
+      branch.a = [hit(false),fast];
+      branch.b = [hit(true)];
+    }
+    optimizations.neighborhoods++;
+    if (opt.simd) optimizations.vectorized++;
+    optimizations.forwarded += block.forwarded;
+    return code;
+  }
+  function vectorPrefix(v, z, block) {
+    const r = v.ref(), i = r.load().parts;
+    const packed = E.wasm.packDoubles(block, i, tmp);
+    optimizations.reusedSlots+=packed.reused;
+    optimizations.vectorized++;
+    optimizations.forwarded += block.forwarded;
+    // Unsigned comparison rejects negative limits. The start is nonnegative,
+    // so i < z-1 proves i and i+1 in range, with a representable next i.
+    // The original loop runs from the first unprocessed element.
+    const L = label(), done = label();
+    return [z.parts, O.i32(block.length), O.leu, { iff: 1, a: [
+      packed.invariant,
+      { blk:'block', L:done, body:[{ blk:'loop', L, body:[
+        i, z.parts, O.i32(1), O.sub, O.ge, { br:done, cond:true },
+        packed.load, packed.step, packed.store, r.store(R('int', [[i, O.i32(2), O.add]])), { br:L }
+      ] }] }
+    ] }];
   }
   // Match by node identity. Other accesses, including offsets, mutable
   // indices and references shadowed by a nested binding, retain their guards.
@@ -1514,7 +2039,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     const sp = k.items.find(i => i.k === 'sprite'); if (sp) k.sprite = sprites.get(sp.n) || die(`There is no sprite called "${sp.n}"`, sp.nt, near(sp.n, sprites.keys()) ? `Did you mean "${near(sp.n, sprites.keys())}"?` : undefined);
     // properties first so any object can refer to any other
     let ci = 0; for (const it of k.items) {
-      if (it.k === 'prop') { const b = props.get(it.n); if (b?.base) continue; let t; if (it.ty) t = typ(it.ty, it); else { begin('_t', [I32], [], { kind: k, self: 0 }); const e = ex(it.v); end(); M.funcs.pop(); t = e.t === 'int' ? 'num' : e.t === 'raw' ? 'entity' : e.t; if (t === 'void') die(`"${it.n}" needs a value`, it); } if (b && b.t !== t) die(`"${it.n}" is ${TYPE_NAMES[b.t]} in another object, but ${TYPE_NAMES[t]} here`, it, 'A property name must hold the same type everywhere'); if (!b) addProp(it.n, t, false); k.own.set(it.n, it); }
+      if (it.k === 'prop') { const b = props.get(it.n); if (b?.base) continue; let t; if (it.ty) t = typ(it.ty, it); else { begin('_t', [I32], [], { kind: k, self: 0 }); M.funcs.pop(); const e = ex(it.v); end(); t = e.t === 'int' ? 'num' : e.t === 'raw' ? 'entity' : e.t; if (t === 'void') die(`"${it.n}" needs a value`, it); } if (b && b.t !== t) die(`"${it.n}" is ${TYPE_NAMES[b.t]} in another object, but ${TYPE_NAMES[t]} here`, it, 'A property name must hold the same type everywhere'); if (!b) addProp(it.n, t, false); k.own.set(it.n, it); }
       if (['when', 'every'].includes(it.k)) { it.hid ??= `_${it.k}_${k.n}_${k.rules = (k.rules || 0) + 1}`; if (!props.has(it.hid)) addProp(it.hid, it.k === 'when' ? 'int' : 'num', true, { hidden: true }); }
       if (it.k === 'chain') { it.hid = '_chain' + ci++; if (!props.has(it.hid)) addProp(it.hid, 'int', true, { hidden: true }); if (it.o.at === undefined) it.o.at = null; if (it.cn && !props.has(it.cn)) { addProp(it.cn, 'int', false); k.own.set(it.cn, it); } }
     }
@@ -1525,6 +2050,31 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const ref2 = (n, i, p) => [O.i32(0), p, O.ld(0x39, arrays.get(n).addr + i * 8)];
   const tables = {}; const tabFns = { draw: [], hit: [] };
   const mkv = (n, ps) => { const f = M.func(n); f.ps = ps; return f; };
+  if (opt.kernel) {
+    // Same typed function lowering, analysis, guards and optimizations. Stop
+    // before allocating any world data, callbacks or engine entry points.
+    const entries = [];
+    for (const name of opt.kernel) {
+      const fn = fns.get(name) || die('No kernel function named "' + name + '"',user[0]);
+      if (fn.d.generic) die('Export a concrete wrapper for a generic kernel',fn.d);
+      need(fn);
+      if (!['int','num','bool','void'].includes(fn.ret)) die('A kernel result must be scalar',fn.d);
+      M.exports.push([name, fn.f]);
+      entries.push({name, params:fn.ps.map(p => p.t), result:fn.ret});
+    }
+    for (const f of allFns) if (!f.state && !f.d.generic) need(f);
+    const effects = checkEffects();
+    M.pages = Math.ceil(mem / 65536);
+    const wasm = M.build();
+    return {
+      wasm, entries, effects, contracts, warnings, pages:M.pages, names:M.funcs.map(f=>f.name), memory:memoryPlan(mem),
+      ...(nativeLoops && { nativeLoops }),
+      imports:M.imports.map(i=>i.name), files:files.map(f=>({name:f.name || '',base:f.base})),
+      sourceFiles:contracts.length ? Object.fromEntries(files.map(f=>[f.name || '',f.src])) : {},
+      arrays:Object.fromEntries([...arrays].map(([n,a])=>[n,{t:a.t,a:a.addr,n:a.len}])),
+      stats:{bounds,optimizations,loopReport,bytes:wasm.length,functions:M.funcs.length,lines:src.split('\n').length}
+    };
+  }
   for (const k of kinds.values()) { k.init = mkv('init ' + k.n, [I32]); k.finish = mkv('finish ' + k.n, [I32]); k.tick = mkv('tick ' + k.n, []); k.drawF = mkv('draw ' + k.n, [I32]); k.hitF = mkv('hit ' + k.n, [I32, I32]); k.dieF = mkv('die ' + k.n, [I32]); k.keepF = mkv('keep ' + k.n, []); }
   const cloneF = mkv('clone', [I32, I32]);
   const into = (f, o, fn) => { stack.push(F); F = { f, scopes: [new Map()], cur: f.code, kind: null, self: null, timed: false, loops: [], nl: f.ps.length, slotTop: 0, ...o }; fn(); F = stack.pop(); };
@@ -1641,7 +2191,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   });
   for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
   // compile everything the program never calls too, so mistakes are still reported
-  for (const f of allFns) if (!f.d.lib && f.state === 0 && (f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
+  for (const f of allFns) if (!f.d.lib && !f.d.generic && f.state === 0 && (f.d.needs || constrained(f) || f.d.ps.every(p => p.ty))) need(f);
   const known = new Set(['when', 'every', 'at', 'always', 'on', 'drawblock', 'keep']); for (const t of top) if (t.k === 'on' && ['hit', 'destroy', 'break'].includes(t.ev)) die(`"on ${t.ev}" belongs inside an object`, t);
 
   // ================================================================ paints (GPU code)
@@ -1670,12 +2220,34 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const [f, i] of species) if (E.chem.ACID[f]) poke('sp_def', i, E.chem.ACID[f]);
   clips.forEach((c, i) => { poke('clip_def', i * 4, c.fps); poke('clip_def', i * 4 + 1, c.f.length); poke('clip_def', i * 4 + 2, c.once ? 1 : 0); c.f.forEach((f, j) => poke('clip_frames', i * 16 + j, f)); if (c.f.length > 16) die('A clip can have up to 16 frames', null); });
   const idNames = m => { const r = []; for (const [n, v] of m) r[v.id] = n; return Array.from(r, v => v ?? ''); };
+  function memoryPlan(end) {
+    const reservedBytes = M.pages * 65536, budgetBytes = limits.get('bytes') ?? null;
+    if (budgetBytes !== null && reservedBytes > budgetBytes)
+      die('Linear memory budget exceeded. Need ' + reservedBytes + ' bytes, allowed ' + budgetBytes, gameOpts.memory.t);
+    const regions = [];
+    for (const [kind, items] of [['array', arrays], ['property', props], ['global', globals]]) {
+      for (const [name, v] of items) {
+        if (v.addr === undefined) continue;
+        const elements = kind === 'array' ? v.len : kind === 'property' ? MAX : 1;
+        regions.push({ name, kind, type:v.t, offset:v.addr, elements,
+          bytes:elSize(v.t) * (elements + (kind === 'array' ? 1 : 0)),
+          lifetime:v.owner ? 'call' : v.addr < stateStart ? 'temporary' : 'persistent', owner:v.owner });
+      }
+    }
+    regions.sort((a,b)=>a.offset-b.offset);
+    return { scope:'linear memory', reservedBytes, budgetBytes, committedBytes:null, peakBytes:null,
+      temporaryBytes:stateStart, persistentBytes:end-stateStart, staticBytes:mem-end, slackBytes:reservedBytes-mem,
+      scratch:{bytes:scratchBytes,reusedBytes:scratchTotal-scratchBytes}, regions };
+  }
   const total = mem; M.pages = Math.ceil((total + 65536) / 65536); M.data = mark;
+  const memory = memoryPlan(stateEnd);
   checkShared();
   const effects = checkEffects();
   // External instances have their own memory and cannot be cloned into workers.
   const shared = !!(shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   return {
+    ...(nativeLoops && { nativeLoops }),
+    hostServices:[...hostServices], memory,
     standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
@@ -1683,7 +2255,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     wasm: image, hands, shares, pages: M.pages, title, letters, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
     files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
-    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
+    fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { bounds, optimizations, loopReport, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
   };
 };
 })(globalThis.EID ??= {});

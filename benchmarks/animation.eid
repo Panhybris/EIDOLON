@@ -1,0 +1,11 @@
+// Three independent stages of a point animation, as stored by a scene editor.
+array start_x:num[65537]
+array delta_x:num[65537]
+array current_x:num[65537]
+array pixel_x:num[65537]
+array pixel_right:num[65537]
+fn animate() {
+  for i in 0..65537 { current_x[i] = start_x[i] + delta_x[i] * (1.0 / 8.0) }
+  for i in 0..65537 { pixel_x[i] = current_x[i] * 64.0 }
+  for i in 0..65537 { pixel_right[i] = current_x[i] * 64.0 + 1.0 }
+}

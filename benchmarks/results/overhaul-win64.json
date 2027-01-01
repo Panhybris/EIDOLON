@@ -1,0 +1,1056 @@
+{
+  "baseline": "6c56e9c",
+  "compiler": "feaca67",
+  "machine": {
+    "node": "v24.19.0",
+    "v8": "13.6.233.17-node.51",
+    "os": "10.0.26300",
+    "cpu": "AMD Ryzen 5 240 w/ Radeon 760M",
+    "logical": 12,
+    "gpu": "NVIDIA GeForce RTX 5050 Laptop GPU",
+    "zig": "0.14.1",
+    "wabt": "1.0.39"
+  },
+  "samples": {
+    "base6": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 133.4525,
+          "p95": 315.4814
+        },
+        "editMs": {
+          "n": 11,
+          "median": 61.1728,
+          "p95": 123.1491
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 0.8337,
+          "p95": 2.2909
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.4122,
+          "p95": 1.0351
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0091,
+          "p95": 0.0197
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.4233,
+          "p95": 1.0489
+        },
+        "corePercent": 104.67689651248271,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 720829,
+          "p95": 720829
+        },
+        "typedSlicesPer120": 3060,
+        "sliceBytes": 14452580,
+        "peakProcessKiB": 360084,
+        "linearBytes": 18808832,
+        "codeBytes": 104053,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 167.2338,
+          "p95": 391.7193
+        },
+        "editMs": {
+          "n": 11,
+          "median": 87.3706,
+          "p95": 199.0135
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 5.0149,
+          "p95": 12.8842
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.0946,
+          "p95": 0.6924
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0015,
+          "p95": 0.0044
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.0978,
+          "p95": 0.6968
+        },
+        "corePercent": 104.50505737772309,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 717908,
+          "p95": 717908
+        },
+        "typedSlicesPer120": 2600,
+        "sliceBytes": 14394160,
+        "peakProcessKiB": 451332,
+        "linearBytes": 18939904,
+        "codeBytes": 137250,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ],
+    "stride": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 208.9207,
+          "p95": 447.9793
+        },
+        "editMs": {
+          "n": 11,
+          "median": 124.9174,
+          "p95": 198.9716
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 1.8174,
+          "p95": 2.5912
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.6317,
+          "p95": 2.1012
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0174,
+          "p95": 0.0342
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.6614,
+          "p95": 2.1294
+        },
+        "corePercent": 106.00311168600908,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 720829,
+          "p95": 720829
+        },
+        "typedSlicesPer120": 3060,
+        "sliceBytes": 14452580,
+        "peakProcessKiB": 378124,
+        "linearBytes": 17498112,
+        "codeBytes": 104065,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 268.8613,
+          "p95": 809.2145
+        },
+        "editMs": {
+          "n": 11,
+          "median": 141.6889,
+          "p95": 304.9902
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 8.5336,
+          "p95": 11.0697
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.1412,
+          "p95": 0.9279
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0025,
+          "p95": 0.0058
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.1468,
+          "p95": 0.9345
+        },
+        "corePercent": 106.35335612517922,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 717908,
+          "p95": 717908
+        },
+        "typedSlicesPer120": 2600,
+        "sliceBytes": 14394160,
+        "peakProcessKiB": 477684,
+        "linearBytes": 17629184,
+        "codeBytes": 137262,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ],
+    "arena6": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 160.5931,
+          "p95": 341.6889
+        },
+        "editMs": {
+          "n": 11,
+          "median": 68.8165,
+          "p95": 127.7562
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 1.864,
+          "p95": 3.7438
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.4748,
+          "p95": 0.9943
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0107,
+          "p95": 0.023
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.4882,
+          "p95": 1.0198
+        },
+        "corePercent": 130.53642559621525,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 720829,
+          "p95": 720829
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 720896
+        },
+        "peakProcessKiB": 412888,
+        "linearBytes": 17498112,
+        "codeBytes": 104065,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 169.1179,
+          "p95": 396.9719
+        },
+        "editMs": {
+          "n": 11,
+          "median": 95.1889,
+          "p95": 135.6965
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 6.6032,
+          "p95": 8.4141
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.1004,
+          "p95": 0.5556
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0017,
+          "p95": 0.0049
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.1067,
+          "p95": 0.5614
+        },
+        "corePercent": 247.92181519522998,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 717908,
+          "p95": 717908
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 720896
+        },
+        "peakProcessKiB": 420540,
+        "linearBytes": 17629184,
+        "codeBytes": 137262,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ],
+    "sparse6": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 125.4591,
+          "p95": 262.7247
+        },
+        "editMs": {
+          "n": 11,
+          "median": 63.2209,
+          "p95": 102.44
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 2.1289,
+          "p95": 2.7049
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.5198,
+          "p95": 1.1665
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0117,
+          "p95": 0.0238
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.5362,
+          "p95": 1.1893
+        },
+        "corePercent": 121.84509772236073,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 163773,
+          "p95": 163773
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 2,
+          "reuses": 88,
+          "capacityBytes": 196608
+        },
+        "peakProcessKiB": 332624,
+        "linearBytes": 17498112,
+        "codeBytes": 104065,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 172.4115,
+          "p95": 422.6606
+        },
+        "editMs": {
+          "n": 11,
+          "median": 97.2749,
+          "p95": 146.6641
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 6.5687,
+          "p95": 11.8727
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.1115,
+          "p95": 1.0066
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0019,
+          "p95": 0.005
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.1163,
+          "p95": 1.0124
+        },
+        "corePercent": 156.48070425258732,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 106628,
+          "p95": 108368
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 131072
+        },
+        "peakProcessKiB": 379936,
+        "linearBytes": 17629184,
+        "codeBytes": 137262,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ],
+    "final6": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 237.2891,
+          "p95": 572.0644
+        },
+        "editMs": {
+          "n": 11,
+          "median": 111.0859,
+          "p95": 215.3192
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 2.5093,
+          "p95": 7.0031
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.5726,
+          "p95": 1.3272
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0157,
+          "p95": 0.0304
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.5971,
+          "p95": 1.3593
+        },
+        "corePercent": 96.96202462912983,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 720829,
+          "p95": 720829
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 720896
+        },
+        "peakProcessKiB": 402036,
+        "linearBytes": 17498112,
+        "codeBytes": 104065,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 300.9654,
+          "p95": 580.1759
+        },
+        "editMs": {
+          "n": 11,
+          "median": 151.8026,
+          "p95": 235.9621
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 3.5857,
+          "p95": 5.3374
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.1375,
+          "p95": 0.6438
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0035,
+          "p95": 0.0081
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.1438,
+          "p95": 0.6497
+        },
+        "corePercent": 147.18685214297844,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 717908,
+          "p95": 717908
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 720896
+        },
+        "peakProcessKiB": 340736,
+        "linearBytes": 17629184,
+        "codeBytes": 137262,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ],
+    "matched-before": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 592.9914,
+          "p95": 1070.314
+        },
+        "editMs": {
+          "n": 11,
+          "median": 217.7151,
+          "p95": 363.9405
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 2.3957,
+          "p95": 9.1948
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.7775,
+          "p95": 4.0527
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.019,
+          "p95": 0.0582
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.8146,
+          "p95": 4.1291
+        },
+        "corePercent": 44.507432457130285,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 720829,
+          "p95": 720829
+        },
+        "typedSlicesPer120": 3060,
+        "sliceBytes": 14452580,
+        "peakProcessKiB": 411528,
+        "linearBytes": 18808832,
+        "codeBytes": 104053,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 448.9936,
+          "p95": 1090.464
+        },
+        "editMs": {
+          "n": 11,
+          "median": 265.109,
+          "p95": 393.3366
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 11.0508,
+          "p95": 33.0394
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.1901,
+          "p95": 2.2734
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0036,
+          "p95": 0.0105
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.1975,
+          "p95": 2.2934
+        },
+        "corePercent": 58.11998455668952,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 717908,
+          "p95": 717908
+        },
+        "typedSlicesPer120": 2600,
+        "sliceBytes": 14394160,
+        "peakProcessKiB": 417972,
+        "linearBytes": 18939904,
+        "codeBytes": 137250,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ],
+    "matched-after": [
+      {
+        "file": "benchmarks/contact-yard.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 261.905,
+          "p95": 1024.7461
+        },
+        "editMs": {
+          "n": 11,
+          "median": 151.0237,
+          "p95": 244.7998
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 3.0511,
+          "p95": 4.2545
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.573,
+          "p95": 1.1221
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0164,
+          "p95": 0.0294
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.5935,
+          "p95": 1.1682
+        },
+        "corePercent": 93.89980329195026,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 720829,
+          "p95": 720829
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 720896
+        },
+        "peakProcessKiB": 358232,
+        "linearBytes": 17498112,
+        "codeBytes": 104065,
+        "digest": "592cfdaec11ec77aab604dc9c7f0a86619ca1e942d5ac76ceb8d1d0de319ff7a"
+      },
+      {
+        "file": "examples/citadel_slice.eid",
+        "coldMs": {
+          "n": 11,
+          "median": 269.186,
+          "p95": 585.0775
+        },
+        "editMs": {
+          "n": 11,
+          "median": 141.2711,
+          "p95": 208.3078
+        },
+        "hitMs": {
+          "n": 11,
+          "median": 3.7399,
+          "p95": 5.0067
+        },
+        "tickMs": {
+          "n": 360,
+          "median": 0.1372,
+          "p95": 0.5706
+        },
+        "renderCommandsMs": {
+          "n": 360,
+          "median": 0.0026,
+          "p95": 0.0053
+        },
+        "frameCPUms": {
+          "n": 360,
+          "median": 0.1413,
+          "p95": 0.5802
+        },
+        "corePercent": 133.42048506302552,
+        "snapshotBytes": {
+          "n": 20,
+          "median": 717908,
+          "p95": 717908
+        },
+        "typedSlicesPer120": 0,
+        "sliceBytes": 0,
+        "arena": {
+          "allocations": 1,
+          "reuses": 89,
+          "capacityBytes": 720896
+        },
+        "peakProcessKiB": 427628,
+        "linearBytes": 17629184,
+        "codeBytes": 137262,
+        "digest": "7f4be005315c37419f35b9f5bb52f484026f3e8ac50c50d77824096fd6ee6a02"
+      }
+    ]
+  },
+  "host": {
+    "wasm": {
+      "file": "examples/citadel_slice.eid",
+      "coldMs": {
+        "n": 11,
+        "median": 153.8121,
+        "p95": 339.1886
+      },
+      "editMs": {
+        "n": 11,
+        "median": 87.7863,
+        "p95": 140.3157
+      },
+      "hitMs": {
+        "n": 11,
+        "median": 5.8899,
+        "p95": 10.0152
+      },
+      "tickMs": {
+        "n": 360,
+        "median": 0.0883,
+        "p95": 0.4602
+      },
+      "renderCommandsMs": {
+        "n": 360,
+        "median": 0.0015,
+        "p95": 0.0039
+      },
+      "frameCPUms": {
+        "n": 360,
+        "median": 0.0916,
+        "p95": 0.4651
+      },
+      "corePercent": 119.37539122223585,
+      "snapshotBytes": {
+        "n": 20,
+        "median": 717908,
+        "p95": 717908
+      },
+      "typedSlicesPer120": 0,
+      "sliceBytes": 0,
+      "arena": {
+        "allocations": 1,
+        "reuses": 89,
+        "capacityBytes": 720896
+      },
+      "peakProcessKiB": 379968,
+      "linearBytes": 17629184,
+      "codeBytes": 137262,
+      "digest": "326cf23e5cfd0ea95bd27944e24e10f0ef27195117bb64ffbdb04da962e8d779"
+    },
+    "native": {
+      "file": "examples/citadel_slice.eid",
+      "coldMs": {
+        "n": 11,
+        "median": 170.8438,
+        "p95": 372.1858
+      },
+      "editMs": {
+        "n": 11,
+        "median": 87.2479,
+        "p95": 135.265
+      },
+      "hitMs": {
+        "n": 11,
+        "median": 6.0217,
+        "p95": 10.4683
+      },
+      "tickMs": {
+        "n": 360,
+        "median": 0.1217,
+        "p95": 0.496
+      },
+      "renderCommandsMs": {
+        "n": 360,
+        "median": 0.0019,
+        "p95": 0.0053
+      },
+      "frameCPUms": {
+        "n": 360,
+        "median": 0.125,
+        "p95": 0.5008
+      },
+      "corePercent": 133.0355601221655,
+      "snapshotBytes": {
+        "n": 20,
+        "median": 717908,
+        "p95": 717908
+      },
+      "typedSlicesPer120": 0,
+      "sliceBytes": 0,
+      "arena": {
+        "allocations": 1,
+        "reuses": 89,
+        "capacityBytes": 720896
+      },
+      "peakProcessKiB": 379048,
+      "linearBytes": 17629184,
+      "codeBytes": 478720,
+      "digest": "326cf23e5cfd0ea95bd27944e24e10f0ef27195117bb64ffbdb04da962e8d779"
+    }
+  },
+  "graphics": {
+    "idle": {
+      "wasm": {
+        "frameMs": {
+          "n": 720,
+          "median": 7.824,
+          "p95": 9.2932,
+          "max": 11.3137
+        },
+        "submitWaitMs": {
+          "n": 720,
+          "median": 5.3762,
+          "p95": 6.7092,
+          "max": 7.8896
+        },
+        "cpu": {
+          "n": 41,
+          "median": 42.85577147245573,
+          "p95": 101.343517771329,
+          "max": 118.61939307061793
+        },
+        "gpu": {
+          "n": 41,
+          "median": 99,
+          "p95": 99,
+          "max": 99
+        },
+        "privateMiB": {
+          "n": 41,
+          "median": 412.21875,
+          "p95": 413.71484375,
+          "max": 415.90234375
+        },
+        "rssMiB": {
+          "n": 41,
+          "median": 291.6328125,
+          "p95": 292.96484375,
+          "max": 294.8203125
+        }
+      },
+      "native": {
+        "frameMs": {
+          "n": 720,
+          "median": 7.7877,
+          "p95": 9.3537,
+          "max": 11.9946
+        },
+        "submitWaitMs": {
+          "n": 720,
+          "median": 5.4022,
+          "p95": 6.7904,
+          "max": 7.438
+        },
+        "cpu": {
+          "n": 43,
+          "median": 49.44813246930519,
+          "p95": 100.15241480634987,
+          "max": 154.5393309429515
+        },
+        "gpu": {
+          "n": 43,
+          "median": 99,
+          "p95": 99,
+          "max": 100
+        },
+        "privateMiB": {
+          "n": 43,
+          "median": 410.69140625,
+          "p95": 412.7734375,
+          "max": 415.66796875
+        },
+        "rssMiB": {
+          "n": 43,
+          "median": 291.1328125,
+          "p95": 292.484375,
+          "max": 293.73828125
+        }
+      }
+    },
+    "scripted": {
+      "wasm": {
+        "frameMs": {
+          "n": 720,
+          "median": 8.0549,
+          "p95": 9.59,
+          "max": 13.5511
+        },
+        "submitWaitMs": {
+          "n": 720,
+          "median": 5.5127,
+          "p95": 6.8608,
+          "max": 10.3095
+        },
+        "cpu": {
+          "n": 42,
+          "median": 45.896307146409974,
+          "p95": 96.56280555230612,
+          "max": 120.89090395220526
+        },
+        "gpu": {
+          "n": 42,
+          "median": 99,
+          "p95": 100,
+          "max": 100
+        },
+        "privateMiB": {
+          "n": 42,
+          "median": 410.6015625,
+          "p95": 412.62890625,
+          "max": 412.79296875
+        },
+        "rssMiB": {
+          "n": 42,
+          "median": 292.61328125,
+          "p95": 297.21484375,
+          "max": 297.5859375
+        }
+      },
+      "native": {
+        "frameMs": {
+          "n": 720,
+          "median": 8.134,
+          "p95": 9.6542,
+          "max": 13.728
+        },
+        "submitWaitMs": {
+          "n": 720,
+          "median": 5.4093,
+          "p95": 6.778,
+          "max": 7.912
+        },
+        "cpu": {
+          "n": 42,
+          "median": 48.92639278622566,
+          "p95": 106.18353441663184,
+          "max": 115.84628958236013
+        },
+        "gpu": {
+          "n": 42,
+          "median": 99,
+          "p95": 99,
+          "max": 100
+        },
+        "privateMiB": {
+          "n": 42,
+          "median": 409.765625,
+          "p95": 411.7109375,
+          "max": 415.08984375
+        },
+        "rssMiB": {
+          "n": 42,
+          "median": 292.70703125,
+          "p95": 296.99609375,
+          "max": 300.078125
+        }
+      }
+    }
+  },
+  "nativeComparisons": [
+    [
+      {
+        "key": "cpp",
+        "bytes": 186368,
+        "buildMs": 311.37289999999996,
+        "animateMs": {
+          "n": 120,
+          "median": 1.3953999,
+          "p95": 2.7543
+        },
+        "dispatchMs": {
+          "n": 120,
+          "median": 1.707,
+          "p95": 2.0557001
+        }
+      },
+      {
+        "key": "before",
+        "bytes": 192512,
+        "buildMs": 2145.0991000000004,
+        "animateMs": {
+          "n": 120,
+          "median": 2.2988,
+          "p95": 3.6876
+        },
+        "dispatchMs": {
+          "n": 120,
+          "median": 5.8943,
+          "p95": 7.5214
+        }
+      },
+      {
+        "key": "after",
+        "bytes": 192000,
+        "buildMs": 2215.7465,
+        "animateMs": {
+          "n": 120,
+          "median": 1.3996,
+          "p95": 2.6317
+        },
+        "dispatchMs": {
+          "n": 120,
+          "median": 2.0832,
+          "p95": 2.7557
+        }
+      }
+    ],
+    [
+      {
+        "key": "cpp",
+        "bytes": 186368,
+        "buildMs": 359.8429,
+        "animateMs": {
+          "n": 120,
+          "median": 1.2666,
+          "p95": 1.8722
+        },
+        "dispatchMs": {
+          "n": 120,
+          "median": 1.6825,
+          "p95": 2.1154001
+        }
+      },
+      {
+        "key": "before",
+        "bytes": 192512,
+        "buildMs": 2525.4609,
+        "animateMs": {
+          "n": 120,
+          "median": 2.0571001,
+          "p95": 3.1963
+        },
+        "dispatchMs": {
+          "n": 120,
+          "median": 5.6197,
+          "p95": 7.1842999
+        }
+      },
+      {
+        "key": "after",
+        "bytes": 192000,
+        "buildMs": 2098.8934,
+        "animateMs": {
+          "n": 120,
+          "median": 1.2463,
+          "p95": 1.6819
+        },
+        "dispatchMs": {
+          "n": 120,
+          "median": 1.7439001,
+          "p95": 2.1502
+        }
+      }
+    ]
+  ]
+}

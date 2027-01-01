@@ -570,14 +570,14 @@ Done when three fair tasks beat Blood on the same computer.
 
 - [x] **C2.1** Handles that notice a deleted thing.
 - [x] **C2.2** Work on several cores for shared loops.
-- [ ] **C2.3** Typed middle layer (SSA).
-- [ ] **C2.4** Loop joining and moving.
-- [ ] **C2.5** Vector code (SIMD).
+- [~] **C2.3** Typed middle layer (SSA).
+- [~] **C2.4** Loop joining and moving.
+- [~] **C2.5** Vector code (SIMD).
 - [ ] **C2.6** Archetype ECS: 100,000 things in 2 ms.
 - [ ] **C2.7** Waiting without stopping (coroutines).
 - [ ] **C2.8** Structured concurrency. Blood.
 - [ ] **C2.9** Job graph with work stealing.
-- [ ] **C2.10** Native code instead of WebAssembly. Blood.
+- [~] **C2.10** Native code instead of WebAssembly. Blood.
 - [ ] **C2.11** Game code that runs on the graphics card.
 - [ ] **C2.12** Memory arenas per picture.
 

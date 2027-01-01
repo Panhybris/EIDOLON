@@ -2,6 +2,244 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Store optional live components in generation-checked pooled rows
+
+- **What.** Add optional lib/components.eid with thirty-two numeric fields per participating entity, packed presence and change masks, deterministic row recycling, capacity declarations and save growth checks. Include benchmark scripts, results and compiler documentation.
+- **Why.** Infrequent gameplay properties should not reserve a full column per field across the world. Consumers can skip work when their inputs did not change.
+- **Proof.** An identical 2,048-field sum over 64 active entities used 983040 fewer linear bytes than reserving 32 fields per world slot. components.js: Sparse values, dirty masks, recycled dead rows, save growth, smaller-capacity rejection passed. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed. contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree.
+- **Proved by.** `test/components.js`, `test/resources.js`, `test/contact-layout.js`.
+- **What failed first.** Direct dense reads were faster at the median, so sparse storage remains optional.
+- **Not good enough yet.** The rows currently hold binary64 values and use explicit field indices. This is separate from the dense built-in engine properties.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/node.js`.
+- **New files.** `benchmarks/components.js`, `lib/components.eid`, `test/components.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Optional character data can share a smaller pool. A newly spawned object starts with fresh values.
+
+## 2027-01-01 · Train CPU builds by replay and reuse SSA slots after last use
+
+- **What.** Add a tune request for deterministic release, scalar and checked-offset profiles with exact memory and log comparison against development execution. Invalidate choices on source, dependency or seed changes. Reuse typed local slots only after their final operand use and exclude escaping, carried and invariant values.
+- **Why.** The fastest safe path depends on the workload. Short-lived intermediates do not need a distinct local for the whole loop.
+- **Proof.** On the five-tick point workload, release measured 1.891 ms median and 3.796 p95, scalar 2.656 and 5.512. The 24 replay batches matched development memory and logs. service.js: Dependency invalidation, verified fixes, parallel builds, documentation and transactional reload passed. optimizer-cycle.js: typed arithmetic, fusion guards, cached functions, generic specializations and defaults passed. loop-codegen.js: 10/10 loop code generation groups passed.
+- **Proved by.** `test/service.js`, `test/optimizer-cycle.js`, `test/loop-codegen.js`.
+- **Not good enough yet.** Tuning uses CPU paths in isolated games only. There is no equivalent general-purpose GPU backend for these programs.
+- **Files.** `src/compiler.js`, `src/wasm.js`, `test/optimizer-cycle.js`, `test/service.js`, `tools/compile-service.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A project can measure its own simulation before selecting a build, and any replay disagreement stops selection.
+
+## 2027-01-01 · Pin the reviewed package graph and include native redistribution notices
+
+- **What.** Add dependencies.json, licenses/native-runtime.txt, docs/COMMERCIAL-REVIEW.md and a fail-closed check for the Studio lock, introduced dependency edges and renderer references. Native desktop builds copy required notices.
+- **Why.** The graphical target links a runtime and must carry its attribution. A transitive package or archive change needs a separate review.
+- **Proof.** Re-downloaded the five pinned Studio tarballs and verified their SHA-512 digests and manifest versions. Verified the Node SDK against published SHA-256 values. dependencies.js: Pinned Studio package graph, notices, transitive licenses and rejection cases passed. native-game.js: Native Citadel agrees over 150 ticks, movement, jumping, save/load, rendering, traps and multiple instances.
+- **Proved by.** `test/dependencies.js`, `test/native-game.js`.
+- **Not good enough yet.** A full patent opinion, the historical Vulkan header, static object provenance and embedded Rust dependency evidence remain outside this check.
+- **Files.** `test/native-game.js`, `tools/build-game.js`.
+- **New files.** `test/dependencies.js`, `tools/audit-dependencies.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The desktop build includes its notices and changes to reviewed software packages are flagged.
+
+## 2027-01-01 · Share temporary frames with lifetime checks and accelerate compatible saves
+
+- **What.** Add scratch name:type[length] buffers with call lifetime, nonescape checks, exclusive frame placement and zero initialization. Report reusable bytes. Scan save blocks by words and copy contiguous nonzero runs with the original occupancy bitmap.
+- **Why.** Disjoint temporary workspaces do not need separate persistent storage. Per-byte callbacks and many short views dominated save packing.
+- **Proof.** Contact yard after 120 ticks serialized into 115432 identical bytes on the previous and current compilers. Forty samples measured 19.185/22.138 and 3.878/5.505 ms median/p95. scratch.js: Function-scoped scratch is zeroed, reused only across disjoint calls and excluded from saves. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed. contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree.
+- **Proved by.** `test/scratch.js`, `test/resources.js`, `test/contact-layout.js`.
+- **Files.** `src/compiler.js`, `src/keep.js`, `src/parser.js`.
+- **New files.** `benchmarks/save-cycle.js`, `test/scratch.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Short-lived work buffers can share space, and existing saves keep their format.
+
+## 2027-01-01 · Lower checked ordered reductions and separate large native streams
+
+- **What.** Reuse the ordered-sum safety proof to emit native group accumulation in input order. Space large AOT double columns on 512-byte offsets. Compare identical point animation and fare aggregation inputs in scene-work.js and scene-work.cpp.
+- **Why.** The Wasm2C reduction paid repeated dynamic access overhead. The first fused native point loop was slower than the separate stages.
+- **Proof.** Two repeated 120-sample comparisons checked every result against scalar formulas. Final medians 1.246 versus C++ 1.267 ms for animation and 1.744 versus 1.683 ms for totals. native-layout.js: Native columns aligned, ordered totals validated, collisions and unproven groups rejected. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed.
+- **Proved by.** `test/native-layout.js`, `test/native.js`.
+- **What failed first.** 64-byte offsets gave inconsistent results. A scalar alignment prefix regressed. Removed the prefix. Measurements and unsuccessful variants are in the overhaul report.
+- **Files.** `src/compiler.js`, `tools/native-loops.js`.
+- **New files.** `benchmarks/scene-work.js`, `test/native-layout.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Two measured workloads now run closer to the optimized C++ versions, and the tests check every output.
+
+## 2027-01-01 · Parallel build service, dependency-aware editor and isolated reloads
+
+- **What.** Add eid serve with project-local caches, JSON requests, dev and release builds, generated signatures and documentation, watch values, step, and transactional hot reload. The editor follows imports, verifies suggested edits, and refreshes only consumers. Fix a temporary type probe dropping functions during global and property inference.
+- **Why.** Unrelated open documents repeated semantic checks. A user function first called in an inferred initializer produced invalid code.
+- **Proof.** service.js: Dependency invalidation, verified fixes, parallel builds, documentation and transactional reload passed. optimizer-cycle.js: typed arithmetic, fusion guards, cached functions, generic specializations and defaults passed. authoring.js: Editor protocol, brief signatures, 100000 CSV rows, portable build, profiles, optics and packets passed.
+- **Proved by.** `test/service.js`, `test/optimizer-cycle.js`, `test/authoring.js`.
+- **What failed first.** A first cross-file definition test surfaced a pre-existing malformed instruction stream in inferred initializers.
+- **Not good enough yet.** The step debugger is for isolated simulations. The scene editor remains the separate graphics workflow.
+- **Files.** `src/compiler.js`, `test/optimizer-cycle.js`, `tools/editor.js`, `tools/eid.js`.
+- **New files.** `test/service.js`, `tools/compile-service.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The editor checks fewer files and can suggest a correction only after compiling it. A failed reload leaves the previous simulation running.
+
+## 2027-01-01 · Fuse independent array stages, simplify typed values and cache scalar leaves
+
+- **What.** Add constant propagation, common expression and dead value elimination in typed double blocks, hoist invariant splats, fuse proven same-index stages and key scalar leaf bodies by signature and expression. Verify source closures before exact cache hits. Parse trailing defaults and specialize one-parameter generics. Emit stable user function IDs.
+- **Why.** The animation workload loaded and stored the same point three times, and small edits discarded unrelated arithmetic helpers.
+- **Proof.** optimizer-cycle.js: typed arithmetic, fusion guards, cached functions, generic specializations and defaults passed. kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/optimizer-cycle.js`, `test/kernel.js`, `test/improvements.js`.
+- **What failed first.** The first fused loop lost its fixed binding proof and became slower. Carrying the proof into the replacement restored SIMD. Performance varies under concurrent load.
+- **Not good enough yet.** Caching is limited to typed scalar leaves with no relocations. Generic methods and waiting generics are unsupported.
+- **Files.** `src/compiler.js`, `src/parser.js`, `src/wasm.js`.
+- **New files.** `benchmarks/animation.eid`, `benchmarks/compiler-cycle.js`, `test/optimizer-cycle.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Repeated arithmetic and small edits can do less work, and shared functions can handle several data types.
+
+## 2027-01-01 · Compile desktop game logic to machine code for the Vulkan launcher
+
+- **What.** Add build-game --native with dev and release profiles, shared linear storage in a Node-API add-on, full live commands, traps, isolated instances, package memory reports and renderer process statistics. New sources include native-addon.c and native-addon.js.
+- **Why.** The previous native target could run command-line programs but could not drive the graphical host.
+- **Proof.** On Windows x64, matching saves across the two engines and two scripted 390-frame Vulkan runs per build on the RTX 5050. native-game.js: Native Citadel agrees over 150 ticks, movement, jumping, save/load, rendering, traps and multiple instances.
+- **Proved by.** `test/native-game.js`.
+- **What failed first.** Marking a Node external buffer untransferable again crashed process shutdown. Removed the redundant mark and covered detachment and shutdown. Host calls made native gameplay slower on Citadel.
+- **Not good enough yet.** Windows x64 only. Native game logic still uses a Node launcher and the existing renderer.
+- **Files.** `benchmarks/overhaul.js`, `film/src/LiveHost.cs`, `src/node.js`, `tools/build-game.js`, `tools/eid.js`, `tools/native.js`.
+- **New files.** `test/native-game.js`, `tools/native-addon.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A game can now run its own code directly on the processor and use the existing desktop graphics and sound.
+
+## 2027-01-01 · Pack contacts, budget game buffers and pool replay memory
+
+- **What.** All physics, body and science readers use the 11-field contact layout. Set game instances, particles, fibers and memory in bytes. Builds list each region. Public snapshots remain owned and private replay uses an arena, sparse under an explicit budget. Added contact-yard, contact-pairs and overhaul benchmarks.
+- **Why.** The old two-point record left ten doubles unused. Checkpoints made thousands of array copies even when the hot input set stayed fixed.
+- **Proof.** contact-layout.js: 240 ticks, both manifold sizes, impulses and cross-layout saves agree. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed.
+- **Proved by.** `test/contact-layout.js`, `test/resources.js`.
+- **What failed first.** Sparse checkpoints reduced bytes but regressed Citadel tail time. Limit them to budgeted games. The tighter contact layout showed no consistent timing benefit.
+- **Not good enough yet.** Physical commitment and peak residency require runtime measurements. The compiler marks them unknown.
+- **Files.** `benchmarks/workloads.js`, `lib/body.eid`, `lib/core.eid`, `lib/physics.eid`, `lib/science.eid`, `src/compiler.js`, `src/keep.js`, `tools/eid.js`, `tools/native.js`.
+- **New files.** `benchmarks/contact-pairs.js`, `benchmarks/contact-yard.eid`, `benchmarks/overhaul.js`, `test/contact-layout.js`, `test/resources.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Games can use less memory and reject builds that exceed their chosen limit.
+
+## 2027-01-01 · Measure complete ticks and verify both workloads independently
+
+- **What.** Recorded Windows samples in benchmarks/results/workloads-win64.json and lab-win64.json. docs/SPEED-LAB.md covers the compiler controls, snapshot and host costs, rendered control and negative results. Added independent JavaScript calculations to the main test command.
+- **Why.** The time saved in a calculation can be much larger than the benefit to an application.
+- **Proof.** workloads.js: Complete fare totals and five-point height samples match independent JavaScript for 13 ticks in three modes. grouping.js: Ordered grouped sums, byte equality, rejected candidates and execution counts passed. neighborhood.js: Guarded neighbors, checked tails and diagnostics, integer locals, match and scope safety passed.
+- **Proved by.** `test/workloads.js`, `test/grouping.js`, `test/neighborhood.js`.
+- **What failed first.** The supplied touched-cell reset improved short searches but the median Citadel tick batch was slower. Kept the existing reset.
+- **Files.** `tools/eid.js`.
+- **New files.** `test/workloads.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The two complete test programs ran about 3.6 and 1.6 times as fast, with matching answers.
+
+## 2027-01-01 · Guard constant-offset array reads and propagate immutable integer ranges
+
+- **What.** Checked scalar and f64x2 loops use a byte cursor and retain the original checked tail. Assignments inside match arms invalidate proofs. Added --no-neighborhoods, a CLI loop report, a five-point filter and the workload benchmark.
+- **Why.** The previous guard covered only the exact loop counter. All neighboring reads of a separate input can share one guard when their bounds are proven.
+- **Proof.** neighborhood.js: Guarded neighbors, checked tails and diagnostics, integer locals, match and scope safety passed. grouping.js: Ordered grouped sums, byte equality, rejected candidates and execution counts passed. improvements.js: 20 regression groups passed. live_tools.js: live_tools tests passed.
+- **Proved by.** `test/neighborhood.js`, `test/grouping.js`, `test/improvements.js`, `test/live_tools.js`.
+- **What failed first.** Portable packages omitted the development profile helper. A full regression exposed the dependency and it is now optional.
+- **Not good enough yet.** In-place stencils, unsafe offsets, mutation, shared work and effects keep checked execution. The native backend uses its normal path for shifted indices.
+- **Files.** `src/compiler.js`, `src/hands.js`, `src/node.js`, `src/wasm.js`, `tools/eid.js`.
+- **New files.** `benchmarks/filter.eid`, `benchmarks/workloads.js`, `test/neighborhood.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** Filters can process adjacent measurements in pairs and still report the same out-of-range errors.
+
+## 2027-01-01 · Compute independent grouped totals in source order with one scan
+
+- **What.** Recognize a fully checked nested sum with separate int keys, double values and totals. Expose a developer loop report and --no-grouping control. Added benchmarks/dispatch.eid.
+- **Why.** The supplied speed probes showed repeated scans consuming most of a headless tick. Each group can receive its own terms in the same order during a single scan.
+- **Proof.** grouping.js: Ordered grouped sums, byte equality, rejected candidates and execution counts passed. loop-codegen.js: 10/10 loop code generation groups passed.
+- **Proved by.** `test/grouping.js`, `test/loop-codegen.js`.
+- **Not good enough yet.** Only fixed shapes with 8 to 4096 groups and at least 32 items. No shared, observable or budgeted reductions.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/wasm.js`, `tools/eid.js`.
+- **New files.** `benchmarks/dispatch.eid`, `test/grouping.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A report can total fares for every depot in one trip through the tickets.
+
+## 2027-01-01 · Build standalone headless applications with native --app
+
+- **What.** A native command-line host runs the normal init and step exports. tools/native-app.h handles text, arguments, stdin and serial together. Added examples/orders.eid, diagnostics, usage in docs/NUMERICAL.md and executable parity tests.
+- **Why.** The previous native entry accepted only numerical functions. Applications need persistent state and a way to receive and present text.
+- **Proof.** native-app.js: Native headless text, arguments, input, diagnostics, state, structs, enums and steps passed. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed.
+- **Proved by.** `test/native-app.js`, `test/native.js`.
+- **Not good enough yet.** Fixed capacity and text heap, no automatic growth, snapshots, graphics, external modules or file services. Windows x64 tested.
+- **Files.** `src/compiler.js`, `tools/eid.js`, `tools/native.js`.
+- **New files.** `examples/orders.eid`, `test/native-app.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A program can now read orders and print a report as a standalone Windows application.
+
+## 2027-01-01 · Keep independent array updates in registers across time steps
+
+- **What.** A single-assignment binary64 loop representation now feeds packed WebAssembly and guarded Clang helpers. Added benchmarks/native.c, the tiled C++ control, samples and docs/NATIVE-RESULTS.md.
+- **Why.** The previous native path checked linear memory for each operation. Independent updates need only one range proof and can reuse data across steps.
+- **Proof.** loop-codegen.js: 10/10 loop code generation groups passed. kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed.
+- **Proved by.** `test/loop-codegen.js`, `test/kernel.js`, `test/native.js`.
+- **What failed first.** Forcing Clang interleaving gave inconsistent gains. Blocking across time helped both backends.
+- **Not good enough yet.** Only small independent double loops qualify. Full-program SSA and general loop movement remain open.
+- **Files.** `benchmarks/profile.js`, `src/compiler.js`, `src/wasm.js`, `test/loop-codegen.js`, `test/native.js`, `tools/native.js`.
+- **New files.** `benchmarks/native.js`, `tools/native-loops.js`.
+- **Begun on the list.** C2.3, C2.4.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The native particle update now takes about the same time as hand-tuned C++ on the test computer.
+
+## 2027-01-01 · Build standalone numerical executables and measure the tradeoffs
+
+- **What.** Add native command-line builds with WABT and Zig, the small C driver in tools/kernel-main.c, explicit math and optimization options, a startup benchmark, generated loop tests, and reproducible measurements in docs/NUMERICAL-RESULTS.md. Standard check and build accept scalar and reference modes.
+- **Why.** Numeric tasks need a deployable executable without the game host. The standard packed particle update also fell from 77.53 to 13.95 ms median on this host. Optimized C++ took 4.94 ms.
+- **Proof.** Inspected x64 arithmetic in a 190976-byte Windows executable and packed double instructions in V8. The runtime dependencies are listed in THIRD_PARTY_NOTICES.md. native.js: Native O3/O0/Os outputs, host-free code, argument validation, range and budget failures passed. kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed.
+- **Proved by.** `test/native.js`, `test/kernel.js`.
+- **Not good enough yet.** Windows x64 tested. The native command accepts numerical kernels with one scalar entry. The optional native proof needs WABT_ROOT and Zig.
+- **Files.** `test/kernel.js`, `tools/eid.js`.
+- **New files.** `benchmarks/launch.js`, `benchmarks/oscillator.eid`, `test/native.js`, `tools/native.js`.
+- **Begun on the list.** C2.10.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A calculation can run as a Windows program without installing Node. Games still use their usual runtime.
+
+## 2027-01-01 · Build small numerical WebAssembly modules
+
+- **What.** Add eid kernel, compileKernel and instantiateKernel. Reuse typed lowering, guard checks and analysis with a scalar ABI, a separate cache identity and explicit entry points.
+- **Why.** The default build includes physics, world state and callbacks even when only arithmetic functions are needed.
+- **Proof.** kernel.js: Numerical modules, typed exports, imports, cache isolation, bounds, budgets and CLI passed. loop-codegen.js: 7/7 loop code generation groups passed.
+- **Proved by.** `test/kernel.js`, `test/loop-codegen.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `tools/eid.js`.
+- **New files.** `test/kernel.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A calculation can run on its own without starting a game.
+
+## 2027-01-01 · Vectorize independent numerical array loops
+
+- **What.** Move checks out of nested inner loops, lower literal squares in place, lift eligible ordered double operations into WebAssembly SIMD with reuse of prior reads and stores, and retain scalar tails, diagnostics and an opt-out.
+- **Why.** The previous compiler repeated five range tests for each oscillator and generated scalar math even for independent elements.
+- **Proof.** loop-codegen.js: 7/7 loop code generation groups passed. particles.js: 32,769 positions, velocities and norms match after 384 steps. improvements.js: 20 regression groups passed.
+- **Proved by.** `test/loop-codegen.js`, `test/particles.js`, `test/improvements.js`.
+- **Files.** `src/compiler.js`, `src/node.js`, `src/wasm.js`.
+- **New files.** `test/loop-codegen.js`.
+- **Begun on the list.** C2.5.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** The compiler can now calculate two array elements together and checks the answers against the older method.
+
+## 2027-01-01 · Measure the compiler and particle loops separately
+
+- **What.** Add matching EIDOLON and C++ oscillator workloads and a process-isolated benchmark with independent JavaScript verification. The native reference is benchmarks/particles.cpp.
+- **Why.** The previous comparison measured selected math calls without cold builds or nested streaming work.
+- **Proof.** particles.js: 32,769 positions, velocities and norms match after 384 steps.
+- **Proved by.** `test/particles.js`.
+- **New files.** `benchmarks/particles.eid`, `benchmarks/profile.js`, `test/particles.js`.
+- **Undo.** Revert the commit.
+- **By.** Codex.
+- **For the owner.** A benchmark now checks every particle before accepting a timing.
+
 ## 2027-01-01 · A checklist of everything still to build, and a rule for selling EIDOLON
 
 - **What.** TODO.md holds 433 techniques in groups, each with what done means. `eid changes todo` shows and searches them, `--done` and `--begun` tick boxes, and docs/TODO.html is the page. --owner now needs a sentence. AGENTS.md asks every agent for its own branch and for licences that allow selling.

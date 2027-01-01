@@ -18,12 +18,20 @@ const help = `EIDOLON
   board FILE.eid                  Render a contact sheet
   help film|edit|NAME              List short calls or look up a function
   lsp                             Run the language server over standard input and output
+  serve [WORKERS]                 Parallel JSON-lines builds, documentation and game debugging
   brief studio|code TOPIC          Find matching functions and sample projects
   check FILE.eid                  Check code and list inferred effects and bounds checks
   build FILE.eid OUTPUT.cjs        Package an app and its runtime for Node
   build FILE.eid OUTPUT.wasm       Write a WebAssembly module for the EIDOLON host
+  --scalar or --O0                 For check, build or kernel, disable SIMD or all optional optimizations
+  --no-grouping                    Keep the original repeated scans for grouped totals
+  --no-neighborhoods               Keep the original checks for constant-offset loops
+  check FILE.eid --loop-report     Show decisions for grouped sums and neighboring reads
+  kernel FILE.eid OUTPUT.wasm FN... [--scalar|--O0]  Export numerical functions
+  native FILE.eid OUTPUT.exe FN [--O2] [--libm]      Build a numerical executable
+  native FILE.eid OUTPUT.exe --app [--O2]            Build a headless command-line app
   play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
-  build-game FILE.eid OUT_DIR      Package a standalone desktop 3D Vulkan game folder (--web|--exe)
+  build-game FILE.eid OUT_DIR      Package a Vulkan game (--web|--exe|--native, --dev|--release)
   edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor
   bake-human --style tactical|casual --out F.glb  Bake a rigged, animated human .glb via Blender
   run FILE.eid [--steps N] [--seed N]
@@ -57,6 +65,9 @@ function main() {
   });
   if (!cmd || cmd === '--help' || cmd === 'help') return console.log(help);
   if (cmd === 'lsp') return require('./editor').start(E);
+  if (cmd === 'serve') return require('./compile-service').start(args[0]).catch(e=>{
+    console.error(e.message); process.exitCode=1;
+  });
   // `prompt` is the older spelling of `brief`.
   if (cmd === 'brief' || cmd === 'prompt') return console.log(require('./brief')(E,...args));
   if (cmd === 'schema') return console.log(JSON.stringify(require('./schema')(E.standard,args[0])));
@@ -76,7 +87,13 @@ function main() {
       fuzz: 'test/fuzz.js', replay: 'test/fuzz.js' }[cmd];
     if (cmd === 'replay') args.unshift('--replay');
     launch(process.execPath, [path.join(root, script), ...args]);
-    if (cmd === 'test') require('./changes').remind();
+    if (cmd === 'test') {
+      for (const suite of ['loop-codegen','kernel','particles','grouping','neighborhood','workloads']) {
+        if (process.exitCode) break;
+        launch(process.execPath,[path.join(root,'test',suite+'.js')]);
+      }
+      require('./changes').remind();
+    }
     return;
   }
   if (cmd === 'play') {
@@ -98,7 +115,7 @@ function main() {
     const blender = process.env.BLENDER || 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe';
     return launch(blender, ['--background', '--python', path.join(root, 'tools/bake_characters.py'), '--', ...args]);
   }
-  if (!['check','build','run','test'].includes(cmd) || !args[0]) throw new Error(help);
+  if (!['check','build','run','test','kernel','native'].includes(cmd) || !args[0]) throw new Error(help);
   const file = path.resolve(args.shift()), folder = path.dirname(file);
   if (fs.statSync(file).isDirectory() && fs.existsSync(path.join(file, 'package.blood'))) {
     return launch(process.env.BLOOD_BIN || 'blood', [cmd, ...args], file);
@@ -108,6 +125,34 @@ function main() {
     const p = path.join(folder, name);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
   } };
+  if (cmd === 'native') {
+    console.log(JSON.stringify(require('./native').build(E,src,opt,args),null,2));
+    return;
+  }
+  if (['kernel','build','check'].includes(cmd)) {
+    if(args.includes('--release') && (args.includes('--dev') || args.includes('--O0')))
+      throw Error('Choose a single build profile');
+    for (let i=args.length-1;i>=0;i--) {
+      if (args[i] === '--scalar') opt.simd = false;
+      else if (args[i] === '--no-grouping') opt.grouping = false;
+      else if (args[i] === '--no-neighborhoods') opt.neighborhoods = false;
+      else if (cmd === 'check' && args[i] === '--loop-report') opt.loopReport = true;
+      else if (args[i] === '--O0' || args[i]==='--dev') opt.optimize = false;
+      else if (args[i] === '--release') opt.optimize = true;
+      else if (args[i].startsWith('--')) throw Error('Unknown option ' + args[i]);
+      else continue;
+      args.splice(i,1);
+    }
+  }
+  if (cmd === 'kernel') {
+    const output = args.shift();
+    if (!output?.endsWith('.wasm')) throw Error('Give the kernel an output .wasm file');
+    const {wasm, sourceFiles, ...manifest} = E.compileKernel(src, args, opt);
+    new WebAssembly.Module(wasm);
+    fs.writeFileSync(output, wasm);
+    console.log(JSON.stringify(manifest,null,2));
+    return;
+  }
   if (cmd === 'run' || cmd === 'test') {
     const { run, trials, filter } = require('./program')(args,cmd,opt);
     if (cmd === 'test') {
@@ -146,7 +191,7 @@ function main() {
     const data = args[0].endsWith('.cjs') ? require('./package-node')(E,c) : c.wasm;
     fs.writeFileSync(args[0], data);
   }
-  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats }, null, 2));
+  console.log(JSON.stringify({ file, tests: c.tests, operations: c.standard, effects: c.effects, warnings: c.warnings, blood: c.blood, externals: c.externals, stats: c.stats, memory: c.memory }, null, 2));
 }
 try { main(); } catch (e) {
   console.error(e.line !== undefined ? E.show(e, e.text || '') : e.message);
