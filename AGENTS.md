@@ -6,7 +6,7 @@ On another computer, or new here? Read [docs/CONTINUE.md](docs/CONTINUE.md) firs
 
 What comes next, how good is good enough and how to work without stopping is in [gauntlet/PROMPT.md](gauntlet/PROMPT.md). In Claude Code the owner types `/gauntlet` for it, and `/jury FILE` for a strict verdict. [gauntlet/NOW.md](gauntlet/NOW.md) says where the last round stopped.
 
-Before every job, load the skills that fit and use them. The owner wants this always. Which one belongs to which job stands in [gauntlet/CRAFT.md](gauntlet/CRAFT.md), and nothing is called done before `fable-judge` looked at it. In the change record, name the skills and what they found. [docs/SKILLS.md](docs/SKILLS.md) names all 95 by task, and says which need her yes first and what must never be copied from them into EIDOLON.
+Before every job, load the skills that fit and use them. The owner wants this always. Which one belongs to which job stands in [gauntlet/CRAFT.md](gauntlet/CRAFT.md), and nothing is called done before `fable-judge` looked at it. In the change record, name the skills and what they found. [docs/SKILLS.md](docs/SKILLS.md) names all 113 by task, and says which need her yes first and what must never be copied from them into EIDOLON.
 
 Before you start:
 

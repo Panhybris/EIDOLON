@@ -1,13 +1,13 @@
 # Skills to use on EIDOLON
 
-Written on 1 January 2027. A skill is a folder of instructions that Claude loads when a task fits it. The owner keeps 95 checked skills in one plugin, `handpicked-skills` (version 2.0.0), on her Claude account, with Superpowers and Anthropic's frontend-design beside it.
+Written on 1 January 2027. A skill is a folder of instructions that Claude loads when a task fits it. The owner keeps 113 checked skills in one plugin, `handpicked-skills` (version 2.1.0), on her Claude account, with Superpowers and Anthropic's frontend-design beside it.
 
 ## The rule
 
 1. Before each task, look at the skills you have. Use every one that fits the task, and say which you used.
 2. A skill that is not there? Say so in one line and go on without it. Do not download or install one yourself.
-3. Ask the owner first before anything that takes hours, starts many agents or sends something out. That covers `improve`, a figure by `anatomy`, a whole audit by `security-audit`, a film by `cinematic-blender-shots` or `cinematic-film`, and every paid outside service.
-4. Skills are tools, not parts of EIDOLON. Do not copy their text, pictures, sounds or code into this repository. When a licence allows it and you do copy something, list it in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) first. Never copy the quotations in the `sw-` skills, the layout, camera or signs of the film in `cinematic-blender-shots`, or a sound that is not CC0.
+3. Ask the owner first before anything that takes hours, starts many agents or sends something out. That covers `improve`, a figure by `anatomy`, a whole audit by `security-audit`, a film by `cinematic-blender-shots` or `cinematic-film`, a character by `blender-anime-reconstruction`, and every paid outside service. It also covers every download a skill asks for.
+4. Skills are tools, not parts of EIDOLON. Do not copy their text, pictures, sounds or code into this repository. When a licence allows it and you do copy something, list it in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) first. Never copy the quotations in the `sw-` skills, the layout, camera or signs of the film in `cinematic-blender-shots`, or a sound that is not CC0. Never copy a named studio's characters, frames or logos, whatever a skill names as its look.
 5. A skill never overrules [AGENTS.md](../AGENTS.md), the licence rule or the owner.
 
 The skills are not in this repository. Their sources, versions, licences and every change made to them are in `CREDITS.md` inside the plugin.
@@ -20,6 +20,10 @@ The skills are not in this repository. Their sources, versions, licences and eve
 | Light programs (shaders) | `shader-programming`, `shader-art-coding` |
 | People and assets in Blender | `blender-core` first, then `blender-sculpting`, `blender-retopology-uv`, `blender-character-rigging`, `blender-facial-shapekeys`, `blender-hair-grooming`, `blender-clothing`, `blender-simulation`, `blender-pbr-materials`, `blender-texture-baking`, `blender-animation`, `blender-weather-fx`, `blender-rendering`, `blender-export-pipelines`, `blender-asset-qa` |
 | Film craft in Blender | `scenario-blender-expert`, `scenario-blender-previs-storyboard`, `scenario-blender-animation`, `scenario-blender-lighting-rendering`, `scenario-video-color-grade`, `cinematic-blender-shots` |
+| An anime or cartoon look: bands, painted shadow, face shadows, hair shine, outlines | `anime-rendering-craft` first, then `three-anime-style`, `cel-toon-3d`, `painted-world-threejs` |
+| Anime and cartoon people and scenes in Blender | `blender-stylized-npr`, `blender-anime-painterly`, `blender-anime-reconstruction`, `anime-3d-character`, `vrm-toon-render`, `scenario-blender-grease-pencil` |
+| Anime and cartoon motion, and drawn effects | `cartoon-animation-craft` first, then `limited-animation`, `rng-vfx`, `lightning-energy-skill-vfx` |
+| Cartoon figures, clay looks and story games | `2d-character-sketch`, `blender-claymation`, `claymation`, `visual-novel` |
 | Films from code, and machines explained | `cinematic-film`, `teardown`, `anatomy` |
 | Sound | `audio-design`, `author-game-foley`, `sound-studio` |
 | How a game plays | `game-feel`, `camera-systems`, `level-design`, `physics-tuning`, `game-ai`, `procedural-gen`, `dialogue-systems`, `build-wayfinder-hud` |
@@ -34,7 +38,10 @@ The skills are not in this repository. Their sources, versions, licences and eve
 
 ## What to know about them
 
-- All were read before they went in, and none was test-run. A number from a skill is a starting point: measure in EIDOLON.
+- All were read before they went in, and none was test-run. The 18 anime and cartoon skills of version 2.1.0 were read by helper agents, searched by program and scanned; their longest program files were searched, not read line by line.
+- `anime-rendering-craft` and `cartoon-animation-craft` were written for the owner, not copied. Their formulas are the usual ones and were not run.
+- The anime skills name studios, films and games as the look they aim for. Learn the light, colour and timing. Never copy a character, a creature, a building, a frame or a logo, and never put such a name on an EIDOLON picture.
+- Flashing pictures can cause seizures. Keep to three flashes a second at most and no saturated red flash. `cartoon-animation-craft` has the limits. A number from a skill is a starting point: measure in EIDOLON.
 - `anatomy` holds no human anatomy. It draws machines that explain an idea.
 - `scenario-maya-groom` and `scenario-maya-lookdev` are knowledge only. They hold the numbers for hair and skin and cannot control Maya.
 - `sound-studio` searches CC0 sounds unless told otherwise. Only CC0 sounds, or CC BY sounds with the credit, may go into EIDOLON.

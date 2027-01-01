@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-01 · Name the 18 anime and cartoon skills in the skills rule
+
+- **What.** The owner's plugin handpicked-skills is now version 2.1.0 with 113 skills: the 95 before, and 18 for anime and cartoon looks and motion. docs/SKILLS.md names all 113 by task and adds three cautions: never copy a named studio's characters or frames, ask before every download a skill wants, and keep flashing under three a second. Skills used: skill-scanner on the 18 new skills (11 flags, all false alarms, such as the word curl in a comment), fable-judge on the packed file (113 headers valid, the 95 old skills unchanged byte for byte, two dead links found and fixed).
+- **Why.** The owner asked for every useful anime and cartoon skill. 46 were read, 16 passed the licence and safety check after repairs, and 2 were written fresh to fill gaps nobody covered: anime face shadows and cartoon timing. Agents must know which skill fits which task.
+- **By.** Claude.
+- **For the owner.** The list of your checked skills now names the 18 new anime and cartoon ones, so every agent knows to use them.
+
 ## 2027-01-01 · Always use the owner's checked skills that fit the task
 
 - **What.** Every agent looks at the skills it has before each task and uses every one that fits. AGENTS.md says so, and docs/SKILLS.md names the 95 skills of the owner's plugin handpicked-skills 2.0.0 by task, which of them need her yes first, and what must never be copied from them into EIDOLON. No skill file is in the repository.
