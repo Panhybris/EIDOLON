@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · A collar with points that stand out, and no bare crown
+
+- **What.** New measure points of a coat: the collar is folded at the back and opens toward the front, each side as far as it is told. Only the open part is held by canvas, the rest hangs. The strap runs under what stands out and lies on what is folded, also when settled cloth is loaded from a file. In the cut drawn, all pictures count alike high on the head, and the hair at the back falls together there. Skills: blender-clothing (look from behind, and at the layers together), karpathy-guidelines (took out code that did nothing), fable-judge (refuted my word about the crown).
+- **Why.** In the sheet one point of her collar stands out and the other lies folded, and the tool knew only all up or all down. The crown was bare from behind: the change Hair from several pictures had opened a parting there. I had looked only from the front and the sides, and called it closed. Measured in a picture from behind: 0 bare points before that change, 141 after it, 1 now. With eight other seeds the crown is as full as before it. Collars without points come out the same to the last bit. Looked at while the head turns and nods. Not good enough yet: the strap goes through the coat in 281 places, 134 before. Hair over the collar on her right stands out flat. No test guards the crown, because counts change too much from seed to seed.
+- **Proof.** collar.js: Collar passed. hair_views.js: Hair from several pictures passed. look.js: Look passed.
+- **Proved by.** `test/collar.js`, `test/hair_views.js`, `test/look.js`.
+- **Files.** `film/tools/studio/groom.js`, `tools/film_clothes.py`, `tools/film_person.py`.
+- **New files.** `test/collar.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** One point of her coat collar now stands out as in her pictures, and a bare spot at the back of her head, which my last change had made, is gone.
+
 ## 2027-01-02 · Clean shadows in the quick view of Panstudio
 
 - **What.** view.js: on a side seen from inside, the place that asks for the lamp is moved toward the eye and not into the surface. The shadow picture of a soft lamp opens 152 degrees instead of 172 and has 2048 dots instead of 1024, so one dot covers about 1 cm of a thing 3 m away instead of 8.
