@@ -67,3 +67,65 @@ fn piece(first: int, last: int, bones: int) {
     for c in 1..4 { who[i * 4 + c] = 0  share[i * 4 + c] = 0 }
   }
 }
+
+// ---- the shares flow along the skin
+const SIDES = 1200000
+array side: int[SIDES * 3]
+array old_who: int[POINTS * 4]
+array old_share: f32[POINTS * 4]
+array now: f32[POINTS]
+array next: f32[POINTS]
+array count: int[POINTS]
+// Each point takes on a little of what its neighbours on the skin have, again and again, so that the
+// change from one bone to the next is soft everywhere, also where two bones meet that lie far apart.
+// Points first to last, triangles 0 to sides with corners counted from first.
+fn soften(first: int, last: int, sides: int, bones: int, times: int) {
+  let n = last - first
+  for i in first * 4..last * 4 {
+    old_who[i] = who[i]
+    old_share[i] = share[i]
+    who[i] = 0
+    share[i] = 0
+  }
+  for i in 0..n { count[i] = 0 }
+  for t in 0..sides * 3 { count[side[t]] += 2 }
+  for b in 0..bones {
+    let any = false
+    for i in 0..n {
+      now[i] = 0
+      for c in 0..4 {
+        let o = (first + i) * 4 + c
+        if old_who[o] == b and old_share[o] > 0 { now[i] += old_share[o]  any = true }
+      }
+    }
+    if not any { continue }
+    for again in 0..times {
+      for i in 0..n { next[i] = 0 }
+      for t in 0..sides {
+        let a = side[t * 3]
+        let d = side[t * 3 + 1]
+        let c = side[t * 3 + 2]
+        let x = now[a]
+        let y = now[d]
+        let z = now[c]
+        next[a] += y + z
+        next[d] += x + z
+        next[c] += x + y
+      }
+      for i in 0..n { if count[i] > 0 { now[i] = now[i] * 0.3 + next[i] / count[i] * 0.7 } }
+    }
+    for i in 0..n {
+      let w = now[i]
+      if w < 0.001 { continue }
+      let o = (first + i) * 4
+      let weak = 0
+      for c in 1..4 { if share[o + c] < share[o + weak] { weak = c } }
+      if w > share[o + weak] { share[o + weak] = w  who[o + weak] = b }
+    }
+  }
+  for i in first..last {
+    let o = i * 4
+    let all = share[o] + share[o + 1] + share[o + 2] + share[o + 3]
+    if all > 0 { for c in 0..4 { share[o + c] = share[o + c] / all } } else { for c in 0..4 { who[o + c] = old_who[o + c]  share[o + c] = old_share[o + c] } }
+  }
+}

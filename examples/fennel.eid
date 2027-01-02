@@ -37,6 +37,12 @@ film "Fennel" 4s at 24 size 1280x720 {
     lathe(0,0.56,-0.31, 40)                          // tail
     turn(-55,0,0)
 
+    paint(#17120f, 0.12, 0, 1)
+    ball(0.058,0.812,0.492, 0.021)                   // eyes
+    ball(-0.058,0.812,0.492, 0.021)
+    ball(0,0.731,0.612, 0.026)                       // the tip of the nose
+    melt(0.05)                                       // shapes of one colour become one skin
+
     bone("Hips", 0,0.52,-0.1, 0,0.52,-0.28)
     bone("Spine", 0,0.52,-0.1, 0,0.53,0.2, "Hips")
     bone("Neck", 0,0.56,0.22, 0,0.76,0.36, "Spine")

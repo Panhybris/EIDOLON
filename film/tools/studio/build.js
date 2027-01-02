@@ -48,8 +48,8 @@ function compile(file,params=new Map(),options={}) {
   let making=null;
   const wake=()=>{
     const m=making;if(!m||m.awake)return;if(!m.bones.length)throw Error('creature("'+m.name+'") has no bones. Write bone("Name", x,y,z, x,y,z) after its shapes');const own=scene.objects.slice(m.from);if(own.some(o=>o.owner.keys.length||o.owner.body))throw Error('The parts of a creature have no keys of their own. Move it with joint and key after its bones');
-    const body=require('./creature').grow(m.name,own,m.bones,m.hold),model=require('./glb').read(body.file),said=declaration;declaration=m.declaration;scene.objects.length=m.from;const was=paint;
-    add(pose(...body.foot),own.map(o=>({mesh:require('./creature').rest(o,body.foot),paint:o.paint})));paint=was;declaration=said;m.awake=true;if(m.notes.length)current.changes=[...m.notes];
+    let body;try{body=require('./creature').grow(m.name,own,m.bones,m.hold,m.molten);}catch(e){throw Error('In the creature "'+m.name+'": '+e.message);}const model=require('./glb').read(body.file),said=declaration;declaration=m.declaration;scene.objects.length=m.from;const was=paint;
+    add(pose(...body.foot),body.parts);paint=was;declaration=said;m.awake=true;if(m.notes.length)current.changes=[...m.notes];
     current.person={file:body.file,model,creature:m.name,bones:m.bones,height:body.height,objects:scene.objects.slice(m.from),clip:'',clipKeys:[],turns:new Map(),shapes:new Map(),look:[.35,0,0,.42,.35,1,0,0,.13,.07,.035,.0017,0,0,0,0],alive:0};
     for(const o of current.person.objects)o.person=current.person;(scene.people??=[]).push(current.person);
   };
@@ -77,7 +77,7 @@ function compile(file,params=new Map(),options={}) {
       if (kind!=='begin' && !scene.width) throw Error('Start with studio_begin');
       const [x,y,z,a,b,c,d]=v;
       if(current?.land&&['turn','key','body','stand','float','buoy','fur'].includes(kind))throw Error('A land stays where it is. Shape it with hill, ridge, brush and the other words for land');
-      if(making&&kind!=='end_creature'&&kind!=='bone'){
+      if(making&&!['end_creature','bone','melt'].includes(kind)){
         if(making.bones.length&&!making.awake){if(!OWN.has(kind))throw Error('The shapes of a creature stand before its bones. Write end_creature() before '+kind);wake();}
         else if(making.awake&&!OWN.has(kind))throw Error('Write end_creature() before '+kind);
       }
@@ -249,6 +249,10 @@ function compile(file,params=new Map(),options={}) {
           const v7=v[7]||'';if(!/^[\p{L}\p{N} _.-]{1,60}$/u.test(x)||/ tip$/.test(x))throw Error('A bone needs a name of letters and numbers');if(making.bones.some(q=>q.name===x))throw Error('There are two bones called '+x);
           if(v7&&!making.bones.some(q=>q.name===v7))throw Error('There is no bone "'+v7+'" above this line');const a_=[y,z,a],b_=[b,c,d];if(Math.hypot(...a_.map((q,k)=>q-b_[k]))<1e-4)throw Error('The bone '+x+' has no length');
           making.bones.push({name:x,a:a_,b:b_,up:v7});making.notes.push(declaration);break;
+        }
+        case 'melt':{
+          if(!making||making.bones.length)throw Error('Use melt inside a creature, after its shapes and before its bones');if(making.molten)throw Error('A creature is melted once');if(making.hold==='stiff')throw Error('A stiff creature keeps its pieces apart');
+          range(x,0,10,'The width');if(y)range(y,1e-4,10,'The net');making.molten={round:x,fine:y};making.notes.push(declaration);break;
         }
         case 'end_creature':if(!making)throw Error('end_creature needs a creature before it');wake();making=null;break;
         case 'actor':{
