@@ -71,6 +71,7 @@ ea2afdf0c9dc examples/valley.eid
 85264e98f291 examples/verification.eid
 9a2c1957d4c9 examples/watch.eid
 bf2c80f88364 examples/wet_courtyard.eid
+a281f3627294 examples/words.eid
 c72d6f20f227 film/film.csproj
 64db6c713128 film/people/fisher.eid
 b5243a0c5c8d film/people/man.eid
@@ -80,7 +81,7 @@ a40fa8e6e649 film/people/sitter.eid
 f38e0a1b704b film/people/turn.eid
 34f147ec0837 film/people/window.eid
 9e182b227b8f film/people/woman.eid
-5ddda542bdc2 film/shaders/cloth.glsl
+2ab2ef1f0571 film/shaders/cloth.glsl
 c8876960b159 film/shaders/clouds.glsl
 fc26644550f5 film/shaders/common.glsl
 29921cd85a01 film/shaders/drawn.glsl
@@ -105,7 +106,7 @@ df7e2163cdd0 film/src/Cloth.cs
 630f936f6653 film/src/Desktop.cs
 c0af40a066d2 film/src/Dress.cs
 b3da1fa4d513 film/src/Geo.cs
-1c562344132c film/src/GltfAsset.cs
+84dcdf24a782 film/src/GltfAsset.cs
 16f0099ce804 film/src/Gpu.cs
 1cd4d177e374 film/src/GpuSwapchain.cs
 fa49f32288bd film/src/Hud.cs
@@ -120,7 +121,7 @@ bb56607bbb71 film/src/LiveMeshes.cs
 fa7f12027266 film/src/Mould.cs
 d80c69edbb0c film/src/NativeBounds.cs
 725eb1f19141 film/src/NativeGame.cs
-86e769163a42 film/src/People.cs
+e0c2f57e422e film/src/People.cs
 5377966fd0f0 film/src/Program.cs
 c5c838ad6f51 film/src/Render.cs
 63a6441a305f film/src/Room.cs
@@ -259,6 +260,7 @@ ac95acb276c1 src/verify.js
 1d7f6accd375 src/wasm.js
 23a07bbead24 test/air.js
 c99e3c5b9576 test/authoring.js
+1b9a2ea8c018 test/boots.js
 ef4bd896dd0b test/breaking.js
 79cb9368f753 test/catalog.js
 8fe0cc70a6ec test/changes.js
@@ -298,9 +300,8 @@ c6554b327bef test/full-lists.js
 bfcf34a032e5 test/grouping.js
 6af0a1be48a6 test/hair.js
 4785402dff18 test/hair_cloth.js
-e3d8038aa5bb test/hair_ends.js
-309a4346a3ce test/hair_tone.js
 014e4ca42637 test/hair_ends.js
+309a4346a3ce test/hair_tone.js
 a1728b4be982 test/hair_views.js
 f842aa565698 test/human_bio.js
 0c7f192dc647 test/improvements.js
@@ -393,11 +394,11 @@ c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
 39783f9b65f8 tools/film_clothes.py
-17d324a0f73a tools/film_fittings.py
-a3d35c4864fd tools/film_person.py
+4f1f1e0e871e tools/film_fittings.py
+580a035aba92 tools/film_person.py
 f03977574c92 tools/film_pose.py
 af9467f84186 tools/film_shape.py
-c82bfebfd086 tools/film_shoes.py
+7c1e1aa51fbe tools/film_shoes.py
 90a0e2563226 tools/film_style.py
 dcb10e8e613c tools/film_veins.py
 a34db47b4c83 tools/finish_motion.js

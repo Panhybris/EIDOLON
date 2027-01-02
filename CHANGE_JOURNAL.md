@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Wool that curls, leather that is worn, boots with a heel
+
+- **What.** Each piece of clothing, boots and belt may say how worn they are: wool curls into loops, leather gets lighter on top and along edges. Black denim fades to grey and is sewn in its own colour. Boots stand on a heel, with an arch and a stitched welt, low shoes are unchanged. The colour of boots in a person's file works now, in footwear() of film_person.py. Eyelets are metal and no longer drawn as eyes.
+- **Why.** Beside her sheet her clothes were a flat black, two to four times too dark, and her boots plain blocks of rubber.
+- **Proof.** boots.js: Boots: the person's own colour and wear, heel under an arch of 1.4 cm, welt 6 mm out, low shoes as before, 35 mixtures of cloth and wear come apart again. closed_ends.js: Closed ends passed.
+- **Proved by.** `test/boots.js`, `test/closed_ends.js`.
+- **Not good enough yet.** The coat shows no lapels and is too wide at shoulders and hem; the trousers have no folds over the boots.
+- **Files.** `film/shaders/cloth.glsl`, `film/src/GltfAsset.cs`, `film/src/People.cs`, `tools/film_fittings.py`, `tools/film_person.py`, `tools/film_shoes.py`.
+- **New files.** `test/boots.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Her coat is real wool now, her strap and boots are leather, and the boots have a heel and a proper sole.
+
 ## 2027-01-02 · Hair with tones, nostrils of the right size, a throat without a bulge
 
 - **What.** Hair: wisps of one person differ in tone, tips can be lighter, the shine can be sharper, each told in the person's own file under hair. Old hair stays the same to 1 of 255. Nostrils: size and softness of the rim, and their inside is found by how little light reaches it, not by position. The comparing camera has the whole bright sky of a cloudy day. Posture of her neck 3 degrees instead of 9.
@@ -14,6 +27,17 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Claude.
 - **For the owner.** Her hair has its brown and its depth, her nose is right, and the Adam's apple is gone.
+## 2027-01-02 · A program that counts words, and the next step for lists
+
+- **What.** examples/words.eid reads a text and writes a table of its most used words, with two lists that grow and with line breaks. New box C2.13: lists with memory of their own. Skills: karpathy-guidelines (one way to write lists, not two), blast-radius (no fault found by it).
+- **Why.** Two sessions built growing lists at the same time. The version on main has structs and stays. The other one stays on the branch claude/lists-own-memory, because it holds far more: 5 million numbers in 152 MB, where main is full at 978,560, and 100,000 numbers in 20 MB instead of 57. Measured with the same program on both. Putting it under the words of main is a round of its own.
+- **Proof.** documentation.js: 24 executable documentation blocks and 318 host signatures passed. lists.js: Lists that grow: 37 checks. line-breaks.js: Line breaks passed: 22 texts, two ways of compiling.
+- **Proved by.** `test/documentation.js`, `test/lists.js`, `test/line-breaks.js`.
+- **New files.** `examples/words.eid`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A first small tool in EIDOLON uses the new lists and line breaks: it counts the words of any text.
+
 ## 2027-01-02 · Hair at the sides falls in arcs, and its ends are seen
 
 - **What.** groom.js, only the cut that follows drawn locks: at the sides of the head the turned ends run along the head, forward beside the neck and mostly back behind it. Locks end at more heights and sway more below the ear. hair_ends.js checks it from the side.

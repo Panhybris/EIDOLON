@@ -1642,6 +1642,7 @@ Done when three fair tasks beat Blood on the same computer.
 - [~] **C2.10** Native code instead of WebAssembly. Blood.
 - [ ] **C2.11** Game code that runs on the graphics card.
 - [ ] **C2.12** Memory arenas per picture.
+- [ ] **C2.13** A list that grows keeps memory of its own. Today it grows with the whole world: a list of numbers is full at 978,560, and 100,000 numbers take 57 MB. The branch `claude/lists-own-memory` held 5 million in 152 MB and 100,000 in 20 MB, without structs. Keep the words of `src/lists.js` and put that memory under them, and give `pop`. `test/lists.js` and the branch's `test/growing-lists.js` must both pass.
 
 ### C3 Finding mistakes
 
