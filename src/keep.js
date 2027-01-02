@@ -10,6 +10,8 @@ const sizeOf = E.storageSize = t => t.startsWith('enum:') ? 4 : SZ[t];
 // what belongs to the moment and the machine, not to the game: the keys held now, the size of the window, sounds under way
 const NOW = new Set('keys screen_w screen_h pixel_mode dt base_dt mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released snd_n want_restart full_said room_said str_heap heap_p str_n str_to root_p inst_n light_n poly_n hud_at free_n top_slot ent_n dead_n dead_i klist klist_n free_list dead_q mat_def ps_def rx_def rx_sub sp_def clip_def clip_frames'.split(' ')); // the last ones are written in the game's own text, so the newest text wins
 const CACHE = /^(k_key|k_touch|k_id|k_jn|k_jt|c_\w+|half)$/; // last step's contacts: only a head start for the next step, and only valid at the same size
+// Lists that a game fills by itself: how many are in use, an array of the same size, and its places that belong to nobody
+const COUNTED = [['hm_next_id','hm_used',1],['cw_count','cw_x',1],['gp_acount','gp_hp',1],['nav_acount','nav_ax',1],['nav_ocount','nav_obx',0],['g3d_bcount','g3d_bx',1],['g3d_ccount','g3d_cx',1]];
 const i32 = (G, n) => new Int32Array(G.mem.buffer, G.c.globals[n].a, 1), arr = (G, n) => new Int32Array(G.mem.buffer, G.c.arrays[n].a, G.c.arrays[n].n);
 const hash = b => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; };
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -185,7 +187,7 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   if([...new Set(H.texts)].reduce((n,s)=>n+bytesOf(G,s).length+8,0)>c.arrays.str_heap.n)return {why:'its texts need more room than this game has'};
   // Check live counts before mutating the destination, including when a
   // smaller budget is selected for hot reload. Trimmed integer tails are zero.
-  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['j_n',c.arrays.j_a?.n??0],['wv_n',c.arrays.wv_ent?.n??0],['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
+  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['j_n',c.arrays.j_a?.n??0],['wv_n',c.arrays.wv_ent?.n??0],...COUNTED.map(([n,of,spare])=>[n,(c.arrays[of]?.n??spare)-spare]),['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
     const d = H.dir.g[name];
     if (!d || !d.n) continue;
     const bytes = new Uint8Array(4);

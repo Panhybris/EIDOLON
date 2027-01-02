@@ -1,28 +1,28 @@
 // EIDOLON Spatial-Hash Crowd Engine (opt-in via E.ONCALL `crowd_`; zero overhead when unused).
-// Supports up to 512 autonomous agents with O(N) grid-cell neighbor separation + goal steering.
+// Supports 512 autonomous agents and more, as many as the capacity of the game allows, with O(N) grid-cell neighbor separation + goal steering.
 
-const CROWD_MAX = 512
+const CROWD_MAX = 512 + ROOM_MORE * 4   // one more place than this, for nobody: what does not fit never takes the place of another
 const CROWD_CELL = 1.6
 const CROWD_INV_CELL = 0.625
 const CROWD_GRID = 32   // 32x32 spatial hash grid covering ~51x51 m wrapping cleanly
 const CROWD_MASK = 31
 const CROWD_BUCKETS = CROWD_GRID * CROWD_GRID
 
-array cw_x: num[CROWD_MAX]
-array cw_z: num[CROWD_MAX]
-array cw_vx: num[CROWD_MAX]
-array cw_vz: num[CROWD_MAX]
-array cw_gx: num[CROWD_MAX]
-array cw_gz: num[CROWD_MAX]
-array cw_rad: num[CROWD_MAX]
-array cw_spd: num[CROWD_MAX]
-array cw_yaw: num[CROWD_MAX]
-array cw_cx: int[CROWD_MAX]
-array cw_cz: int[CROWD_MAX]
+array cw_x: num[CROWD_MAX + 1]
+array cw_z: num[CROWD_MAX + 1]
+array cw_vx: num[CROWD_MAX + 1]
+array cw_vz: num[CROWD_MAX + 1]
+array cw_gx: num[CROWD_MAX + 1]
+array cw_gz: num[CROWD_MAX + 1]
+array cw_rad: num[CROWD_MAX + 1]
+array cw_spd: num[CROWD_MAX + 1]
+array cw_yaw: num[CROWD_MAX + 1]
+array cw_cx: int[CROWD_MAX + 1]
+array cw_cz: int[CROWD_MAX + 1]
 
 // Intrusive linked-list spatial hash grid (zero heap allocations per step!)
 array cw_head: int[CROWD_BUCKETS]
-array cw_next: int[CROWD_MAX]
+array cw_next: int[CROWD_MAX + 1]
 
 let cw_count: int = 0
 
@@ -35,9 +35,8 @@ fn crowd_count() -> int {
 }
 
 fn crowd_spawn(x: num, z: num, radius: num, max_spd: num) -> int {
-  if cw_count >= CROWD_MAX { return CROWD_MAX - 1 }
   let id = cw_count
-  cw_count += 1
+  if id >= CROWD_MAX { no_room(16) } else { cw_count += 1 }
   cw_x[id] = x
   cw_z[id] = z
   cw_vx[id] = 0.0
@@ -51,7 +50,7 @@ fn crowd_spawn(x: num, z: num, radius: num, max_spd: num) -> int {
 }
 
 fn crowd_set_goal(id: int, gx: num, gz: num) {
-  let i = clamp(id, 0, CROWD_MAX - 1)
+  let i = clamp(id, 0, CROWD_MAX)
   cw_gx[i] = gx
   cw_gz[i] = gz
 }
@@ -172,6 +171,6 @@ fn crowd_step(dt: num) {
   }
 }
 
-fn crowd_x(id: int) -> num { return cw_x[clamp(id, 0, CROWD_MAX - 1)] }
-fn crowd_z(id: int) -> num { return cw_z[clamp(id, 0, CROWD_MAX - 1)] }
-fn crowd_yaw(id: int) -> num { return cw_yaw[clamp(id, 0, CROWD_MAX - 1)] }
+fn crowd_x(id: int) -> num { return cw_x[clamp(id, 0, CROWD_MAX)] }
+fn crowd_z(id: int) -> num { return cw_z[clamp(id, 0, CROWD_MAX)] }
+fn crowd_yaw(id: int) -> num { return cw_yaw[clamp(id, 0, CROWD_MAX)] }

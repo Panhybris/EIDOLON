@@ -237,7 +237,7 @@ let dead_n: int = 0
 let dead_i: int = 0
 let ent_n: int = 0
 let full_said = false
-let room_said: int = 0     // other lists that ran full: 1 joints, 2 contacts, 4 waves. The host makes the world bigger, as it does for objects
+let room_said: int = 0     // other lists that ran full: 1 joints, 2 contacts, 4 waves, 8 people, 16 a crowd, 32 actors, 64 agents, 128 things that block the view, 256 boxes in 3D, 512 walkers in 3D. The host makes the world bigger, as it does for objects
 
 fn ent_new(k: int) -> int {
   let i = 0
