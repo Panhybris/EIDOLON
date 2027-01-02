@@ -3,14 +3,14 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones are in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 17
+Round: 18
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 17:19 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
-Doing now: the FACE of the invented woman (mouth, eyes, brows, skin) in branch `claude/panstudio`. Another launch takes the collar or the hair, not the face
+Sign of life: 2027-01-02 18:16 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
+Doing now: nothing on the face. The collar and the hair belong to the launch on `claude/woman-real`
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
-Skills used: `blender-asset-qa` in its first look found straps, belt loops, buckle pins and laces open like tubes, and a bracelet inside out, all repaired (`test/closed_ends.js`). Missing skin at the wrist was suspected and is healthy, the cuff covers it by 20 mm, also with the hand bent by 55 degrees; `fable-judge` verified it, but nobody looked at the window of Panstudio yet (P6.15)
-Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 2 hold, 0 broken, 15 not looked at. Hold: every edge has a thickness, and a strap ends in a lid, both only since this round
-Still wrong: behind her ears the hair still hangs too steeply, 19 degrees, no better than before; two thin locks cross her left ear and earring; beside her jaw the hair fills 42 and 52% where the sheet has 55 and 64; the points of the collar lie down; the back has no waves; the face looks a little hard and too smooth
+Skills used: `compare-screenshots` found the blurred camera, a dark hole at the corner of the eye, a skin-coloured band between the lips; `fable-judge` ran the new test on the old code, where it fails twice, and every claim again
+Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet). 3 hold, 0 broken, 4 not looked at. Hold: same camera, same light, small pulls. New: eyes, and fine things over traced colours
+Still wrong: behind her ears the hair still hangs too steeply, 19 degrees, no better than before; two thin locks cross her left ear and earring; beside her jaw the hair fills 42 and 52% where the sheet has 55 and 64; the points of the collar lie down; the back has no waves; her hair is too dark, without brown shine, and leaves the cheeks bare; the rims of her nostrils are too sharp; her throat has a small kink under the chin
 
 ## Next action
 
@@ -19,10 +19,11 @@ Kind: repair, 1 of 2
 Skills: `blender-clothing`, `blender-hair-grooming`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
+The face is done for now: merge `main` first, `real.json` holds its values and needs the new tools. Her state of before lies in `before18`.
 1. The collar: folded at the back, its two front points up. `up` in `tools/film_clothes.py` knows only the whole collar.
 2. Hair behind the ears. Above them it runs back now, 31 to 34 degrees on her left instead of 26 to 27. Behind them the drawn locks themselves lean only 27 degrees, so more must be drawn there, with their turned ends, before the code is changed again. The old aim of 40 also counted the turned ends. Meters beside her files, in `r16`: `sweep.js`, `beside.js`, `mass.py`, `stray.js`.
 **Then, in this order:**
-- The skin of her face: fine shine, pores and freckles against the sheet (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
+- Her nostrils and the throat under the chin, then her skin from the side (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
 - Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12). People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.20, lists of lights and shapes that run full in silence. G7.19 is done: everybody keeps their own place (`test/one-too-many.js`). P6.9, the shirt under the arms. After each round say the share of `tools/share.eid`. It should grow.
 

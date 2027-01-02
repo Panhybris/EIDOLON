@@ -337,7 +337,7 @@ function compile(file,params=new Map(),options={}) {
           }
           // A person's own description may give the brows another colour than the hair.
           const own=who.model.extras?.look?.brows||{};
-          wear(grown(()=>grow.brows(who.model,{thick:own.thick||1,soft:own.soft||0,long:own.long||1})),own.melanin??y*1.1+.06,own.red??z);
+          wear(grown(()=>grow.brows(who.model,{thick:own.thick||1,soft:own.soft||0,long:own.long||1,fine:own.fine||1})),own.melanin??y*1.1+.06,own.red??z);
           wear(grown(()=>grow.lashes(who.model,who.model.extras?.look?.lashes||{})),Math.max(.8,y),0);
           if(a>0)wear(grown(()=>grow.beard(who.model,{millimetres:a})),y*.95+.05,Math.min(1,z+.12));
           wear(grown(()=>grow.down(who.model,{much:who.model.extras?.look?.down??1})),.10,.05,{along:.25,around:.35});

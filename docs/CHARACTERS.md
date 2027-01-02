@@ -97,13 +97,18 @@ Here a name like `person.json` stands for your own. Times are from the second ch
 | 4. Trace the colours of the skin from the pictures | `python tools/trace_skin.py person.glb person.json marks.json tint.png`, then step 3 again | 30 s |
 | 5. Comb the hair along locks that were drawn over the pictures | `python tools/trace_hair.py person.glb person.json locks.json`, then step 3 again with the cut `"drawn"` | 20 s, and handwork for the locks |
 | 6. Check against the pictures, same camera, same base line | `python tools/beside.py person.glb person.json marks.json check.png` | 25 s a view |
-| 7. All sides beside the sheet | `python tools/turnaround.py person.glb person.json sheet.png` | 25 s a side |
+| 7. Judge eyes, mouth and nose from close by | `tools/room.py` keeps the renderer open: many close windows from one load | 15 s for four |
+| 8. All sides beside the sheet | `python tools/turnaround.py person.glb person.json sheet.png` | 25 s a side |
 
 What the first character taught, so that nobody learns it twice:
 
 - **All views of one sheet stand on one base line.** Same height, same size, same level: `"baseline": true`. Without it every view got its own nod, and the face was pulled by up to 13 mm to make up for it. The owner saw that, not the numbers.
 - **One smooth change of the whole head, not many small pulls.** Single pulls tore the eye corners and gave a second chin.
 - **Trace lines, not points.** 25 points left most of the face to guessing. About 130 points along traced lines brought the middle error in the front view to 0.4 mm.
+- **Be sharp on the face, not behind it.** The comparing camera was focused on the middle of the head, 75 mm behind the skin, and the longer its lens, the more it blurred. We called the skin too smooth and the camera was it. Now a point on the face is drawn 0.04 mm wide.
+- **Give her the light of her picture.** `"light": "day"` in the marks takes soft daylight. A hard lamp from the side makes any face look harder. Hold cheeks, nose and chin against the picture in numbers: when red, green and blue are off by the same share, it is the light and not the skin.
+- **The lid has a thickness.** The lines of an eye are traced where the white ends. The front edge of the lid lies further out, 0.35 mm above and 0.95 mm below: `"rims": [0.35, 0.95]` in the marks. Without it the lid covers a millimetre of the eye.
+- **Eyes, in this order:** the fold above the lid (`"fold": {"above": 2.9, "deep": 0.45, "dark": 0.8}`, in millimetres), the dark line between the roots of the lashes (`"lash_line": 0.9`), lashes that lean together into 15 to 25 points, few of them below (`"lashes": {"join": 1, "points": 22, "low": 0.5}`), the size of the iris, and where it stands. An iris stands about 2 to 4 degrees further out than the line of sight, `"gaze": [3, 1.5]`, or she squints.
 - **Draw through the same camera as the picture.** A face seen from 0.7 m and drawn from 1.35 m looks like somebody else.
 - **The middle of the face takes its colours from the front picture, the cheeks from the sides.** Two pictures never agree to the millimetre, and a nostril then shows twice.
 - **Posture is part of a person.** The base body holds its head far forward. `"posture": {"neck": 9, "chest": 5}` brought the line of the throat to that of the pictures.

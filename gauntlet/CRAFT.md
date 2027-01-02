@@ -158,6 +158,8 @@ Deep figures:
 - **One picture bends a face too much.** It says nothing about depth, and a drawing exaggerates. Pulls of more than about 3 mm made sagging eyes and folds in the lips. Keep them small, move each eye as a whole with its ball, and measure the edge of the cheek apart. `tools/fit_face.py` finds a known phantom to 1 degree and 0.2 mm, `test/look.js`.
 - **People are known first by hair, brows, clothes and colours,** and only then by the shape of the face. Get those right first.
 
+- **Eyes** give a made face away first. The corners are closed: at the nose a small red lump in a hollow, at the temple the white, never a dark hole. The white sends back about half of the light, not two thirds. The iris ends in a dark ring and stands 2 to 4 degrees outward. The rim of the upper lid is dark between the lashes. `test/eyes.js`.
+- **Colours traced from a picture replace what the skin does by itself.** Lay the fine things, pores and small freckles, over them again, because they are finer than the picture.
 - The best sheet shows front, three quarter, side and back in one size, the arms about 30 degrees away from the body, even light from the front, and nothing before the face.
 - Follow one mark that exists on one side only, such as a mole or a parting, all the way round. It finds a mirrored picture.
 - A grown person is about 7.5 heads high, a stylised figure about 5.

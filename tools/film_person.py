@@ -547,6 +547,60 @@ def bared(part,cloth):
     for k in ('p','n','j','w','rest','regions','ids'): out[k]=part[k][used]
     if 'shapes' in part: out['shapes']={k:v[used] for k,v in part['shapes'].items()}
     return out
+def corners(edges,eye,ball,k):
+    """What fills the corners of an eye, where the lids are wider than the ball: at the nose a small
+    red lump on a fold, at the temple the white of the eye. Each is a sheet that begins in
+    the small hollow behind the corner, meets the ball at its side and ends in it."""
+    up,low=(e[0]*1000-eye*1000 for e in edges); R=ball*1000+.06; out={}; many,rows=25,17
+    def along(e,t): i=np.arange(len(e)); return np.stack([np.interp(t*(len(e)-1),i,e[:,c]) for c in range(3)],-1)
+    s=np.linspace(-.25,1.25,rows); g=np.linspace(0,1,many)
+    for name,ends,inner in ((' out',(0.,.30),False),('',(1.,.66),True)):
+        a,b,a2,b2=along(up,ends[0]),along(low,ends[0]),along(up,ends[1]),along(low,ends[1]); way=(a+b-a2-b2)/2; way=way/np.linalg.norm(way)
+        P=a+(b-a)*s[:,None]+way*1.3+[0,2.1 if inner else 1.7,0]; z_end=a2[2]+(b2[2]-a2[2])*s; q=np.zeros((many,rows,3))
+        for i,f in enumerate(g):
+            z=P[:,2]+(z_end-P[:,2])*f; r=np.sqrt(np.maximum(.01,R*R-z*z)); D=np.hypot(P[:,0],P[:,1]); u=P[:,:2]/D[:,None]; turn=math.radians(13 if inner else 11); c=np.full(len(z),math.cos(turn)); h=np.full(len(z),math.sin(turn))
+            # A little further to the front than the corner itself lies, seen from the middle of the ball.
+            T=[r[:,None]*(c[:,None]*u+m*h[:,None]*np.stack([-u[:,1],u[:,0]],1)) for m in (1,-1)]; T=np.where((T[0][:,1]<T[1][:,1])[:,None],T[0],T[1]); w=min(1,f/.8); xy=P[:,:2]*(1-w)+T*w
+            if f>.8: d=(T-P[:,:2]); d=d/np.maximum(1e-6,np.linalg.norm(d,axis=1,keepdims=True)); xy=xy+d*(f-.8)/.2*1.2-T/np.linalg.norm(T,axis=1,keepdims=True)*.35*(f-.8)/.2
+            q[i]=np.c_[xy,z]
+        G,S_=np.meshgrid(g,s,indexing='ij'); q[...,1]+=1.2*np.maximum(0,np.abs(S_-.5)-.55)/.2
+        z_=np.zeros((many,rows,8)); z_[...,7]=.8; z_[...,1]=.30; z_[...,4]=.16
+        if inner:
+            lump=np.exp(-((G-.36)/.14)**2-((S_-.55)/.30)**2); rim=np.exp(-((G-.60)/.07)**2); q[...,1]-=.65*lump+.12*rim; z_[...,0]=.15+.55*np.clip(1.3*lump,0,1); z_[...,1]=.5+.4*lump; z_[...,7]=.75-.3*lump; z_[...,4]=.26-.10*lump
+        p_=(q.reshape(-1,3)+eye*1000)/1000; i=np.arange(many-1)[:,None]*rows; j=np.arange(rows-1); f=np.stack([i+j,i+rows+j,i+rows+j+1,i+j+1],-1).reshape(-1,4)
+        if normals(p_,f)[:,1].mean()>0: f=f[:,::-1]
+        out[name]=(p_,f,np.clip(z_.reshape(-1,8),0,1))
+    return out
+def near_eye(p,edge,k,eye):
+    """Where points lie over the upper lid: 0 at the inner corner to 1 at the outer one, and
+    how many millimetres above its edge. k: 1 for her left eye, -1 for the right one."""
+    e=edge*1000; x=e[:,0]*k; o=np.argsort(x); X=p[:,0]*1000*k; t=(X-x[o[0]])/(x[o[-1]]-x[o[0]])
+    return t,p[:,2]*1000-np.interp(X,x[o],e[o,2])
+def fold_high(t,above):
+    """How high the fold of the upper lid runs over its edge. Near the nose it comes down to it."""
+    return above*np.interp(t,[-.05,.10,.32,.60,.85,1.08],[.35,.66,.97,1.,.93,.70])
+def fold_shown(t): return smooth(-.04,.10,t)*smooth(1.14,.98,t)
+def fold(d,n,edges,look):
+    """The fold that an open eye has above its upper lid: a soft groove, and the lid below it a little fuller."""
+    above,deep=float(look.get('above',2.8)),float(look.get('deep',.45)); v=d['p3'].copy()
+    for s,k in (('L',1),('R',-1)):
+        edge=edges[s][0][0]; c=d['eye'+s]; by=np.where((np.linalg.norm(v-c,axis=1)<.030)&(v[:,1]<c[1]-.002)&(np.linalg.norm(v-c,axis=1)>.0124))[0]; t,up=near_eye(v[by],edge,k,c); h=fold_high(t,above); on=fold_shown(t)*(up>.3)
+        v[by]+=n[by]*((-np.exp(-((up-h)/.75)**2)+.35*np.exp(-((up-h+1.5)/.9)**2))*on*deep/1000)[:,None]
+    return v
+def cavities(p,n,q,M,kinds):
+    """The inside of the nostrils: skin with the tip of the nose before it and a wing beside it.
+    Little light comes in there, and it is red and moist. Marked as scalp and wet together."""
+    from scipy.spatial import cKDTree
+    mm=p*1000; w=M['wing']; box=np.where((np.abs(mm[:,0])<24)&(np.abs(mm[:,2]-w[2])<13)&(mm[:,1]<w[1]+14))[0]
+    if not len(box): return kinds
+    v=mm[box]; flat=cKDTree(v[:,[0,2]]); aside=cKDTree(v[:,[1,2]]); inside_=np.zeros(len(box))
+    for i,(a,b) in enumerate(zip(flat.query_ball_point(v[:,[0,2]],.7),aside.query_ball_point(v[:,[1,2]],.7))):
+        front=(v[a,1]<v[i,1]-1.6).any(); k=np.sign(v[i,0]) or 1; wing=(v[b,0]*k>abs(v[i,0])+1.2).any(); inside_[i]=front and wing and 3.2<abs(v[i,0])<12.8
+    mark=np.zeros(len(p)); mark[box]=inside_
+    # Soft at the rim, over about a millimetre.
+    for _ in range(3):
+        s=mark[q].mean(1); m=np.bincount(q.ravel(),np.repeat(s,4),len(p))/np.maximum(1,np.bincount(q.ravel(),minlength=len(p))); mark=.5*mark+.5*m
+    mark=smooth(.25,.85,mark); kinds=kinds.copy(); kinds[:,4]=np.maximum(kinds[:,4],mark); kinds[:,7]=np.maximum(kinds[:,7],.45*mark); return kinds
 def unit_(v): return v/np.maximum(1e-12,np.linalg.norm(v))
 def unit_rows(v): return v/np.maximum(1e-12,np.linalg.norm(v,axis=1,keepdims=True))
 
@@ -590,6 +644,11 @@ def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None,look={}):
             for s in 'LR': w=v-d['eye'+s]; r=np.linalg.norm(w,axis=-1,keepdims=True); v=v+w*(big-1)*smooth(.030,.0145,r)
             return v
         wide=grow(p); shapes={k:grow(p+v)-wide for k,v in shapes.items()}; edges={s:[(grow(e),way) for e,way in edges[s]] for s in 'LR'}; p=d['p3']=wide; d['p2']=grow(d['p2']); n=normals(p,q)
+    if look.get('fold'): d['p3']=fold(d,n,edges,look['fold']); p=d['p3']; n=normals(p,q)
+    if look.get('warp') and not look.get('stylise'): kinds=cavities(p,n,q,dict(M,wing=tuple(np.array(look.get('places',{}).get('wing_L',M['wing'])))),kinds)
+    if look.get('lash_line'):
+        # Where the lashes stand close, the rim of the upper lid is dark between their roots.
+        for s,k in eyes: by=np.where((np.linalg.norm(p-d['eye'+s],axis=1)<.020)&(p[:,1]<d['eye'+s][1]-.004))[0]; t_,up_=near_eye(p[by],edges[s][0][0],k,d['eye'+s]); low=edges[s][1][0]*1000; x_=low[:,0]*k; o_=np.argsort(x_); under=p[by,2]*1000-np.interp(p[by,0]*1000*k,x_[o_],low[o_,2]); on_=float(look['lash_line'])*smooth(-.1,.9,under-np.abs(up_))*smooth(.95,.40,up_)*smooth(.06,.22,t_)*smooth(1.08,1.,t_); kinds=kinds.copy(); kinds[by,4]=np.maximum(kinds[by,4],on_); kinds[by,7]=np.maximum(kinds[by,7],.45*on_); rim_=look.get('lower_rim',.3)*smooth(.9,.1,np.abs(under))*smooth(1.,2.,up_*-1); kinds[by,4]=np.maximum(kinds[by,4],rim_*(kinds[by,7]>.1))
     kept=d['p3'].copy()
     if look.get('stylise'):
         # Drawn proportions. The skin remembers where it was, so its colours go along.
@@ -626,13 +685,14 @@ def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None,look={}):
         a=np.arctan2(np.hypot(bp[:,0],bp[:,1]),bp[:,2]); edge_=lambda f:math.asin(min(.99,.00585*f/.012)); b=np.interp(a,[0,edge_(own_),math.pi],[0,edge_(1.),math.pi]); ring=np.arctan2(np.hypot(usual[:,0],usual[:,1]),usual[:,2]).reshape(-1,96)[:,0]; far=np.linalg.norm(usual,axis=1).reshape(-1,96)[:,0]; r=np.interp(b,ring,far); c=np.hypot(bp[:,0],bp[:,1]); usual=np.stack([r*np.sin(b)*bp[:,0]/np.maximum(c,1e-9),r*np.sin(b)*bp[:,1]/np.maximum(c,1e-9),r*np.cos(b)],1)
     for side in 'LR':
         # The ball looks along z in its own places. Each eye turns in a little to meet the other.
-        a=math.radians(-1.6 if side=='L' else 1.6); aim=np.array([[math.cos(a),0,math.sin(a)],[0,1,0],[-math.sin(a),0,math.cos(a)]])
+        # The line of sight is not the middle line of the eye: the iris stands a few degrees further
+        # out than where somebody looks. "gaze": [out, up] says by how many, or a face squints a little.
+        out_,up_=look.get('gaze',(0,0)); a=math.radians((-1.6+out_)*(1 if side=='L' else -1)); b_=math.radians(up_); aim=np.array([[math.cos(a),0,math.sin(a)],[0,1,0],[-math.sin(a),0,math.cos(a)]])@np.array([[1,0,0],[0,math.cos(b_),math.sin(b_)],[0,-math.sin(b_),math.cos(b_)]])
         at=bp@aim.T*big*look.get('ball',1.); un=bn@aim.T; to=lambda v:np.stack([v[:,0],-v[:,2],v[:,1]],1)
         jj=np.zeros((len(bp),4),int); jj[:,0]=names.index('Eye_'+side); ww=np.zeros((len(bp),4)); ww[:,0]=1
         if look.get('warp') and not look.get('stylise'):
-            # The small pink fold in the inner corner, which fills it where the ball does not reach.
-            c=edges[side][0][0][-1]; k=1 if side=='L' else -1; go=np.array([k,0,0.]); mid=c+go*.0021+[0,.0016,-.0002]; r=np.array([.0036,.0020,.0019])*big; a_,b_=np.meshgrid(np.linspace(0,math.pi,15),np.linspace(0,2*math.pi,24,endpoint=False),indexing='ij'); u=np.stack([np.cos(a_),np.sin(a_)*np.cos(b_),np.sin(a_)*np.sin(b_)],-1).reshape(-1,3); q_=mid+u*r; i_=np.arange(14)[:,None]*24; j_=np.arange(24); f_=np.stack([i_+j_,i_+(j_+1)%24,i_+24+(j_+1)%24,i_+24+j_],-1).reshape(-1,4); z_=np.zeros((len(q_),8)); z_[:,1]=.9; z_[:,7]=.55; g_=np.cross(q_[f_[:,1]]-q_[f_[:,0]],q_[f_[:,2]]-q_[f_[:,0]]); f_=f_ if ((q_[f_].mean(1)-mid)*g_).sum()>0 else f_[:,::-1]
-            j0=np.zeros((len(q_),4),int); j0[:,0]=names.index('Head'); w0=np.zeros((len(q_),4)); w0[:,0]=1; parts.append(dict(name='Skin corner '+side,ids=np.arange(len(q_)),p=q_,n=unit_rows(u/r),j=j0,w=w0,rest=gl(q_),regions=z_,t=tri(f_)))
+            for name,(q_,f_,z_) in corners(edges[side],d['eye'+side],12.*big*look.get('ball',1.)/1000,1 if side=='L' else -1).items():
+                j0=np.zeros((len(q_),4),int); j0[:,0]=names.index('Head'); w0=np.zeros((len(q_),4)); w0[:,0]=1; parts.append(dict(name='Skin corner '+side+name,ids=np.arange(len(q_)),p=q_,n=normals(q_,f_),j=j0,w=w0,rest=gl(q_),regions=z_,t=tri(f_)))
         if look.get('stylise'):
             # A drawn figure has painted plates for eyes. They belong to the head.
             q_,o_,r_,f_=(plates_:=Style.plates(d,edges,look,look['stylise'].get('kind','anime'),float(look['stylise'].get('much',1))))[side]; j0=np.zeros((len(q_),4),int); j0[:,0]=names.index('Head'); w0=np.zeros((len(q_),4)); w0[:,0]=1; parts.append(dict(name='Eye_'+side,p=q_,n=o_,j=j0,w=w0,rest=r_,t=tri(f_))); continue
@@ -644,7 +704,7 @@ def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None,look={}):
     places=lambda v:np.round(gl(v),6).tolist()
     edges={side:[dict(edge=places(e),way=places(w)) for e,w in edges[side]] for side in 'LR'}
     # Where the head of the base body went, for cameras that were found on it.
-    at_,large=d.get('head',(np.zeros(3),1.)); extras=dict(standing=float(p[:,2].max()),head=[float(v) for v in gl(np.asarray(at_))]+[float(large)],lids=edges,look={k:look[k] for k in ('brows','hair','lashes','down','stylise','locks','lock_share','lock_from','hair_outline') if k in look}); poses=None
+    at_,large=d.get('head',(np.zeros(3),1.)); extras=dict(standing=float(p[:,2].max()),head=[float(v) for v in gl(np.asarray(at_))]+[float(large)],lids=edges,look={k:look[k] for k in ('brows','hair','lashes','fold','down','stylise','locks','lock_share','lock_from','hair_outline') if k in look}); poses=None
     if whole:
         import film_shoes as S, film_pose as P
         extras.update(under=body[2],sole=0 if look.get('feet')=='bare' else S.SOLE); 

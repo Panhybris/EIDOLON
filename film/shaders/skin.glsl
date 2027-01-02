@@ -60,11 +60,14 @@ float skinHeight(vec3 q,Zones z){
   const vec3 waves[3]=vec3[3](vec3(170),vec3(420),vec3(1150,130,420));
   const float cells[3]=float[3](.00062,.00027,.00125);
   float h=0.,wide=mix(.000045,.000085,z.oily)/.00125;
+  // Lines of the skin wander, and they are deep here and hardly there. Without that they look like scales.
+  vec3 bent=q+.00042*(vec3(softNoise(q*1500.,61u),softNoise(q*1500.,62u),softNoise(q*1500.,63u))-.5);
+  float here=mix(.45,1.,smoothstep(.30,.75,softNoise(q*310.,64u)));
   for(int k=0;k<3;k++){
     float n=softNoise(q*waves[k],3u+uint(k));
-    h+=k==0?.00004*n:k==1?.000025*n:-z.lips*.00009*pow(1.-abs(2.*n-1.),3.);
-    vec2 a=nearestTwo(q/cells[k],11u+uint(k));
-    h-=k==0?(1.-.75*z.lips)*.000024*exp(-(a.y-a.x)*7.)
+    h+=k==0?.00004*n:k==1?.000025*n:-z.lips*.00006*pow(1.-abs(2.*n-1.),3.);
+    vec2 a=nearestTwo((k==0?bent*vec3(.72,1.25,1.):q)/cells[k],11u+uint(k));
+    h-=k==0?(1.-.75*z.lips)*.000025*here*exp(-(a.y-a.x)*8.)
       :k==1?(1.-.75*z.lips)*.000010*exp(-(a.y-a.x)*6.)
       :(1.-z.lips)*mix(.000018,.000065,z.oily)*exp(-sq(a.x/wide)*.5);
   }
@@ -111,14 +114,22 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
   float patches=tone[0]+.6*tone[1]+.35*tone[2]-.975;
   float melanin=obj.surface.x*(1.+.22*(tone[3]-.5)+.16*(tone[4]-.5));
   float blood=obj.surface.y+.9*z.flush*(1.+patches)+.55*patches;
+  // Each pore lies in its own small shadow, and oil in it is darker than the skin.
+  float pore=exp(-sq(nearestTwo(q/.00125,13u).x/mix(.085,.12,z.oily)));
+  float spotted=0.,fine=.24*(tone[4]-.5)+.20*mix(.45,1.,z.oily)*(pore-.06),warm=.16*(tone[2]-.5);
   if(obj.surface.z>0.){
     // The sun makes them: many on the nose and the cheeks, few anywhere else.
     float sun=clamp(.10+1.1*z.flush,0.,1.)*(1.-z.lips)*(1.-z.wet);
-    melanin+=.50*freckles(q/.0031,min(.9,1.5*obj.surface.z*sun),tone[4]+tone[2]-1.)*(.45+.55*sun);
+    float spots=.50*freckles(q/.0031,min(.9,1.5*obj.surface.z*sun),tone[4]+tone[2]-1.)*(.45+.55*sun);
+    melanin+=spots;
+    // Traced colours hold the large marks of this person. The many small ones are finer than a picture.
+    spotted=.62*freckles(q/.0019+7.,min(.9,1.5*obj.surface.z*clamp(.18+1.1*z.flush+.45*z.oily,0.,1.)),tone[4]+tone[2]-1.)*(.35+.65*sun);
   }
   vec3 loss=skinLoss(melanin,blood)+z.socket*vec3(.08,.12,.05);
   loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2)+max(0.,z.flush-.5)*vec3(.30,2.1,1.55),z.lips);
-  loss=mix(loss,vec3(.50,1.02,1.02),.7*z.wet);
+  loss=mix(loss,vec3(.62,1.24,1.20),.8*z.wet);
+  // Where little light gets in: nostrils, and between the roots of the lashes.
+  float shade=z.scalp*clamp(2.4*z.wet,0.,1.);
   if(z.beard*obj.tint>.02){
     // Shaved hair shows through as a grey shadow, and close up as dark points.
     float point=1.-smoothstep(.10,.30,nearestTwo(q/.00115,28u).x);
@@ -137,11 +148,13 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     vec2 st=vec2(atan(q.x,q.z-uintBitsToFloat(tab.d[5]))/uintBitsToFloat(tab.d[8])*.5+.5,1.-(q.y-uintBitsToFloat(tab.d[6]))/uintBitsToFloat(tab.d[7]));
     if(st.x>.001&&st.x<.999&&st.y>.001&&st.y<.999){
       vec4 own=sampleRgbaBilinear(tab,tab.d[11],tab.d[12],tab.d[13],st);
-      s.diffuse=mix(s.diffuse,srgbToLin(own.rgb),own.a*(1.-z.wet));
+      vec3 small=exp(-(1.-z.lips)*(fine*vec3(.95,1.25,1.35)+spotted*vec3(.55,1.15,1.45)+warm*vec3(.05,.28,.20)));
+      s.diffuse=mix(s.diffuse,srgbToLin(own.rgb)*small,own.a*(1.-z.wet));
     }
   }
+  s.diffuse*=exp(-shade*vec3(2.3,2.6,2.5));s.flesh=max(.05,s.flesh*(1.-.95*shade));
   // Oil makes the middle of the face shine, water the rims of the eyes.
-  s.coat=clamp(obj.finish.x*(.55+.9*z.oily)+.35*z.lips*obj.finish.x+z.wet,0.,1.);
+  s.coat=clamp(obj.finish.x*(.55+.9*z.oily)+.35*z.lips*obj.finish.x+z.wet,0.,1.)*(1.-.85*shade);
   s.coatR=mix(mix(.10,.065,z.oily),.0036,z.wet);
   s.alpha=mix(s.alpha,sq(.36),.6*z.lips);
   s.coat=mix(s.coat,.75,nail);s.coatR=mix(s.coatR,.022,nail);
@@ -255,7 +268,8 @@ void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout S
     float x=softNoise((q+wave*.0016)*vec3(260,620,500)*(1.+.9*float(k)),34u+uint(k));
     vein+=(k==0?.6:.4)*pow(1.-abs(2.*x-1.),k==0?22.:14.);
   }
-  vec3 white=mix(vec3(.70,.655,.60),vec3(.66,.47,.41),.55*side);
+  // Less white than one thinks: about half of the light comes back, or the eyes stare.
+  vec3 white=mix(vec3(.54,.505,.475),vec3(.50,.36,.32),.55*side);
   white*=1.-vec3(.10,.46,.44)*vein*(.25+.75*side);
   vec3 body=white,inner=n;
   if(dome>0.){
@@ -281,9 +295,9 @@ void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout S
     iris=mix(iris,iris*vec3(1.55,1.02,.55),.75*(1.-smoothstep(ring-.10,ring+.16,x)));
     iris*=1.+.35*exp(-sq((x-ring)/.05));
     iris*=1.-.55*crypt;
-    iris*=mix(1.,.30,smoothstep(.72,1.,x))*smoothstep(-.02,.06,x);
+    iris*=mix(1.,.34,smoothstep(.72,.92,x))*mix(1.,.42,smoothstep(.84,.94,x))*smoothstep(-.02,.06,x);
     iris=mix(iris,white*.8,smoothstep(.97,1.06,x));
-    body=mix(white,iris,dome);
+    body=mix(white,iris,1.-smoothstep(.0057,.0063,far));
     // The bowl of the iris catches light on the side across from the lamp.
     inner=normalize(mix(n,vec3(-.62*p/IRIS_WIDE+.20*(ridge-.4)*vec2(-turn.y,turn.x),1),dome));
   }

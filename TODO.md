@@ -350,7 +350,7 @@ Done when a close-up holds beside a photograph.
 - [x] **P4.10** Veins on hands and arms, by anatomy, no two arms alike. Done 2027-01-01.
 - [ ] **P4.11** Veins on the face: temples, eyelids, sides of the nose. They fill and empty with warmth, effort and the height of the hand.
 - [x] **P4.12** Fine lines of the skin survive the noise filter of the picture. Done 2027-01-01.
-- [ ] **P4.13** Pores of the face deep enough to be seen from 40 cm. Even without the filter they hardly show today.
+- [~] **P4.13** Pores of the face deep enough to be seen from 40 cm. Even without the filter they hardly show today.
 
 ### P5 Faces and speech
 

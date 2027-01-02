@@ -90,8 +90,20 @@ def main(a):
     # the fringe lie over the brows, and a painted brow would keep them.
     tone=np.median(A[cheek],0); light_=A.sum(-1); above=(body[...,2]>C0[2]+20+4)&(body[...,2]<C0[2]+20+34)&(np.abs(body[...,0])<66); clean=(light_>.84*tone.sum())&(A[...,0]/np.maximum(A[...,2],1e-4)>.9*tone[0]/tone[2])&(Z[...,6]<.05); under,many=spread(A,clean.astype(float),34.); under=under*np.clip(many/.1,0,1)[...,None]+tone*(1-np.clip(many/.1,0,1))[...,None]
     dark_=above&((light_<.84*under.sum(-1))|(A[...,0]/np.maximum(A[...,2],1e-4)<.86*tone[0]/tone[2]))&(I.distance_transform_edt(Z[...,6]<.10)>=0); lids=Z[...,7]>.12; dark_&=~I.binary_dilation(lids,disk(13)); brow=I.binary_dilation((Z[...,6]>.10)|I.binary_opening(dark_,disk(2)),disk(9))&~I.binary_dilation(lids,disk(8)); core=I.gaussian_filter((Z[...,6]>.45).astype(float),4.)[...,None]; brow=I.gaussian_filter(brow.astype(float),4.)[...,None]; A=A*(1-brow)+under*(1-.16*core)*brow
-    # Between the lips it is dark, and no picture looks in there.
-    inner=(Z[...,0]>.35)&(sure<.25)&(np.abs(body[...,0])<34); inner=I.gaussian_filter(I.binary_dilation(inner,disk(2)).astype(float),1.2)[...,None]; A=A*(1-inner)+np.array([.085,.022,.020])*inner
+    # What no picture sees of the lips, such as the underside of the upper one, has the colour of
+    # the lips beside it. The dark between them is not paint: no light gets in there.
+    lip=(Z[...,0]>.30)&(np.abs(body[...,0])<36)&(body[...,2]<C0[2]+20-50)
+    if lip.any():
+        lip=I.binary_closing(np.pad(lip,20),disk(11))[20:-20,20:-20]
+        red=A[...,0]/np.maximum(A[...,1],1e-4); known=(sure>.85)*lip*(red>1.3*np.median(red[cheek])); known=I.binary_erosion(known,iterations=1).astype(float) if known.sum()>400 else sure*lip; tone_=np.zeros_like(A); cover=np.zeros(A.shape[:2])[...,None]
+        for s in (5.,14.,45.): b,many=spread(A,known,s); f=(1-cover)*np.clip(many/.06,0,1)[...,None]; tone_+=f*b; cover+=f
+        less=np.clip(1.5*I.gaussian_filter((lip&(sure<.85)).astype(float),1.3),0,1)[...,None]*I.gaussian_filter(lip.astype(float),1.)[...,None]; A=A*(1-less)+tone_/np.maximum(cover,1e-6)*.94*less
+    # The fold above an open eye lies in its own shade.
+    from film_person import near_eye,fold_high,fold_shown
+    doc_=json.loads(open(glb,'rb').read()[20:20+int.from_bytes(open(glb,'rb').read(16)[12:16],'little')]); go=np.array(doc_['extras'].get('head',[0,0,0,1])); fold_=L.get('fold')
+    if fold_ and doc_['extras'].get('lids'):
+        for s,k in (('L',1),('R',-1)):
+            e=(np.array(doc_['extras']['lids'][s][0]['edge'])-go[:3])/go[3]; e=np.stack([e[:,0],-e[:,2],e[:,1]],1); c=e.mean(0)*1000; by=there&(np.abs(body[...,0]-c[0])<24)&(np.abs(body[...,2]-c[2])<14)&(body[...,1]<c[1]+16); t_,up_=near_eye(body[by]/1000,e,k,None); h_=fold_high(t_,float(fold_.get('above',2.8))); A[by]*=np.exp(-float(fold_.get('dark',.8))*np.array([.55,.95,1.05])*((np.exp(-((up_-h_)/.34)**2)+.28*np.exp(-(np.maximum(0,up_-h_)/1.5)**2)*(up_>h_)+.28*np.exp(-((up_-h_)/.9)**2)*(up_<=h_))*fold_shown(t_))[:,None])
     edge=smooth(eye*1000-150,eye*1000-122,body[...,2])*smooth(1.95,1.6,np.abs(np.arctan2(P[...,0],P[...,2]-AXIS)))*there; edge=I.gaussian_filter(edge,8)*there
     Image.fromarray(np.round(np.c_[srgb(A).reshape(-1,3),edge.reshape(-1)[:,None]].reshape(HIGH,WIDE,4)*255).astype('u1')).save(out); L['tint']=os.path.relpath(out,os.path.dirname(look)).replace('\\','/'); json.dump(L,open(look,'w',encoding='utf8'),indent=1); print('skin traced to',out)
 if __name__=='__main__': sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); main(sys.argv[1:])

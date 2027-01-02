@@ -96,7 +96,7 @@ fc26644550f5 film/shaders/common.glsl
 07e9768cc8c2 film/shaders/photons.glsl
 9030231b5b99 film/shaders/post.comp
 bedb7d79db7f film/shaders/sihtir.glsl
-ce7bfd4661c1 film/shaders/skin.glsl
+3e9caae7b0b1 film/shaders/skin.glsl
 fdd85df9e9b7 film/shaders/studio.comp
 8942f8910dac film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
@@ -157,7 +157,7 @@ fabe6adb1d55 film/tools/studio/air.js
 48b582278548 film/tools/studio/alive.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-bc601f6fcb82 film/tools/studio/build.js
+9e0172b4eb8b film/tools/studio/build.js
 61407f53a059 film/tools/studio/candle.js
 78dee8327e7d film/tools/studio/clouds.js
 bc30de7b8f98 film/tools/studio/creature.js
@@ -175,7 +175,7 @@ b248fcfc603c film/tools/studio/floating.js
 06cdbe89ec22 film/tools/studio/form.js
 8b17e0994fca film/tools/studio/fracture.js
 382625fb4b93 film/tools/studio/glb.js
-b0d7d77b1e7c film/tools/studio/groom.js
+1ea3260e163f film/tools/studio/groom.js
 6fd45693420a film/tools/studio/ground.js
 565b11bb2a8f film/tools/studio/heavens.js
 260fe0f63cc4 film/tools/studio/horizon.js
@@ -283,6 +283,7 @@ ef8db007bccb test/eclipse.js
 577fe824a0cd test/engine3d.js
 4d47e250b006 test/estimate.js
 c702b323e08f test/extern.js
+a66dcacc59fd test/eyes.js
 af05b4b1491d test/ferry.js
 82d257c98b02 test/film_take.js
 4be49c4b80b8 test/floating.js
@@ -369,7 +370,7 @@ dd724be45e18 test/workloads.js
 6a35503779e1 tools/audit-dependencies.js
 e41a2018d18c tools/bake_characters.py
 ae7baf5ca363 tools/bake_human_cc0.py
-751ce2eb1f8e tools/beside.py
+cd8dd1342f45 tools/beside.py
 c4fdc91f1ce1 tools/brief.js
 9bd5686bc0d6 tools/build-game.js
 66614bdaec72 tools/build-studio.js
@@ -387,14 +388,14 @@ a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
 09357158985d tools/film_clothes.py
 17d324a0f73a tools/film_fittings.py
-482890bd9a43 tools/film_person.py
+bd1e07d7aaf2 tools/film_person.py
 f03977574c92 tools/film_pose.py
 af9467f84186 tools/film_shape.py
 c82bfebfd086 tools/film_shoes.py
 90a0e2563226 tools/film_style.py
 dcb10e8e613c tools/film_veins.py
 a34db47b4c83 tools/finish_motion.js
-836521db9fc7 tools/fit_face.py
+ebafb5722441 tools/fit_face.py
 3c51b599e669 tools/flat_moves.py
 236770269424 tools/gauntlet.js
 5601d179aaeb tools/ink.py
@@ -433,11 +434,12 @@ a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
 77ac66411e65 tools/project.js
 16e2b24433a9 tools/release.js
+3adee7824935 tools/room.py
 66733d889c3a tools/schema.js
 16296f77aeb8 tools/share.eid
 df5a06584056 tools/split_sheet.py
 ec344cc09a0a tools/todo.js
 9456cae62879 tools/trace_drawing.py
-8521401ddd45 tools/trace_hair.py
-02257d1a53af tools/trace_skin.py
+97c0d6c15377 tools/trace_hair.py
+94d856f4cc08 tools/trace_skin.py
 e0dacf97b1d2 tools/turnaround.py

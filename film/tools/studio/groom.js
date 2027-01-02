@@ -34,6 +34,9 @@ function ground(model) {
   const part=model.parts.findIndex(p=>p.attributes._REGION0!==undefined);
   if(part<0)throw Error('This model does not say where hair grows. Build it with tools/film_person.py');
   const {attributes:a,indices,numbers}=model.parts[part],p=share(numbers(a.POSITION)),n=share(numbers(a.NORMAL)),ix=share(numbers(indices)),r0=share(numbers(a._REGION0)),r1=share(numbers(a._REGION1));
+  // Moist skin with the mark of the scalp is a dark place, in a nostril or between the lashes.
+  // Nothing grows there. It is taken out here, once, so that every later reader agrees.
+  for(let i=0;i<p.length/3;i++)if(r1[4*i+3]>.01)r1[4*i]=0;
   const kind=(i,k)=>k<4?r0[4*i+k]:r1[4*i+k-4];
   // The middle of the head, and how far the skin is from it in each direction.
   // The poles lie at the ears, where nothing grows.
@@ -763,9 +766,9 @@ function head(model,{cut,length=1,mess=1,seed=7}) {
   h.lead={count:c.clumps,per,points:lines,how:c.swing,solids:bodies,mid:g.mid,wide:g.wide,high:g.high,skull:g.skull};
   return h;
 }
-function brows(model,{seed=3,thick=1,soft=0,long=1}={}) {
-  // thick: more hairs, and each a little stronger. soft: few and fine at both ends.
-  const g=ground(model),rnd=random(seed),area=field(g,i=>g.kind(i,KIND.brow)),n=Math.round(1150*thick),h=set(g,n,7),strong=Math.min(1.35,Math.sqrt(thick));
+function brows(model,{seed=3,thick=1,soft=0,long=1,fine=1}={}) {
+  // thick: more hairs, and each a little stronger. soft: few and fine at both ends. fine: how wide each hair is.
+  const g=ground(model),rnd=random(seed),area=field(g,i=>g.kind(i,KIND.brow)),n=Math.round(1150*thick),h=set(g,n,7),strong=Math.min(1.35,Math.sqrt(thick))*fine;
   // The brow's own line, found from the skin it grows on.
   let lo=9,hi=-9;
   for(let i=0;i<g.p.length/3;i++)if(g.kind(i,KIND.brow)>.5){lo=Math.min(lo,Math.abs(g.p[3*i]));hi=Math.max(hi,Math.abs(g.p[3*i]));}
@@ -792,28 +795,33 @@ function nearest(g,at,close) {
   }
   return best;
 }
-function lashes(model,{seed=5,long=1,thick=1,many:more=1}={}) {
+// low: the lower lashes against the usual number. join: how far lashes lean together into
+// points, so many on each lid, as they do with water or mascara. uneven: how much those differ.
+function lashes(model,{seed=5,long=1,thick=1,many:more=1,low=1,lowLong=1,join=0,points=17,uneven=.4}={}) {
   const g=ground(model),rnd=random(seed),lids=model.extras?.lids;
   if(!lids)return null;
-  const many=[Math.round(135*more),Math.round(70*more)],h=set(g,2*(many[0]+many[1]),9);
+  const many=[Math.round(135*more),Math.round(70*more*low)],h=set(g,2*(many[0]+many[1]),9);
   let s=0;
   for(const side of ['L','R'])for(let k=0;k<2;k++) {
     const {edge,way}=lids[side][k],mid=edge[edge.length>>1],close=[];
     for(let t=0;t<g.ix.length/3;t++){const i=g.ix[3*t];if(Math.hypot(g.p[3*i]-mid[0],g.p[3*i+1]-mid[1],g.p[3*i+2]-mid[2])<.022)close.push(t);}
     const out=side==='L'?1:-1;
-    let group=0,lean=[0,0];
+    let group=0,lean=[0,0],size=1,own=1;
     for(let j=0;j<many[k];j++,s++) {
-      if(group--<=0){group=1+Math.floor(3*rnd());lean=[rnd()-.5,rnd()-.5];}
+      if(group--<=0){group=join?Math.max(1,Math.round(many[k]/points*(.6+.8*rnd()))-1):1+Math.floor(3*rnd());lean=[rnd()-.5,rnd()-.5];size=group+1;own=join?1-uneven*rnd():1;}
+      const aside=join?(size-1)/2-(size-1-group):0;
       const u=(j+.8*rnd())/many[k]*.90,x=u*(edge.length-1),i=Math.floor(x),f=x-i,i2=Math.min(edge.length-1,i+1);
       const at=edge[i].map((a,c)=>mix(a,edge[i2][c],f)),up=unit(way[i].map((a,c)=>mix(a,way[i2][c],f)));
       // Two or three rows, a little in front of the edge.
-      for(let c=0;c<3;c++)at[c]+=up[c]*-.0001+(k?-1:1)*(c===1?.00035*rnd():0);
+      for(let c=0;c<3;c++)at[c]+=up[c]*(join?-.00035:-.0001)+(k?-1:1)*(c===1?.00035*rnd()-(join&&!k?.00035:0):0);
       const t=nearest(g,at,close),a=[0,1,2].map(c=>g.p[3*g.ix[3*t]+c]),e1=[0,1,2].map(c=>g.p[3*g.ix[3*t+1]+c]-a[c]),e2=[0,1,2].map(c=>g.p[3*g.ix[3*t+2]+c]-a[c]);
       const q=at.map((v,c)=>v-a[c]),d11=dot(e1,e1),d12=dot(e1,e2),d22=dot(e2,e2),q1=dot(q,e1),q2=dot(q,e2),det=d11*d22-d12*d12||1e-20;
       h.tri[s]=t;h.spot[2*s]=clamp((d22*q1-d12*q2)/det,0,1);h.spot[2*s+1]=clamp((d11*q2-d12*q1)/det,0,1);
       // Inner lashes lean to the nose, outer ones to the temple, all curl away.
-      const fan=mix(.95,-.55,u/.90)*out,length=(k?.0058:.0094)*long*mix(1,.62,smooth(.45,1,u/.90))*mix(.72,1,smooth(0,.14,u))*(.72+.4*rnd());
-      let d=unit([fan*.55+.16*lean[0],k?-.42:-.10+.14*lean[1],1]),p=at.slice();
+      const fan=mix(.95,-.55,u/.90)*out,length=(k?.0058:.0094)*long*mix(1,.62,smooth(.45,1,u/.90))*mix(.72,1,smooth(0,.14,u))*(join?own*(.86+.18*rnd())*(k?lowLong:1):.72+.4*rnd());
+      // Lashes of one point start beside each other and meet where it ends.
+      const step=Math.hypot(...[0,1,2].map(c=>edge[i2][c]-edge[i][c]))*(edge.length-1)*.90/many[k],meet=join*(.72+.36*rnd())*aside*step/length*out*-1;
+      let d=unit([fan*.55+(join?.42:.16)*lean[0]+meet,k?-.42:-.10+.14*lean[1],1]),p=at.slice();
       const bend=unit([fan*.45,k?-.15:1,.35]),strong=.000050*thick*(.8+.35*rnd())*(k?.72:1);
       for(let m=0;m<h.per;m++) {
         const y=m/(h.per-1),o=4*(s*h.per+m);

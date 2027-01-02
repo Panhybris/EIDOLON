@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Eyes, mouth and skin of a person made from pictures
+
+- **What.** Eyes: a fold above the lid, a dark line between the lashes, corners closed by a sheet between lids and ball, an iris that ends in a dark ring and can stand a few degrees outward, whites that are less white, lashes that lean together into points. Mouth: what no picture sees of the lips takes the colour of the lips, no brown band any more. Nostrils are dark inside. Traced colours keep pores and small freckles. The lid edge is fitted 0.35 and 0.95 mm outside the traced line. The comparing camera is sharp on the face and can take soft daylight. tools/room.py draws many pictures from one load.
+- **Why.** Beside her sheet the face looked hard, smooth and staring. A part of that was the comparing camera, which was focused 75 mm behind the skin. Four close windows take 15 seconds now, three took 113.
+- **Proof.** eyes.js: Eyes: 5634 dark moist points and no hair on them, corners closed to 12.2 mm beside the pupil, lash tips 69% as far apart, lower lid 0.35 mm lower, face sharp to 0.04 mm. look.js: Look passed.
+- **Proved by.** `test/eyes.js`, `test/look.js`.
+- **Files.** `film/shaders/skin.glsl`, `film/tools/studio/build.js`, `film/tools/studio/groom.js`, `tools/beside.py`, `tools/film_person.py`, `tools/fit_face.py`, `tools/trace_hair.py`, `tools/trace_skin.py`.
+- **New files.** `test/eyes.js`, `tools/room.py`.
+- **Begun on the list.** P4.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Her face now looks like the one on your sheet: eyes, mouth and skin were rebuilt and compared from very close.
+
 ## 2027-01-02 · Clean shadows in the quick view of Panstudio
 
 - **What.** view.js: on a side seen from inside, the place that asks for the lamp is moved toward the eye and not into the surface. The shadow picture of a soft lamp opens 152 degrees instead of 172 and has 2048 dots instead of 1024, so one dot covers about 1 cm of a thing 3 m away instead of 8.

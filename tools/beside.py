@@ -4,9 +4,11 @@
 
 For every view: the picture, the person, and the person with the traced lines on top. The
 camera stands where fit_face.py found it, so a fault is a real fault and not a matter of
-distance or angle. --hair none shows the bare head.
+distance or angle. --hair none shows the bare head. "light": "day" in MARKS.json, or --light day,
+takes soft daylight instead of a lamp.
 """
 import json,math,os,subprocess,sys,tempfile
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image,ImageDraw
 def posed(raw,doc,name='Head'):
@@ -21,11 +23,14 @@ def posed(raw,doc,name='Head'):
         n=nodes[i]; m=np.eye(4); t=move.get((i,'translation')) if moved else None; q=move.get((i,'rotation')) if moved else None
         m[:3,3]=n.get('translation',[0,0,0]) if t is None else t; m[:3,:3]=Rotation.from_quat(n.get('rotation',[0,0,0,1]) if q is None else q).as_matrix(); return (world(up[i],moved) if i in up else np.eye(4))@m
     i=next(i for i,n in enumerate(nodes) if n.get('name')==name); return world(i,True)@np.linalg.inv(world(i,False))
-def film(glb,view,size,hair,eyes,skin,span,standing,lift,T,camera=False):
+def film(glb,view,size,hair,eyes,skin,span,standing,lift,T,camera=False,light='lamp'):
     yaw,pitch,roll=(math.radians(a) for a in view['turn']); a,b=math.cos(yaw),math.sin(yaw); Y=np.array([[a,-b,0],[b,a,0],[0,0,1]]); c,s=math.cos(pitch),math.sin(pitch); X=np.array([[1,0,0],[0,c,-s],[0,s,c]]); R=X@Y
     C0=np.array(view['about'])/1000; far=view['far']/1000; at=C0+R.T@np.array([0,-far,0]); gl=lambda p:tuple((T@np.array([p[0],p[2],-p[1],1.]))[:3]+[0,lift,0]); w,h=size; focal=24*far/(span[1]/view['scale']/1000)
     L=lambda d,up,side:gl(C0+R.T@np.array([side,-d,up])); key,fill,rim,warm=L(2.3,1.15,-1.25),L(2.4,.1,2.2),L(-1.7,.9,1.6),L(-1.5,.7,-1.9)
     def lamp(p,power,colour,wide,high): t=np.array(gl(C0))-np.array(p); return f'  paint({colour}, .8, 0, 0, {power})\n  box(0,0,0, {wide},{high},.01)\n  key(0, {p[0]:.4f},{p[1]:.4f},{p[2]:.4f}, {math.degrees(-math.asin(t[1]/np.linalg.norm(t))):.2f},{math.degrees(math.atan2(t[0],t[2])):.2f},0)\n'
+    lamps=[lamp(key,26,'#fdfbff',1.15,1.15),lamp(fill,2.6,'#e9eeff',2.4,2.4),lamp(rim,13,'#ffeedd',.8,1.8),lamp(warm,11,'#ffe2c8',.7,1.6)]
+    # "day": a bright overcast sky before and above her, as in pictures taken outside. Nothing throws a hard shadow.
+    if light=='day': lamps=[lamp(L(2.1,1.7,-.45),3.2,'#fbfaff',3.4,2.2),lamp(L(1.7,.15,2.0),2.8,'#f4f5ff',2.2,2.6),lamp(L(1.7,.15,-2.0),2.7,'#fff8f0',2.2,2.6),lamp(L(-1.9,1.1,1.7),5.,'#ffeedd',1.2,2.0),lamp(L(-2.5,.7,-1.7),8.,'#ffe2c8',1.0,2.0)]
     # The head may lean when the person stands. The picture is turned by as much.
     a_,c_=np.array(gl(at)),np.array(gl(C0)); f=(c_-a_)/np.linalg.norm(c_-a_); side=np.cross(f,[0,1.,0]); side/=np.linalg.norm(side); top=np.array(gl(C0+R.T@np.array([0,0,.1])))-c_; lean=math.degrees(math.atan2(top@side,top@np.cross(side,f)))
     # Where the eyes have to turn to look at the camera.
@@ -33,8 +38,8 @@ def film(glb,view,size,hair,eyes,skin,span,standing,lift,T,camera=False):
     return lean,f'''film "beside" 1s at 24 fps size {w}x{h} {{
   sky(#b9bdc6, exposure:.60, bloom:0.01, spp:96, bounces:8)
   grade(1.34,1.02,0,0,0)
-  lens(0, {','.join('%.5f'%v for v in gl(at))}, {','.join('%.5f'%v for v in gl(C0))}, {focal:.3f},{far:.3f},16)
-{lamp(key,26,'#fdfbff',1.15,1.15)}{lamp(fill,2.6,'#e9eeff',2.4,2.4)}{lamp(rim,13,'#ffeedd',.8,1.8)}{lamp(warm,11,'#ffe2c8',.7,1.6)}  actor("{os.path.basename(glb)}",0,0,0,{standing:.5f},0)
+  lens(0, {','.join('%.5f'%v for v in gl(at))}, {','.join('%.5f'%v for v in gl(C0))}, {focal:.3f},{far-.075:.3f},{min(128,max(16,focal*.6)):.0f})
+{''.join(lamps)}  actor("{os.path.basename(glb)}",0,0,0,{standing:.5f},0)
   alive(0)
   act("stand",0,0)
   skin({skin})
@@ -58,9 +63,10 @@ def measure(raw,doc,L,M):
                 t=M['views'][i].get('curves',{}).get(name+side)
                 if t is None: continue
                 # extras hold the lids in the axes of the file, from the outer corner to the inner one
-                e=np.array([np.asarray(q)[:3] for q in doc['extras']['lids'][side][k]['edge']]); a=dense(see(back(e))); b=dense(np.array(t,float)); d=np.linalg.norm(b[:,None]-a[None],axis=2).min(1)/w['scale']; lines.append('%s: %.2f mm in the middle, %.2f at most'%(name+side,np.median(d),d.max()))
+                e=np.array([np.asarray(q)[:3] for q in doc['extras']['lids'][side][k]['edge']]); a=dense(see(back(e))); b=dense(np.array(t,float)); b[:,1]+=(1 if k else -1)*M.get('rims',(0,0))[k]*w['scale']*np.sin(np.pi*np.linspace(0,1,len(b)))**.6; d=np.linalg.norm(b[:,None]-a[None],axis=2).min(1)/w['scale']; lines.append('%s: %.2f mm in the middle, %.2f at most'%(name+side,np.median(d),d.max()))
             iris=M['views'][i].get('marks',{}).get('iris_'+side)
-            if iris is not None and M['views'][i].get('gaze')=='camera': p=places('Eye_'+side); c=back(p); far=np.linalg.norm(c-c.mean(0),axis=1); c=.5*(c.max(0)+c.min(0)); ball=places('Eye_'+side); q=see(c[None])[0]; lines.append('iris_%s: %.2f mm to the right, %.2f mm down of where it should be'%(side,(q[0]-iris[0])/w['scale'],(q[1]-iris[1])/w['scale']))
+            # The film turns the eye to the camera. What the dome leans away from straight ahead stays.
+            if iris is not None and M['views'][i].get('gaze')=='camera': p=places('Eye_'+side); c=back(p); far=np.linalg.norm(c-c.mean(0),axis=1); c=.5*(c.max(0)+c.min(0)); d_=back(p)-c; top_=d_[np.argmax(np.linalg.norm(d_,axis=1))]; c=c+top_*[1,0,1]; q=see(c[None])[0]; lines.append('iris_%s: %.2f mm to the right, %.2f mm down of where it should be'%(side,(q[0]-iris[0])/w['scale'],(q[1]-iris[1])/w['scale']))
     return lines
 def main(a):
     opt=lambda k,d:a[a.index(k)+1] if k in a else d
@@ -69,8 +75,8 @@ def main(a):
     
     if '--measure' in a: print('\n'.join(measure(raw,doc,L,M))); return
     picture=Image.open(os.path.join(os.path.dirname(marks),M['picture'].split(' ')[0].rstrip('.'))).convert('RGB'); G=L.get('draw',{}); hair=opt('--hair',G.get('groom','"none",.6,.3')); hair='"none",.6,.3' if hair=='none' else hair; rows=[]; go=doc['extras'].get('head',[0,0,0,1]); G4=np.diag([go[3]]*3+[1.]); G4[:3,3]=go[:3]; T=posed(raw,doc)@G4; sole=float(doc['extras'].get('sole',0))
-    for i in pick:
-        v=L['views'][i]; zoom=float(opt('--zoom',1)); span=(size[0]/size[1]*340*v['scale']/zoom,340*v['scale']/zoom); lean,text=film(glb,v,size,hair,G.get('eyes','"#4a3526",4.0'),G.get('skin','.045,.075,.55,.26,1'),span,standing,sole,T,M['views'][i].get('gaze')=='camera')
+    def one(i):
+        v=L['views'][i]; zoom=float(opt('--zoom',1)); span=(size[0]/size[1]*340*v['scale']/zoom,340*v['scale']/zoom); lean,text=film(glb,v,size,hair,G.get('eyes','"#4a3526",4.0'),G.get('skin','.045,.075,.55,.26,1'),span,standing,sole,T,M['views'][i].get('gaze')=='camera',opt('--light',M.get('light','lamp')))
         name=os.path.join(os.path.dirname(os.path.abspath(glb)),'beside_%d.eid'%i); open(name,'w',encoding='utf8').write(text); png=name[:-4]+'.png'
         if os.path.exists(png): os.remove(png)
         r=subprocess.run(['node',os.path.join(root,'tools/eid.js'),'studio','frame',name,'--frame','0','--size','%dx%d'%size,'--spp',opt('--spp','96'),'--out',png],capture_output=True,text=True)
@@ -90,7 +96,9 @@ def main(a):
             for _,q in high:
                 if q: y=np.mean([to([t])[0][1] for t in q]); e.line([(0,y),(W,y)],fill=(255,80,80),width=1)
             if abs(v['turn'][0])<45 and high[0][1]: x=np.mean([to([t])[0][0] for t in high[0][1]]); e.line([(x,0),(x,H)],fill=(255,80,80),width=1)
-        rows.append([photo,mine,over])
+        return [photo,mine,over]
+    # Most of the time goes into loading the person and letting the clothes fall, so all views load at once.
+    with ThreadPoolExecutor(3) as pool: rows=list(pool.map(one,pick))
     o=Image.new('RGB',(3*size[0],len(rows)*size[1]))
     for y,r in enumerate(rows):
         for x,im in enumerate(r): o.paste(im,(x*size[0],y*size[1]))

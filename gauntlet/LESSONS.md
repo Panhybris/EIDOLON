@@ -16,6 +16,8 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-02, a mark used twice: nostrils and lash lines got the mark of the scalp, because the light had a use for it. The hair tool read the same mark, and 1,656 hairs grew out of her nose and lids. No number of mine looked there, the whole picture showed it. Rule: before a mark gets a second meaning, find everybody who reads it. And look at the whole person after work on a detail.
+- 2027-01-02, a blurred judge: for a day we repaired skin that was called too smooth, while the camera that compared it was focused 75 mm behind the face. Rule: before a picture is judged, show that the tool is sharp on the place in question.
 - 2027-01-02, one view: the hair was better from the side, and I nearly kept it. From the front it had lost half of its volume, and no meter of mine looked there. Rule: a change made for one view is measured in every view of the sheet before it is called better.
 - 2027-01-02, filter: detail of the surface was brought back after the noise filter. Good on skin seen close, bad on jeans, whose threads are thinner than a point of the picture. Rule: hold a new filter against the unfiltered picture of 1,500 rays, on every kind of surface and from near and far.
 - 2027-01-02, limits: the new test was green, and the repair still broke programs with a memory limit. Only the other 90 tests showed it, and the first two runs of those had tested nothing, for want of a path and of modules. Rule: after a change in the core run every test, and count how many really ran.

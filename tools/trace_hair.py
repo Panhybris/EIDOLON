@@ -22,7 +22,7 @@ class Head:
     """How far a place is from the head, as hair lies on it: the skull above, and below the ears
     a smooth fall from the widest place, because hair does not follow the neck."""
     def __init__(s,S):
-        p=S['POSITION']*1000; q=np.c_[p[:,0],-p[:,2],p[:,1]]; scalp=S['_REGION1'][:,0]/255; s.roots=q[scalp>.35]; lo,hi=s.roots.min(0),s.roots.max(0); s.mid=np.array([0,(lo[1]+hi[1])/2,hi[2]-92.]); own=q[scalp>.15]; v=own-s.mid; r=np.linalg.norm(v,axis=1); face=q[(q[:,2]>s.mid[2]-25)&(scalp<=.15)&(np.abs(q[:,0])<62)]; w=face-s.mid; d=np.linalg.norm(w,axis=1); w,d=w[d>70],d[d>70]
+        p=S['POSITION']*1000; q=np.c_[p[:,0],-p[:,2],p[:,1]]; scalp=S['_REGION1'][:,0]/255*(S['_REGION1'][:,3]<5); s.roots=q[scalp>.35]; lo,hi=s.roots.min(0),s.roots.max(0); s.mid=np.array([0,(lo[1]+hi[1])/2,hi[2]-92.]); own=q[scalp>.15]; v=own-s.mid; r=np.linalg.norm(v,axis=1); face=q[(q[:,2]>s.mid[2]-25)&(scalp<=.15)&(np.abs(q[:,0])<62)]; w=face-s.mid; d=np.linalg.norm(w,axis=1); w,d=w[d>70],d[d>70]
         s.tree=cKDTree(np.r_[v/r[:,None],w/d[:,None]]); s.r=np.r_[r,d]; s.low=s.mid[2]-28; n=S['NORMAL']; near=(q[:,2]>s.mid[2]-190); s.skin=q[near]; s.out=np.c_[n[:,0],-n[:,2],n[:,1]][near]; s.face=cKDTree(s.skin)
     def skull(s,v):
         u=v/np.maximum(1e-9,np.linalg.norm(v,axis=-1,keepdims=True)); d,i=s.tree.query(u,k=24); w=np.exp(-(d/.11)**2)+1e-6; return (s.r[i]*w).sum(-1)/w.sum(-1)

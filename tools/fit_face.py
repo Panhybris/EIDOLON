@@ -12,6 +12,8 @@ the nose outward (browtop and browlow give its edges, for the colours), ala down
 the nose, rim along the upper edge of the nostril from the wing to the tip, each with _L or _R. "gaze": "camera" says that
 the eyes look at you. "far" is about how far away the camera stood, in millimetres.
 "ball": 1.15 takes a larger eyeball, for wide eyes.
+"rims": [0.35, 0.95] says how many millimetres of the lids' own edge show between the white of
+the eye, where the lines were traced, and the lashes: above and below.
 "baseline": true says that the views are one sheet: same height, same size, same level.
 The program finds how the head is turned and how large it is in every view, and then the
 smoothest change of the base head that brings it onto all of them, alike on both sides.
@@ -136,6 +138,11 @@ class Face:
         turns=[math.radians(v['turn'])] if 'turn' in v else (-1.5,-.9,-.6,-.3,0,.3,.6,.9,1.5); size=(v['T'].max(0)-v['T'].min(0)).max()/120
         def miss(w): return ((project(v['P'],np.r_[w,0])[0]-v['T'])*v['sure_'][:,None]/w[3]).ravel()
         v['w']=np.r_[min((least_squares(miss,[y,x,r,size,*v['T'].mean(0)],bounds=([y-.45,-.6,-.6,size/3,-1e5,-1e5],[y+.45,.6,.6,size*3,1e5,1e5]),x_scale=[1,1,1,size,100*size,100*size],loss='soft_l1',f_scale=3) for y in turns for x in (-.2,.1) for r in (-.1,.1)),key=lambda r:r.cost).x,0.]; v['w0']=v['w'].copy()
+        # A line is traced where the white of the eye ends. The edge that the lid has in front lies a
+        # little further out, or the lid covers a millimetre of the eye.
+        for side,(kind,much) in enumerate(zip(('lidup','lidlow'),s.want.get('rims',(0,0)))):
+            for i,k in enumerate(v['names']):
+                if k.startswith(kind): v['T'][i,1]+=(1 if side else -1)*much*v['w'][3]*math.sin(math.pi*min(1,max(0,(int(k[len(kind)])+.4)/(STEPS['lid']-.2))))**.6
         # Eyes that look into the camera stand turned in the head, so they start from the ball.
         v['look']=np.array([k.startswith('iris') and v.get('gaze')=='camera' for k in v['names']]); v['P']=np.array([s.ball[k[-1]] if l else p for k,l,p in zip(v['names'],v['look'],v['P'])])
         if 'outline' in v:
