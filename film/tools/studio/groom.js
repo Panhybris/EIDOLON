@@ -336,7 +336,7 @@ CUTS.shag={count:125000,per:30,clumps:2300,locks:470,taper:.66,stray:.09,swing:[
 // turns out there. Locks gather in families of four to six. A lock is made of thin strands, a
 // strand of a dozen hairs that stick together: at arm's length these strands are what one sees.
 CUTS.drawn={...CUTS.shag,drawn:true,count:156000,clumps:1500,families:330,strand:12};
-const STEPS=28,ROWS=24,ROUND=72;
+const STEPS=28,ROWS=24,ROUND=72,FALLS=.5;
 // Where an ear is, seen from the side: its middle, half its height and depth, and the side.
 function ears(g) {
   const out=[],[mx,my]=g.mid;
@@ -351,16 +351,16 @@ function ears(g) {
 // The drawn locks, evenly divided, in this model's own places.
 function locks(model,g) {
   const look=model.extras?.look||{},list=look.locks;if(!list?.length)throw Error('The cut "drawn" needs locks. Draw them over a picture and run tools/trace_hair.py');
-  const[sx,sy,sz,k]=model.extras.head||[0,0,0,1],many=look.lock_share||list.map(()=>1);
+  const[sx,sy,sz,k]=model.extras.head||[0,0,0,1],many=look.lock_share||list.map(()=>1),from=look.lock_from||[];
   const all=list.map((l,i)=>{
     const n=l.length/3,p=[];for(let j=0;j<n;j++)p.push([l[3*j]*k+sx,l[3*j+1]*k+sy,l[3*j+2]*k+sz]);
     const d=[0];for(let j=1;j<n;j++)d.push(d[j-1]+Math.hypot(p[j][0]-p[j-1][0],p[j][1]-p[j-1][1],p[j][2]-p[j-1][2]));
     const at=[];for(let s=0,j=0;s<STEPS;s++){const u=d[n-1]*s/(STEPS-1);while(j<n-2&&d[j+1]<u)j++;const t=clamp((u-d[j])/Math.max(1e-9,d[j+1]-d[j]),0,1);at.push([0,1,2].map(c=>mix(p[j][c],p[j+1][c],t)));}
-    return {at,long:d[n-1],many:many[i]};
+    return {at,long:d[n-1],many:many[i],from:from[i]};
   });
   const o=look.hair_outline;if(!o)throw Error('The cut "drawn" needs the outline of the hair. Name the picture in LOCKS.json and run tools/trace_hair.py');
   const line={top:o.top*k+sy-g.mid[1],y:o.y.map(y=>y*k+sy-g.mid[1])};for(const c of ['right','left','front','back'])line[c]=o[c].map(v=>v*k);
-  return {all,line};
+  return {all,line,seen:from.length>0,views:[...new Map(from.map(v=>[String(v),v])).values()]};
 }
 // The room that the hair fills. Above the ears a place is measured from the middle of the head,
 // below them from the upright line through it. A row of the tables is one height of the eye or
@@ -391,17 +391,21 @@ function room(g,L,model) {
   return s;
 }
 // Which way the hair goes at each place of the room, and how low its ends hang on each side.
-function current(g,L,R,E) {
+function current(g,L,R,E,seen=L.seen) {
+  // A picture shows which way hair goes only where the head faces its camera. From the front
+  // nobody sees that the hair at the sides runs back, so there the side pictures decide.
   const [mx,my,mz]=g.mid,way=[0,1,2].map(()=>new Float32Array(2*ROWS*ROUND)),parts=[],tops=[];
-  for(const l of L.all)for(let s=0;s<STEPS-1;s++){const a=l.at[s],b=l.at[s+1];parts.push([(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,...unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]),s<2?.3:l.many<.9?.35:1]);}
+  for(const l of L.all)for(let s=0;s<STEPS-1;s++){const a=l.at[s],b=l.at[s+1];parts.push([(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,...unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]),s<2?.3:l.many<.9?.35:1,l.from]);}
   for(const l of L.all)if(l.at[0][1]>my+.075&&l.many>.9)tops.push(l.at[0]);
   const whorl=tops.length?[0,1,2].map(c=>tops.reduce((a,b)=>a+b[c],0)/tops.length):[mx,my+.09,mz-.02],o={};
   for(let e=0;e<2*ROWS;e++)for(let a=0;a<ROUND;a++){
     const i=e*ROUND+a,t=a/ROUND*2*Math.PI,up=e<ROWS,el=up?(1-e/(ROWS-1))*Math.PI/2:0,y0=up?0:-(e-ROWS+1)/ROWS*.24,r=mix(R.inner[i],R.outer[i],.75),n=[Math.sin(t)*Math.cos(el),Math.sin(el),Math.cos(t)*Math.cos(el)],p=[mx+n[0]*r,my+y0+n[1]*r,mz+n[2]*r];
     // Away from the whorl and down, where no lock was drawn.
     const from=unit([p[0]-whorl[0],p[1]-whorl[1],p[2]-whorl[2]]),sum=blend(.05,from,.05*smooth(.09,.02,p[1]-my),[0,-1,0]);
-    for(const q of parts){const d=((q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2),w=q[6]*(Math.exp(-d/.00034)+.05*Math.exp(-d/.0018));sum[0]+=w*q[3];sum[1]+=w*q[4];sum[2]+=w*q[5];}
-    const f=flat(sum,n),back=smooth(-.42,-.86,n[2])*smooth(.9,.55,n[1]),side=unit([n[2],0,-n[0]]),s=dot(f,side);
+    // No camera looks at the crown from above. So a picture is weighed against the best view of the place.
+    const best=seen?Math.max(.05,...L.views.map(v=>dot(n,v))):1;
+    for(const q of parts){const d=((q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2),w=q[6]*(seen?.06+.94*smooth(.15,.65,dot(n,q[7])/best):1)*(Math.exp(-d/.00034)+.05*Math.exp(-d/.0018));sum[0]+=w*q[3];sum[1]+=w*q[4];sum[2]+=w*q[5];}
+    const f=flat(sum,n),back=(seen?smooth(-.74,-.97,n[2]):smooth(-.42,-.86,n[2]))*smooth(.9,.55,n[1]),side=unit([n[2],0,-n[0]]),s=dot(f,side);
     // The locks drawn on the two sides do not meet at the back of the head: there it falls down.
     for(let c=0;c<3;c++)f[c]-=.85*back*s*side[c];f[1]-=.25*back;const q=flat(f,n);for(let c=0;c<3;c++)way[c][i]=q[c];
   }
@@ -413,17 +417,21 @@ function current(g,L,R,E) {
   const ear=E[0]||{y:my,z:mz,h:.03,d:.018},ahead=a=>Math.cos(a/ROUND*2*Math.PI)*.085>ear.z+.3*ear.d-mz,all=low.slice();
   for(let a=0;a<ROUND;a++)if(ahead(a))low[a]=Math.max(Math.min(low[a],Math.abs(Math.sin(a/ROUND*2*Math.PI))>.66?-.052:9),Math.abs(Math.sin(a/ROUND*2*Math.PI))>.66?-.052:ear.y-my+.50*ear.h);else for(let d=-7;d<8;d++){const b=(a+d+ROUND)%ROUND;if(!ahead(b))low[a]=Math.min(low[a],all[b]);}
   for(let pass=0;pass<2;pass++){const was=low.slice();for(let a=0;a<ROUND;a++)low[a]=.5*was[a]+.25*(was[(a+1)%ROUND]+was[(a+ROUND-1)%ROUND]);}
-  return {way,low,whorl};
+  // The mean of two ways is neither. Half of the families run back as the side pictures show, the
+  // others fall beside the neck, where the front picture shows full hair.
+  const fall=seen?current(g,L,R,E,false).way:way;
+  return {way,fall,low,whorl,seen:L.seen,front:low.map((_,a)=>ahead(a)?1:0)};
 }
 // One lock, step by step. "k" is its character: how far out it lies, where it ends, how it turns.
 function path(g,R,F,E,bodies,at,up,k,per,into,to) {
-  const bit=.0025,most=Math.round(.34/bit),P=[at.slice()],o={},my=g.mid[1];let x=at[0],y=at[1],z=at[2],dx=0,dy=0,dz=0,end=most;
+  const bit=.0025,most=Math.round(.34/bit),W=k.falls?F.fall:F.way,P=[at.slice()],o={},my=g.mid[1];let x=at[0],y=at[1],z=at[2],dx=0,dy=0,dz=0,end=most;
   for(let pass=0;pass<2;pass++) {
     // The first time shows how long it gets, the second time it is shaped along that length.
     x=at[0];y=at[1];z=at[2];P.length=1;
     for(let j=0;j<end;j++) {
       R.find(x,y,z,o);const t=pass?j/end:0,in_=R.read(R.inner,o),out=R.read(R.outer,o),s=j*bit;
-      let wx=R.read(F.way[0],o),wy=R.read(F.way[1],o),wz=R.read(F.way[2],o),l=Math.sqrt(wx*wx+wy*wy+wz*wz)||1;wx/=l;wy/=l;wz/=l;
+      let wx=R.read(W[0],o),wy=R.read(W[1],o),wz=R.read(W[2],o),l=Math.sqrt(wx*wx+wy*wy+wz*wz)||1;wx/=l;wy/=l;wz/=l;
+      if(k.guide){const a=k.guide,i=Math.min(STEPS-2,Math.floor(s/a.long*(STEPS-1))),A=a.at[i],B=a.at[i+1],L=Math.hypot(B[0]-A[0],B[1]-A[1],B[2]-A[2])||1,q=.85*smooth(a.long*1.25,a.long*.95,s);wx=mix(wx,(B[0]-A[0])/L,q);wy=mix(wy,(B[1]-A[1])/L,q);wz=mix(wz,(B[2]-A[2])/L,q);}
       // Lifts off at the root, lies on its layer, dips a little, and turns out at the end.
       const lift=smooth(0,.014+.020*k.layer,s)**.7,bend=pass?k.flick*smooth(.62,1,t)-.16*k.flick*smooth(.30,.55,t)*smooth(.80,.60,t):0,want=mix(in_+.0012,out,clamp(k.layer*lift,0,1.05))+clamp(bend*(out-in_),-.008,.021);
       if(k.over){const a=k.over*smooth(.060,.018,s),q=Math.cos(a),u=Math.sin(a),ax=o.ny*wz-o.nz*wy,ay=o.nz*wx-o.nx*wz,az=o.nx*wy-o.ny*wx;wx=q*wx+u*ax;wy=q*wy+u*ay;wz=q*wz+u*az;}
@@ -450,10 +458,18 @@ function path(g,R,F,E,bodies,at,up,k,per,into,to) {
       if(!j){dx=1.5*up[0]+.7*wx/l;dy=1.5*up[1]+.7*wy/l;dz=1.5*up[2]+.7*wz/l;}else{dx+=pull*(wx/l-dx);dy+=pull*(wy/l-dy);dz+=pull*(wz/l-dz);}
       l=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;x+=bit*dx/l;y+=bit*dy/l;z+=bit*dz/l;P.push([x,y,z]);
       if(!pass&&s>.045){R.find(x,y,z,o);const a=Math.floor(o.a)%ROUND;if(y-my<F.low[a]-.012*k.long_+k.up*Math.max(.02,.035-F.low[a])){end=j+1;break;}}
+      // The turn can bring a lock to the other side of the ear, where hair is shorter. It ends there too.
+      if(pass&&F.seen&&!k.guide&&s>.045){R.find(x,y,z,o);const a=Math.floor(o.a)%ROUND;if(F.front[a]&&y-my<F.low[a]-.012*k.long_-.012)break;}
     }
   }
   for(let j=0;j<per;j++){const u=(P.length-1)*j/(per-1),i=Math.min(P.length-2,Math.floor(u)),f=u-i;for(let c=0;c<3;c++)into[to+3*j+c]=mix(P[i][c],P[i+1][c],f);}
   return (P.length-1)*bit;
+}
+// One of the locks that were drawn from behind the ear near this root, the nearest most often.
+function fan(L,g,E,at,rnd) {
+  const e=E.find(e=>e.side*(at[0]-g.mid[0])>.03);if(!e||at[2]>e.z||at[1]>e.y+e.h*1.3)return null;
+  const near=L.all.filter(l=>e.side*(l.at[0][0]-g.mid[0])>.03&&l.at[0][2]<e.z+.01&&l.at[0][1]<e.y+e.h*1.6),d=near.map(l=>Math.exp(-((l.at[0][0]-at[0])**2+(l.at[0][1]-at[1])**2+(l.at[0][2]-at[2])**2)/.0012)),all=d.reduce((a,b)=>a+b,0);
+  if(all<.02)return null;let u=rnd()*all,i=0;while(i<near.length-1&&(u-=d[i])>0)i++;return near[i];
 }
 function drawn(model,g,c,{length,mess,seed}) {
   const bodies=solids(model),L=locks(model,g),R=room(g,L,model),E=ears(g),F=current(g,L,R,E),rnd=random(seed),per=c.per,o={};
@@ -463,6 +479,9 @@ function drawn(model,g,c,{length,mess,seed}) {
   for(let i=0;i<c.families;i++) {
     const r=pick(i,c.families,rnd);R.find(...r.at,o);const front=smooth(.42,.62,o.nz),temple=o.nz>.12&&o.nz<.74&&Math.abs(o.nx)>.5&&r.at[1]-g.mid[1]<.062,near=Math.hypot(r.at[0]-F.whorl[0],r.at[1]-F.whorl[1],r.at[2]-F.whorl[2]),layer=clamp(mix(1.02,.50,smooth(.015,.115,near))-mix(.62,.34,smooth(.015,.115,near))*rnd()**1.3+.06*rnd(),.14,1),k={at:r.at,layer,front,up:temple?(rnd()<.40?.30*rnd():.35+.60*rnd()):mix(rnd()<.42?.10*rnd():(rnd()**.9*(.30+.60*layer)),.60*rnd()**1.5,front),flick:mix(.15+1.05*rnd()**1.2*(.4+.6*layer),-.05+.18*rnd(),front)*(temple?.35:1)*mess,hook:(rnd()-.5)*mix(1.5,.7,front)*mess,side:(.10+.24*rnd())*mess,beat:5+5*rnd(),turn:6.283*rnd(),long_:rnd()};
     if(!front&&Math.abs(o.nx)>.42)k.hook=Math.sign(o.nx)*(Math.abs(k.hook)*.9-.06);
+    // Behind the ear locks part like a fan: back, down, and forward over the neck. Their mean
+    // would hang straight, so a family there follows one drawn lock.
+    if(L.seen){k.falls=!front&&(k.turn*7.31)%1<FALLS;k.guide=fan(L,g,E,r.at,rnd);}
     k.path=new Float64Array(3*per);k.long=path(g,R,F,E,bodies,r.at,r.up,k,per,k.path,0);family.push(k);
   }
   const own=L.all,n=c.clumps+own.length,lines=common(Float32Array,3*per*n),leads=new Float32Array(3*n),long=new Float32Array(n),many=new Float32Array(n).fill(1),spread=new Float32Array(n),ahead=new Float32Array(n);

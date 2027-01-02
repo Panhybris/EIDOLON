@@ -59,6 +59,9 @@ def outline(picture,views,roots,mid):
         # A row without hair takes the row next to it, and the line is smooth.
         v=v.copy(); i=np.arange(len(v)); ok=v>8; v=np.interp(i,i[ok],v[ok]) if ok.any() else v; top=np.argmax(ok); v[:top]=0; return I.gaussian_filter1d(I.median_filter(v,3),1.)
     return dict(top=round(float(mid[2]+tall)/1000,4),y=[round(float(z)/1000,4) for z in high],**{k:[round(float(x)/1000,4) for x in even(v)] for k,v in dict(right=R,left=Lf,front=F,back=B).items()}),hair
+def seen_from(w):
+    """The way from the head to the camera of a picture, y up. Hair is read only where the head faces it."""
+    d=np.array([0,-1.,0])@turned(np.radians(w['turn'])); return [round(float(v),4) for v in (d[0],d[2],-d[1])]
 def main(a):
     glb,look,locks=a[:3]; L=json.load(open(look,encoding='utf8')); K=json.load(open(locks,encoding='utf8')); H=Head(skin(glb)); out=[]; t=np.arange(-190,200,1.5)
     for V in K['views']:
@@ -80,5 +83,5 @@ def main(a):
             if gap>2: e=np.exp(-x*(9 if gap<14 else 6))[:,None]; q=q+(r-q[0])*e
             out.append(np.round(np.c_[q[:,0],q[:,2],-q[:,1]]/1000,5).ravel().tolist())
     if K.get('picture'): L['hair_outline'],_=outline(os.path.join(os.path.dirname(os.path.abspath(locks)),K['picture']),L['views'],H.roots,H.mid)
-    L['locks']=out; L['lock_share']=[float(k.get('share',1)) for V in K['views'] for k in V['locks']]; json.dump(L,open(look,'w',encoding='utf8'),indent=1); far=[H(np.c_[np.array(l)[0::3],-np.array(l)[2::3],np.array(l)[1::3]]*1000) for l in out]; print(len(out),'locks, they stand off the head by',round(float(np.median([f.max() for f in far])),1),'mm in the middle, most',round(float(max(f.max() for f in far)),1))
+    L['locks']=out; L['lock_share']=[float(k.get('share',1)) for V in K['views'] for k in V['locks']]; L['lock_from']=[seen_from(L['views'][V['view']]) for V in K['views'] for _ in V['locks']]; json.dump(L,open(look,'w',encoding='utf8'),indent=1); far=[H(np.c_[np.array(l)[0::3],-np.array(l)[2::3],np.array(l)[1::3]]*1000) for l in out]; print(len(out),'locks, they stand off the head by',round(float(np.median([f.max() for f in far])),1),'mm in the middle, most',round(float(max(f.max() for f in far)),1))
 if __name__=='__main__': main(sys.argv[1:])

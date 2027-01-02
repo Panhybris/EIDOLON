@@ -8,12 +8,12 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 20 | 7 | A save with 400 people, put into a small game, was cut instead of refused. My own repair of her hair sent hairs into the face. The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 21 | 8 | Hair made better from the side had become half as full from the front. A save with 400 people, put into a small game, was cut instead of refused. My own repair of her hair sent hairs into the face. The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 2 | 2 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake The noise filter ate the fine lines of the skin. They are now carried around it |
 | `systematic-debugging` | 4 | 4 | Why films did not repeat: samples were grouped by measured speed. Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
 | `compare-screenshots` | 5 | 3 | Her hair hung straight, 17 degrees where the sheet has 39. Old and new light look the same on the RTX 3080. Judging one picture alone showed the torn neck Against the truth of 2048 rays the picture kept only 40% of the fine lines |
-| `blender-hair-grooming` | 3 | 3 | Every strand was cut off before the turn at its end. Hairs at the parting followed a guide on the other side, across the throat. "Inspect from all sides" showed the back: her hair sank into the shirt |
+| `blender-hair-grooming` | 4 | 4 | From the side: locks drawn on the front picture pulled the hair above the ear straight down. Every strand was cut off before the turn at its end. Hairs at the parting followed a guide on the other side, across the throat. "Inspect from all sides" showed the back: her hair sank into the shirt |
 | `benchmark-checklist` | 2 | 1 | A comparison of old and new that had measured the new code twice |
 | `who-said-that` | 1 | 1 | A rule of the loop that the owner never asked for |
 | `audit-decisions` | 1 | 1 | The loop put contact before the looks of characters. The owner had named looks first |

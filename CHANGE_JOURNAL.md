@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Hair from several pictures: each picture counts where it can see
+
+- **What.** Locks drawn over pictures now carry the way to their camera (lock_from, written by tools/trace_hair.py and handed on by tools/film_person.py). In the cut drawn, a picture decides the way of the hair only where the head faces it, weighed against the best view of the place. Half of the lock families at the sides run back as the side pictures show, half fall beside the neck. Behind the ear a family follows one drawn lock. A lock that the turn brings before the ear ends there. Skills: blender-hair-grooming (look from the side: found the cause), fable-judge (found lost volume and a hole at the crown in the first repair).
+- **Why.** A front picture cannot show that hair at the sides runs back. Its locks said 3 degrees forward where the side picture says 20 back, and pulled the hair straight down. Not reached: behind the ears the hair still leans 19 degrees as before, and beside the jaw it fills 42 and 52 percent of the picture, where the sheet has 55 and 64 and the old version had 65 and 60. Tried and dropped: weights alone took half of the volume beside the jaw, and letting only the inner locks fall did not bring it back. Not looked at in movement. An older person without lock_from comes out the same to the last bit.
+- **Proof.** hair_views.js: Hair from several pictures passed. hair_ends.js: Hair ends passed.
+- **Proved by.** `test/hair_views.js`, `test/hair_ends.js`.
+- **Files.** `film/tools/studio/groom.js`, `tools/film_person.py`, `tools/trace_hair.py`.
+- **New files.** `test/hair_views.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** The hair of a woman made from pictures now sweeps back over the ears as in her pictures, and it still hangs too straight behind them.
+
 ## 2027-01-02 · Everybody keeps their own place when a list is full
 
 - **What.** People, crowds, actors, agents, and boxes and walkers in 3D get more room, and the world grows when they still do not fit. Each list has one spare place for nobody. A save that does not fit is refused.

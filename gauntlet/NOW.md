@@ -3,24 +3,24 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones are in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 15
+Round: 16
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 15:57 UTC, the computer with the RTX 3080, branch `claude/woman-real`
-Doing now: her hair from the side and the collar, by the launch of 14:41 UTC, in the worktree `woman`. Another launch takes another step
+Sign of life: 2027-01-02 16:20 UTC, the computer with the RTX 3080, branch `claude/woman-real`
+Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
-Skills used: `blender-hair-grooming` asks for the silhouette first, and the collar had pushed the hair away; `compare-screenshots` gave the meter, hair lines lean 39 degrees in the sheet and 17 in ours; `fable-judge` found hair in the face from my own repair, and grain on jeans from a filter of the older branch, both repaired
-Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 3 hold, 2 broken, 7 not looked at. Hold: pulls stay small, known by hair and clothes first, hair lies on the clothes. Broken: about one hair in twenty strays, flow before locks
-Still wrong: her hair behind the ears falls too steeply, 25 degrees where the sheet has 42; the back has no waves; the points of the collar lie down and should stand up; the face still looks a little hard and too smooth
+Skills used: `blender-hair-grooming` says "inspect lateral views" and "vary by growth region", and the side showed that the front picture had pulled the hair down; `fable-judge` found that my first repair had thinned the hair beside the jaw from 60 to 30% and opened a hole at the crown, both repaired. `blender-clothing` was loaded and not used, the collar is still to do
+Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 4 hold, 1 broken, 7 not looked at. Hold: flow before locks, pulls stay small, known by hair and clothes first, hair lies on the clothes. Broken: about one hair in twenty strays. The hair was not looked at in movement
+Still wrong: behind her ears the hair still hangs too steeply, 19 degrees, no better than before; two thin locks cross her left ear and earring; beside her jaw the hair fills 42 and 52% where the sheet has 55 and 64; the points of the collar lie down; the back has no waves; the face looks a little hard and too smooth
 
 ## Next action
 
 The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file.
-Kind: repair, 2 of 2
-Skills: `blender-hair-grooming`, `blender-clothing`, `fable-judge`
+Kind: look back, after two repairs. Then repair, 1 of 2
+Skills: for the look back the most wanted in [SKILLS.md](SKILLS.md), then `blender-clothing`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
-1. Hair from the side: 25 degrees off upright must become about 40, without a bare place behind the ear. Turning the flow alone opened one. So give the locks that start behind the ear their own way first. Meter: `rag.py` and `collide.py` beside her files.
-2. The collar: folded at the back, its two front points up. `up` in `tools/film_clothes.py` knows only the whole collar.
+1. The collar: folded at the back, its two front points up. `up` in `tools/film_clothes.py` knows only the whole collar.
+2. Hair behind the ears. Above them it runs back now, 31 to 34 degrees on her left instead of 26 to 27. Behind them the drawn locks themselves lean only 27 degrees, so more must be drawn there, with their turned ends, before the code is changed again. The old aim of 40 also counted the turned ends. Meters beside her files, in `r16`: `sweep.js`, `beside.js`, `mass.py`, `stray.js`.
 **Then, in this order:**
 - The skin of her face: fine shine, pores and freckles against the sheet (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).

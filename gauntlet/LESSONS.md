@@ -16,6 +16,7 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-02, one view: the hair was better from the side, and I nearly kept it. From the front it had lost half of its volume, and no meter of mine looked there. Rule: a change made for one view is measured in every view of the sheet before it is called better.
 - 2027-01-02, filter: detail of the surface was brought back after the noise filter. Good on skin seen close, bad on jeans, whose threads are thinner than a point of the picture. Rule: hold a new filter against the unfiltered picture of 1,500 rays, on every kind of surface and from near and far.
 - 2027-01-02, limits: the new test was green, and the repair still broke programs with a memory limit. Only the other 90 tests showed it, and the first two runs of those had tested nothing, for want of a path and of modules. Rule: after a change in the core run every test, and count how many really ran.
 - 2027-01-02, hidden loss: three stronger bends of the hair changed nothing in the picture, because a later step cut the bent ends off. Rule: when a change does not show, measure after each step on the way, before making it stronger.

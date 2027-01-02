@@ -644,7 +644,7 @@ def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None,look={}):
     places=lambda v:np.round(gl(v),6).tolist()
     edges={side:[dict(edge=places(e),way=places(w)) for e,w in edges[side]] for side in 'LR'}
     # Where the head of the base body went, for cameras that were found on it.
-    at_,large=d.get('head',(np.zeros(3),1.)); extras=dict(standing=float(p[:,2].max()),head=[float(v) for v in gl(np.asarray(at_))]+[float(large)],lids=edges,look={k:look[k] for k in ('brows','hair','lashes','down','stylise','locks','lock_share','hair_outline') if k in look}); poses=None
+    at_,large=d.get('head',(np.zeros(3),1.)); extras=dict(standing=float(p[:,2].max()),head=[float(v) for v in gl(np.asarray(at_))]+[float(large)],lids=edges,look={k:look[k] for k in ('brows','hair','lashes','down','stylise','locks','lock_share','lock_from','hair_outline') if k in look}); poses=None
     if whole:
         import film_shoes as S, film_pose as P
         extras.update(under=body[2],sole=0 if look.get('feet')=='bare' else S.SOLE); 
