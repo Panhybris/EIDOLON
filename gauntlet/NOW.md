@@ -6,7 +6,7 @@ Paused: no
 Round: 18
 Subject: A character from a sheet (P10), realistic in 3D
 Sign of life: 2027-01-02 18:29 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
-Doing now: the COLOUR and shine of her hair (`hair.glsl`, the pigment), then her nostrils and throat, in branch `claude/panstudio`. Free for another launch: the SHAPE of her hair, points 1 and 2 below and the locks beside her cheeks (`groom.js`, `trace_hair.py`, her `locks`)
+Doing now: two sessions. The SHAPE of her hair, points 1 and 2 below, by the launch of 17:13 UTC in branch `claude/woman-real`, since 18:35 UTC. The COLOUR of her hair, nostrils and throat by the chat with the owner in `claude/panstudio`
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
 Skills used: `compare-screenshots` found the blurred camera, a dark hole at the corner of the eye, a skin-coloured band between the lips; `fable-judge` ran the new test on the old code, where it fails twice, and every claim again
 Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet). 3 hold, 0 broken, 4 not looked at. Hold: same camera, same light, small pulls. New: eyes, and fine things over traced colours
