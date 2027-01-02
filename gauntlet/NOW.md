@@ -3,25 +3,26 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones are in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 16
+Round: 17
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 16:20 UTC, the computer with the RTX 3080, branch `claude/woman-real`
+Sign of life: 2027-01-02 17:20 UTC, the computer with the RTX 3080, branch `claude/woman-real`
 Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
-Skills used: `blender-hair-grooming` says "inspect lateral views" and "vary by growth region", and the side showed that the front picture had pulled the hair down; `fable-judge` found that my first repair had thinned the hair beside the jaw from 60 to 30% and opened a hole at the crown, both repaired. `blender-clothing` was loaded and not used, the collar is still to do
-Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 4 hold, 1 broken, 7 not looked at. Hold: flow before locks, pulls stay small, known by hair and clothes first, hair lies on the clothes. Broken: about one hair in twenty strays. The hair was not looked at in movement
+Skills used: `blender-asset-qa` in its first look found straps, belt loops, buckle pins and laces open like tubes, and a bracelet inside out, all repaired (`test/closed_ends.js`). Missing skin at the wrist was suspected and is healthy, the cuff covers it by 20 mm, also with the hand bent by 55 degrees; `fable-judge` verified it, but nobody looked at the window of Panstudio yet (P6.15)
+Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 2 hold, 0 broken, 15 not looked at. Hold: every edge has a thickness, and a strap ends in a lid, both only since this round
 Still wrong: behind her ears the hair still hangs too steeply, 19 degrees, no better than before; two thin locks cross her left ear and earring; beside her jaw the hair fills 42 and 52% where the sheet has 55 and 64; the points of the collar lie down; the back has no waves; the face looks a little hard and too smooth
 
 ## Next action
 
-First the look back that follows two repairs. Then the invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file.
-Kind: look back
-Skills: for the look back the most wanted in [SKILLS.md](SKILLS.md), then `blender-clothing`, `fable-judge`
+The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file. Her model of before this round lies in `before17`.
+Kind: repair, 1 of 2
+Skills: `blender-clothing`, `blender-hair-grooming`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
 1. The collar: folded at the back, its two front points up. `up` in `tools/film_clothes.py` knows only the whole collar.
 2. Hair behind the ears. Above them it runs back now, 31 to 34 degrees on her left instead of 26 to 27. Behind them the drawn locks themselves lean only 27 degrees, so more must be drawn there, with their turned ends, before the code is changed again. The old aim of 40 also counted the turned ends. Meters beside her files, in `r16`: `sweep.js`, `beside.js`, `mass.py`, `stray.js`.
 **Then, in this order:**
+- P6.15, the window of Panstudio shows clothes from the outside only.
 - The skin of her face: fine shine, pores and freckles against the sheet (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
 - Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12). People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.20, lists of lights and shapes that run full in silence. G7.19 is done: everybody keeps their own place (`test/one-too-many.js`). P6.9, the shirt under the arms. After each round say the share of `tools/share.eid`. It should grow.

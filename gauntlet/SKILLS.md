@@ -8,7 +8,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 21 | 8 | Hair made better from the side had become half as full from the front. A save with 400 people, put into a small game, was cut instead of refused. My own repair of her hair sent hairs into the face. The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 22 | 8 | Hair made better from the side had become half as full from the front. A save with 400 people, put into a small game, was cut instead of refused. My own repair of her hair sent hairs into the face. The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 2 | 2 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake The noise filter ate the fine lines of the skin. They are now carried around it |
 | `systematic-debugging` | 4 | 4 | Why films did not repeat: samples were grouped by measured speed. Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
@@ -31,6 +31,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 | `frontend-design` | 1 | 0 | It gave the window of Panstudio its dense and calm layout. It was used for building, not for a check |
 | `test-evidence` | 1 | 1 | The new test had to fail on the old code in each part. That showed which half of a repair was not needed |
 | `dotnet-pinvoke` | 1 | 0 | The calls to the window system are healthy |
+| `blender-asset-qa` | 1 | 1 | "Boundary edges, inside-out islands": straps, belt loops, buckle pins and laces were hollow at their ends, and the bracelet was inside out |
 
 `anatomy` does not fit, in spite of its name: it draws machines cut open, not bodies.
 
@@ -38,7 +39,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 For the look back. In the order of the owner's first wish, and the first one that this computer can prove comes next.
 
-1. **Looks of characters:** `blender-retopology-uv`, `blender-asset-qa`
+1. **Looks of characters:** `blender-retopology-uv`
 2. **Places:** `blender-weather-fx`, `cinematic-blender-shots`, `procedural-gen`, `level-design`
 3. **Movement:** `scenario-blender-animation`, `blender-animation`, `blender-facial-shapekeys`
 4. **Light and finish:** `scenario-blender-lighting-rendering`, `game-visuals`, `shader-art-coding`, `scenario-video-color-grade`

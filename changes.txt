@@ -263,6 +263,7 @@ ef4bd896dd0b test/breaking.js
 8fe0cc70a6ec test/changes.js
 7719bb5db864 test/chemistry.js
 c49b08801342 test/cinema.js
+1cb0bbee145b test/closed_ends.js
 4ca8bbc35612 test/cloth_knots.js
 a71fe952c358 test/clouds.js
 6bcdb41e6580 test/comparisons.js
@@ -384,11 +385,11 @@ c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
 e85390c188b2 tools/film_clothes.py
-91c40d77c224 tools/film_fittings.py
-8165c6b9716a tools/film_person.py
+17d324a0f73a tools/film_fittings.py
+482890bd9a43 tools/film_person.py
 f03977574c92 tools/film_pose.py
 af9467f84186 tools/film_shape.py
-6b767b9b2dcf tools/film_shoes.py
+c82bfebfd086 tools/film_shoes.py
 90a0e2563226 tools/film_style.py
 dcb10e8e613c tools/film_veins.py
 a34db47b4c83 tools/finish_motion.js

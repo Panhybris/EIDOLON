@@ -374,13 +374,14 @@ Done when a coat folds and swings on a running body without passing through.
 - [~] **P6.5** Clothes from sewing patterns.
 - [~] **P6.6** Cloth in games, far away simpler.
 - [ ] **P6.7** Tearing, wet and dirty cloth.
-- [ ] **P6.8** Belts, straps, buttons, armour plates.
+- [~] **P6.8** Belts, straps, buttons, armour plates.
 - [ ] **P6.9** A soft change under the arms of a shirt. Today it holds on to the side, and 3 mm further on to the arm.
 - [~] **P6.10** A shirt does not go through itself under the arms.
 - [x] **P6.11** No skin comes through the shirt when the arms go up and down, also fast. Done 2027-01-01.
 - [ ] **P6.12** Skin that is always covered is not drawn. Today a strip on her back is drawn under the shirt, because the cloth hangs more than 24 mm away there.
 - [x] **P6.13** A hoodie with hood, cuffs and band, and loose trousers gathered at the ankle, from patterns. Done 2027-01-02.
 - [ ] **P6.14** Drawstrings, a front pocket, and a hem that does not go into the waistband under it.
+- [ ] **P6.15** The window of Panstudio shows clothes from inside too. `tools/panstudio/page/person.js` draws only the front of a triangle, so a hood or a hem seen from inside should be missing. Found in the code, not yet looked at.
 
 ### P7 Many different people
 

@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Straps, laces and pins end in a lid, and the bracelet is right side out
+
+- **What.** lids in film_fittings.py closes both ends of every open strap, belt loop, buckle pin and lace (ribbon, rod, and sweep in film_shoes.py). The triangles of the bracelet look outward, and its ring has no kink at the seam any more. Everything else on two people stays the same to the last bit.
+- **Why.** Look back with the skill blender-asset-qa: 92 open edges on the strap tail, over 800 on laces, 7160 of 7200 triangles of the bracelet looked inward. A close picture showed an empty slot at the end of a strap. fable-judge: verified, the window of Panstudio was not looked at (P6.15).
+- **Proof.** closed_ends.js: Closed ends passed.
+- **Proved by.** `test/closed_ends.js`.
+- **Files.** `tools/film_fittings.py`, `tools/film_person.py`, `tools/film_shoes.py`.
+- **New files.** `test/closed_ends.js`.
+- **Begun on the list.** P6.8.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** The end of a strap, a belt loop or a shoelace is now solid, where you could look into an empty tube before.
+
 ## 2027-01-02 · Hair from several pictures: each picture counts where it can see
 
 - **What.** Locks drawn over pictures now carry the way to their camera (lock_from, written by tools/trace_hair.py and handed on by tools/film_person.py). In the cut drawn, a picture decides the way of the hair only where the head faces it, weighed against the best view of the place. Half of the lock families at the sides run back as the side pictures show, half fall beside the neck. Behind the ear a family follows one drawn lock. A lock that the turn brings before the ear ends there. Skills: blender-hair-grooming (look from the side: found the cause), fable-judge (found lost volume and a hole at the crown in the first repair).

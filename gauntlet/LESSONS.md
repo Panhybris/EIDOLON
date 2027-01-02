@@ -53,3 +53,4 @@ The third and the fourth number must stop growing.
 - 2027-01-01, owner: the first draft of the prompt spoke mostly of 3D. Rule: name all six worlds in every subject, every limit and every sheet.
 - 2027-01-01, owner: the prompt came late, because facts were checked for too long. Rule: show the first complete result early, then check and polish.
 - 2027-01-02, full lists: making room for more people opened a second hole, because a save with many people fitted into a small game and was cut. Rule: whoever lets a list grow also saves it large and loads it small.
+- 2027-01-02, holes: a meter found holes in the skin of both hands, and I had already named the trousers beside them as the cause. The picture showed a whole palm: the gap lay under the cuff, where it belongs. Rule: a hole in the numbers is only a fault when a picture shows it.

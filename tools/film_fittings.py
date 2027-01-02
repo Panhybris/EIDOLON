@@ -24,18 +24,27 @@ def together(parts):
     n=np.cumsum([0]+[len(x[0]) for x in parts]); return np.concatenate([x[0] for x in parts]),np.concatenate([x[1]+k for x,k in zip(parts,n)])
 def even(path,n,close=False):
     q=np.r_[path,path[:1]] if close else path; s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))]; x=np.linspace(0,s[-1],n+1)[:-1] if close else np.linspace(0,s[-1],n); return np.stack([np.interp(x,s,q[:,k]) for k in range(3)],1)
+def lids(q,t,m):
+    """Closes both ends of a tube that has m points in every ring. An open end looks hollow.
+    The lid has its own points, so the edge stays sharp."""
+    n=len(q); out=[(q,t)]
+    for ring,other in ((q[:m],q[m:2*m]),(q[n-m:],q[n-2*m:n-m])):
+        c=ring.mean(0); i=np.arange(m); f=np.stack([i,(i+1)%m,0*i+m],1); p=np.r_[ring,c[None]]; way=np.cross(p[f[:,1]]-p[f[:,0]],p[f[:,2]]-p[f[:,0]]).sum(0); out.append((p,f if way@(c-other.mean(0))>0 else f[:,[0,2,1]]))
+    return together(out)
 def rod(path,r,around=10,close=False):
     """A round wire along a line. r: one thickness or one for each place."""
     way=unit(np.roll(path,-1,0)-np.roll(path,1,0)) if close else unit(np.gradient(path,axis=0)); up=np.array([0,0,1.]) if abs(way[:,2]).mean()<.7 else np.array([1.,0,0]); side=unit(np.cross(way,up)); up=np.cross(side,way); a=np.linspace(0,2*math.pi,around,endpoint=False); r=np.broadcast_to(r,len(path))[:,None,None]
     p=path[:,None]+r*(side[:,None]*np.cos(a)[None,:,None]+up[:,None]*np.sin(a)[None,:,None]); q=p.reshape(-1,3); t=grid(len(path),around,True,close)
-    n=np.cross(q[t[:,1]]-q[t[:,0]],q[t[:,2]]-q[t[:,0]]); c=np.repeat(path,around,0); return q,t if ((q[t].mean(1)-c[t].mean(1))*n).sum()>0 else t[:,[0,2,1]]
+    n=np.cross(q[t[:,1]]-q[t[:,0]],q[t[:,2]]-q[t[:,0]]); c=np.repeat(path,around,0); t=t if ((q[t].mean(1)-c[t].mean(1))*n).sum()>0 else t[:,[0,2,1]]; return (q,t) if close else lids(q,t,around)
 def ribbon(path,up,wide,thick,close=False):
     """A flat strap. Also gives how far each point is from the row of stitches beside its edge."""
     way=unit(np.roll(path,-1,0)-np.roll(path,1,0)) if close else unit(np.gradient(path,axis=0)); side=unit(np.cross(way,up)); up=np.cross(side,way); w,h=wide/2,thick/2; b=min(.0011,h*.9)
     x=np.r_[np.linspace(-w+b,w-b,15),w-.3*b,w,w,w-b,-w+b,-w,-w,-w+.3*b]; y=np.r_[np.full(15,h),h-.3*b,h-b,-h+b,-h,-h,-h+b,h-b,h-.3*b]; m=len(x)
     p=path[:,None]+side[:,None]*x[None,:,None]+up[:,None]*y[None,:,None]; q=p.reshape(-1,3); t=grid(len(path),m,True,close); n=np.cross(q[t[:,1]]-q[t[:,0]],q[t[:,2]]-q[t[:,0]]); c=np.repeat(path,m,0)
     if ((q[t].mean(1)-c[t].mean(1))*n).sum()<0: t=t[:,[0,2,1]]
-    line=np.where(y>0,np.abs(np.abs(x)-(w-.0042)),.02); return q,t,np.tile(line,len(path))
+    line=np.tile(np.where(y>0,np.abs(np.abs(x)-(w-.0042)),.02),len(path))
+    if not close: q,t=lids(q,t,m); line=np.r_[line,np.full(len(q)-len(line),.02)]
+    return q,t,line
 def lathe(profile,n=28):
     """Turned around the upright axis: radius and height in metres."""
     r=np.array(profile,float); a=np.linspace(0,2*math.pi,n,endpoint=False); p=np.stack([r[:,:1]*np.cos(a),np.repeat(r[:,1:],n,1),r[:,:1]*np.sin(a)],-1).reshape(-1,3); return p,outward(p,grid(len(r),n,True))

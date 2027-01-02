@@ -9,6 +9,7 @@ import math
 import numpy as np
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from film_body import unit, corners, FOOT, SHIN
+from film_fittings import lids
 
 SOLE=.022  # the thickness under the heel, in metres
 JOIN=.122  # how high above the ground the shape of the shoe goes over into the leg
@@ -29,7 +30,7 @@ def sweep(path,up,wide,thick,round_=12,ends=True):
     c,s=np.cos(a),np.sin(a); e=.45; x=np.sign(c)*np.abs(c)**e; y=np.sign(s)*np.abs(s)**.8; w=np.ones(len(path))
     if ends: w=np.minimum(1,np.sqrt(np.clip(np.minimum(np.arange(len(path)),np.arange(len(path))[::-1])/2.5+.06,0,1)))
     p=path[:,None]+side[:,None]*(x*wide/2)[None,:,None]*w[:,None,None]+up[:,None]*(y*thick/2)[None,:,None]*w[:,None,None]
-    t=grid(p,True); q=p.reshape(-1,3); return q,facing_ring(q,t,path,round_)
+    t=grid(p,True); q=p.reshape(-1,3); return lids(q,facing_ring(q,t,path,round_),round_)
 def facing_ring(q,t,path,round_):
     c=np.repeat(path,round_,0); n=np.cross(q[t[:,1]]-q[t[:,0]],q[t[:,2]]-q[t[:,0]]); return t if ((q[t].mean(1)-c[t].mean(1))*n).sum()>0 else t[:,[0,2,1]]
 

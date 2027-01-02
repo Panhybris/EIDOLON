@@ -487,9 +487,9 @@ def jewels(look,at,joints,skin):
         b=look['bracelet']; E,H=at['Forearm_'+s],at['Hand_'+s]; way=unit_(H-E); tip=unit_(way*.93+np.array([.0,.0,.30])); x=unit_(np.cross(tip,[0,0,1.])); y=np.cross(tip,x); u,v=[a.ravel() for a in np.meshgrid(np.linspace(0,2*math.pi,180,endpoint=False),np.linspace(0,2*math.pi,20,endpoint=False),indexing='ij')]
         # It takes the measure of the skin there, all around, and lies a little off it.
         t=b.get('thick',.0011); c=H+way*b.get('below',.030); w_=skin-c; k=(np.abs(w_@tip)<.004)&(np.linalg.norm(w_,axis=1)<.06); g=np.arctan2(w_[k]@y,w_[k]@x); r_=np.hypot(w_[k]@y,w_[k]@x); far=np.array([max([(r_*np.cos(g-a)).max()]) for a in np.linspace(0,2*math.pi,73)[:-1]]); far=np.fft.irfft(np.fft.rfft(far)*np.exp(-(np.arange(37)/7.)**2),72)+t+.0012
-        R=np.interp(u,np.linspace(0,2*math.pi,73),np.r_[far,far[:1]]); D=np.interp(u,np.linspace(0,2*math.pi,73),np.r_[np.gradient(np.r_[far,far,far])[72:144],[0]])*72/(2*math.pi); ring=(R*np.cos(u)-D*np.sin(u))[:,None]*x+(R*np.sin(u)+D*np.cos(u))[:,None]*y; way_=unit_rows(np.cos(u)[:,None]*x+np.sin(u)[:,None]*y); n=np.cos(v)[:,None]*way_+np.sin(v)[:,None]*tip; p=c+ring+n*t*np.r_[1.,1.,1.]
+        R=np.interp(u,np.linspace(0,2*math.pi,73),np.r_[far,far[:1]]); D=np.interp(u,np.linspace(0,2*math.pi,73),np.gradient(np.r_[far,far,far])[72:145])*72/(2*math.pi); ring=(R*np.cos(u)-D*np.sin(u))[:,None]*x+(R*np.sin(u)+D*np.cos(u))[:,None]*y; way_=unit_rows(np.cos(u)[:,None]*x+np.sin(u)[:,None]*y); n=np.cos(v)[:,None]*way_+np.sin(v)[:,None]*tip; p=c+ring+n*t*np.r_[1.,1.,1.]
         i=np.arange(180)[:,None]*20; j=np.arange(20); q=np.stack([i+j,(i+20)%3600+j,(i+20)%3600+(j+1)%20,i+(j+1)%20],-1).reshape(-1,4); J=np.zeros((3600,4),int); J[:,0]=names.index('Hand_'+s); W=np.zeros((3600,4)); W[:,0]=1
-        out.append(dict(name='Bracelet '+s,p=xyz(p),n=xyz(n),j=J,w=W,rest=p,t=tri(q)[:,[0,2,1]],colour=tuple(b.get('colour',(.93,.92,.90,.16))),metal=1))
+        out.append(dict(name='Bracelet '+s,p=xyz(p),n=xyz(n),j=J,w=W,rest=p,t=tri(q),colour=tuple(b.get('colour',(.93,.92,.90,.16))),metal=1))
     return out
 def soles(d,base,joints,p,n,q,area):
     """Bare feet at the finest level, with their nails."""
