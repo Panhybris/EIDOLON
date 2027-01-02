@@ -88,6 +88,7 @@ public sealed partial class GltfAsset {
     public List<GltfNode> nodes = [];
     public Dictionary<string, GltfAnim> anims = new(StringComparer.OrdinalIgnoreCase);
     public V boundsMin, boundsMax;
+    public bool ownPaint;
     public V normOffset = V.Zero;
     public float normScale = 1f;
     public float height;
@@ -768,6 +769,8 @@ public sealed partial class GltfAsset {
         // A person without a body under the clothes still says how tall they stand.
         if (body && root.TryGetProperty("extras", out var rx) && rx.ValueKind == JsonValueKind.Object && rx.TryGetProperty("standing", out var st)) {
             // Shoes lift them off the ground.
+            // A body built in the film keeps the paints of the film.
+            asset.ownPaint = rx.TryGetProperty("creature", out var made) && made.ValueKind == JsonValueKind.True;
             float sole = FltOf(rx, "sole");
             asset.boundsMin = new V(0, -sole, 0);
             asset.boundsMax = new V(0, st.GetSingle() - sole, 0);

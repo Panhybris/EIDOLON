@@ -1,0 +1,69 @@
+// Which bone moves which point of a skin, written in EIDOLON. Each bone is a line from its head to
+// its tip. A point belongs to the nearest one. Where two bones that hang together are almost equally
+// near, as around a knee, both of them move it, and the share goes over smoothly.
+const POINTS = 600000
+const BONES = 256
+array point: f32[POINTS * 3]
+array bone: num[BONES * 6]           // head and tip
+array kin: byte[BONES * BONES]       // 1 where two bones may share a point: itself, the one above, those below and those beside it
+array who: int[POINTS * 4]           // the four bones of each point
+array share: f32[POINTS * 4]         // and how much of it each one moves
+array off: num[BONES]
+array vote: num[BONES]
+
+fn away(x: num, y: num, z: num, b: int) -> num {
+  let o = b * 6
+  let dx = bone[o + 3] - bone[o]
+  let dy = bone[o + 4] - bone[o + 1]
+  let dz = bone[o + 5] - bone[o + 2]
+  let px = x - bone[o]
+  let py = y - bone[o + 1]
+  let pz = z - bone[o + 2]
+  let l = dx * dx + dy * dy + dz * dz
+  let t = if l > 0 then clamp((px * dx + py * dy + pz * dz) / l, 0, 1) else 0
+  px -= dx * t
+  py -= dy * t
+  pz -= dz * t
+  return sqrt(px * px + py * py + pz * pz)
+}
+// soft: how wide the change from one bone to the next is, in parts of the thickness there. 0 is a hard edge.
+fn weigh(first: int, last: int, bones: int, soft: num) {
+  for i in first..last {
+    let x = point[i * 3]
+    let y = point[i * 3 + 1]
+    let z = point[i * 3 + 2]
+    let near = 0
+    for b in 0..bones {
+      off[b] = away(x, y, z, b)
+      if off[b] < off[near] { near = b }
+    }
+    let least = off[near]
+    let wide = soft * least + 0.000001
+    for c in 0..4 { who[i * 4 + c] = 0  share[i * 4 + c] = 0 }
+    for b in 0..bones {
+      if kin[near * bones + b] == 0 { continue }
+      let u = 1 - (off[b] - least) / wide
+      if u <= 0 { continue }
+      let w = u * u * (3 - 2 * u)
+      // Into the four places, the weakest one goes.
+      let weak = 0
+      for c in 1..4 { if share[i * 4 + c] < share[i * 4 + weak] { weak = c } }
+      if w > share[i * 4 + weak] { share[i * 4 + weak] = w  who[i * 4 + weak] = b }
+    }
+    let all = share[i * 4] + share[i * 4 + 1] + share[i * 4 + 2] + share[i * 4 + 3]
+    for c in 0..4 { share[i * 4 + c] = share[i * 4 + c] / all }
+  }
+}
+// A piece of a machine does not bend. All its points go with the bone that is nearest to most of them.
+fn piece(first: int, last: int, bones: int) {
+  weigh(first, last, bones, 0)
+  for b in 0..bones { vote[b] = 0 }
+  for i in first..last { for c in 0..4 { vote[who[i * 4 + c]] += share[i * 4 + c] } }
+  let best = 0
+  for b in 0..bones { if vote[b] > vote[best] { best = b } }
+  for i in first..last {
+    who[i * 4] = best
+    share[i * 4] = 1
+    for c in 1..4 { who[i * 4 + c] = 0  share[i * 4 + c] = 0 }
+  }
+}

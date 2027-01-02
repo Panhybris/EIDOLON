@@ -480,6 +480,7 @@ public sealed partial class Folk {
             for(int j=0;j<parts;j++){
                 var t=a.parts[j]=objects[first+j];var p=a.asset.parts[j];
                 t.kind=4;t.mesh=p.mesh;t.seed=0;t.tint=1;
+                if(a.asset.ownPaint){folk.things.Add(t);continue;}
                 string name=p.name.ToLowerInvariant();
                 if(p.flesh){
                     t.flesh=true;

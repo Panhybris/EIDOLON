@@ -44,9 +44,18 @@ function compile(file,params=new Map(),options={}) {
     for (let i=0;i<parts.length;i++) scene.objects.push({owner,child:i>0,paint,...parts[i]});
     lit={kind:1,object:scene.objects.at(-parts.length)};
   }
+  // A body that is being built: its shapes, and then its bones. With the last bone it comes to life.
+  let making=null;
+  const wake=()=>{
+    const m=making;if(!m||m.awake)return;if(!m.bones.length)throw Error('creature("'+m.name+'") has no bones. Write bone("Name", x,y,z, x,y,z) after its shapes');const own=scene.objects.slice(m.from);if(own.some(o=>o.owner.keys.length||o.owner.body))throw Error('The parts of a creature have no keys of their own. Move it with joint and key after its bones');
+    const body=require('./creature').grow(m.name,own,m.bones,m.hold),model=require('./glb').read(body.file),said=declaration;declaration=m.declaration;scene.objects.length=m.from;const was=paint;
+    add(pose(...body.foot),own.map(o=>({mesh:require('./creature').rest(o,body.foot),paint:o.paint})));paint=was;declaration=said;m.awake=true;if(m.notes.length)current.changes=[...m.notes];
+    current.person={file:body.file,model,creature:m.name,bones:m.bones,height:body.height,objects:scene.objects.slice(m.from),clip:'',clipKeys:[],turns:new Map(),shapes:new Map(),look:[.35,0,0,.42,.35,1,0,0,.13,.07,.035,.0017,0,0,0,0],alive:0};
+    for(const o of current.person.objects)o.person=current.person;(scene.people??=[]).push(current.person);
+  };
   const last=()=>{ if (!current) throw Error('Create an object first'); return current; };
   // Statements that change the object before them, such as its keys, are remembered with it.
-  const OWN=new Set(['turn','key','body','velocity','spin','track','float','afloat','act','joint','face','skin','eyes','look','alive','groom','buoy','stand','unseen','tag','form','sculpt']);
+  const OWN=new Set(['turn','key','body','velocity','spin','track','float','afloat','act','joint','plant','face','skin','eyes','look','alive','groom','buoy','stand','unseen','tag','form','sculpt']);
   // And statements that change the light before them are remembered with that light.
   const GLOW=new Set(['kelvin','flicker','beam','lights']),
   note=(before,coat)=>{
@@ -68,6 +77,10 @@ function compile(file,params=new Map(),options={}) {
       if (kind!=='begin' && !scene.width) throw Error('Start with studio_begin');
       const [x,y,z,a,b,c,d]=v;
       if(current?.land&&['turn','key','body','stand','float','buoy','fur'].includes(kind))throw Error('A land stays where it is. Shape it with hill, ridge, brush and the other words for land');
+      if(making&&kind!=='end_creature'&&kind!=='bone'){
+        if(making.bones.length&&!making.awake){if(!OWN.has(kind))throw Error('The shapes of a creature stand before its bones. Write end_creature() before '+kind);wake();}
+        else if(making.awake&&!OWN.has(kind))throw Error('Write end_creature() before '+kind);
+      }
       switch(kind) {
         case 'begin':
           if (scene.width) throw Error('Duplicate studio_begin');
@@ -226,6 +239,18 @@ function compile(file,params=new Map(),options={}) {
           const sim=require('./soft').createSoftBody({x,y,z,radius:a,detail:b,density:c,youngs:d,poisson:v[7],damping:v[8]});
           add(pose(0,0,0),[{mesh:sim.mesh}]);current.deform=sim;break;
         }
+        case 'creature':{
+          if(making)throw Error('The creature "'+making.name+'" is not finished. Write end_creature() after its bones');
+          if(!['soft','stiff'].includes(y))throw Error('A creature is soft, like an animal, or stiff, like a machine');
+          making={name:x,hold:y,from:scene.objects.length,bones:[],notes:[],declaration};break;
+        }
+        case 'bone':{
+          if(!making||making.awake)throw Error(making?'Write all bones before the first joint or key':'Use bone after creature and its shapes');
+          const v7=v[7]||'';if(!/^[\p{L}\p{N} _.-]{1,60}$/u.test(x)||/ tip$/.test(x))throw Error('A bone needs a name of letters and numbers');if(making.bones.some(q=>q.name===x))throw Error('There are two bones called '+x);
+          if(v7&&!making.bones.some(q=>q.name===v7))throw Error('There is no bone "'+v7+'" above this line');const a_=[y,z,a],b_=[b,c,d];if(Math.hypot(...a_.map((q,k)=>q-b_[k]))<1e-4)throw Error('The bone '+x+' has no length');
+          making.bones.push({name:x,a:a_,b:b_,up:v7});making.notes.push(declaration);break;
+        }
+        case 'end_creature':if(!making)throw Error('end_creature needs a creature before it');wake();making=null;break;
         case 'actor':{
           // A person from a .glb model, feet on the given spot.
           if(!/^[a-zA-Z0-9_-]+\.glb$/.test(x))throw Error('Keep a named .glb model beside the film');
@@ -594,6 +619,7 @@ function compile(file,params=new Map(),options={}) {
     scene.spp=options.spp;
   }
   scene.controls=Array.from(film.controls.values(),c=>({...c,value:c.type==='num'?Number(params.get(c.name)??c.default):params.get(c.name)??c.default}));
+  if(making)throw Error('The creature "'+making.name+'" is not finished. Write end_creature() after its bones');
   return scene;
 }
 
