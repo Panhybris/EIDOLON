@@ -381,7 +381,8 @@ Done when a coat folds and swings on a running body without passing through.
 - [ ] **P6.12** Skin that is always covered is not drawn. Today a strip on her back is drawn under the shirt, because the cloth hangs more than 24 mm away there.
 - [x] **P6.13** A hoodie with hood, cuffs and band, and loose trousers gathered at the ankle, from patterns. Done 2027-01-02.
 - [ ] **P6.14** Drawstrings, a front pocket, and a hem that does not go into the waistband under it.
-- [ ] **P6.15** The window of Panstudio shows clothes from inside too. `tools/panstudio/page/person.js` draws only the front of a triangle, so a hood or a hem seen from inside should be missing. Found in the code, not yet looked at.
+- [x] **P6.15** The window of Panstudio shows clothes, bowls and other open shapes from inside too. Done 2027-01-02.
+- [ ] **P6.16** No shadow stripes on the lit inner side of an open bowl in the quick view of Panstudio.
 
 ### P7 Many different people
 

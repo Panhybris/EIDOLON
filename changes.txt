@@ -263,7 +263,7 @@ ef4bd896dd0b test/breaking.js
 8fe0cc70a6ec test/changes.js
 7719bb5db864 test/chemistry.js
 c49b08801342 test/cinema.js
-1cb0bbee145b test/closed_ends.js
+52c7d0de0a51 test/closed_ends.js
 4ca8bbc35612 test/cloth_knots.js
 a71fe952c358 test/clouds.js
 6bcdb41e6580 test/comparisons.js
@@ -326,6 +326,7 @@ cf129f9ec001 test/notices.js
 c68ecf6760ac test/one-too-many.js
 c0c6f0f1e09e test/optimizer-cycle.js
 7c81af41cd34 test/panstudio-bones.js
+9b88187f778c test/panstudio-clothes.js
 ffdecdbdf3d1 test/panstudio-films.js
 747889b64cfa test/panstudio-window.js
 f1c34eafb0cd test/panstudio.js
@@ -384,7 +385,7 @@ e5e33b257640 tools/easy.js
 c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
-e85390c188b2 tools/film_clothes.py
+09357158985d tools/film_clothes.py
 17d324a0f73a tools/film_fittings.py
 482890bd9a43 tools/film_person.py
 f03977574c92 tools/film_pose.py
@@ -415,10 +416,10 @@ d30fded50afa tools/panstudio/page/brush.js
 614df45685d6 tools/panstudio/page/glow.js
 128b76e0f65d tools/panstudio/page/index.html
 1913656a669f tools/panstudio/page/main.js
-066e54435a5d tools/panstudio/page/person.js
+7828e1f7e066 tools/panstudio/page/person.js
 19a80efeb071 tools/panstudio/page/photo.js
 0e21d97429f3 tools/panstudio/page/truth.js
-18d157dd63e8 tools/panstudio/page/view.js
+97be9c2e8ba7 tools/panstudio/page/view.js
 a59e4c1c35ab tools/panstudio/server.js
 9e4bc2c04461 tools/panstudio/work.js
 43b76c5c19bc tools/people_lab/alive.js

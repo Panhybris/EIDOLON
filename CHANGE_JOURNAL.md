@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Panstudio shows clothes and bowls from inside, and the cords of a hood
+
+- **What.** The quick view draws both sides of people (person.js) and of solid things except glass (view.js). Shadows come from the inner side alone, as before. cord in film_clothes.py was inside out and open at its ends, so the cords could not be seen in the window. People with a hoodie must be built again.
+- **Why.** P6.15. On the old code a bowl seen from above was a hole of 232255 dots, sleeves and hems of people about 1000 to 4000 dots a view, now none. fable-judge ran after the work and gave: verified with caveats. On old code the test also counts changed shadows as holes, so its numbers for people are too high there. panstudio-bones ran out of time once beside four other tests, and passes alone. The lit inside of a bowl still has faint shadow stripes (P6.16).
+- **Proof.** panstudio-clothes.js: Clothes in Panstudio passed. closed_ends.js: Closed ends passed.
+- **Proved by.** `test/panstudio-clothes.js`, `test/closed_ends.js`.
+- **Files.** `test/closed_ends.js`, `tools/film_clothes.py`, `tools/panstudio/page/person.js`, `tools/panstudio/page/view.js`.
+- **New files.** `test/panstudio-clothes.js`.
+- **Done on the list.** P6.15.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** In Panstudio you can now look into a sleeve, a hood or a bowl without seeing through it, and the cords of a hoodie are there.
+
 ## 2027-01-02 · Straps, laces and pins end in a lid, and the bracelet is right side out
 
 - **What.** lids in film_fittings.py closes both ends of every open strap, belt loop, buckle pin and lace (ribbon, rod, and sweep in film_shoes.py). The triangles of the bracelet look outward, and its ring has no kink at the seam any more. Everything else on two people stays the same to the last bit.

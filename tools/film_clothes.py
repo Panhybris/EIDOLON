@@ -135,7 +135,8 @@ def cord(k,line_,r,knot=0):
     def make(g):
         p=through(line_,40)/100; way=unit(np.gradient(p,axis=0)); side=np.stack([-way[:,1],way[:,0]],1); far=np.linalg.norm(p-p[-1],axis=1); R=r/100*(1+knot*np.exp(-((far-.011)/.0045)**2)); R[-1]*=.35; a=np.linspace(0,2*math.pi,12,endpoint=False)
         q=(p[:,None]+side[:,None]*(R[:,None]*np.cos(a))[...,None]).reshape(-1,2); up=(g.thick/2+R[:,None]*(1.02+np.sin(a))).ravel(); i=np.arange(len(p)-1)[:,None]*12; j=np.arange(12); l=(j+1)%12; f=np.stack([i+j,i+l,i+12+l,i+12+j],-1).reshape(-1,4); f=np.concatenate([f[:,[0,1,2]],f[:,[0,2,3]]])
-        return [(k,q,up,f[:,[0,2,1]],np.full((len(q),2),.06))]
+        from film_fittings import lids
+        q,f=lids(np.c_[q,up],f,12); return [(k,q[:,:2],q[:,2],f,np.full((len(q),2),.06))]
     return make
 def pocket(k,low,high,wide,top):
     """A pocket for both hands on piece k: from height low to high, in centimetres, wide
