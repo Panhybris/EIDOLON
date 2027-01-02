@@ -20,8 +20,8 @@ It opens in a window of its own. [Build Studio](../README.md#build-studio-on-win
 | **Numbers and colours in the code** | Put the cursor on one, and pull it or pick a colour beside it |
 | **Light** | Move, aim and size a light in the picture. Colour, warmth in kelvin, brightness in stops. See one light alone, or the film without it |
 | **Movement** | `K` sets a key. Keys are pulled along the timeline. `Space` plays what the film really does, physics as well |
-| **Bones** | `P` on a person shows the skeleton through the body. Click a bone and turn it. Pull an orange point, and the arm or leg follows. Pull the hips, and the feet stay. Each pose is written as `joint` lines at this moment and moves there from the pose before. Copy a pose, mirror it, shape its way as a curve, pull its key through time |
-| **Bones of your own** | *Give it bones* makes a creature out of a solid thing. Pull the ends of its bones, grow new ones with `E`, mirror left and right, then *Pose it*. What it can do stands in [PEOPLE.md](PEOPLE.md#bones-for-anything-else) |
+| **Bones** | `P` on a person shows the skeleton through the body. Click a bone and turn it. Pull an orange point, and the arm or leg follows. Pull the hips, and the feet stay. Each pose is written as `joint` lines at this moment and moves there from the pose before. Joints of people go as far as in a body, knees and elbows one way only, until you press *Free joints*. Copy a pose, mirror it, shape its way as a curve, pull its key through time |
+| **Bones of your own** | *Give it bones* makes a creature out of a solid thing. Pull the ends of its bones, grow new ones with `E`, mirror left and right, then *Pose it*. *Paint skin* shows in orange what follows a bone, and the brush changes it. What it can do stands in [PEOPLE.md](PEOPLE.md#bones-for-anything-else) |
 | **Physics** | *Let it fall* gives a box or a ball weight and makes the floor solid |
 | **Darkness and fog** | A ball of darkness or a cloud of fog has a place in the picture and is pulled there. Spotlights, candles, moon and stars come from the menu *Create* |
 | **Land** | *Create, Land*, then `B`. Raise, dig, smooth, level and roughen with the brush. Each stroke is a line and can be changed later |
@@ -45,14 +45,14 @@ Every film of this repository opens in it. `node test/panstudio-films.js --all -
 
 ## What it does not do yet
 
-Said openly, so that nobody looks for it: painting of weights by hand, limits for joints, drawing in two dimensions, curves for the keys of whole things, wires between blocks, and photographs in the RAW format of a camera. They stand box by box in part E of [TODO.md](../TODO.md), in the order in which they are built. The three orders behind it are [the first](STUDIO_ORDER.md), [the second](STUDIO_ORDER_2.md) and [the third](STUDIO_ORDER_3.md).
+Said openly, so that nobody looks for it: layers of animation, a walk that makes itself, drawing in two dimensions, curves for the keys of whole things, wires between blocks, and photographs in the RAW format of a camera. They stand box by box in part E of [TODO.md](../TODO.md), in the order in which they are built. The three orders behind it are [the first](STUDIO_ORDER.md), [the second](STUDIO_ORDER_2.md) and [the third](STUDIO_ORDER_3.md).
 
 Known weak points:
 
 - A new height of the sun takes about six seconds to work out. The same height again is there at once.
 - Films with much breaking, such as `rubble.eid`, need one to three minutes until their movement is there. Until then things stand as at the start.
 - While bones are shown, clothes go along with the skin. Their real fall is worked out when the bones are put away, which takes up to 15 seconds.
-- Bones are shown in the true light only.
+- Bones are shown in the true light only. Skin can be painted for creatures, not yet for people.
 - The quick view has no haze and no mirror images of single things. It is for computers without a fitting graphics card, and for the blink between a change and the true light.
 - The true light needs a card with Vulkan ray queries. It was tried on one card only, an RTX 3080 with Windows 11.
 

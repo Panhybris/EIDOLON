@@ -35,6 +35,16 @@ try{
   end_creature()`,d=read(film(four).people[0]).pieces[0];let tear=0;
   for(let k=0;k<d.t.length;k+=3)for(const [a,b] of [[0,1],[1,2],[2,0]]){const i=d.t[k+a],j=d.t[k+b],l=Math.hypot(...[0,1,2].map(c=>d.p[3*i+c]-d.p[3*j+c]));if(l<1e-6)continue;let off=0;for(let b=0;b<5;b++)off+=Math.abs(of(d,i,b)-of(d,j,b))/2;tear=Math.max(tear,off/Math.max(l,.01));}
   assert(tear<40,`the skin tears: the shares change by ${tear} a metre`);
+  // Painted shares: more, less, softer towards the edge, nothing outside the brush. And shares still add up to one.
+  {const plain=read(film(LIMB()+'\n  end_creature()').people[0]).pieces[0],more=read(film(LIMB()+'\n  follow("Low", "2.1,0.75,3", 0.15, 1)\n  end_creature()').people[0]).pieces[0],less=read(film(LIMB()+'\n  follow("Low", "2,0.5,3.1 2,0.5,2.9", 0.3, -1)\n  end_creature()').people[0]).pieces[0];let hit=0,out=0;
+    for(let i=0;i<more.p.length/3;i++){const d=Math.hypot(more.p[3*i]-.1,more.p[3*i+1]-.75,more.p[3*i+2]),w=of(more,i,0),was=of(plain,i,0);if(d<.005){assert(w>.98,'the middle of the brush: '+w);hit++;}else if(d>.15){assert(Math.abs(w-was)<1e-6);out++;}assert(Math.abs([0,1,2,3].reduce((s,c)=>s+more.share[4*i+c],0)-1)<1e-6);if(Math.abs(more.p[3*i+1]-.5)<1e-4)assert(of(less,i,0)<.3,'less: '+of(less,i,0));}assert(hit>0&&out>0);
+    assert.throws(()=>film(LIMB()+'\n  follow("Nose", "0,0,0", 0.1)\n  end_creature()'),/no bone "Nose"/);assert.throws(()=>film(LIMB()+'\n  follow("Low", "0,0", 0.1)\n  end_creature()'),/row of places/);}
+  // A joint with a limit goes so far in the film and no further.
+  {const {hold}=require('../film/tools/studio/plant'),p=film(LIMB()+'\n  limit("High", 30)\n  joint("High", 0, 0,0,0)  joint("High", 1, 90,0,0)\n  end_creature()').people[0],t=new Map([['High',Float32Array.from([10,0,0,29,0,0,50,0,0,90,0,0])]]);hold(p,t,4);assert.deepEqual([...t.get('High')].map(v=>Math.round(v*1e3)/1e3),[10,0,0,29,0,0,30,0,0,30,0,0]);}
+  // A melted body is one skin, moved smoothly everywhere.
+  {const q=read(film(four.replace('  bone("Hips"','  ball(0,0.7,0.35, 0.12)\n  melt(0.05)\n  bone("Hips"')).people[0]).pieces;assert.equal(q.length,1);const d=q[0];let tear=0;for(let k=0;k<d.t.length;k+=3)for(const [a,b] of [[0,1],[1,2],[2,0]]){const i=d.t[k+a],j=d.t[k+b],l=Math.hypot(...[0,1,2].map(c=>d.p[3*i+c]-d.p[3*j+c]));if(l<1e-6)continue;let off=0;for(let b=0;b<5;b++)off+=Math.abs(of(d,i,b)-of(d,j,b))/2;tear=Math.max(tear,off/Math.max(l,.006));}
+    // From one bone to the next it takes at least a tenth of the height of the body.
+    let lo=9,hi=-9;for(let i=1;i<d.p.length;i+=3){lo=Math.min(lo,d.p[i]);hi=Math.max(hi,d.p[i]);}assert(tear<1/(.1*(hi-lo)),`the melted skin tears: ${tear} a metre, body ${hi-lo} m`);}
   // A machine does not bend: each piece has one bone.
   for(const q of read(film(LIMB('stiff')+'\n  end_creature()').people[0]).pieces){const b=q.who[0];for(let i=0;i<q.p.length/3;i++)assert(q.who[4*i]===b&&q.share[4*i]===1);}
   for(const [bad,why] of [[LIMB(),/not finished/],['  creature("x")\n  ball(0,1,0,0.2)\n  end_creature()',/has no bones/],['  creature("x")\n  bone("A",0,0,0,0,1,0)\n  end_creature()',/needs a body/],[LIMB()+'\n  ball(0,0,0,0.1)\n  end_creature()',/before its bones/],[LIMB().replace(', "Low")',', "Lwo")')+'\n  end_creature()',/no bone "Lwo"/],

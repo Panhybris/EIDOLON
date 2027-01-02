@@ -5,7 +5,7 @@ The next launch reads this first and goes on exactly here. Newest facts only, ne
 Paused: no
 Round: 14
 Subject: Panstudio, and more of the work in EIDOLON itself
-Sign of life: 2027-01-02 07:18 UTC, the computer with the RTX 3080, branch `claude/panstudio`
+Sign of life: 2027-01-02 09:25 UTC, the computer with the RTX 3080, branch `claude/panstudio`
 Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`
 Skills used: `frontend-design` gave the window its dense, calm layout; `blender-sculpting` set the order of the brushes, large forms first; `systematic-debugging` found why films did not repeat, samples were grouped by measured speed; `fable-judge` found a copied freckle and a cut-off JPEG that opened green, both repaired
@@ -14,25 +14,27 @@ Still wrong: films with glass or people do not repeat to the last bit, a new hei
 
 ## Next action
 
-The language learns what large work needs, and the first tool of Panstudio is written in EIDOLON.
+The invented woman again, realistic in 3D, with the builder: from her sheet with four sides in `private/`, only on this computer. Her name stays out of every public file.
 Kind: repair, 1 of 2
-Skills: `test-driven-development`, `blast-radius`, `fable-judge`
-Craft: [The language](CRAFT.md#the-language), [Play and screens](CRAFT.md#play-and-screens)
+Skills: `blender-sculpting`, `compare-screenshots`, `blender-hair-grooming`, `fable-judge`
+Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
-1. Lists that grow, maps, functions as values, more than 256 KB of text, and a line break inside a text. Records, enums and arrays of them exist. One test first, and hold `test/conformance.js` and the old programs to the same answers.
-2. Tools made by the user (E35): a `.eid` file in the project becomes a button or a brush in Panstudio.
-3. `tools/share.eid` counts how much is EIDOLON. Say the number after each round. It should grow.
+1. Outline first: front and side of head and body against the sheet, at the same height and baseline. Change proportions with `form`, then the shape with strokes in a `.sculpt` file, as Panstudio writes them. Say the differences in millimetres.
+2. Then eyes and brows, hair with real volume, clothes. Each against the sheet, side by side, before the next.
+3. Write down each step, so that the next character is almost instant.
 
 **Then, in this order:**
-- Both pictures of the invented woman with the builder, realistic in 3D and drawn in 2D, from her sheet in `private/`. Then a gothic woman, a sailor, a monster, and real variety.
-- People with different builds and ages, box P7.2. Height, weight, muscle, widths, legs, age.
-- P3.11, after a nod the hair falls back from the shoulders. G7.18, lists that run full without a word, `if j_n >= JMAX { return }` in `lib/physics.eid`. P6.9, the shirt under the arms.
+- The same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
+- The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
+- Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12).
+- People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.18, lists that run full without a word in `lib/physics.eid`. P6.9, the shirt under the arms.
+- After each round say the share of `tools/share.eid`. It should grow.
 
 ## The owner said
 
 Newest first, close to their own words. A line goes only when its proof is named.
 
-- Panstudio must animate, rig and place bones like Blender. Begun: bones of people and of creatures, `test/panstudio-bones.js`. Open: painting weights, limits for joints, longer chains, animation layers.
+- Panstudio must animate, rig and place bones like Blender. Begun: bones of people and of creatures, `test/panstudio-bones.js`. Shapes melt into one skin, joints have limits, skin is painted. Open: longer chains, animation layers, a walk that makes itself, painting people.
 - Continue what is best, but EIDOLON must stay a big part. Tell me when something is built in another language. Keep the loop. Just make this work.
 - Panstudio: a builder like Blender, where code and picture are one project, for every style and every character, at the highest quality. Every film made so far must be possible in it. Photographs too.
 - People are different. Everyone made so far looks like the others. The language must be able to make everything: other builds and ages, animals, monsters, plants, buildings. And in every style, cartoon and anime too, not only photorealistic.

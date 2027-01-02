@@ -972,8 +972,8 @@ Done when a person, a dog, a crane and a paper puppet are rigged in Panstudio.
 - [~] **E15.2** Automatic rigging, automatic skinning, automatic skin binding.
 - [x] **E15.3** Forward kinematics, inverse kinematics. In the language. Done 2027-01-02.
 - [~] **E15.4** Full-body IK, spline IK.
-- [ ] **E15.5** Bone constraints, joint constraints, joint limits, twist bones.
-- [ ] **E15.6** Weight painting.
+- [~] **E15.5** Bone constraints, joint constraints, joint limits, twist bones.
+- [x] **E15.6** Weight painting. Done 2027-01-02.
 - [~] **E15.7** Dual quaternion skinning. See P1.11.
 - [ ] **E15.8** Corrective deformation, corrective blendshapes, pose-space deformation, shape keys.
 - [ ] **E15.9** Muscle simulation, muscle deformation, physics-driven bones.
@@ -1063,7 +1063,7 @@ Done when a head is pushed out of a ball with a pen at 60 pictures a second.
 - [ ] **E20.2** Elastic deformation, surface relaxation, surface projection, masking.
 - [ ] **E20.3** Symmetry, symmetrical sculpting, pressure sensitivity, pressure-sensitive brushes.
 - [ ] **E20.4** Custom brushes, brush falloff, custom brush falloff, texture-based brushes.
-- [ ] **E20.5** Dynamic topology, voxel remeshing, multiresolution sculpting.
+- [~] **E20.5** Dynamic topology, voxel remeshing, multiresolution sculpting.
 - [~] **E20.6** Sculpting layers, non-destructive deformation.
 - [x] **E20.7** Every stroke can be recorded, replayed, changed and written in code. Large shapes stay in small files beside it. Done 2027-01-02.
 - [ ] **E20.8** Anatomy on every level: overall silhouette, skeletal structure, muscle groups, soft tissue, facial structure.

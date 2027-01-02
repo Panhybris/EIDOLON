@@ -129,3 +129,55 @@ fn soften(first: int, last: int, sides: int, bones: int, times: int) {
     if all > 0 { for c in 0..4 { share[o + c] = share[o + c] / all } } else { for c in 0..4 { who[o + c] = old_who[o + c]  share[o + c] = old_share[o + c] } }
   }
 }
+
+// ---- painted by hand
+const STROKE = 2000
+array path: num[STROKE * 3]
+// Along a stroke of n places, the skin follows bone b more, or less when amount is below nothing.
+// In the middle of the brush by the whole amount, towards its edge softly by nothing.
+fn paint(first: int, last: int, b: int, n: int, radius: num, amount: num) {
+  for i in first..last {
+    let x = point[i * 3]
+    let y = point[i * 3 + 1]
+    let z = point[i * 3 + 2]
+    let near = radius * radius
+    for k in 0..max(1, n - 1) {
+      let o = k * 3
+      let p = if n > 1 then o + 3 else o
+      let dx = path[p] - path[o]
+      let dy = path[p + 1] - path[o + 1]
+      let dz = path[p + 2] - path[o + 2]
+      let l = dx * dx + dy * dy + dz * dz
+      let t = if l > 0 then clamp(((x - path[o]) * dx + (y - path[o + 1]) * dy + (z - path[o + 2]) * dz) / l, 0, 1) else 0
+      let ax = x - path[o] - dx * t
+      let ay = y - path[o + 1] - dy * t
+      let az = z - path[o + 2] - dz * t
+      near = min(near, ax * ax + ay * ay + az * az)
+    }
+    if near >= radius * radius { continue }
+    let u = 1 - sqrt(near) / radius
+    let f = abs(amount) * u * u * (3 - 2 * u)
+    let o = i * 4
+    let mine = -1
+    for c in 0..4 { if who[o + c] == b and share[o + c] > 0 { mine = c } }
+    if amount > 0 {
+      for c in 0..4 { share[o + c] = share[o + c] * (1 - f) }
+      if mine < 0 {
+        mine = 0
+        for c in 1..4 { if share[o + c] < share[o + mine] { mine = c } }
+        who[o + mine] = b
+        share[o + mine] = 0
+      }
+      share[o + mine] += f
+    } else {
+      // A point that only this bone holds cannot be let go.
+      if mine < 0 { continue }
+      let others = 0.0
+      for c in 0..4 { if c != mine { others += share[o + c] } }
+      if others < 0.001 { continue }
+      share[o + mine] = share[o + mine] * (1 - f)
+    }
+    let all = share[o] + share[o + 1] + share[o + 2] + share[o + 3]
+    for c in 0..4 { share[o + c] = share[o + c] / all }
+  }
+}

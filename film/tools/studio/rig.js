@@ -23,13 +23,18 @@ class Rig{
   reach(l,p,keep=l.foot){return this.x.reach(this.n,l.a,l.b,l.e,...p,...this.nature(l),keep?1:0);}
   face(i,q){this.x.face(i,...q);this.pose();}swivel(l,angle,keep=l.foot){this.x.swivel(this.n,l.a,l.e,angle,keep?1:0);}
   other(i){const n=this.names[i],m=/^(.*)_L$/.test(n)?n.slice(0,-2)+'_R':/^(.*)_R$/.test(n)?n.slice(0,-2)+'_L':/left/i.test(n)?n.replace(/left/i,a=>a[0]==='L'?'Right':'right'):/right/i.test(n)?n.replace(/right/i,a=>a[0]==='R'?'Left':'left'):n;return this.at.has(m)?this.at.get(m):i;}
+  // How far the joints of people go, in degrees. A knee, an elbow and the fingers are hinges, all others turn
+  // away from rest by so much. What a film says with limit comes first. Gives what holds for bone i, or nothing.
+  range(i,own){const n=this.names[i],k=n.replace(/[_ ]?[LR]$/,'');if(own?.has(n))return {most:own.get(n)};if(own)return null;const most={Spine:45,Chest:40,Neck:55,Head:50,UpperArm:150,ForearmTwist:85,Hand:80,Thigh:125,Foot:50,Toe:55,Eye:35}[k];return most?{most}:/^(Forearm|Shin)$/.test(k)?{hinge:true,least:-3,most:150}:/^(Index|Middle|Ring|Little|Thumb)\d/.test(k)?{most:95}:null;}
+  // Brings bone i back into what its joint can do.
+  keep(i,own){const r=this.range(i,own);if(!r)return false;const was=this.degrees(i);if(r.hinge){const kid=(()=>{const up=this.up;for(let k=0;k<this.n;k++)if(up[k]===i)return k;return -1;})(),a=this.up[i];if(kid<0||a<0)return false;let e=kid;if(/twist/i.test(this.names[kid]))for(let k=0;k<this.n;k++)if(this.up[k]===kid)e=k;this.x.hinge(a,i,e,...this.nature({leg:/shin/i.test(this.names[i])}),r.least,r.most);}else this.x.within(i,r.most);this.pose();return this.degrees(i).some((v,k)=>Math.abs(v-was[k])>.01);}
   // The bones below i, itself first, from the top downwards.
   below(i){const up=this.up,out=[i];for(let k=0;k<out.length;k++)for(let j=0;j<this.n;j++)if(up[j]===out[k])out.push(j);return out;}
   mirror(list){const was=this.turn.slice(),sides=list.map(j=>this.other(j));for(const [k,j] of list.entries()){if(sides[k]===j)continue;this.x.mirror(this.n,sides[k],j);}return was;}
 }
 if(typeof module!=='object'||!module.exports){root.EidRig={Rig};return;}
 // Compiled once from rig.eid, and again when that file changes.
-const CALLS=['order','pose','remember','face','reach','swivel','mirror'];let kept;
+const CALLS=['order','pose','remember','face','reach','swivel','mirror','within','hinge'];let kept;
 function kernel(){const fs=require('node:fs'),text=fs.readFileSync(require('node:path').join(__dirname,'rig.eid'),'utf8');if(kept?.text===text)return kept.out;const c=require('../../../src/node').compileKernel(text,CALLS),lists={};for(const [n,l] of Object.entries(c.arrays))lists[n]={a:l.a,n:l.n};kept={text,out:{wasm:c.wasm,lists}};return kept.out;}
 module.exports={Rig,kernel};
 })(globalThis);

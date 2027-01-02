@@ -42,7 +42,7 @@ export class Truth{
   // Called for each picture of the screen.
   tick(now,{frame,playing,bad}){
     // While the brush moves the ground, the quick view shows it. The renderer has the new ground a moment after the stroke.
-    const v=this.view;if(!this.on||!this.film||v.brushing&&!v.rest&&!v.wet){if(v.truth){v.truth=null;v.need();}return;}
+    const v=this.view;if(!this.on||!this.film||v.bones?.building||v.brushing&&!v.rest&&!v.wet){if(v.truth){v.truth=null;v.need();}return;}
     const film=v.cam===v.film,eye=v.eye(frame),held=this.changes(frame,eye);
     // Something new came into the scene. The last true picture stays for a moment, because the renderer mostly has the new film before the eye sees the change.
     if(!held){this.lost??=now;if(v.truth&&now-this.lost>650){v.truth=null;v.need();}this.key='';return;}this.lost=null;

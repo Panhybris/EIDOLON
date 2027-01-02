@@ -25,4 +25,6 @@ function plant(p,tracks,{frames,fps,curve}){
     solved.forEach((d,n)=>bones.forEach((i,b)=>tracks.get(names[i]).set(d.slice(3*b,3*b+3),3*(first+n))));
   }
 }
-module.exports={plant};
+// Joints that go no further than limit says: what the keys want beyond that is taken back.
+function hold(p,tracks,frames){const rig=Rig.make(kernel());rig.take(p.model.bones('',0),{t:[0,0,0],q:[0,0,0,1],s:1});for(const [n,most] of p.limits){const d=tracks.get(n),i=rig.at.get(n);if(!d||i===undefined)continue;for(let f=0;f<frames;f++){rig.set(i,[d[3*f],d[3*f+1],d[3*f+2]]);if(rig.x.within(i,most)>most)d.set(rig.degrees(i),3*f);}}}
+module.exports={plant,hold};

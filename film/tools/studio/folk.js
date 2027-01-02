@@ -26,6 +26,7 @@ function pack(scene) {
     parts.push(text(p.file),new Float32Array([p.height]),words(objects.indexOf(p.objects[0]),p.objects.length),new Float32Array(p.look),
       text(p.clip),line(p.clipKeys));
     const tracks=new Map(turns.map(joint=>[joint,both(p.turns.get(joint),own?.turns,joint,3,(a,b)=>a+b)]));
+    if(p.limits?.size)require('./plant').hold(p,tracks,frames);
     if(p.plants?.length)require('./plant').plant(p,tracks,scene);
     parts.push(words(tracks.size));for(const [joint,d] of tracks)parts.push(text(joint),d);
     parts.push(words(shapes.length));

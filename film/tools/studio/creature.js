@@ -3,17 +3,21 @@
 // body is written as a model file, and from there on it is posed and drawn like a person. Which
 // bone moves which point is worked out by weigh.eid.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{Vector3,Matrix3,BufferGeometry,BufferAttribute}=require('three');
-const SOFT=.75;let kept;
-function kernel(){const text=fs.readFileSync(path.join(__dirname,'weigh.eid'),'utf8');if(kept?.text!==text)kept={text,c:require('../../../src/node').compileKernel(text,['weigh','piece','soften'])};
+const SOFT=.75,bodies=new Map();let kept;
+function kernel(){const text=fs.readFileSync(path.join(__dirname,'weigh.eid'),'utf8');if(kept?.text!==text)kept={text,c:require('../../../src/node').compileKernel(text,['weigh','piece','soften','paint'])};
   const x=new WebAssembly.Instance(new WebAssembly.Module(kept.c.wasm),{env:{past:()=>{throw Error('A creature has room for 600,000 points and 256 bones');},busy:()=>{}}}).exports;return {x,list:(n,T)=>new T(x.memory.buffer,kept.c.arrays[n].a,kept.c.arrays[n].n)};}
 // Only shapes that reach each other can melt. Those that stand alone keep their own sharp form.
 const touching=round=>list=>{const box=list.map(q=>{const b=[1e9,1e9,1e9,-1e9,-1e9,-1e9];for(let i=0;i<q.P.length;i++){const c=i%3;if(q.P[i]<b[c])b[c]=q.P[i];if(q.P[i]>b[c+3])b[c+3]=q.P[i];}return b;}),of=list.map((_,i)=>i),root=i=>{while(of[i]!==i)i=of[i];return i;};
   for(let i=0;i<list.length;i++)for(let j=0;j<i;j++)if([0,1,2].every(c=>box[i][c]-round/2<=box[j][c+3]&&box[j][c]-round/2<=box[i][c+3]))of[root(i)]=root(j);const out=new Map();list.forEach((q,i)=>{const r=root(i);if(!out.has(r))out.set(r,[]);out.get(r).push(q);});return [...out.values()];};
 // objects: what was built since creature(). bones: [{name,a:[3],b:[3],up}]. Gives the file and where the body stands.
-function grow(name,objects,bones,hold,molten){
+// strokes: [{bone, points: [[x,y,z]], radius, amount}], what the brush has painted.
+function places(t){const p=String(t).trim().split(/\s+/).map(q=>q.split(',').map(Number));if(!t||p.some(q=>q.length!==3||!q.every(Number.isFinite)))throw Error('A stroke is a row of places such as "0,1,0 0.1,1,0"');if(p.length>1900)throw Error('This stroke is too long');return p;}
+function grow(name,objects,bones,hold,molten,strokes=[]){
   let pieces=objects.map(o=>{const g=o.mesh,p=g.attributes?.position;if(!p||g.splats||o.strands)throw Error('A creature is made of solid shapes, such as ball, box, lathe and their kind');if(!g.attributes.normal)g.computeVertexNormals();
     const m=o.owner.matrix,n=new Matrix3().getNormalMatrix(m),v=new Vector3(),P=new Float32Array(3*p.count),N=new Float32Array(3*p.count);for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(m).toArray(P,3*i);v.fromBufferAttribute(g.attributes.normal,i).applyMatrix3(n).normalize().toArray(N,3*i);}
     const flip=m.determinant()<0,T=g.index?Uint32Array.from(g.index.array):Uint32Array.from({length:p.count},(_,i)=>i);if(flip)for(let i=0;i<T.length;i+=3)[T[i],T[i+1]]=[T[i+1],T[i]];return {P,N,T,paint:o.paint};});
+  // An editor builds the film again after every change. A body that is still the same is there at once.
+  const hash=crypto.createHash('sha1').update(JSON.stringify([bones,hold,molten,strokes,pieces.map(q=>[q.paint,q.paint.finish,q.paint.stock?.kind])]));for(const q of pieces)for(const a of [q.P,q.N,q.T])hash.update(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));const key=hash.digest('hex'),had=bodies.get(key);if(had&&fs.existsSync(had.file))return had;
   // Shapes of the same paint become one skin. What has another paint, such as an eye, stays a piece of its own.
   if(molten){const coats=new Map();for(const q of pieces){const k=JSON.stringify(q.paint)+(q.paint.finish??'')+(q.paint.stock?.kind??'');if(!coats.has(k))coats.set(k,[]);coats.get(k).push(q);}pieces=[...coats.values()].flatMap(touching(molten.round)).map(list=>list.length>1?{...require('./melt').melt(list,molten.round,molten.fine),paint:list[0].paint,whole:true}:list[0]).map(q=>({...q,P:q.P.slice()}));}
   let low=Infinity,high=-Infinity,total=0;for(const q of pieces){total+=q.P.length/3;for(let i=1;i<q.P.length;i+=3){low=Math.min(low,q.P[i]);high=Math.max(high,q.P[i]);}}if(!(high>low))throw Error('A creature needs a body before its bones');
@@ -21,7 +25,8 @@ function grow(name,objects,bones,hold,molten){
   const foot=[bones[0].a[0],low,bones[0].a[2]];for(const q of pieces)for(let i=0;i<q.P.length;i++)q.P[i]-=foot[i%3];
   const at=new Map(bones.map((b,i)=>[b.name,i])),n=bones.length,{x,list}=kernel(),point=list('point',Float32Array);if(3*total>point.length-3||n>256)throw Error('A creature has room for 600,000 points and 256 bones');
   const line=list('bone',Float64Array),kin=list('kin',Uint8Array),up=bones.map(b=>b.up?at.get(b.up):-1);bones.forEach((b,i)=>{line.set([...b.a,...b.b].map((v,k)=>v-foot[k%3]),6*i);for(let k=0;k<n;k++)kin[i*n+k]=i===k||up[i]===k||up[k]===i||up[i]>=0&&up[i]===up[k]?1:0;});
-  let first=0;for(const q of pieces){const many=q.P.length/3;point.set(q.P,3*first);if(hold==='stiff')x.piece(first,first+many,n);else{x.weigh(first,first+many,n,SOFT);if(q.whole&&q.T.length<=3.6e6){list('side',Int32Array).set(q.T);x.soften(first,first+many,q.T.length/3,n,Math.min(60,Math.ceil((.022*(high-low)/q.cell)**2)));}}q.first=first;first+=many;}
+  let first=0;for(const q of pieces){const many=q.P.length/3;point.set(q.P,3*first);if(hold==='stiff')x.piece(first,first+many,n);else{x.weigh(first,first+many,n,SOFT);if(q.whole&&q.T.length<=3.6e6){list('side',Int32Array).set(q.T);x.soften(first,first+many,q.T.length/3,n,Math.min(90,Math.ceil((.05*(high-low)/q.cell)**2)));}}q.first=first;first+=many;}
+  for(const q of strokes){const b=at.get(q.bone);if(b===undefined)throw Error('follow names a bone "'+q.bone+'" that is not there');list('path',Float64Array).set(q.points.flatMap(p=>p.map((v,k)=>v-foot[k])));x.paint(0,total0(pieces),b,q.points.length,q.radius,q.amount);}
   const who=list('who',Int32Array),share=list('share',Float32Array);
   // Every bone that has none below it gets a tip, so that an arm or a leg can be pulled at its end.
   const nodes=bones.map((b,i)=>({name:b.name,translation:b.a.map((v,k)=>v-(up[i]<0?foot[k]:bones[up[i]].a[k]))}));bones.forEach((b,i)=>{if(!up.includes(i))nodes.push({name:b.name+' tip',translation:b.b.map((v,k)=>v-b.a[k]),up:i});});
@@ -36,8 +41,10 @@ function grow(name,objects,bones,hold,molten){
   const all=Buffer.concat([head,text,mid,...bin]),dir=path.join(os.tmpdir(),'eidolon-kept','creatures'),file=path.join(dir,crypto.createHash('sha1').update(all).digest('hex').slice(0,24)+'.glb');
   // The same body has the same name, so it is written once. Another program may be reading it.
   if(!fs.existsSync(file)){fs.mkdirSync(dir,{recursive:true});const t=file+'.'+process.pid+'.part';fs.writeFileSync(t,all);try{fs.renameSync(t,file);}catch(e){fs.rmSync(t,{force:true});if(!fs.existsSync(file))throw e;}}
-  return {file,foot,height:high-low,parts:pieces.map(q=>({paint:q.paint,mesh:solid(q)}))};
+  const body={file,foot,height:high-low,parts:pieces.map(q=>({paint:q.paint,mesh:solid(q)}))};
+  if(bodies.size>12)bodies.delete(bodies.keys().next().value);bodies.set(key,body);return body;
 }
 // The same pieces as they stand in the body, for a window that shows the film without the renderer.
 function solid(q){const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(q.P,3));g.setAttribute('normal',new BufferAttribute(q.N,3));g.setIndex(new BufferAttribute(q.T,1));return g;}
-module.exports={grow};
+const total0=list=>list.reduce((n,q)=>n+q.P.length/3,0);
+module.exports={grow,places};

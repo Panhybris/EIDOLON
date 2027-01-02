@@ -264,6 +264,79 @@ fn swivel(n: int, a: int, e: int, angle: num, keep: bool) {
   if keep { face(e, save_q[0], save_q[1], save_q[2], save_q[3])  pose(n) }
 }
 
+// ---- how far a joint goes
+// Bone i turns away from rest by this many degrees at most, whichever way. Gives how many it wanted.
+fn within(i: int, most_: num) -> num {
+  of_degrees(turn[i * 3], turn[i * 3 + 1], turn[i * 3 + 2])
+  let w = clamp(abs(q[3]), 0, 1)
+  let l = sqrt(max(0, 1 - w * w))
+  let angle = 2 * atan2(l, w) * 180 / PI
+  if angle <= most_ or l < 0.000001 { return angle }
+  let side_ = if q[3] < 0 then -1 else 1
+  let s = rsin(most_ * PI / 360) / l * side_
+  q[0] *= s
+  q[1] *= s
+  q[2] *= s
+  q[3] = rcos(most_ * PI / 360)
+  unit()
+  to_degrees(i)
+  return angle
+}
+// A knee or an elbow: bone b goes around one axis of bone a only, from least_ to most_ degrees. hx, hy, hz
+// is that axis in the world while the figure is at rest. Call pose before it, and pose after it.
+fn hinge(a: int, b: int, e: int, hx: num, hy: num, hz: num, least_: num, most_: num) -> num {
+  // The axis goes along with the upper bone.
+  mul(wq[a * 4], wq[a * 4 + 1], wq[a * 4 + 2], wq[a * 4 + 3], 0 - still[a * 4], 0 - still[a * 4 + 1], 0 - still[a * 4 + 2], still[a * 4 + 3])
+  carry(q[0], q[1], q[2], q[3], hx, hy, hz)
+  let gx = v[0]
+  let gy = v[1]
+  let gz = v[2]
+  let ux = wp[b * 3] - wp[a * 3]
+  let uy = wp[b * 3 + 1] - wp[a * 3 + 1]
+  let uz = wp[b * 3 + 2] - wp[a * 3 + 2]
+  let wx = wp[e * 3] - wp[b * 3]
+  let wy = wp[e * 3 + 1] - wp[b * 3 + 1]
+  let wz = wp[e * 3 + 2] - wp[b * 3 + 2]
+  let lu = sqrt(ux * ux + uy * uy + uz * uz)
+  let lw = sqrt(wx * wx + wy * wy + wz * wz)
+  if lu < 0.000001 or lw < 0.000001 { return 0 }
+  ux /= lu
+  uy /= lu
+  uz /= lu
+  wx /= lw
+  wy /= lw
+  wz /= lw
+  let lean = gx * ux + gy * uy + gz * uz
+  gx -= lean * ux
+  gy -= lean * uy
+  gz -= lean * uz
+  let g = sqrt(gx * gx + gy * gy + gz * gz)
+  if g < 0.000001 { return 0 }
+  gx /= g
+  gy /= g
+  gz /= g
+  // Square on both: the way the lower bone goes when it begins to bend.
+  let fx = gy * uz - gz * uy
+  let fy = gz * ux - gx * uz
+  let fz = gx * uy - gy * ux
+  let wish = atan2(wx * fx + wy * fy + wz * fz, wx * ux + wy * uy + wz * uz) * 180 / PI
+  // Bent so far that it comes around from behind counts as bent far, not as bent the wrong way.
+  if wish < -120 { wish += 360 }
+  let is = clamp(wish, least_, most_) * PI / 180
+  let c = rcos(is)
+  let s = rsin(is)
+  let tx = ux * c + fx * s
+  let ty = uy * c + fy * s
+  let tz = uz * c + fz * s
+  let rx = wy * tz - wz * ty
+  let ry = wz * tx - wx * tz
+  let rz = wx * ty - wy * tx
+  let r = sqrt(rx * rx + ry * ry + rz * rz)
+  let open = atan2(r, wx * tx + wy * ty + wz * tz)
+  if r > 0.0000001 { spin(b, rx / r, ry / r, rz / r, open) } else { if open > 1 { spin(b, gx, gy, gz, open) } }
+  return wish
+}
+
 // ---- the other side
 // Bone i gets the mirrored pose of bone j, seen in the figure: what is left becomes right.
 // From the top of the figure downwards, for each bone that shall change.

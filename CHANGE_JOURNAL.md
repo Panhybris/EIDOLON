@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Creatures in one smooth skin, joints with limits, and a brush for what follows a bone
+
+- **What.** melt joins the shapes of a creature that have one colour into one skin and fills the creases, worked out in melt.eid. The shares of the bones flow along that skin. limit says how far a joint turns; people have the limits of a body in the hand of Panstudio, knees and elbows bend one way only. follow lets the skin along a stroke follow a bone more or less, and Panstudio paints it in orange and blue. While bones are placed, the body stands where it was made.
+- **Why.** The owner: then continue, what are you waiting. These three were named as missing next to Blender, and both characters to come need them. The arithmetic is EIDOLON, the brush in the window JavaScript.
+- **Proof.** melt.js: Melted shapes: a ball to 0.25 mm, two balls to their exact volume, no holes, creases filled, 9684 ms. creature.js: Creatures: shares add up to 1, half and half at a joint, no tear (24.8 a metre), stiff pieces stay whole, 9 mistakes are explained. rig.js: Skeleton in EIDOLON: 20000 bones agree with three.js to 6.7e-12 m, 9000 pulls reach their goal to 8.4e-13 m, feet keep their turn, knees bend one way only, the largest step of a bone between two pictu. panstudio-bones.js: Bones in Panstudio: 9 steps, 34 s. documentation.js: 21 executable documentation blocks and 301 host signatures passed. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 106 links, 6799 words.
+- **Proved by.** `test/melt.js`, `test/creature.js`, `test/rig.js`, `test/panstudio-bones.js`, `test/documentation.js`, `test/gauntlet-prompt.js`.
+- **What failed first.** Measuring every distance in a wide band took 5 seconds for one melting. Now only what is near the surface is measured and the rest spreads outwards.
+- **Not good enough yet.** People cannot be painted yet, only creatures. A tail is pulled by its last two bones only. No layers of animation and no walk that makes itself. A shape with few points, such as a plain turned one, has little to paint until it is melted.
+- **Files.** `examples/fennel.eid`, `film/tools/studio/build.js`, `film/tools/studio/creature.js`, `film/tools/studio/folk.js`, `film/tools/studio/plant.js`, `film/tools/studio/rig.eid`, `film/tools/studio/rig.js`, `film/tools/studio/weigh.eid`, `src/standard.js`, `test/creature.js`, `test/panstudio-bones.js`, `test/rig.js`, `tools/panstudio/page/bones.js`, `tools/panstudio/page/main.js`, `tools/panstudio/page/truth.js`, `tools/panstudio/page/view.js`, `tools/panstudio/server.js`, `tools/panstudio/work.js`.
+- **New files.** `film/tools/studio/melt.eid`, `film/tools/studio/melt.js`, `test/melt.js`.
+- **Done on the list.** E15.6.
+- **Begun on the list.** E15.5, E15.2, E20.5, E7.1.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Animals and monsters made of simple shapes now get one smooth skin, their joints stop where they should, and you can paint which skin follows which bone.
+
 ## 2027-01-02 · Bones in Panstudio: place them, pull them, animate them
 
 - **What.** P shows the skeleton of a person in the true light. A bone is turned, a hand, foot or the hips are pulled and the limb follows. Each pose becomes joint lines, moves there from the pose before, can be copied, mirrored, shaped as a curve and pulled through time. New words: plant holds a foot where it stands, creature, bone and end_creature give any solid shapes a skeleton. Bones can be placed, grown, joined and mirrored by hand. The skeleton (rig.eid) and the shares of the skin (weigh.eid) are written in EIDOLON and used by the window and the film builder alike. Large turns between two keys go the shortest way.

@@ -91,8 +91,11 @@ film "Worm" 2s at 24 {
 - `bone(name, x,y,z, toX,toY,toZ, parent)` goes from its head to its tip, in the places of the film. First the shapes, then the bones, then the movement, then `end_creature()`.
 - A point of the skin follows the nearest bone. Around a joint the share goes over from one to the other smoothly. `creature("robot", "stiff")` gives each shape to one bone as a whole.
 - Names that end in `_L` and `_R` are the two sides. `joint` turns around x, y and z of the film, as the body stands at rest.
+- `melt(width)` after the shapes makes one skin out of all that have the same colour and reach each other. `width` says how far the creases between them are filled. Eyes and claws in another colour stay sharp.
+- `follow("Bone", "x,y,z x,y,z", radius, amount)` lets the skin along a stroke follow a bone more, or less with an amount below 0. Panstudio writes it when you paint. It acts on the points a shape has, and a melted skin has many.
+- `limit("Bone", degrees)` says how far a joint turns away from rest. The film keeps to it, and so does the hand in Panstudio.
 - [fennel.eid](../examples/fennel.eid) is an animal made this way, with 14 bones and a trot. Its paws do not slide.
-- Shapes that only touch are not melted together, so a seam can show where they meet. Weights cannot be painted by hand yet, and a tail or a tentacle is pulled by its last two bones only.
+- A tail or a tentacle is pulled by its last two bones only.
 
 ## Make another person
 

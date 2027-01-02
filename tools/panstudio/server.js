@@ -104,6 +104,7 @@ function open(target,{port=8140}={}){
     'GET rig':async()=>{const k=require('../../film/tools/studio/rig').kernel();return {wasm:Buffer.from(k.wasm).toString('base64'),lists:k.lists};},
     'POST bones':async q=>{const {film,frame,person}=await body(q),r=await room.look(film,{frame:frame|0,bones:person|0});return r?JSON.parse(r.data.toString('utf8')):{old:true};},
     'POST turns':async q=>{const {person,time,joint}=await body(q);return (await view.ask({job:'turns',person:person|0,time:+time||0,joint:typeof joint==='string'?joint:null})).result;},
+    'POST shares':async q=>{const {person,bone}=await body(q);return (await view.ask({job:'shares',person:person|0,bone:String(bone||'')})).result;},
     'POST places':async q=>{const {time}=await body(q),r=await view.ask({job:'places',time});return {camera:r.result.camera,places:r.result.places&&Buffer.from(r.result.places.buffer,r.result.places.byteOffset,r.result.places.byteLength).toString('base64')};},
     // Only the newest text counts. What is still being worked out for an older one is ended.
     'POST motion':async(q,u,s)=>{const {path:f,text,beside}=await body(q,64e6);if(move.wait.size)move.stop();const film=++films,out=path.join(packets,film+'.eid3');try{const r=await move.ask({job:'motion',file:inside(f),text,root,out,beside},900000),{live,...head}=r.result;
