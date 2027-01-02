@@ -11,7 +11,7 @@ Concise single-page syntax & API map so AI agents hit zero-retry compiles.
 - **Loops:** `for i in 0..n { ... }` (exclusive upper bound).
 - **Types:** `int`, `num`, `bool`, `text`. Declare globals with `let x: num = 0.0`.
 - **Arrays:** `array buf: num[MAX]`.
-- **Strings:** Interpolation `"FPS {live_fps():0}"`, `"{val:2}"`.
+- **Strings:** Interpolation `"FPS {live_fps():0}"`, `"{val:2}"`. Line break `\n`, tab `\t`, brackets `\{` `\}`. Other backslashes and whole Windows paths stay.
 - **Opt-in libraries:** `use "human"`, `use "crowd"`, `use "physics"` (loaded only when called).
 
 ## The change record

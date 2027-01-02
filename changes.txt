@@ -250,9 +250,9 @@ f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
 dd20e0443d46 src/keep.js
 3e7a3cb1272f src/node.js
-27ae918e54db src/parser.js
+c0db5c9115f9 src/parser.js
 fd839e815909 src/solid.js
-c3da2fc225c1 src/standard.js
+df3f2c537201 src/standard.js
 fcb8f97ed65a src/units.js
 ac95acb276c1 src/verify.js
 1d7f6accd375 src/wasm.js
@@ -307,6 +307,7 @@ f842aa565698 test/human_bio.js
 248171617354 test/kernel.js
 ea44e2eef688 test/land.js
 fc261e8f535f test/light.js
+0dc6f7482885 test/line-breaks.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 469ffef95b67 test/look.js
