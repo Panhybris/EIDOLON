@@ -175,7 +175,7 @@ b248fcfc603c film/tools/studio/floating.js
 06cdbe89ec22 film/tools/studio/form.js
 8b17e0994fca film/tools/studio/fracture.js
 382625fb4b93 film/tools/studio/glb.js
-2e72a633ac38 film/tools/studio/groom.js
+23c0126b96aa film/tools/studio/groom.js
 6fd45693420a film/tools/studio/ground.js
 565b11bb2a8f film/tools/studio/heavens.js
 260fe0f63cc4 film/tools/studio/horizon.js
@@ -298,7 +298,7 @@ c6554b327bef test/full-lists.js
 bfcf34a032e5 test/grouping.js
 6af0a1be48a6 test/hair.js
 4785402dff18 test/hair_cloth.js
-e3d8038aa5bb test/hair_ends.js
+014e4ca42637 test/hair_ends.js
 a1728b4be982 test/hair_views.js
 f842aa565698 test/human_bio.js
 0c7f192dc647 test/improvements.js

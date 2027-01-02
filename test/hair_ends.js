@@ -34,20 +34,21 @@ console.log(`Ends turn away from straight down: locks by ${lock.toFixed(0)} degr
 assert(lock>25,'The locks themselves do not turn out');
 assert(hair>.85*lock,'The hairs lose the turn that their lock makes at its end');
 // At the side of her head "away from the head" points at whoever looks from there, and that turn is not
-// seen. So the ends turn along the head there, most of them back and some forward. Three seeds count,
-// because a single one can be lucky.
-const seen=[];
+// seen. So the ends turn along the head there: forward beside the neck, most of them back behind it.
+// Three seeds count, because a single one can be lucky.
+const neck=[],rear=[];
 for(const seed of [7,8,9]) {
-  const q=seed===7?h:groom.head(her,{cut:'drawn',length:1,mess:1,seed});let back=0,ahead=0,all=0;
+  const q=seed===7?h:groom.head(her,{cut:'drawn',length:1,mess:1,seed}),n=[0,0],r=[0,0];
   for(let i=0;i<q.count;i+=3) {
-    const e=4*(i*per+per-1),b=4*(i*per+per-4),p=q.points,x=Math.abs(p[e]-mx),z=p[e+2]-mz;
-    if(x<.075||p[e+1]-my>-.01||z>.01||z<-.07)continue;
-    const a=Math.atan2(-(p[e+2]-p[b+2]),-(p[e+1]-p[b+1]))*180/Math.PI;all++;if(a>40)back++;if(a<-25)ahead++;
+    const e=4*(i*per+per-1),b=4*(i*per+per-4),p=q.points,z=p[e+2]-mz;
+    if(Math.abs(p[e]-mx)<.07||p[e+1]-my>-.01||z>.01||z<-.09)continue;
+    const a=Math.atan2(-(p[e+2]-p[b+2]),-(p[e+1]-p[b+1]))*180/Math.PI;
+    if(z>-.015){n[1]++;if(a<-25)n[0]++;}else if(z<-.05){r[1]++;if(a>40)r[0]++;}
   }
-  assert(all>300,'Too little hair hangs beside her to judge it');seen.push([100*back/all,100*ahead/all]);
+  assert(n[1]>100&&r[1]>100,'Too little hair hangs beside her to judge it');neck.push(100*n[0]/n[1]);rear.push(100*r[0]/r[1]);
 }
-const [toBack,toFront]=[0,1].map(c=>seen.reduce((a,v)=>a+v[c],0)/seen.length);
-console.log(`Seen from the side: ${toBack.toFixed(0)}% of the ends turn back by 40 degrees and more, ${toFront.toFixed(0)}% turn forward`);
-assert(toBack>20,'Seen from the side the ends hang straight: they turn only toward the one who looks');
-assert(toFront>5,'Every end turns the same way');
+const mean=l=>l.reduce((a,b)=>a+b)/l.length;
+console.log(`Seen from the side: beside the neck ${mean(neck).toFixed(0)}% of the ends turn forward, behind it ${mean(rear).toFixed(0)}% turn back`);
+assert(mean(neck)>28,'Beside the neck the ends do not turn forward');
+assert(mean(rear)>28,'Behind the neck the ends do not turn back');
 console.log('Hair ends passed.');

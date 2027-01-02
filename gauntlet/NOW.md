@@ -3,24 +3,25 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones are in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 18
+Round: 19
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 18:29 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
-Doing now: two sessions. The SHAPE of her hair, points 1 and 2 below, by the launch of 17:13 UTC in branch `claude/woman-real`, since 18:35 UTC. The COLOUR of her hair, nostrils and throat by the chat with the owner in `claude/panstudio`
+Sign of life: 2027-01-02 19:20 UTC, the computer with the RTX 3080, branch `claude/woman-real`
+Doing now: the COLOUR of her hair, nostrils and throat, by the chat with the owner in `claude/panstudio`. Everything else is free
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
-Skills used: `compare-screenshots` found the blurred camera, a dark hole at the corner of the eye, a skin-coloured band between the lips; `fable-judge` ran the new test on the old code, where it fails twice, and every claim again
-Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet). 3 hold, 0 broken, 4 not looked at. Hold: same camera, same light, small pulls. New: eyes, and fine things over traced colours
-Still wrong: behind her ears the hair still hangs too steeply, 20 degrees; two thin locks cross her left ear and earring; over the collar on her right the hair stands out flat to the side; her hair is too dark, without brown shine, and leaves the cheeks bare; the strap still goes through the coat in 281 places, 134 before the new collar, and the chain through the shirt at the nape, out of sight; the rims of her nostrils are too sharp; her throat has a small kink under the chin
+Skills used: `compare-screenshots` measured sheet and ours in the same way, and showed that the aim was wrong: her hair behind the ear does not lean more, it falls in arcs. `blender-hair-grooming` asked which hair is seen: 77 of 100 grow at the crown. `fable-judge` tried seeds I had not tuned on, and the first version failed there
+Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 2 hold, 2 broken, 23 not looked at. Hold: each picture counts where it can see, ends make the cut. Broken: the neck under the ear is bare, drawn locks lie on the ear
+Still wrong: locks drawn on the front picture (numbers 15, 16, 17 and 32) lie across her left ear and earring; the neck right under the ears is bare where the sheet has hair; few ends lie flat low behind the ear, 12 of 100 where the sheet has 45 on her left; the hair in front of the ears is a straight fringe; her hair is too dark; the strap still goes through the coat in places; the rims of her nostrils are too sharp; her throat has a small kink under the chin
 
 ## Next action
 
-The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file. `real.json` holds her new collar and her new face and needs the tools of `main`. Her state with the collar and the old face lies in `before19`.
-Kind: repair, 2 of 2
-Skills: `blender-hair-grooming`, `compare-screenshots`, `fable-judge`
-Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
+Two repairs are done, so this is a look back: take something finished and lay a skill beside it that never looked at our work.
+Kind: look back
+Skills: `blender-retopology-uv`, `fable-judge`
+Craft: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
-1. Hair behind the ears. Above them it runs back now, 31 to 34 degrees on her left instead of 26 to 27. Behind them the drawn locks themselves lean only 27 degrees, so more must be drawn there, with their turned ends, before the code is changed again. The old aim of 40 also counted the turned ends. Meters beside her files, in `r16`: `sweep.js`, `beside.js`, `mass.py`, `stray.js`, and in `r18` `bare.py` for the crown in a picture from behind.
-2. The hair over the collar on her right, which the collar pushes out flat.
+1. Her body and clothes as a net: stretched places, seams of the texture in sight, points wasted or missing where she bends. One real fault, or write down what is healthy.
+
+After it, the next repair, 1 of 2: **drawn locks go around the ear** (P3.14). `path` in `groom.js` leads every other lock around it. The drawn ones are put down as they were drawn (`own.forEach` in `drawn`), and the front picture does not know how far back the ear is. Meter: `ear.js` in `r21` beside her files, 2,171 hairs over her left ear. Fast camera without the renderer: `try.py` and `many.sh` there, half a minute for three seeds. Judge on seeds that you did not tune on.
 **Then, in this order:**
 - Her nostrils and the throat under the chin, then her skin from the side (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: maps (names to values), lists handed to functions, functions as values, more than 256 KB of text. Lists that grow are done (`test/lists.js`), line breaks too. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).

@@ -442,9 +442,9 @@ function path(g,R,F,E,bodies,at,up,k,per,into,to) {
       // How far is a matter of length, not of share: a long lock does not turn sooner than a short one.
       const curl=pass?Math.min(1.25,Math.max(0,k.flick))*smooth(.052,.006,(end-j)*bit):0;
       // At the sides of the head "away from it" points at whoever looks at her from there, and the turn
-      // is not seen. So there it goes along the head: most ends back, one in four forward.
+      // is not seen. So there it goes along the head: beside the neck forward, behind it most ends back.
       if(curl){
-        const keep=1-.62*Math.min(1,curl),b=k.along*smooth(.30,.70,Math.abs(o.nx)),n=.80*(1-.75*Math.abs(b)),c=1.8*b*Math.sign(o.nx),l=Math.hypot(wx,wy,wz)||1,ax=(o.ny*wz-o.nz*wy)/l,ay=(o.nz*wx-o.nx*wz)/l,az=(o.nx*wy-o.ny*wx)/l;
+        const keep=1-.62*Math.min(1,curl),b=(k.along>0?k.along*(1-2*smooth(-.50,-.20,o.nz)):k.along)*smooth(.30,.70,Math.abs(o.nx)),n=.80*(1-.75*Math.abs(b)),c=1.8*b*Math.sign(o.nx),l=Math.hypot(wx,wy,wz)||1,ax=(o.ny*wz-o.nz*wy)/l,ay=(o.nz*wx-o.nx*wz)/l,az=(o.nx*wy-o.ny*wx)/l;
         wx=wx*keep+curl*(n*o.nx+c*ax);wy=wy*keep+curl*(n*o.ny+.12+c*ay);wz=wz*keep+curl*(n*o.nz+c*az);
       }
       // Once past the ear nothing holds a lock, and it sways more.

@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Hair at the sides falls in arcs, and its ends are seen
+
+- **What.** groom.js, only the cut that follows drawn locks: at the sides of the head the turned ends run along the head, forward beside the neck and mostly back behind it. Locks end at more heights and sway more below the ear. hair_ends.js checks it from the side.
+- **Why.** At the sides the ends turned straight toward whoever looked from there, so nobody saw the turn. 77 of 100 hairs seen behind her ear grow at the crown and did not follow the locks drawn behind the ear. On six seeds not used for tuning the hair is about 29% nearer to the sheet, in the one film picture 9%. Crown, contact and the four other cuts stay as they were. Skills: compare-screenshots, blender-hair-grooming, fable-judge.
+- **Proof.** hair_ends.js: Hair ends passed. hair_views.js: Hair from several pictures passed.
+- **Proved by.** `test/hair_ends.js`, `test/hair_views.js`.
+- **What failed first.** Ends at the sides turning mostly back wherever they lie: good on three seeds, 4% on three others, and worse over the neck.
+- **Not good enough yet.** Drawn locks still lie across her left ear (P3.14). The neck right under the ears is bare. Too few ends lie flat low behind the ear.
+- **Files.** `film/tools/studio/groom.js`, `test/hair_ends.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude, launch of 17:13 UTC.
+- **For the owner.** Seen from the side and from behind, her hair now falls in waves with ends that turn, and no longer like a straight curtain.
+
 ## 2027-01-02 · Lists that grow, and finished games that grow as well
 
 - **What.** list names: text with add, count, remove, clear, names[i] and for n in names, also for structs and enums (src/lists.js turns them into arrays with a count, lib/core.eid asks for more room). Finished Node, web and desktop games carry up to three larger sizes of themselves (tools/sizes.js). Writing a whole struct past the end of an array no longer overwrites the next array. tools/share.eid uses lists and names the largest programs that are not EIDOLON yet.
