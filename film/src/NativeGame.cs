@@ -84,7 +84,7 @@ sealed unsafe partial class NativeGame : IDisposable {
         if (Int(info.full)!=0) throw new InvalidOperationException("Entity capacity exceeded");
     }
 
-    // Addresses in the string ring are reusable. Validate bytes before reusing
+    // Addresses in the text store are reusable. Validate bytes before reusing
     // decoded strings and bound the cache even when HUD text changes every tick.
     readonly (byte[] bytes,string text)[] cache=new (byte[],string)[256];
     string Text(int p) {
@@ -151,6 +151,8 @@ sealed unsafe partial class NativeGame : IDisposable {
                 var c=info.contracts[n];
                 throw new InvalidOperationException($"{c.file ?? Title}:{c.line}: {c.message}");
             case "past":
+                if (a[2]==-2) throw new InvalidOperationException("A function keeps calling itself and never comes back");
+                if (a[2]<0) throw new InvalidOperationException($"{info.files[n/1000000]}:{n%1000000}: There is no room for a text of {a[1]} bytes");
                 if (warned.Add(n)) Console.Error.WriteLine($"{info.files[n/1000000]}:{n%1000000}: position {a[1]} outside array of length {a[2]}");
                 return 0;
             case "numbers": throw new NotSupportedException("Unsupported numeric asset import");

@@ -598,7 +598,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // ================================================================ static data
   const statics = [], texts = new Map(); let sdata = [];
-  const text = s => { if (!texts.has(s)) texts.set(s, { ref: null, s }); const o = texts.get(s); return () => O.i32(o.ref); };
+  const text = s => { if (!texts.has(s)) texts.set(s, { ref: null, s }); const o = texts.get(s); return Object.assign(() => O.i32(o.ref), { still: true }); };
 
   // ================================================================ function context
   const stack = []; let shares = 0;
@@ -642,23 +642,81 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const label = () => ({});
   function begin(name, ps, rs, o = {}) {
     stack.push(F); const f = M.func(name);
-    F = { f, scopes: [new Map()], cur: f.code, kind: o.kind || null, self: o.self ?? null, timed: !!o.timed, lib: o.lib, loops: [], nl: 0, ret: o.ret, slotTop: 0, blocks: null, inDraw: o.inDraw, fnode: o.node };
+    F = { f, scopes: [new Map()], cur: f.code, kind: o.kind || null, self: o.self ?? null, timed: !!o.timed, lib: o.lib, loops: [], nl: 0, ret: o.ret, slotTop: 0, blocks: null, inDraw: o.inDraw, fnode: o.node, ...holding() };
     f.ps = ps; f.rs = rs; F.nl = ps.length; return F;
   }
-  function end() { const f = F.f; F = stack.pop(); return f; }
+  function end() { const f = F.f; seal(F); F = stack.pop(); return f; }
   const tmp = t => { F.f.locals.push(t); return F.nl++; };
   const emit = (...c) => { F.cur.push(...c); };
   const sub = fn => { const s = F.cur; const r = F.cur = []; fn(); F.cur = s; return r; };
-  const scoped = fn => { F.scopes.push(new Map()); const st = F.slotTop; fn(); F.slotTop = st; F.scopes.pop(); };
+  const scoped = fn => { F.scopes.push(new Map()); const st = F.slotTop, held = F.textAt; fn(); F.slotTop = st; F.textAt = held; F.scopes.pop(); };
   const lookup = n => { for (let i = F.scopes.length - 1; i >= 0; i--) if (F.scopes[i].has(n)) return F.scopes[i].get(n); };
   const R = (t, parts, pre = [], x) => ({ t, parts, pre, ...x });
   const flat = e => [e.pre, e.parts];
   const flush = e => { if (e.pre.length) { emit(e.pre); e.pre = []; } return e; };
+  // ---- texts that a function holds
+  // A text can move each time another one is made (str_sweep in lib/core.eid).
+  // So a function that can make one, itself or through a call, holds its texts
+  // in a frame of tmp_texts: the move finds them there, and every use reads the
+  // address again. All other functions, and loops that several cores share,
+  // hold them in registers. Which ones make texts is only known at the end, so
+  // these pieces of code are decided when the module is written.
+  const contexts = [], holding = () => ({ textAt: 0, textMax: 0, textBase: null, textParams: [], wild: false });
+  let makers = null;
+  const framed = c => makers !== null && makers.has(c) && !c.share && c.textMax > 0;
+  const still = f => Object.assign(f, { still: true }); // delayed code that calls nothing
+  const textPlace = at => arrays.get('tmp_texts').addr + at * 4;
+  function textCell(l = tmp(I32)) {
+    need_(libraryFns.get('text_frame'));
+    const c = F, at = c.textAt++;
+    c.textMax = Math.max(c.textMax, c.textAt);
+    c.textBase ??= tmp(I32);
+    return { l, at, get: still(() => framed(c) ? [O.get(c.textBase), O.ld(0x28, textPlace(at))] : O.get(l)),
+      set: () => framed(c) ? [O.set(l), O.get(c.textBase), O.get(l), O.ld(0x36, textPlace(at))] : O.set(l) };
+  }
+  // places for the parts of one value, to be set from the last part to the first
+  const cell = t => { if (storage(t) === 'text') return textCell(); const l = tmp(wtOf(t)); return { get: O.get(l), set: O.set(l) }; };
+  const cells = t => Array.from({ length: npOf(t) }, () => cell(t));
+  const gets = cs => cs.map(c => c.get), sets = cs => cs.slice().reverse().map(c => c.set);
+  const closeTexts = (c = F) => () => framed(c) ? [O.i32(0), O.get(c.textBase), O.ld(0x36, globals.get('root_p').addr)] : [];
+  function seal(c) {
+    contexts.push(c);
+    const open = () => framed(c) ? [O.i32(c.textMax * 4), O.call(libraryFns.get('text_frame').f.i), O.set(c.textBase),
+      c.textParams.map(p => [O.get(c.textBase), O.get(p.l), O.ld(0x36, textPlace(p.at))])] : [];
+    c.f.code = [open, c.f.code, closeTexts(c)];
+  }
+  function findMakers() {
+    const of = new Map(contexts.map(c => [c.f, c])), callers = new Map(), list = [];
+    for (const c of contexts) {
+      if (c.wild || c.fx?.w.has('heap_p')) list.push(c);
+      for (const { f } of c.fx?.calls || []) {
+        const to = of.get(f.fib || (f.d ? f.f : f));
+        if (to) (callers.get(to) || callers.set(to, []).get(to)).push(c);
+      }
+    }
+    makers = new Set(list);
+    for (const c of list) for (const q of callers.get(c) || []) if (!makers.has(q)) { makers.add(q); list.push(q); }
+  }
+  // Arguments in front of a call. No address of a text may wait on the operand
+  // stack while a later argument is worked out, because that can move the text.
+  const quiet = c => typeof c === 'function' ? !!c.still : Array.isArray(c) ? !(c[0] === 0x10 && c.length > 1) && c.every(quiet) :
+    !c || typeof c !== 'object' || [c.a, c.b, c.body].every(quiet);
+  function ready(as) {
+    if (!as.some(a => storage(a.t) === 'text')) return as.map(flat);
+    let later = false;
+    const r = as.slice();
+    for (let i = r.length - 1; i >= 0; i--) {
+      if ((later && !r[i].stable) || !quiet(r[i].parts)) r[i] = reg({ ...r[i], stable: false });
+      if (r[i].pre.length) later = true;
+    }
+    return [r.map(a => a.pre), r.map(a => a.parts)];
+  }
+
   // make an expression reusable: store in registers
   function reg(e) {
     if (e.stable) return e;
-    const pre = [e.pre], ls = e.parts.map(p => { const l = tmp(wtOf(e.t)); pre.push(p, O.set(l)); return l; });
-    return R(e.t, ls.map(l => O.get(l)), pre, { kind: e.kind, stable: true });
+    const pre = [e.pre], ls = e.parts.map(p => { const c = cell(e.t); pre.push(p, c.set); return c; });
+    return R(e.t, gets(ls), pre, { kind: e.kind, stable: true });
   }
   function hold(e) { const r = reg(e); flush(r); return r; }
   const num = v => R('num', [O.f64(v)], [], { lit: v, stable: true }), int = v => R('int', [O.i32(v)], [], { lit: v|0, stable: true });
@@ -706,14 +764,15 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       else if (p.t === 'vec') pre.push(p.parts[0], O.i32(p.d ?? 0), call0('str_num'), text(', '), call0('str_text'), p.parts[1], O.i32(p.d ?? 0), call0('str_num'));
       else pre.push(p.parts, O.i32(p.d ?? -1), call0('str_num'));
     }
-    const l = tmp(I32); pre.push(call0('str_end'), O.set(l));
-    return R('text', [O.get(l)], pre, { stable: true, temp: true });
+    const at = ps.find(p => p.node)?.node || F.at, c = textCell();
+    pre.push(O.i32(F.lib || !at?.line ? 0 : lineOf(at)), call0('str_end'), c.set);
+    return R('text', [c.get], pre, { stable: true });
   }
   const call0 = n => { const f = need(libraryFns.get(n) || fns.get(n)); return () => O.call(f.f.i); };
   // call a library function with already-built arguments
   function callLib(n, as) {
     const f = need(libraryFns.get(n) || fns.get(n) || die('internal: missing ' + n, null)); const pre = [];
-    const cs = as.map((a, i) => conv(a, f.ps[i].t)); for (const c of cs) pre.push(c.pre, c.parts);
+    pre.push(ready(as.map((a, i) => conv(a, f.ps[i].t))));
     pre.push(O.call(f.f.i)); if (!f.ret || f.ret === 'void') return { t: 'void', pre, parts: [], pre0: pre };
     if (NP[f.ret] === 1) { const last = pre; return { t: f.ret, pre: [], parts: [last], pre0: pre }; }
     const ls = Array.from({ length: NP[f.ret] }, () => tmp(wt(f.ret))); for (const l of ls.slice().reverse()) pre.push(O.set(l));
@@ -1020,8 +1079,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'cond': {
         const c = conv(ex(x.c), 'bool', x.c, '"if"'); let a = ex(x.a), b = ex(x.b); if (!F.lib) { const p = dim(x.a), q = dim(x.b); if (Q.known(p)?.hard || Q.known(q)?.hard) { same(p, q, x, 'These two results mix'); b = resize(b, ratio(q, p)); } } if (a.t === 'raw') a = handle(a); if (b.t === 'raw') b = handle(b);
         if (a.t !== b.t) { if (a.t === 'int' && b.t === 'num') a = conv(a, 'num'); else if (b.t === 'int' && a.t === 'num') b = conv(b, 'num'); else if (isColorish(a.t) && isColorish(b.t)) { a = conv(a, 'color'); b = conv(b, 'color'); } else die(`Both results must be the same type: one is ${TYPE_NAMES[a.t]} and the other is ${TYPE_NAMES[b.t]}`, x); }
-        const ls = a.parts.map(() => tmp(wtOf(a.t))), st = e => [e.pre, e.parts, ls.slice().reverse().map(l => O.set(l))];
-        return R(a.t, ls.map(l => O.get(l)), [flat(c), { iff: 1, a: st(a), b: st(b) }], { stable: true, kind: a.kind });
+        const ls = cells(a.t), st = e => [e.pre, e.parts, sets(ls)];
+        return R(a.t, gets(ls), [flat(c), { iff: 1, a: st(a), b: st(b) }], { stable: true, kind: a.kind });
       }
       case 'bin': return bin(x);
       case 'within': { const a = ex(x.a), p = toPos(a, x.a), q = x.of ? toPos(ex(x.of), x.of) : F.self !== null ? toPos(selfRaw(), x) : die('"within" needs "of" here, like: Player within 50 of (0, 0)', x); const r = reg(conv(ex(x.r), 'num', x.r, 'A distance')); const d = callLib('dist2', [p, q]); return R('bool', [[d.pre, d.parts, r.parts, r.parts, O.fmul, O.flt]], [r.pre]); }
@@ -1142,11 +1201,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     store8: a => ({ t: 'void', pre: [flat(a[0]), flat(a[1]), O.ld(0x3a, 0)], parts: [] }), store32: a => ({ t: 'void', pre: [flat(a[0]), flat(a[1]), O.ld(0x36, 0)], parts: [] }),
     copy: a => ({ t: 'void', pre: [flat(a[0]), flat(a[1]), flat(a[2]), 0xfc, 10, 0, 0], parts: [] }),
     numbers: a => { service('assets'); notShared('reads a file'); return R('int', [[a.map(q => q.parts), O.call(imp.numbers)]], a.map(q => q.pre)); }, // reads a file full of numbers into memory
+    call_texts: () => { need_(libraryFns.get('str_moves')); need_(libraryFns.get('str_move')); return { t: 'void', pre: [() => O.call(textsF.i)], parts: [] }; },
+    text_stop: a => ({ t: 'void', pre: [ready(a), O.call(imp.past), 0x00], parts: [] }), // no room for a text: the host says so and ends the program
     wipe: a => ({ t: 'void', pre: [flat(a[0]), O.i32(0), flat(a[1]), 0xfc, 11, 0], parts: [] }), // so many bytes set to nothing, in one go
     at_slot: a => R('raw', a[0].parts, a[0].pre), as_int: a => R('int', a[0].parts, a[0].pre), as_text: a => R('text', a[0].parts, a[0].pre), slot_of: a => { const d = deref(a[0]); return R('int', d.parts, d.pre); }, handle_int: a => { const h = handle(a[0]); return R('int', h.parts, h.pre); }, as_entity: a => R('entity', a[0].parts, a[0].pre),
   };
-  const LIBONLY = new Set(['load32', 'load8', 'store8', 'store32', 'copy', 'wipe', 'numbers', 'at_slot', 'slot_of', 'handle_int', 'as_entity', 'as_int', 'as_text']);
-  const ARITY = { min: 2, max: 2, mix: 3, step: 2, smoothstep: 3, dot: 2, cross: 2, distance: 2, direction: 2, angle_to: 2, atan2: 2, rotate: 2, pow: 2, vec: 2, chance: 1, idiv: 2 };
+  const LIBONLY = new Set(['call_texts', 'text_stop', 'load32', 'load8', 'store8', 'store32', 'copy', 'wipe', 'numbers', 'at_slot', 'slot_of', 'handle_int', 'as_entity', 'as_int', 'as_text']);
+  const ARITY = { text_stop: 3, min: 2, max: 2, mix: 3, step: 2, smoothstep: 3, dot: 2, cross: 2, distance: 2, direction: 2, angle_to: 2, atan2: 2, rotate: 2, pow: 2, vec: 2, chance: 1, idiv: 2 };
   E.BUILTINS = Object.keys(B).filter(b => !LIBONLY.has(b)).concat(Object.keys(api));
   const kindArg = (x, i) => { const a = x.args[i]; if (!a || a.k !== 'id' || !kinds.has(a.n)) die(`"${x.f}" needs the name of an object type, like ${x.f}(${[...kinds.keys()][0] || 'Enemy'})`, a || x); return kinds.get(a.n); };
   function hostUnit(e, a, fn, label) {
@@ -1201,10 +1262,11 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         return conv(value,params[i],a,n);
       });
       order(args);
-      const code = [setup,O.i32(lineOf(x)), args.map(flat), O.call(standard.get(n))];
+      const code = [setup,O.i32(lineOf(x)), ready(args), O.call(standard.get(n))];
       if (result === 'void') return { t: 'void', pre: code, parts: [] };
-      const l = tmp(wt(result));
-      return R(result, [O.get(l)], [code,O.set(l)], { stable: true });
+      if (storage(result) === 'text') F.wild = true; // the host asks for room with text_room
+      const c = cell(result);
+      return R(result, [c.get], [code,c.set], { stable: true });
     }
     if (!F.lib && foreign.has(n)) {
       const { d, slot } = foreign.get(n);
@@ -1212,14 +1274,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       service(d.k === 'blood' ? 'blood' : 'wasm'); notShared('calls an external Wasm module');
       const args = x.args.map((a, i) => conv(ex(a), d.ps[i].ty, a));
       order(args);
-      const pre = [args.map(flat), O.call(slot)];
+      const pre = [ready(args), O.call(slot)];
       if (!d.ret) return { t: 'void', pre, parts: [] };
       const l = tmp(wt(d.ret));
       return R(d.ret, [O.get(l)], [pre, O.set(l)], { stable: true });
     }
     if (F.lib && n === 'call_clone') { const as = x.args.map(a => conv(ex(a), 'int')); return { t: 'void', pre: [flat(as[1]), flat(as[2]), () => O.call(cloneF.i)], parts: [] }; }
-    if (F.lib && /^call_(draw|hit|init|finish)$/.test(n)) { const as = x.args.map(a => conv(ex(a), 'int')); const T = n.slice(5), ty = M.type(as.slice(1).map(() => I32), []); return { t: 'void', pre: [as.slice(1).map(flat), flat(as[0]), () => O.i32(tables[T]), O.add, 0x11, ...E.wasm.uleb(ty), 0], parts: [] }; }
-    if (F.lib && n === 'call_fiber') { const as = x.args.map(a => conv(ex(a), 'int')); return { t: 'void', pre: [flat(as[1]), flat(as[0]), 0x11, ...E.wasm.uleb(M.type([I32], [])), 0], parts: [] }; }
+    if (F.lib && /^call_(draw|hit|init|finish)$/.test(n)) { const as = x.args.map(a => conv(ex(a), 'int')); F.wild = true; const T = n.slice(5), ty = M.type(as.slice(1).map(() => I32), []); return { t: 'void', pre: [as.slice(1).map(flat), flat(as[0]), () => O.i32(tables[T]), O.add, 0x11, ...E.wasm.uleb(ty), 0], parts: [] }; }
+    if (F.lib && n === 'call_fiber') { F.wild = true; const as = x.args.map(a => conv(ex(a), 'int')); return { t: 'void', pre: [flat(as[1]), flat(as[0]), 0x11, ...E.wasm.uleb(M.type([I32], [])), 0], parts: [] }; }
     if (F.lib && n === 'addr') return R('int', [O.i32((arrays.get(x.args[0].n) || props.get(x.args[0].n)).addr)]);
     if (n === 'count') { const k = kindArg(x, 0); const e = callLib('count_of', [int(k.id)]); return F.lib ? e : conv(e, 'num'); }
     if (['amount', 'add', 'add_substance'].includes(n) && !(fns.has(n) && !fns.get(n).d.lib)) { const w = n === 'amount' ? 2 : 3; if (x.args.length !== w) die(n === 'amount' ? 'Write amount(Beaker, NaCl)' : `Write ${n}(Beaker, NaCl, 0.1mol)`, x); const s = x.args[1], f = s.k === 'id' ? s.n : s.k === 'str' ? s.v : null; if (f === null || !species.has(f)) die(`No reaction or object here uses ${f ? `"${f}"` : 'that substance'}`, s, species.size ? `Known here: ${[...species.keys()].join(', ')}` : undefined); return callLib(n === 'amount' ? 'amount_of' : 'add_amount', [conv(ex(x.args[0]), 'entity', x.args[0]), int(species.get(f)), ...(w === 3 ? [ex(x.args[2])] : [])]); }
@@ -1232,7 +1294,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         const v=peer && (lookup(peer.n)||globals.get(peer.n));
         const like=LIKE[n]>1 && v;
         return ex(a,like?.t||'num',like?.dim?.unit||like?.d?.u);
-      }); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
+      }); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random' && n !== 'call_texts')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
     const f = (F.lib && libraryFns.get(n)) || fns.get(n); if (!F.lib && f?.d.lib) turning(n, x);
     if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); const hint = n === 'acos' ? 'Use atan2(sqrt(max(0.0, 1.0 - c * c)), c) instead of acos(c)' : nn ? `Did you mean ${nn}(...)?` : undefined; die(`There is no function called "${n}"`, x, hint); }
     return invoke(f, x, null);
@@ -1282,7 +1344,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     const warningCount=warnings.length;
     if (scratchOwners.has(d)) emit(O.i32(scratchBase),O.i32(0),O.i32(scratchOwners.get(d)),0xfc,11,0);
-    let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => li++); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
+    let li = f.kind ? 1 : 0; for (const p of f.ps) { const s = Array.from({ length: npOf(p.t) }, () => { const l = li++; if (storage(p.t) !== 'text') return { get: O.get(l), set: O.set(l) }; const c = textCell(l); F.textParams.push(c); return c; }); const v = localVar(p.t, s, p.kind); v.dim = declared(p); F.scopes[0].set(p.n, v); }
     for (const p of d.ps) {
       if (!p.bounds) continue;
       const v = lookup(p.n), [lo, hi] = p.bounds, value = v.ref().load().parts;
@@ -1367,9 +1429,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     report('"'+d.n+'" can return without a value',at,'Return '+expected+' on this path or add a final return.',details);
     return true; // only the explicitly selected legacy edition can fall through
   }
-  const localVar = (t, s, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => R(t, s.map(l => O.get(l)), [], { kind }), store: e => [e.pre, e.parts, s.slice().reverse().map(l => O.set(l))] }) });
+  const localVar = (t, s, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => R(t, gets(s), [], { kind }), store: e => [e.pre, e.parts, sets(s)] }) });
   const frameVar = (t, off, kind) => ({ t, kind, ref: () => ({ t, kind, pre: [], load: () => { const e = loadAt(t, O.get(F.fp), off); e.kind = kind; return e; }, store: e => storeAt(t, O.get(F.fp), off, e) }) });
-  function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, Array.from({ length: npOf(t) }, () => tmp(wtOf(t))), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
+  function declare(n, t, kind, node) { let v; if (F.timed) { const c = npOf(t); if (F.blocks && t === 'text') { F.textTop--; F.texts.push(F.textTop); if (F.slotTop > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.textTop * 8, kind); F.scopes[F.scopes.length - 1].set(n, v); return v; } if (t === 'text') F.texts.push(F.slotTop); if (F.slotTop + c > F.textTop) die('This timed code has too many variables. Move part of it into its own animation', node); v = frameVar(t, F.slotTop * 8, kind); F.slotTop += c; } else v = localVar(t, cells(t), kind); F.scopes[F.scopes.length - 1].set(n, v); return v; }
 
   function invoke(f, x, self) {
     const missing = f.d.ps.filter((p,i) => x.args.some(a=>a.label) ?
@@ -1400,24 +1462,23 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if(setup.length)cs[0].pre=[setup,cs[0].pre];
       return startFiber(f.fib,self,f.ps,cs,x);
     }
-    const pre = [self ? flat(self) : [], setup, cs.map(flat), () => O.call(f.f.i)];
+    const pre = [self ? flat(self) : [], setup, ready(cs), () => O.call(f.f.i)];
     if (f.ret === 'void' || !f.ret) return { t: 'void', pre, parts: [] };
-    if (npOf(f.ret) === 1) { const l = tmp(wtOf(f.ret)); return R(f.ret, [O.get(l)], [pre, O.set(l)], { stable: true }); }
-    const ls = Array.from({ length: npOf(f.ret) }, () => tmp(wtOf(f.ret))); return R(f.ret, ls.map(l => O.get(l)), [pre, ls.slice().reverse().map(l => O.set(l))], { stable: true });
+    const ls = cells(f.ret); return R(f.ret, gets(ls), [pre, sets(ls)], { stable: true });
   }
   function method(x) {
     const o = ex(x.o); if (o.t !== 'entity' && o.t !== 'raw') die(`Only objects can do "${x.f}()"`, x);
     const raw = reg(deref(o)); let c = [...kinds.values()].filter(k => k.fns.has(x.f)); if (o.kind) c = c.filter(k => k === o.kind);
     if (!c.length) { const l = (o.kind ? [o.kind] : [...kinds.values()]).flatMap(k => [...k.fns.keys()]), nn = near(x.f, l); die(o.kind ? `${o.kind.n} can't "${x.f}"` : `No object has a function called "${x.f}"`, x, nn ? `Did you mean ${nn}()?` : undefined); }
     const kc = [raw.parts, O.i32(2), O.shl, O.ld(0x28, props.get('kind').addr)]; const pre = [raw.pre]; let ls = null, rt = 'void';
-    for (const k of c) { const r = invoke(k.fns.get(x.f), x, raw); if (r.t !== 'void') { rt = r.t; ls ||= r.parts.map(() => tmp(wt(rt))); } pre.push(kc, O.i32(k.id), O.eq, { iff: 1, a: [r.pre, r.parts, r.t !== 'void' ? ls.slice().reverse().map(l => O.set(l)) : []] }); }
-    return R(rt, ls ? ls.map(l => O.get(l)) : [], pre, { stable: true });
+    for (const k of c) { const r = invoke(k.fns.get(x.f), x, raw); if (r.t !== 'void') { rt = r.t; ls ||= cells(rt); } pre.push(kc, O.i32(k.id), O.eq, { iff: 1, a: [r.pre, r.parts, r.t !== 'void' ? sets(ls) : []] }); }
+    return R(rt, ls ? gets(ls) : [], pre, { stable: true });
   }
   function assignWith(raw, k, w) { for (const a of w || []) { const p = PSEUDO[a.n] ? pairRef(raw, PSEUDO[a.n]) : props.has(a.n) && (props.get(a.n).base || k.own.has(a.n)) ? propRef(raw, props.get(a.n)) : die(`${k.n} has no property called "${a.n}"`, a.t, near(a.n, [...k.own.keys()]) ? `Did you mean "${near(a.n, [...k.own.keys()])}"?` : undefined); emit(p.store(conv(ex(a.v), p.t, a.v, `"${a.n}"`))); } }
   function getKind(n, t) { return kinds.get(n) || die(`There is no object called "${n}"`, t, near(n, kinds.keys()) ? `Did you mean "${near(n, kinds.keys())}"?` : undefined); }
   function spawnCode(k, atCode, w, node) { // emits, returns stable raw
     const i = tmp(I32); const raw = R('raw', [O.get(i)], [], { stable: true, kind: k });
-    emit(flat(callLib('ent_new', [int(k.id)])), O.set(i), O.get(i), () => O.call(k.init.i));
+    F.wild = true; emit(flat(callLib('ent_new', [int(k.id)])), O.set(i), O.get(i), () => O.call(k.init.i));
     atCode?.(raw); assignWith(raw, k, w); emit(O.get(i), () => O.call(k.finish.i)); return raw;
   }
   function spawn(x) {
@@ -1432,7 +1493,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     begin('fiber ' + name, [I32], [], { kind, timed: true, node }); const f = F.f; f.fx = F.fx = newFx(); F.slot = 0; F.textTop = SLOTS; F.texts = []; waits.set(f, { key: name.replace(/\d+/g, '') + ' ' + shape(b), texts: F.texts });
     F.fp = tmp(I32); F.pc = tmp(I32); F.L = label(); if (kind) F.self = tmp(I32);
     for (const p of ps || []) declare(p.n, p.t, p.kind, node).dim = declared(p);
-    F.blocks = [[]]; F.cur = F.blocks[0]; body(b); emit(call0f('fiber_end', O.get(0)), O.ret);
+    F.blocks = [[]]; F.cur = F.blocks[0]; body(b); emit(call0f('fiber_end', O.get(0)), closeTexts(), O.ret);
     const N = F.blocks.length, Ls = F.blocks.map(label); let c = [O.get(F.pc), { table: Ls }];
     for (let i = 0; i < N; i++) c = [{ blk: 'block', L: Ls[i], body: c }, F.blocks[i]];
     const A = n => arrays.get(n).addr;
@@ -1444,7 +1505,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const newBlock = () => { F.blocks.push([]); return F.blocks.length - 1; };
   const jump = k => [O.i32(k), O.set(F.pc), { br: F.L }];
   const open = k => { F.cur = F.blocks[k]; };
-  const yieldTo = k => [O.get(0), O.i32(2), O.shl, O.i32(k), O.ld(0x36, arrays.get('fib_pc').addr), O.ret];
+  const yieldTo = k => [O.get(0), O.i32(2), O.shl, O.i32(k), O.ld(0x36, arrays.get('fib_pc').addr), closeTexts(), O.ret];
   const wakeAt = c => [O.get(0), O.i32(3), O.shl, c, O.ld(0x39, arrays.get('fib_wake').addr)];
   function startFiber(fib, self, ps, cs, x) { // returns void expr; caller joins if it is itself timed
     const s = tmp(I32), slot = M.slot(fib), pre = []; const hs = self ? handle(self) : null; const vals = cs.map(reg); vals.forEach(v => pre.push(v.pre));
@@ -1484,9 +1545,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       if (arm.blk) body(arm.blk);
       else if (needValue) {
         let e = ex(arm.expr);
-        if (!rtRef.t) { rtRef.t = e.t; ls.push(...Array.from({ length: npOf(e.t) }, () => tmp(wtOf(e.t)))); }
+        if (!rtRef.t) { rtRef.t = e.t; ls.push(...cells(e.t)); }
         else e = conv(e, rtRef.t, arm.expr, 'This match arm');
-        emit(e.pre, e.parts, ls.slice().reverse().map(l => O.set(l)));
+        emit(e.pre, e.parts, sets(ls));
       } else st({ k: 'do', v: arm.expr, line: arm.t.line, file: arm.t.file });
     });
     const ls = [], rtRef = { t: null };
@@ -1499,7 +1560,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     if (needValue) {
       if (!rtRef.t) die('This match does not produce a value', x);
-      return R(rtRef.t, ls.map(l => O.get(l)), [val.pre, chain], { stable: true });
+      return R(rtRef.t, gets(ls), [val.pre, chain], { stable: true });
     }
     emit(val.pre, chain);
   }
@@ -1532,7 +1593,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
   }); }
   const nested = b => sub(() => body(b));
-  function st(x) {
+  function st(x) { // what a statement held on the way is free again after it. A "let" stays until its block ends
+    const c = F, held = c.textAt;
+    c.at = x;
+    statement(x);
+    if (x.k !== 'let') c.textAt = held;
+  }
+  function statement(x) {
     if (F.timed && isTimed(x)) {
       if (['wait', 'until', 'tween'].includes(x.k)) service('clock');
       if (x.d) needTime(x.d);
@@ -1571,7 +1638,6 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           e = w = R('int', [O.get(l)], [], { stable: true });
         }
         e = conv(e, t, x.v, `"${x.n}"`);
-        if (t === 'text' && e.temp) e = callLib('str_keep', [e]);
         const v = declare(x.n, t, kind, x);
         if (!F.lib) v.dim = u || Q.known(dim(x.v));
         if (w) v.whole = w;
@@ -1721,9 +1787,9 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       case 'together': return together(x.x, x);
       case 'break': case 'continue': { const l = F.loops[F.loops.length - 1]; if (!l) die(`"${x.k}" only works inside a loop`, x); emit(x.k === 'break' ? l.brk() : l.cont()); return; }
       case 'return': {
-        if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), O.ret); return; }
+        if (F.timed) { if (x.v) die('Code that waits cannot return a value', x); emit(call0f('fiber_end', O.get(0)), closeTexts(), O.ret); return; }
         if (!x.v && F.ret && F.ret.ret !== 'void') { emit(0x00); return; }
-        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v,F.ret.ret,F.ret.d.u), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(O.ret); return;
+        if (x.v) { if (!F.ret || typeof F.ret !== 'object') die('Nothing is waiting for this value here. Use "return" on its own', x); let e = fit(ex(x.v,F.ret.ret,F.ret.d.u), x.v, declared(F.ret.d), 'This return'); if (F.ret.ret === undefined) F.ret.ret = { int: F.lib ? 'int' : 'num', raw: 'entity' }[e.t] || e.t; e = conv(e, F.ret.ret, x.v, 'This return'); F.f.rs = Array(npOf(F.ret.ret)).fill(wtOf(F.ret.ret)); emit(flat(e)); } emit(closeTexts(), O.ret); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); if (e.t !== 'void' && e.parts.length && !e.stable) emit(e.parts, e.parts.map(() => O.drop)); return; }
       case 'spring': {
@@ -1756,7 +1822,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         return;
       }
       case 'log': { service('log'); notShared('writes to the log'); let e = ex(x.a); if (e.t !== 'text') e = strOf([{ e, node: x }]); emit(flat(e), O.call(imp.print)); return; }
-      case 'background': { if (F.timed) { const k = newBlock(), after = newBlock(); emit(call0f('fiber_fork', O.get(0), O.i32(k), O.i32(-1)), jump(after)); open(k); body(x.b); emit(call0f('fiber_end', O.get(0)), O.ret); open(after); return; } if (isTimed(x.b)) { emitFiber('background', x.b, x); return; } return body(x.b); }
+      case 'background': { if (F.timed) { const k = newBlock(), after = newBlock(); emit(call0f('fiber_fork', O.get(0), O.i32(k), O.i32(-1)), jump(after)); open(k); body(x.b); emit(call0f('fiber_end', O.get(0)), closeTexts(), O.ret); open(after); return; } if (isTimed(x.b)) { emitFiber('background', x.b, x); return; } return body(x.b); }
       case 'joint': { const a = conv(ex(x.a), 'entity', x.a), b = conv(ex(x.b), 'entity', x.b); const at = x.at ? toPos(ex(x.at), x.at) : toPos(ex(x.a), x.a); emit(callLib(x.type === 'pin' ? 'joint_pin' : 'joint_rope', x.type === 'pin' ? [a, b, at] : [a, b, x.len ? ex(x.len) : num(-1)]).pre0); return; }
       case 'place': return place(x);
       case 'build': return build(x);
@@ -2076,7 +2142,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (r.g?.lib && !F.lib && ['dt', 'time'].includes(r.g.n)) die(`"${r.g.n}" is controlled by the engine`, x.l);
     if (['=', '+=', '-='].includes(x.op)) same(dim(x.l), dim(x.v), x, x.op === '=' ? "This mixes" : "You can't add"); else if (!F.lib) { const p = dim(x.l), q = Q.known(dim(x.v)); if (p?.hard && q?.hard && !q.loose && !Q.plain(q)) die(`This would turn ${Q.name(p)} into something else`, x, 'Put the result in a new variable'); }
     const into_ = !F.lib && ['=', '+=', '-='].includes(x.op) ? dim(x.l) : null; emit(r.pre); let e = ex(x.v,r.t,into_?.unit); if (into_ && !into_.bare) e = into_.unit && dim(x.v)?.bare ? resize(e, into_.scale) : resize(e, ratio(dim(x.v), into_)); if (x.op !== '=') { const c = r.load(); e = binE(x.op[0], e.pre.length ? hold(c) : c, e, x); }
-    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (r.t === 'text' && e.temp) e = callLib('str_keep', [e]); if (NP[r.t] > 1) { e = reg(e); }
+    e = conv(e, r.t, x.v, x.l.k === 'id' ? `"${x.l.n}"` : 'This'); if (NP[r.t] > 1) { e = reg(e); }
     if (opt.trace && (r.g?.n||r.field)===opt.trace.field && ['num','int','bool'].includes(r.t)) {
       if(F.share)die('Tracing a shared write needs a serial loop',x);
       const base=files.find(f=>f.name===x.file)?.base||0;
@@ -2115,12 +2181,12 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     (outer.fx ||= newFx()).calls.push({ f });
     f.code = [reads, code]; emit(writes, O.i32(M.slot(f)), from, to, O.call(imp.together)); (outer.fx ||= newFx()).bad ||= 'uses "together" itself'; if (!outer.lib) checks.push({ fx, x, node });
   }
-  const checks = [], WHY = [[/^(seed)$/, 'random numbers come one after the other from one row'], [/^(ring_p|sb_start|str_ring|heap_p|str_heap|str_tab)$/, 'texts are made one at a time'], [/^(free_n|top_slot|klist|klist_n|ent_n|dead_q|dead_n|\.alive|\.gen|free_list)$/, 'objects are made and removed one at a time'], [/^(p_n|p_\w+)$/, 'particles are made one at a time'], [/^(snd_n|music_now)$/, 'sounds are started one at a time'], [/^fib_/, 'waiting code is started one at a time']];
+  const checks = [], WHY = [[/^(seed)$/, 'random numbers come one after the other from one row'], [/^(heap_p|str_heap|tmp_str|str_n|str_to|tmp_seen|tmp_texts|root_p)$/, 'texts are made one at a time'], [/^(free_n|top_slot|klist|klist_n|ent_n|dead_q|dead_n|\.alive|\.gen|free_list)$/, 'objects are made and removed one at a time'], [/^(p_n|p_\w+)$/, 'particles are made one at a time'], [/^(snd_n|music_now)$/, 'sounds are started one at a time'], [/^fib_/, 'waiting code is started one at a time']];
   function checkShared() { // after everything is compiled: what does each shared loop touch, together with every function it calls?
     for (const { fx, x, node } of checks) {
       const w = new Map(), r = new Map(), add = (m, n, s) => (m.get(n) || m.set(n, new Set()).get(n)).add(s), seen = new Set(); let bad = null;
       const walk = (q, self) => { bad ||= q.bad; for (const [m, src] of [[w, q.w], [r, q.r]]) for (const [n, s] of src) for (const v of s) add(m, n, v === 'self' ? self : v); for (const c of q.calls) { const s = c.self === 'self' ? self : c.self === 'own' ? 'own' : 'other', key = c.f.n + '|' + s; if (seen.has(key)) continue; seen.add(key); if (c.f.fx) walk(c.f.fx, s); } }; walk(fx, 'other');
-      const no = (m, h) => die(m, node, h), nice = n => n[0] === '.' ? `the property "${n.slice(1)}"` : `"${n}"`; for (const n of w.keys()) { const why = WHY.find(q => q[0].test(n)); if (why && !(bad && /^(ring_p|sb_start|str_ring|heap_p|str_heap|str_tab)$/.test(n))) no(`This loop cannot run on several cores: ${why[1]}`, 'Do that part in a plain loop, before or after this one'); }
+      const no = (m, h) => die(m, node, h), nice = n => n[0] === '.' ? `the property "${n.slice(1)}"` : `"${n}"`; for (const n of w.keys()) { const why = WHY.find(q => q[0].test(n)); if (why && !(bad && /^(heap_p|str_heap|tmp_str|str_n|str_to|tmp_seen|tmp_texts|root_p)$/.test(n))) no(`This loop cannot run on several cores: ${why[1]}`, 'Do that part in a plain loop, before or after this one'); }
       if (bad) no(`This loop cannot run on several cores: it ${bad}`, 'Do that part in a plain loop after this one');
       for (const [n, s] of w) { if (s.has('other')) no(`This loop cannot run on several cores: more than one turn may change ${nice(n)}`, n[0] === '.' ? `Each turn may only change its own ${x.k === 'each' ? x.n : 'place'}` : arrays.has(n) ? `Each turn may only change its own place, like ${n}[${x.n}]` : 'Let each turn write into a list, and add the list up in a plain loop after it'); if (s.size > 1) no(`This loop cannot run on several cores: it cuts ${nice(n)} into pieces of different sizes`, 'Use the same number everywhere, like list[i * 4 + 1]'); const q = r.get(n), own = [...s][0]; if (q && [...q].some(v => v !== own)) no(`This loop cannot run on several cores: one turn reads ${nice(n)} of another while that one changes it`, `Write the new value into a second ${n[0] === '.' ? 'property' : 'list'}, and take it over in another loop`); }
     }
@@ -2189,7 +2255,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       });
       case 'parallel': {
         const ks = x.b.map(() => newBlock()), after = newBlock(); for (const k of ks) emit(call0f('fiber_fork', O.get(0), O.i32(k), O.get(0))); emit(jump(after));
-        x.b.forEach((s, i) => { open(ks[i]); scoped(() => st(s)); emit(call0f('fiber_end', O.get(0)), O.ret); }); open(after); join(); return;
+        x.b.forEach((s, i) => { open(ks[i]); scoped(() => st(s)); emit(call0f('fiber_end', O.get(0)), closeTexts(), O.ret); }); open(after); join(); return;
       }
       case 'do': { const e = ex(x.v); emit(e.pre); join(); return; }
       case 'tween': return scoped(() => {
@@ -2282,8 +2348,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     };
   }
   for (const k of kinds.values()) { k.init = mkv('init ' + k.n, [I32]); k.finish = mkv('finish ' + k.n, [I32]); k.tick = mkv('tick ' + k.n, []); k.drawF = mkv('draw ' + k.n, [I32]); k.hitF = mkv('hit ' + k.n, [I32, I32]); k.dieF = mkv('die ' + k.n, [I32]); k.keepF = mkv('keep ' + k.n, []); }
-  const cloneF = mkv('clone', [I32, I32]);
-  const into = (f, o, fn) => { stack.push(F); F = { f, scopes: [new Map()], cur: f.code, kind: null, self: null, timed: false, loops: [], nl: f.ps.length, slotTop: 0, ...o }; fn(); F = stack.pop(); };
+  const cloneF = mkv('clone', [I32, I32]), textsF = mkv('texts', []);
+  const into = (f, o, fn) => { stack.push(F); F = { f, scopes: [new Map()], cur: f.code, kind: null, self: null, timed: false, loops: [], nl: f.ps.length, slotTop: 0, ...holding(), ...o }; fn(); seal(F); F = stack.pop(); };
   const setp = (n, e) => emit(propRef(selfRaw(), props.get(n)).store(conv(e, props.get(n).t)));
   const getp = n => propRef(selfRaw(), props.get(n)).load();
   const loopKind = (k, fn) => { const j = tmp(I32), n = tmp(I32), i = tmp(I32); F.self = i; F.kind = k; const Lo = label(), Br = label(), Co = label(); emit(O.i32(k.id * 4), O.ld(0x28, arrays.get('klist_n').addr), O.set(n), { blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [O.get(j), O.get(n), O.ge, { br: Br, cond: true }, { blk: 'block', L: Co, body: sub(() => { emit(O.get(j), O.i32(2), O.shl, O.ld(0x28, arrays.get('klist').addr + k.id * MAX * 4), O.tee(i), O.i32(2), O.shl, O.ld(0x28, props.get('alive').addr), O.eqz, { br: Co, cond: true }); fn(); }) }, O.get(j), O.i32(1), O.add, O.set(j), { br: Lo }] }] }); };
@@ -2326,7 +2392,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     into(k.tick, {}, () => { loopKind(k, () => {
       setp('age', binE('+', getp('age'), globalRef(globals.get('dt')).load(), k.d));
       for (const it of k.items) if (it.k === 'control') { const o = it.o, f = (n, d) => o[n] ? conv(ex(o[n]), 'num', o[n], `"${n}"`) : num(d); emit(callLib(it.m === 'platformer' ? 'platformer_control' : it.m === 'topdown' ? 'topdown_control' : die('control is platformer or topdown', it), it.m === 'platformer' ? [R('int', selfRaw().parts), f('speed', 110), f('jump', 40)] : [R('int', selfRaw().parts), f('speed', 100)]).pre0); }
-      T.forEach((it, i) => { if (opt.trace || hasReturn(it.b)) { const f = isolated(k, it, i); emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
+      T.forEach((it, i) => { if (opt.trace || hasReturn(it.b)) { const f = isolated(k, it, i); F.wild = true; emit(O.get(F.self), O.call(f.i)); } else ticker(it, k.n); });
     }); });
     into(k.drawF, { kind: k, self: 0, inDraw: true }, () => {
       for (const it of k.items) if (it.k === 'chain' && it.o.behind) drawChain(it);
@@ -2350,12 +2416,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   function drawChain(it) { const o = it.o, w = hold(o.width ? conv(ex(o.width), 'num', o.width) : num(3)), c = hold(o.color ? conv(ex(o.color), 'color', o.color) : getp('color')); emit(callLib('chain_draw', [getp(it.hid), w, o.end ? conv(ex(o.end), 'num', o.end) : num(1), c, o.tip ? conv(ex(o.tip), 'color', o.tip) : c, o.glow ? conv(ex(o.glow), 'num', o.glow) : num(0)]).pre0); }
 
   // ================================================================ whole-program functions
-  const exp = (n, ps, fn, rs = []) => { const f = mkv(n, ps); f.rs = rs; M.exports.push([n, f]); into(f, {}, fn); return f; };
+  const exp = (n, ps, fn, rs = []) => { const f = mkv(n, ps); f.rs = rs; M.exports.push([n, f]); into(f, { wild: true }, fn);
+    if (n !== 'part') f.code = [() => makers?.size ? [O.i32(0), O.i32(4), O.ld(0x36, globals.get('root_p').addr)] : [], f.code]; // an error can have left a frame open
+    return f; };
   top.forEach((it, i) => { if (['when', 'every'].includes(it.k)) { it.hid = `_top${it.k}${i}`; globals.set(it.hid, { n: it.hid, lib: 'x', t: it.k === 'when' ? 'int' : 'num', addr: alloc(8), d: {} }); layoutSig.push(it.hid); } });
   // Fixed stream tags are part of the save and replay contract.
   const streams={seed:0,seed_world:0x619ba215,seed_idle:0x6a52057b,seed_camera:0x492c7949,seed_particles:0x799dd683};
   exp('init', [], () => {
-    for (const g of globals.values()) if (g.lib && g.d?.v) {
+    for (const g of globals.values()) if (g.lib && g.d?.v && g.n !== 'root_p') { // root_p is set before this function opens its own frame
       const tag=streams[g.n], e=Object.hasOwn(streams,g.n) ?
         int(((opt.seed??77003)^tag) || (tag^1)) : ex(g.d.v);
       emit(globalRef(g).store(conv(e,g.t,g.d.v)));
@@ -2374,7 +2442,6 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       }
       if (g.addr === undefined) continue;
       let e = conv(fit(ex(g.d.v,g.t,g.d.u), g.d.v, declared(g.d), `"${g.n}"`), g.t, g.d.v);
-      if (g.t === 'text' && e.temp) e = callLib('str_keep', [e]);
       emit(globalRef(g).store(e));
     }
     const starts = top.filter(t => t.k === 'on' && t.ev === 'start'); for (const it of starts) run(it.b, 'start', it);
@@ -2443,6 +2510,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (isTimed(test.b)) die('A test runs immediately and cannot wait', test);
     exp('test_' + i, [], () => body(test.b));
   });
+  if ([...standard.keys()].some(n => api[n].result === 'text')) M.exports.push(['text_room', need(libraryFns.get('text_room')).f]);
   for (const n of ['pick_at', 'play_input']) if (fns.has(n)) { const f = need(fns.get(n)); M.exports.push([n, f.f]); }
   if(opt.checkLibraries)for(const f of libraryFns.values())if(!f.state)need(f);
   // compile everything the program never calls too, so mistakes are still reported
@@ -2465,6 +2533,24 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   for (const l of [...layers, ...(post ? [post] : [])]) if (!paints.has(l.n)) die(`There is no paint called "${l.n}"`, l.nt, near(l.n, paints.keys()) ? `Did you mean "${near(l.n, paints.keys())}"?` : undefined);
   const paintSrc = {}; for (const n of wanted) paintSrc[n] = gl.paint(n);
 
+  // For a move: str_move for every place outside this moment that can hold a
+  // text. The same places that E.pack in src/keep.js writes into a save.
+  function everyText() {
+    const one = O.call(libraryFns.get('str_move').f.i), many = O.call(libraryFns.get('str_moves').f.i), A = n => arrays.get(n).addr, G = n => globals.get(n).addr, text = d => d.addr !== undefined && storage(d.t) === 'text';
+    const code = [O.i32(A('tmp_texts')), O.i32(0), O.ld(0x28, G('root_p')), O.i32(2), O.shr, O.i32(4), many];
+    for (const g of globals.values()) if (text(g)) code.push(O.i32(g.addr), one);
+    for (const a of arrays.values()) if (text(a)) code.push(O.i32(a.addr), O.i32(a.len + 1), O.i32(4), many);
+    for (const p of props.values()) if (text(p)) code.push(O.i32(p.addr), O.i32(MAX), O.i32(4), many);
+    const held = M.table.map((f, i) => [i, waits.get(f)?.texts || []]).filter(([, q]) => q.length), Lo = label(), Br = label();
+    if (held.length) { // code that waits: the frames of all fibers that are still running
+      textsF.locals.push(I32, I32);
+      const at = n => [O.get(0), O.i32(2), O.shl, O.ld(0x28, A(n))];
+      code.push({ blk: 'block', L: Br, body: [{ blk: 'loop', L: Lo, body: [O.get(0), O.i32(0), O.ld(0x28, G('fib_hi')), O.ge, { br: Br, cond: true },
+        at('fib_act'), { iff: 1, a: [at('fib_fn'), O.set(1), held.map(([i, q]) => [O.get(1), O.i32(i), O.eq, { iff: 1, a: q.map(k => [O.get(0), O.i32(FRAME), O.mul, O.i32(A('fib_frame') + k * 8), O.add, one]) }])] },
+        O.get(0), O.i32(1), O.add, O.set(0), { br: Lo }] }] });
+    }
+    return code;
+  }
   // ================================================================ finish memory image
   tables.draw = M.table.length; M.table.push(mkv('nop', [I32])); for (const k of kinds.values()) M.table.push(k.drawF);
   const nop2 = mkv('nop2', [I32, I32]); for (const T of ['init', 'finish']) { tables[T] = M.table.length; M.table.push(mkv('nop_' + T, [I32])); for (const k of kinds.values()) M.table.push(k[T]); } tables.hit = M.table.length; M.table.push(nop2); for (const k of kinds.values()) M.table.push(k.hitF);
@@ -2520,6 +2606,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   checkShared();
   const effects = checkEffects();
   checkStages();
+  if (libraryFns.get('str_moves').state === 2) textsF.code = everyText();
+  findMakers();
   // External instances have their own memory and cannot be cloned into workers.
   const shared = !!(!opt.trace && shares && opt.shared && !foreign.size), image = M.build({ shared }), hands = shared ? () => M.build({ shared, data: false }) : null; const G = {}; for (const g of globals.values()) if (g.addr !== undefined) G[g.n] = { t: g.t, a: g.addr, lib: !!g.lib }; const A = {}; for (const a of arrays.values()) A[a.n] = { t: a.t, a: a.addr, n: a.len }; const PP = {}; for (const p of props.values()) PP[p.n] = { t: p.t, a: p.addr, base: p.base, hidden: p.hidden };
   if (opt.saveSchema) E.validateSchema(opt.saveSchema,{g:G,p:PP,a:A});

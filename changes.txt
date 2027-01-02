@@ -98,7 +98,7 @@ d8ffa97017c7 film/src/LiveHost.cs
 bb56607bbb71 film/src/LiveMeshes.cs
 53a929649146 film/src/MotionFilm.cs
 d80c69edbb0c film/src/NativeBounds.cs
-cdb5cec4a0c0 film/src/NativeGame.cs
+725eb1f19141 film/src/NativeGame.cs
 ef9f3db470e1 film/src/People.cs
 0dd072a4578f film/src/Program.cs
 ff0f2d3c3a9f film/src/Render.cs
@@ -171,7 +171,7 @@ fb20b284d335 film/tools/timeline.js
 8a9c9bc29788 gauntlet/rounds.js
 52fb97fe866b lib/body.eid
 e79f1c46a1c7 lib/components.eid
-9f059180ebb8 lib/core.eid
+2ba312a9897f lib/core.eid
 b2d9683df09f lib/crowd.eid
 1587fb3ab90a lib/game3d.eid
 ba00d390334d lib/gameplay.eid
@@ -181,12 +181,12 @@ a171a946c2cb lib/human.eid
 9b7066b647e1 lib/science.eid
 2135e41f6be5 lib/solid.eid
 00657a53065f src/chem.js
-7e40b54d4d51 src/compiler.js
+34bbcdd23371 src/compiler.js
 5e73e7feaec5 src/debug.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
-f8a31592a1f3 src/keep.js
-e67c2dd1a201 src/node.js
+4f2a37ca619e src/keep.js
+500cd4e99b89 src/node.js
 b7fbd9769a82 src/parser.js
 fd839e815909 src/solid.js
 453c8b2209c6 src/standard.js
@@ -232,6 +232,7 @@ f842aa565698 test/human_bio.js
 0c7f192dc647 test/improvements.js
 36d224704c4c test/integers.js
 3b5dc3c20f0f test/joined.js
+61a0f5c4fa08 test/kept-text.js
 248171617354 test/kernel.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
@@ -242,7 +243,7 @@ ff8857efd96a test/materials.js
 5c0920f98263 test/motion/Humans.cs
 96a21e2cf1c9 test/motion/Program.cs
 431d2853babb test/motion/motion.csproj
-eb2cdc6800b7 test/native-app.js
+b160cfd04234 test/native-app.js
 cab0ce11083a test/native-game.js
 6d26976d2f0f test/native-layout.js
 f3bfa7c83c38 test/native.js
@@ -283,7 +284,7 @@ dd724be45e18 test/workloads.js
 e41a2018d18c tools/bake_characters.py
 ae7baf5ca363 tools/bake_human_cc0.py
 c4fdc91f1ce1 tools/brief.js
-ecc211cfa69d tools/build-game.js
+392e1f8c661b tools/build-game.js
 e279f35a7f51 tools/build-studio.js
 3126565bcb08 tools/changes.js
 e058fd43e769 tools/compile-service.js
@@ -306,9 +307,9 @@ ee4b9c796503 tools/live_person.py
 41dab1a4135c tools/motion.js
 48c0906a61ea tools/native-game.js
 c0186217ad8a tools/native-loops.js
-d5165ae41965 tools/native.js
+c6be78fd67ca tools/native.js
 5f2301df8fc5 tools/pack_body.py
-9793c7dc1dd1 tools/package-node.js
+3c82ce7bd120 tools/package-node.js
 43b76c5c19bc tools/people_lab/alive.js
 2e3d8e0ed6af tools/people_lab/clothes.py
 74a0c73cbfb2 tools/people_lab/hair.py

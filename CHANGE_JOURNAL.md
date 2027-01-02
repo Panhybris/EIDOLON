@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · A text stays as it is, and a long text is no longer cut short
+
+- **What.** Every text made while the program runs now goes into one store of 262,144 bytes. When the next one does not fit, the texts still in use are moved together, equal ones share one place, and the room of all others is free again. Functions, conditions, loops, waiting code, objects, lists and the host keep their texts in places that a move updates. The short ring of 65,536 bytes is gone. One text can be as long as the store. When the texts in use truly do not fit, the program stops and names the line. Saves, going back, Windows programs, the native film host and packaged programs use the same store.
+- **Why.** A text that came from a function, a condition or a structure was never copied, so it changed after about 64 KB of other texts. The store for copied texts started again from the front when it was full and wrote over texts in use. A text near the end of the ring was cut without a word: 3,000 letters came back as 2,442. Checked besides the test: 1,821 random programs give the same as JavaScript, half of them with every text moving each time; all 664 programs that the tests compile were read back, and no function holds a text where a move would miss it; breaking the repair on purpose in two ways is noticed; 34 example films and games are the same before and after. Making a text costs 72 to 169 ns instead of 316 to 401, passing one through a function 91 to 98 ns instead of 64 to 66. Each program reserves about 0.4 MB more. Skills: systematic-debugging, fable-judge.
+- **Proof.** kept-text.js: 41 ways to keep a text, long texts, saves, going back and clear stops passed, also when every text moves.
+- **Proved by.** `test/kept-text.js`.
+- **Files.** `film/src/NativeGame.cs`, `lib/core.eid`, `src/compiler.js`, `src/keep.js`, `src/node.js`, `test/native-app.js`, `tools/build-game.js`, `tools/native.js`, `tools/package-node.js`.
+- **New files.** `test/kept-text.js`.
+- **Undo.** Revert the commit.
+- **For the owner.** Names, scores and long stories in games and films now stay exactly as they were written, however long the game runs.
+
 ## 2027-01-02 · A text inside another text is no longer mixed up
 
 - **What.** Every part of a text is now worked out first, from left to right, and only then does the outer text begin. Before, the outer text began first, and a part that made its own text moved the one shared start. This covers text joined with + and text in braces, in functions, loops, structs and conditions.

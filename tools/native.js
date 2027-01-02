@@ -32,13 +32,14 @@ function kernelEntry(c, generated) {
 const supported = new Set(('arg_count argument read_stdin char_count substring trim ' +
   'line_count line_at part_count part_at is_number parse_number').split(' '));
 function appEntry(c) {
-  const {str_heap:heap, str_tab:tab} = c.arrays;
+  const {str_heap:heap, tmp_texts:held} = c.arrays;
+  const room = WebAssembly.Module.exports(new WebAssembly.Module(c.wasm)).some(x => x.name === 'text_room');
   return [
     '#define NATIVE_APP 1',
     '#define HEAP ' + heap.a,
     '#define HEAP_CAP ' + heap.n,
-    '#define HEAP_P ' + c.globals.heap_p.a,
-    '#define TABLE ' + tab.a,
+    '#define HOST_TEXT ' + held.a,
+    '#define TEXT_ROOM(n) ' + (room ? 'w2c_eid_text_room(&module,n)' : '0'),
     '#define FULL ' + c.globals.full_said.a
   ].join('\n');
 }

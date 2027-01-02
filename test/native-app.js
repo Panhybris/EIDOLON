@@ -70,6 +70,44 @@ try {
   const w=build(world,'--O0');
   assert.equal(w.status,0,w.stderr);
   compare(world,0,['\u3000é·Ωδ—📦·x\u00a0'],'');
+  // Texts stay as they are while thousands of others are made, those of the
+  // host too: an argument, all of stdin and a part of it.
+  const crowd=`let kept="none"
+    array list:text[300]
+    fn label(n:int)->text { return "item {n}" }
+    fn both(a:text,b:text)->text {
+      for i in 0..9000 { kept="noise {i}" }
+      return a+"/"+b
+    }
+    on start {
+      let own=if arg_count()>0 then argument(0) else label(1)
+      let all=read_stdin()
+      let first=line_at(all,0)
+      for i in 0..300 { list[i]=label(i) }
+      for i in 0..9000 { kept=substring("outside {i}",0,9) }
+      log both(own,first)
+      log "{line_count(read_stdin())} {line_at(all,1)} {list[0]} {list[299]} {char_count(all)}"
+      let long="0123456789"
+      for i in 0..12 { long=long+long }
+      log "{char_count(long)} {substring(long,40950,40960)}"
+    }
+    always { log both(label(2),line_at(read_stdin(),1)) }`;
+  for (const flag of ['--O0','--O2']) {
+    const k=build(crowd,flag);
+    assert.equal(k.status,0,k.stderr);
+    compare(crowd,2,['Café'],'première\nzweite\n');
+  }
+  // A store that is really full ends the program and names the line.
+  const full=build(`array a:text[9000]
+on start {
+  for i in 0..9000 {
+    a[i]="a long enough text to fill the store {i}"
+  }
+}`,'--O0');
+  assert.equal(full.status,0,full.stderr);
+  const stop=run(exe,[]);
+  assert.notEqual(stop.status,0);
+  assert.match(stop.stderr,/:4: There is no room for a text of \d+ bytes/);
   const binary=fs.readFileSync(exe);
   for (const [source,why] of [
     ['on start { log json_object() }',/json_object/],

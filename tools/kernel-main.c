@@ -55,6 +55,11 @@ void w2c_env_busy(struct w2c_env *ctx, u32 line) {
 static u32 *reported;
 static size_t report_count;
 void w2c_env_past(struct w2c_env *ctx, u32 line, u32 i, u32 n) {
+    if ((int32_t)n < 0) { // not about a list: see noRoom in src/node.js
+        if ((int32_t)n == -2) fputs("A function keeps calling itself and never comes back\n", stderr);
+        else fprintf(stderr, "%s:%u: There is no room for a text of %u bytes\n", files[line/1000000], line%1000000, i);
+        exit(1);
+    }
     for (size_t j=0; j<report_count; ++j) if (reported[j] == line) return;
     u32 *next = realloc(reported, (report_count + 1) * sizeof(u32));
     if (!next) exit(1);

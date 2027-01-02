@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path');
 module.exports = function packageNode(E,compiled) {
   const sources = ['standard','keep','hands','solid'].map(name =>
     fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8'));
-  const api = ['linkModules','contractError','deep','where','show','headless']
+  const api = ['linkModules','contractError','deep','noRoom','where','show','headless']
     .map(name => 'E.' + name + ' = ' + E[name].toString() + ';');
   const { wasm, sourceFiles, stats, ...metadata } = compiled;
   const encoded = Buffer.from(JSON.stringify(metadata)).toString('base64');

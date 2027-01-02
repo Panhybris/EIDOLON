@@ -1,5 +1,5 @@
 // Command-line host for the ordinary, unshared EIDOLON module.
-// Text values use the same one-byte alphabet and intern table as src/keep.js.
+// Text values are made in the program's own store, as src/keep.js does it.
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -13,7 +13,7 @@ static int nargs;
 static char **args;
 static u32 steps;
 static int use_input;
-static u32 input;
+static int have_input; // its text is held at HOST_TEXT, which the program updates when texts move
 static u8 *memory;
 static size_t capacity;
 
@@ -46,28 +46,6 @@ static Text text(u32 addr) {
     return (Text){memory+addr+4,n};
 }
 
-static u32 intern(Text s) {
-    u32 h = 5381;
-    for (u32 j=0; j<s.n; ++j) h = h*33 + s.p[j];
-    for (u32 k=0; k<4096; ++k) {
-        u32 slot = TABLE + 4*(((h>>4) + k) & 4095);
-        u32 a = word(slot);
-        if (!a) {
-            u32 used = word(HEAP_P);
-            if ((u64)used + s.n + 8 > HEAP_CAP) fail("Text storage is full");
-            a = HEAP + used;
-            put_word(a,s.n);
-            memmove(memory+a+4,s.p,s.n);
-            put_word(HEAP_P,(used+s.n+7) & ~3u);
-            put_word(slot,a);
-            return a;
-        }
-        Text t = text(a);
-        if (t.n == s.n && !memcmp(t.p,s.p,s.n)) return a;
-    }
-    fail("Text storage is full");
-}
-
 // Text is stored as UTF-8, and positions count whole characters.
 static int follows(u8 k) { return (k&192)==128; }
 static u32 chars(Text s) {
@@ -93,6 +71,24 @@ static void *allocate(size_t bytes) {
     void *p = malloc(bytes ? bytes : 1);
     if (!p) fail("Out of memory");
     return p;
+}
+
+// Store a text of the host. The program makes room and may move its own texts
+// for that, and s can lie inside one of them, so keep a copy meanwhile.
+static u32 intern(Text s) {
+    static u8 *copy;
+    static u32 room;
+    if (s.n>room) {
+        free(copy);
+        room = s.n;
+        copy = allocate(room);
+    }
+    if (s.n) memcpy(copy,s.p,s.n);
+    u32 a = TEXT_ROOM(s.n);
+    if (!a) fail("Text storage is full");
+    if ((u64)a + 4 + s.n > capacity) fail("Invalid host memory address");
+    if (s.n) memcpy(memory+a+4,copy,s.n);
+    return a;
 }
 
 #ifdef _WIN32
@@ -170,17 +166,18 @@ u32 w2c_env_std_argument(struct w2c_env *ctx, u32 line, u32 i) {
 }
 
 u32 w2c_env_std_read_stdin(struct w2c_env *ctx, u32 line) {
-    if (!input) {
+    if (!have_input) {
         if (!use_input) return import_text("",0);
         const size_t max = HEAP_CAP*4;
         char *data = allocate(max+1);
         size_t n = fread(data,1,max+1,stdin);
         if (ferror(stdin)) at_line(line,"Cannot read stdin");
         if (n>max) at_line(line,"Input is too large");
-        input = import_text(data,(int)n);
+        put_word(HOST_TEXT,import_text(data,(int)n));
         free(data);
+        have_input = 1;
     }
-    return input;
+    return word(HOST_TEXT);
 }
 
 u32 w2c_env_std_char_count(struct w2c_env *ctx, u32 line, u32 s) { return chars(text(s)); }
@@ -223,7 +220,7 @@ static u32 split(u32 line, u32 addr, u32 separator, int lines, int count, u32 wa
     }
     static u32 next_line, next_start;
     u32 start=0, index=0;
-    int resume = lines && !count && addr && addr==input;
+    int resume = lines && !count && have_input && addr==word(HOST_TEXT);
     if (resume && want>=next_line) { start=next_start; index=next_line; }
     for (u32 j=start; j<=s.n; ++j) {
         u32 skip = 0;
@@ -317,13 +314,12 @@ static void app_run(void) {
     wasm_rt_memory_t *mem = w2c_eid_memory(&module);
     memory = mem->data;
     capacity = mem->size;
-    if (capacity < HEAP+HEAP_CAP || capacity < TABLE+4096*4) fail("Invalid host memory layout");
+    if (capacity < HEAP+HEAP_CAP || capacity < HOST_TEXT+4) fail("Invalid host memory layout");
     for (u32 i=0; i<=steps; ++i) {
         env.began = clock();
         if (i) w2c_eid_step(&module);
         else w2c_eid_init(&module);
         if (word(FULL)) fail("Native object capacity exceeded");
-        if (word(HEAP_P)>200000 && i<steps) fail("Native text storage needs compaction");
     }
     if (fflush(stdout) || ferror(stdout)) fail("Cannot write stdout");
 }
