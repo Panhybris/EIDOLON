@@ -86,12 +86,12 @@ def around(points,centre,a,b,n=300):
 def waistline(g,thick=.0030):
     """The line of a belt around the waistband, and the way out of it."""
     k=max(i for i,n in enumerate(g.names) if n=='band'); ids=np.unique(g.point[g.start[k]:g.start[k+1]]); x=g.x[ids]; mid=np.median(x[:,1]); path,out=around(x,np.array([0,mid,x[:,2].mean()]),np.array([1.,0,0]),np.array([0,0,1.])); return path+out*(thick/2+.0016),out
-def belt(hook,colour=BLACK,wide=.036,metal=SILVER,thick=.0030):
+def belt(hook,colour=BLACK,wide=.036,metal=SILVER,thick=.0030,wear=0):
     """A leather belt around the waistband of trousers, with its buckle in front."""
     path,out=waistline(hook.g,thick)
     q,t,line=ribbon(path,out,wide,thick,True); i=np.argmax(path[:,2]-3*np.abs(path[:,0])); c=path[i]; f=unit(out[i]); x_=unit(np.cross([0,1.,0],f)); a,b=buckle(c+f*thick/2,x_,np.array([0,1.,0]),f,.046,wide+.010)
     loop=[c+x_*.034+np.array([0,1.,0])*s*(wide/2+.002) for s in np.linspace(-1,1,12)]; l,lt,ll=ribbon(np.array(loop)+f*(thick*.9),np.broadcast_to(f,(12,3)),.010,.0022); q2,t2=together([(q,t),(l,lt)])
-    return [hook.part('Belt',q2,t2,colour,line=np.r_[line,ll*0+.02],weave=4),hook.part('Belt buckle',a,b,metal,metal=1)]
+    return [hook.part('Belt',q2,t2,colour,line=np.r_[line,ll*0+.02],weave=4,wear=wear),hook.part('Belt buckle',a,b,metal,metal=1)]
 def clasp(hook,high=1.285,metal=SILVER):
     """Buckle, tail and loop on a strap that hangs as its own garment."""
     g=hook.g; flat=g.flat[0]; L=flat[:,0].max(); w=flat[:,1].max()-flat[:,1].min(); u=np.linspace(0,L,401)[:-1]; net=g.tri[0]-g.start[0]; tree=cKDTree(flat)
@@ -101,7 +101,7 @@ def clasp(hook,high=1.285,metal=SILVER):
     mid,out=on(u,0*u); front=np.where(out[:,2]>.35)[0]; i=front[np.argmin(np.abs(mid[front,1]-high))]; way=1 if mid[(i+6)%400,1]<mid[i,1] else -1; f=out[i]; a=unit(mid[(i+3*way)%400]-mid[(i-3*way)%400]); y=unit(np.cross(f,a)); b,bt=buckle(mid[i]+f*g.thick/2,a,y,f,.040,w+.011)
     s=u[i]+way*np.linspace(-.012,.135,60); m,o=on(s,0*s); k=np.ones(9)/9; smooth_=lambda v:np.stack([np.convolve(np.r_[[v[0]]*4,v[:,c],[v[-1]]*4] if False else np.pad(v[:,c],4,mode='edge'),k,'valid') for c in range(3)],1); m,o=smooth_(m),unit(smooth_(o)); t,tt,tl=ribbon(m+o*(g.thick*1.25),o,w*.93,g.thick*.85)
     j=34; lp=np.array([m[j]+unit(np.cross(o[j],m[j+1]-m[j-1]))*e*(w/2+.0020) for e in np.linspace(-1,1,12)])+o[j]*g.thick*2.1; l,lt,_=ribbon(lp,np.broadcast_to(o[j],(12,3)),.011,.0022); q,qt=together([(t,tt),(l,lt)]); colour=tuple(g.colour)
-    return [hook.part('Strap tail',q,qt,colour,line=np.r_[tl,np.full(len(l),.02)],weave=4),hook.part('Strap buckle',b,bt,metal,metal=1)]
+    return [hook.part('Strap tail',q,qt,colour,line=np.r_[tl,np.full(len(l),.02)],weave=4,wear=getattr(g,'wear',0)),hook.part('Strap buckle',b,bt,metal,metal=1)]
 def buttons(hook,colour=(.020,.019,.020,.28),r=.0056,lift=0.):
     """Buttons at the places that the pattern names."""
     g=hook.g; out=[]

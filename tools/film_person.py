@@ -244,7 +244,7 @@ class Glb:
                 mesh['weights']=[0]*len(part['shapes']); mesh['extras']=dict(mesh.get('extras',{}),targetNames=list(part['shapes']))
             r,g,b,rough=part.get('colour',(.8,.8,.8,.7))
             materials.append(dict(name=part['name'],pbrMetallicRoughness=dict(baseColorFactor=[r,g,b,1],roughnessFactor=rough,metallicFactor=part.get('metal',0))))
-            if 'weave' in part: materials[-1]['extras']=dict(weave=part['weave'])
+            if 'weave' in part: materials[-1]['extras']=dict(weave=part['weave'],**({'wear':round(float(part['wear']),3)} if part.get('wear') else {}))
             if 'tint' in part:
                 # A picture of the skin. It gives off no light, so other programs leave it alone.
                 png,lies=part['tint']
@@ -405,7 +405,7 @@ def dressed(d,sex,size,renderer,drape=None,look={}):
     b=smooth(.34,.17,p[:,2])[:,None]; core=core*(1-b)+p*b
     # Trousers lie on the sock, not on the ankle in it.
     sock=normals(d['p2'],d['lv2'].reshape(-1,4))[used]*(.0046*smooth(.235,.212,p[:,2])*(not bare))[:,None]; p=p+sock; core=core+sock
-    jj,ww=B.strongest(w); under=dict(points=gl(p),core=gl(core),j=jj,w=ww,t=t); shoes,shells=S.pair(gl(d['p2']),joints)
+    jj,ww=B.strongest(w); under=dict(points=gl(p),core=gl(core),j=jj,w=ww,t=t); shoes,shells=S.pair(gl(d['p2']),joints,look.get('feet')=='boots')
     boots=look.get('feet')=='boots'
     if boots: shoes=S.boots(shoes,gl(d['p2']),joints)
     for q,f,a,b in [] if bare else shells:
@@ -416,7 +416,7 @@ def dressed(d,sex,size,renderer,drape=None,look={}):
     garments=wardrobe(at,look,size,gl(d['p0'][np.unique(d['lv0'][np.isin(np.repeat(d['sets'],d['lt0']),(1,18,19))])])) if look.get('clothes') else [C.jeans(at,m['jeans'],size=size*1.1,feet=feet),C.tshirt(at,m['shirt'],size=size)]; skin=gl(d['p0']); colours=dict(Jeans=C.JEANS,Shirt=C.SHIRT[sex]); weave=dict(Jeans=2,Shirt=1)
     def part(g):
         g.j,g.w=B.strongest(nearest(g.x,gl(p),w)); q,n=hung(g); j,s=B.strongest(nearest(q,gl(p),w)); e=np.clip(g.edge/.06,0,1)
-        return dict(name=g.name,p=xyz(q),n=xyz(n),j=j,w=s,rest=np.c_[g.uv,g.inner],t=g.faces,net=g,colour=g.colour if look.get('clothes') else colours[g.name],weave=getattr(g,'weave',weave.get(g.name,1)),regions=np.c_[e,g.marks(q),np.zeros((len(q),4))])
+        return dict(name=g.name,p=xyz(q),n=xyz(n),j=j,w=s,rest=np.c_[g.uv,g.inner],t=g.faces,net=g,colour=g.colour if look.get('clothes') else colours[g.name],weave=getattr(g,'weave',weave.get(g.name,1)),wear=getattr(g,'wear',0),regions=np.c_[e,g.marks(q),np.zeros((len(q),4))])
     import os
     for g in garments: g.part=part; g.part_weights=lambda x:B.strongest(nearest(x,gl(p),w))
     if drape and os.path.exists(drape):
@@ -436,13 +436,17 @@ def dressed(d,sex,size,renderer,drape=None,look={}):
     # Socks: the skin of the ankle, a little way off it.
     a2=sets_at(d,2); q2=d['lv2'].reshape(-1,4); p2=d['p2']; n2=normals(p2,q2); keep=np.isin(a2,list(B.FOOT.values())+list(B.SHIN.values()))&(p2[q2,2]>.035).all(1)&(p2[q2,2]<.215).all(1)
     used,f=cut(p2,q2,keep); v=relax(p2[used]+n2[used]*.0022,f,2); high=p2[used,2]; j,s=B.strongest(B.lift(d,2,base)[used]); way=np.arctan2(v[:,0]-np.where(v[:,0]>0,1,-1)*np.abs(v[:,0]).mean(),v[:,1])*.045
-    look=dict(Shoe=((.74,.73,.70,.46),4),Sole=((.80,.79,.76,.55),5),Tab=((.045,.10,.075,.5) if sex=='male' else (.42,.27,.17,.5),4),Lining=((.60,.57,.51,.9),6),Tongue=((.72,.71,.68,.5),4),Lace=((.82,.81,.78,.85),6))
-    if boots: dark=tuple(look.get('boots',{}).get('colour',(.020,.018,.017,.44))); look_=dict(Shoe=(dark,4),Shaft=(dark,4),Sole=((.012,.011,.011,.62),5),Tab=(dark,4),Lining=((.03,.025,.02,.8),6),Tongue=(dark,4),Lace=((.014,.013,.013,.75),6),Eyelet=((.35,.33,.30,.32),0)); look=look_
-    else: parts.append(dict(name='Socks',p=v,n=normals(v,f),j=j,w=s,rest=np.c_[way,high,0*high],t=tri(f),colour=(.68,.67,.64,.9),weave=3,regions=np.c_[np.clip((.215-high)/.06,0,1),np.ones((len(v),1)),np.zeros((len(v),6))]))
+    worn=footwear(look.get('boots',{}),sex,boots)
+    if not boots: parts.append(dict(name='Socks',p=v,n=normals(v,f),j=j,w=s,rest=np.c_[way,high,0*high],t=tri(f),colour=(.68,.67,.64,.9),weave=3,regions=np.c_[np.clip((.215-high)/.06,0,1),np.ones((len(v),1)),np.zeros((len(v),6))]))
     for k,v in shoes.items():
-        m=len(v['p']); parts.append(dict(name=k,p=xyz(v['p']),n=xyz(v['n']),j=v['j'],w=v['w'],rest=v['q']/100,t=v['t'],colour=look[k][0],weave=look[k][1],regions=np.c_[np.ones((m,2)),np.zeros((m,2)),np.clip(.5+v['seam']/.02,0,1),np.zeros((m,3))]))
+        m=len(v['p']); parts.append(dict(name=k,p=xyz(v['p']),n=xyz(v['n']),j=v['j'],w=v['w'],rest=v['q']/100,t=v['t'],colour=worn[k][0],weave=worn[k][1],wear=worn[k][2],regions=np.c_[np.ones((m,2)),np.zeros((m,2)),np.clip(.5+v['seam']/.02,0,1),np.zeros((m,3))]))
     under['cut']=lambda s,m=C.MAN if sex=='male' else C.WOMAN,**k:[C.jeans(at,m['jeans'],size=s*1.1,feet=feet,**k),C.tshirt(at,m['shirt'],size=s,**k)]
     return joints,base,under,parts
+def footwear(own,sex,boots):
+    """Colour, kind and wear of every part of a shoe. own: what the person's file says under "boots"."""
+    if not boots: return dict(Shoe=((.74,.73,.70,.46),4,0),Sole=((.80,.79,.76,.55),5,0),Tab=((.045,.10,.075,.5) if sex=='male' else (.42,.27,.17,.5),4,0),Lining=((.60,.57,.51,.9),6,0),Tongue=((.72,.71,.68,.5),4,0),Lace=((.82,.81,.78,.85),6,0))
+    dark=tuple(own.get('colour',(.020,.018,.017,.44))); used=own.get('wear',0); leather=(dark,4,used); sole=tuple(own.get('sole',(.012,.011,.011,.62)))
+    return dict(Shoe=leather,Shaft=leather,Tab=leather,Tongue=leather,Sole=(sole,4 if 'sole' in own else 5,used if 'sole' in own else 0),Lining=((.03,.025,.02,.8),6,0),Lace=((.014,.013,.013,.75),6,0),Eyelet=((.35,.33,.30,.32),0,0))
 def wardrobe(at,look,size,trunk=None):
     """The clothes that a description names, with its own measures and colours."""
     import film_clothes as C; out=[]
@@ -453,6 +457,7 @@ def wardrobe(at,look,size,trunk=None):
         if name=='strap': m=dict(want.get('measures',{}),trunk=trunk,over=sum(g.thick+.0026 for g in out if g.name!='Jeans'))
         g=make(at,m,size=size*coarse,**{k:tuple(v) if isinstance(v,list) else v for k,v in want.items() if k in ('colour','fabric','thick')})
         if 'weave' in want: g.weave=want['weave']
+        if 'wear' in want: g.wear=want['wear']
         g.over='shirt' in look['clothes'] and name in ('jeans','joggers'); out.append(g)
     return out
 def order(garments,placed,look,body):

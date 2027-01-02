@@ -491,12 +491,12 @@ public sealed partial class Folk {
                     t.surface=new(look[0],look[1],look[2],look[3]);
                     t.finish=new(look[4],look[5],0,2);
                     t.tint=look[6];
-                }else if(name.Contains("eye")&&p.hasRest){
+                }else if(name.Contains("eye")&&!name.Contains("eyelet")&&p.hasRest){
                     t.surface=new(look[8],look[9],look[10],look[11]);
                     t.finish=new(look[12],look[13],0,18);
                 }else if(p.weave>0&&p.hasRest){
                     t.surface=new(p.baseColor.X,p.baseColor.Y,p.baseColor.Z,p.roughness);
-                    t.finish=new(0,p.weave,0,20);
+                    t.finish=new(0,p.weave+.45f*p.wear,0,20);
                 }else{
                     t.surface=new(p.baseColor.X,p.baseColor.Y,p.baseColor.Z,p.roughness);
                     t.finish=new(p.metallic,p.clearcoat,p.emission,0);

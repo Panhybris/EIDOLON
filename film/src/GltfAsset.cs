@@ -61,6 +61,7 @@ public sealed class PbrPart {
     public string[] morphNames;
     public bool hasRest; // the model says where each point lies at rest, such as in an eye
     public int weave;    // what cloth, leather or rubber it is, 0 for none
+    public float wear;   // how used it is, 0 to 1: scuffed leather, curled wool
     public uint[] far;   // fewer triangles over the same points, for someone far away
 }
 
@@ -684,7 +685,7 @@ public sealed partial class GltfAsset {
                     var me = materials[mt];
                     part.name = me.TryGetProperty("name", out var mn) ? mn.GetString() ?? "" : "";
                     part.flesh = part.name.Contains("skin", StringComparison.OrdinalIgnoreCase);
-                    if (me.TryGetProperty("extras", out var wv) && wv.ValueKind == JsonValueKind.Object) part.weave = IntOf(wv, "weave", 0);
+                    if (me.TryGetProperty("extras", out var wv) && wv.ValueKind == JsonValueKind.Object) { part.weave = IntOf(wv, "weave", 0); part.wear = wv.TryGetProperty("wear", out var used) && used.ValueKind == JsonValueKind.Number ? Math.Clamp(used.GetSingle(), 0f, 1f) : 0f; }
                     if (me.TryGetProperty("pbrMetallicRoughness", out var pbr)) {
                         if (pbr.TryGetProperty("baseColorFactor", out var cf)) {
                             var c = cf.EnumerateArray().Select(x => x.GetSingle()).ToArray();

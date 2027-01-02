@@ -34,7 +34,7 @@ def sweep(path,up,wide,thick,round_=12,ends=True):
 def facing_ring(q,t,path,round_):
     c=np.repeat(path,round_,0); n=np.cross(q[t[:,1]]-q[t[:,0]],q[t[:,2]]-q[t[:,0]]); return t if ((q[t].mean(1)-c[t].mean(1))*n).sum()>0 else t[:,[0,2,1]]
 
-def sneaker(length,ball,rise,ankle=(-3.4,2.9),leg=None,around=340):
+def sneaker(length,ball,rise,ankle=(-3.4,2.9),leg=None,around=340,boot=False):
     """length of the foot, width over the ball, how high the instep is beside the
     pattern foot's. Gives drawn pieces and a coarse shell for the trousers to lie on."""
     kv=(length+1.6)/26; ku=(ball+.8)/10.4; ky=rise; N=around//2*2; pieces=[]
@@ -45,13 +45,17 @@ def sneaker(length,ball,rise,ankle=(-3.4,2.9),leg=None,around=340):
     tip=a[np.argmax(fine[:,1])]; u=np.r_[np.linspace(0,tip,N//2+1),np.linspace(tip,a[-1],N//2+1)[1:-1]]; rim=np.stack([np.interp(u,a,fine[:,c]) for c in (0,1)],1)
     way=np.roll(rim,-1,0)-np.roll(rim,1,0); out=unit(np.stack([way[:,1],-way[:,0]],1)); out*=np.sign(((rim-rim.mean(0))*out).sum())
     v=rim[:,1]/kv; low=-SOLE*100+1.05*np.clip((v-18.5)/7.5,0,1)**2+.3*np.clip((1.8-v)/1.8,0,1)**2; top=np.interp(v,[0,4,11,19,26],[.62,.5,.28,.34,.95])
+    # A boot stands on a heel. Before it the sole rises over the arch and comes down again under the ball.
+    if boot: low=low+1.35*smooth(7.0,7.35,v)*(1-smooth(11.,16.5,v))
     at=lambda off,y,up=None:np.stack([rim[:,0]+out[:,0]*off,rim[:,1]+out[:,1]*off,y],1)
     # The sole, from below to where it grips the leather.
     mid=np.stack([0*v,rim[:,1].clip(4*kv,21*kv),low],1); rows=[mid*.999+.001*at(0,low)]
     for m in (.55,.88): rows.append(mid*(1-m)+at(0,low)*m)
     h=top-low
-    for off,part in [(-.16,0),(-.05,.03),(.0,.09),(.045,.3),(.05,.55),(.03,.74),(.02,.805),(-.055,.825),(-.055,.85),(.015,.87),(.0,.93),(-.05,.975),(-.13,1.0),(-.34,1.0)]: rows.append(at(off,low+h*part))
-    sole=np.stack(rows); p=sole.reshape(-1,3); piece('Sole',p,facing(p,grid(sole,True),[.5,11,-.6]),np.repeat(np.abs(np.r_[[0]*3,[0,.03,.09,.3,.55,.74,.805,.825,.85,.87,.93,.975,1,1]]-.84)*3,N)/100)
+    # A cup of rubber, or a boot's sole of leather with a welt that stands out and carries the seam.
+    side_=[(-.16,0),(-.02,.03),(.10,.07),(.15,.24),(.16,.50),(.15,.60),(.20,.62),(.33,.645),(.35,.70),(.34,.79),(.27,.83),(.04,.845),(-.10,.90),(-.34,1.0)] if boot else [(-.16,0),(-.05,.03),(.0,.09),(.045,.3),(.05,.55),(.03,.74),(.02,.805),(-.055,.825),(-.055,.85),(.015,.87),(.0,.93),(-.05,.975),(-.13,1.0),(-.34,1.0)]
+    for off,part in side_: rows.append(at(off,low+h*part))
+    sole=np.stack(rows); p=sole.reshape(-1,3); piece('Sole',p,facing(p,grid(sole,True),[.5,11,-.6]),np.repeat(np.abs(np.r_[[0]*3,[part for _,part in side_]]-(.81 if boot else .84))*3,N)/100)
     # Where the leather ends: around the ankle, down the facings, and closed over the toes.
     def edge(sign):
         k=1 if sign>0 else .95; lean=(ankle[1]+.45 if sign>0 else -ankle[0]+.45)/(3.55*k*ku)
@@ -152,12 +156,12 @@ def outline(q,t,m):
     k=np.round((np.arctan2(g@m['z'],g@m['x'])+math.pi)/(2*math.pi)*72).astype(int)%72; h=np.clip(((pts[:,1]+.03)/.0025).astype(int),0,79); r=np.hypot(g@m['z'],g@m['x']); far=np.zeros((72,80)); np.maximum.at(far,(k,h),r)
     far=np.maximum(far,np.maximum(np.roll(far,1,0),np.roll(far,-1,0))); return c,np.maximum.accumulate(far[:,::-1],1)[:,::-1]
 def place(q,m): return m['origin']+m['x']*(q[:,:1]/100)+m['z']*(q[:,1:2]/100)+np.array([0,1.,0])*(q[:,2:]/100)
-def pair(p,joints):
+def pair(p,joints,boot=False):
     """Both shoes in film axes, with the joints that bend them, and both shells."""
     from film_person import gl
     names=[j[0] for j in joints]; at={n:gl(x) for n,_,x in joints}; out={}; shells=[]
     for s in 'LR':
-        m=measure(p,None,s); pieces,shell=sneaker(m['length'],m['ball'],m['rise'],m['ankle'],m['leg']); toe=100*(at['Toe_'+s]-m['origin'])@m['z']
+        m=measure(p,None,s); pieces,shell=sneaker(m['length'],m['ball'],m['rise'],m['ankle'],m['leg'],boot=boot); toe=100*(at['Toe_'+s]-m['origin'])@m['z']
         def skin(q):
             w=np.zeros((len(q),4)); j=np.zeros((len(q),4),int); b=smooth(toe-1.8,toe+2.2,q[:,1]); w[:,0]=1-b; w[:,1]=b; j[:,0]=names.index('Foot_'+s); j[:,1]=names.index('Toe_'+s); return j,w
         for kind,q,t,seam in pieces:

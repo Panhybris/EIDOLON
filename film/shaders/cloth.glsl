@@ -19,7 +19,8 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     vec4 one=unpackUnorm4x8(tab.d[at+3u]);
     q+=w[k]*r[k];z0+=w[k]*one;z1+=w[k]*unpackUnorm4x8(tab.d[at+4u]);far[k]=one.xy*.06;
   }
-  int kind=int(obj.finish.y+.5);
+  // Behind the point stands how used it is, 0 to 1.
+  int kind=int(obj.finish.y+.5);float wear=clamp((obj.finish.y-float(kind))/.45,0.,1.);
   vec3 colour=obj.surface.rgb;
   s.coat=0.;s.law=CLEAR;s.f0=vec3(.04);s.alpha=max(.0025,sq(obj.surface.a));
   // Which way the threads run now.
@@ -74,9 +75,11 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     float streak=softNoise(vec3(q.x*900.,q.y*26.,4.),67u),crease=softNoise(vec3(q.x*16.+3.*q.y,q.y*150.,5.),68u);
     float rubbed=z0.z*(.46+.30*slow+.34*streak+.16*smoothstep(.60,.90,crease)*slow)+.55*exp(-seam/.0035)*(.3+grainy)+.75*exp(-hem/.0022)*(.3+grainy)+.34*exp(-sq((hem-.0125)/.003))*(.2+grainy);
     rubbed=clamp(rubbed,0.,1.);
-    vec3 pale=vec3(.235,.315,.43);
+    // Blue denim fades to light blue, black denim to grey, and its seams are sewn in its own colour.
+    float blue=smoothstep(.15,.45,1.-colour.r/max(1e-5,colour.b));
+    vec3 pale=mix(vec3(.060,.058,.060)+1.2*colour,vec3(.235,.315,.43),blue);
     vec3 warp=mix(colour,pale,.82*rubbed)*(.72+.28*thread+.45*(slub-.5)+.16*(grainy-.5)+.30*(streak-.5));
-    vec3 weft=vec3(.50,.49,.45)*(.55+.25*rubbed);
+    vec3 weft=mix(vec3(.030,.029,.030)+1.5*colour,vec3(.50,.49,.45),blue)*(.55+.25*rubbed);
     bool white=turn==0;
     if(bounce==0){
       colour=white?weft*(1.-.5*abs(f.x)):warp*(1.-.45*sq(2.*f.x));
@@ -89,7 +92,7 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     float run=dot(q.xy,runSeam);
     for(int k=0;k<2;k++)t=max(t,stitch(seam-(.0016+.0058*float(k)),run+.0013*float(k),.00060,.0034,lean,upSeam,runSeam));
     if(z0.w>.5)t=max(t,stitch(hem-.0022,along,.00060,.0034,lean,upHem,runHem));
-    slope=mix(slope,lean,t);colour=mix(colour,vec3(.44,.215,.075)*(.8+.4*grainy),t);
+    slope=mix(slope,lean,t);colour=mix(colour,mix(vec3(.045,.042,.040),vec3(.44,.215,.075),blue)*(.8+.4*grainy),t);
     // Seams and hems of denim rope and pucker.
     float near_=exp(-sq(seam/.007)),low=exp(-sq((hem-.006)/.006));
     slope+=runSeam*(.20*near_*sin(run*TAU/.0092+5.*slow))-upSeam*(.45*exp(-sq(seam/.0011)));
@@ -101,6 +104,16 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     float line=(z1.x-.5)*.02,skin=exp(-(cell.y-cell.x)*6.);
     colour*=(1.-.10*skin)*(.965+.07*softNoise(q*55.,65u));
     s.alpha=sq(mix(obj.surface.a,.62,.35*skin));
+    if(wear>0.){
+      // Where leather is rubbed it loses its dark finish: softly on what looks up, more along every
+      // edge, in creases and fine scratches. Polish stays there, so it does not get dull like cloth.
+      float broad=.5*softNoise(q*vec3(13.,11.,16.),81u)+.3*softNoise(q*41.,85u)+.2*softNoise(q*120.,86u);
+      float crease=softNoise(vec3(q.x*55.+q.z*30.,q.y*230.,q.z*45.),83u),scratch=softNoise(vec3(q.x*1500.+q.y*300.,q.y*150.,q.z*170.),84u),grain=softNoise(q*520.,82u);
+      float up=clamp(.35+.65*s.n.y,0.,1.),edge_=exp(-sq(line/.0026));
+      float bare=wear*clamp(.85*smoothstep(.30,.75,broad)*up+.55*edge_*(.5+broad)+.45*smoothstep(.66,.88,crease)*broad+.55*smoothstep(.80,.95,scratch)*(.3+up),0.,1.);
+      colour=mix(colour*(.80+.40*broad),colour*1.9+vec3(.030,.023,.018),.62*bare)*(.90+.20*grain);
+      s.alpha=sq(mix(obj.surface.a*.86,obj.surface.a*1.2,bare));
+    }
     if(abs(line)<.0009){float t=fract(dot(q,vec3(310.,0.,310.)));colour*=t<.72?1.02:.55;}
     colour*=1.-.45*exp(-sq((abs(line)-.0009)/.00025))*step(abs(line),.004);
   }else if(kind==7){
@@ -115,6 +128,15 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     }
     colour*=.50+.62*a0+.42*b0+.30*(slow-.5);
     colour+=vec3(.030,.033,.046)*smoothstep(.70,.95,c0);
+    if(wear>0.){
+      // Curled wool: small loops side by side, light on top and dark between them, pulled out of line.
+      vec2 at_=q.xy/.0040+1.1*vec2(b0,softNoise(vec3(q.xy*330.,18.),74u));
+      vec2 loop=nearestTwo(vec3(at_,.5),75u),next=bounce==0?vec2(nearestTwo(vec3(at_+vec2(.08,0),.5),75u).x,nearestTwo(vec3(at_+vec2(0,.08),.5),75u).x)-loop.x:vec2(0);
+      float top=1.-smoothstep(.12,.72,loop.x),own=r01(hash(uint(int(floor(at_.x))*92821+int(floor(at_.y))*68917)));
+      colour=mix(colour,obj.surface.rgb*(.16+1.45*top+.45*(a0-.5)+.25*(slow-.5))*mix(.62,1.35,own)*(own>.84?1.7:1.),wear);
+      colour+=wear*vec3(.050,.050,.060)*smoothstep(.80,.97,c0)*top;
+      slope-=wear*next/.08*.9;
+    }
     s.fabric=.75;
     float run=dot(q.xy,runSeam);
     slope-=upSeam*(.75*exp(-sq(seam/.0020)));colour*=1.-.40*exp(-sq(seam/.0008));
