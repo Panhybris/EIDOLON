@@ -5,8 +5,8 @@ The next launch reads this first and goes on exactly here. Newest facts only, ne
 Paused: no
 Round: 17
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 17:20 UTC, the computer with the RTX 3080, branch `claude/woman-real`
-Doing now: nothing. The next launch may begin
+Sign of life: 2027-01-02 17:19 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
+Doing now: the FACE of the invented woman (mouth, eyes, brows, skin) in branch `claude/panstudio`. Another launch takes the collar or the hair, not the face
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
 Skills used: `blender-asset-qa` in its first look found straps, belt loops, buckle pins and laces open like tubes, and a bracelet inside out, all repaired (`test/closed_ends.js`). Missing skin at the wrist was suspected and is healthy, the cuff covers it by 20 mm, also with the hand bent by 55 degrees; `fable-judge` verified it, but nobody looked at the window of Panstudio yet (P6.15)
 Craft used: [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 2 hold, 0 broken, 15 not looked at. Hold: every edge has a thickness, and a strap ends in a lid, both only since this round
