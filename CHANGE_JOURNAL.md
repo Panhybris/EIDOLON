@@ -2,6 +2,43 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · A test names its file without the folders above it
+
+- **What.** test/pip.js prints examples/pip.ink and no longer the whole path of this computer.
+- **Why.** What a test prints goes into the public change record.
+- **Proof.** pip.js: examples/pip.ink 320 KB.
+- **Proved by.** `test/pip.js`.
+- **Files.** `test/pip.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Nothing about your computer stands in the public record.
+
+## 2027-01-02 · Detail of the surface comes back after the noise filter only on skin seen close
+
+- **What.** The step that keeps freckles and lip edges through the noise filter now works only where skin shows its fine lines.
+- **Why.** On jeans it brought grain back: 6.1 of 255 away from a picture with 1,500 rays, before 3.9. Now 3.87 again, and the cheek close up is 2.28 away, before 2.33.
+- **Proof.** skin_lines.js: Skin lines passed.
+- **Proved by.** `test/skin_lines.js`.
+- **Files.** `film/shaders/post.comp`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Jeans and other cloth are as calm as before, and close-up skin is a little truer.
+
+## 2027-01-02 · A woman from her sheet: turned hair ends, a folded collar, and the character tools on main
+
+- **What.** The cut drawn turns the last 5 cm of each lock out, and shorter strands keep that turn. Locks end together, a fringe is thinned. Joined from the older branch: face from several views, clothes with coat, belt and strap, hair after drawn locks, drawn looks by one word, drawn figures in flat films, eid character. Two soft edges in skin and two in the drawn looks had swapped numbers.
+- **Why.** Her hair hung straight although the sheet shows ends that turn out. Each strand was cut off before the turn. The tools had waited on a branch of their own and did not work with the newest main.
+- **Proof.** hair_ends.js: Hair ends passed. hair.js: Hair passed. look.js: Look passed. drawing.js: All drawing checks passed. shaders.js: Shaders: 198 soft edges in 19 files, and none of them is swapped. pip.js: examples/pip.ink 320 KB.
+- **Proved by.** `test/hair_ends.js`, `test/hair.js`, `test/look.js`, `test/drawing.js`, `test/shaders.js`, `test/pip.js`.
+- **What failed first.** Turning the flow of the hair further back opened a bare place behind the ear. Carrying a fringe on in a straight line sent hairs into the face.
+- **Not good enough yet.** From the side her hair still falls too steeply, 25 degrees where the sheet has 42. The points of the collar lie down. The first film with people after a build waits about 40 seconds.
+- **Files.** `film/shaders/cloth.glsl`, `film/shaders/post.comp`, `film/shaders/skin.glsl`, `film/shaders/studio.comp`, `film/src/Dress.cs`, `film/src/GltfAsset.cs`, `film/src/People.cs`, `film/src/Render.cs`, `film/src/ScenePacket.cs`, `film/tools/compose.js`, `film/tools/edit.js`, `film/tools/sequence.js`, `film/tools/studio/build.js`, `film/tools/studio/finish.js`, `film/tools/studio/groom.js`, `film/tools/studio/index.js`, `src/standard.js`, `test/look.js`, `tools/eid.js`, `tools/film_clothes.py`, `tools/film_person.py`, `tools/film_pose.py`, `tools/film_shoes.py`, `tools/fit_face.py`.
+- **New files.** `examples/drawn.eid`, `film/shaders/drawn.glsl`, `film/tools/drawn.js`, `film/tools/drawnbones.js`, `film/tools/drawnface.js`, `film/tools/drawnlimbs.js`, `test/drawing.js`, `test/hair_ends.js`, `test/pip.js`, `tools/beside.py`, `tools/cast.js`, `tools/character.js`, `tools/draw_head.py`, `tools/draw_person.py`, `tools/film_fittings.py`, `tools/film_shape.py`, `tools/film_style.py`, `tools/flat_moves.py`, `tools/ink.py`, `tools/split_sheet.py`, `tools/trace_drawing.py`, `tools/trace_hair.py`, `tools/trace_skin.py`, `tools/turnaround.py`.
+- **Begun on the list.** P10.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A woman built from pictures now has hair whose ends turn out like in her pictures, and a collar that folds the right way.
+
 ## 2027-01-02 · Flat games: ropes, contacts and waves make room
 
 - **What.** The lists of joints, contacts and waves in flat games no longer drop what does not fit. The world grows and repeats the moment, as it did for objects, and does so again until it fits. Where it cannot grow (65,000 objects, a memory limit, a native program) it says so once and goes on. One step may now make more than four times the objects there was room for. Rewinding copies only the joints and waves in use, and a save with more joints than fit is refused.

@@ -3,27 +3,26 @@
 The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones are in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
-Round: 14
-Subject: Panstudio, and more of the work in EIDOLON itself
-Sign of life: 2027-01-02 09:25 UTC, the computer with the RTX 3080, branch `claude/panstudio`
+Round: 15
+Subject: A character from a sheet (P10), realistic in 3D
+Sign of life: 2027-01-02 15:00 UTC, the computer with the RTX 3080, branch `claude/woman-real`
 Doing now: nothing. The next launch may begin
-Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`
-Skills used: `frontend-design` gave the window its dense, calm layout; `blender-sculpting` set the order of the brushes, large forms first; `systematic-debugging` found why films did not repeat, samples were grouped by measured speed; `fable-judge` found a copied freckle and a cut-off JPEG that opened green, both repaired
-Craft used: [Play and screens](CRAFT.md#play-and-screens), [The language](CRAFT.md#the-language). 0 hold, 0 broken, 11 not looked at. This round built tools, and nobody held these lines against them yet
-Still wrong: films with glass or people do not repeat to the last bit, a new height of the sun takes six seconds, a large photo with many masks up to five
+Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
+Skills used: `blender-hair-grooming` asks for the silhouette first, and the collar had pushed the hair away; `compare-screenshots` gave the meter, hair lines lean 39 degrees in the sheet and 17 in ours; `fable-judge` found hair in the face from my own repair, and grain on jeans from a filter of the older branch, both repaired
+Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 3 hold, 2 broken, 7 not looked at. Hold: pulls stay small, known by hair and clothes first, hair lies on the clothes. Broken: about one hair in twenty strays, flow before locks
+Still wrong: her hair behind the ears falls too steeply, 25 degrees where the sheet has 42; the back has no waves; the points of the collar lie down and should stand up; the face still looks a little hard and too smooth
 
 ## Next action
 
-The invented woman again, realistic in 3D, with the builder: from her sheet with four sides in `private/`, only on this computer. Her name stays out of every public file.
-Kind: repair, 1 of 2
-Skills: `blender-sculpting`, `compare-screenshots`, `blender-hair-grooming`, `fable-judge`
+The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file.
+Kind: repair, 2 of 2
+Skills: `blender-hair-grooming`, `blender-clothing`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
-1. Outline first: front and side of head and body against the sheet, at the same height and baseline. Change proportions with `form`, then the shape with strokes in a `.sculpt` file, as Panstudio writes them. Say the differences in millimetres. Then eyes and brows, hair with real volume, clothes. Each against the sheet, side by side, before the next.
-2. Write down each step, so that the next character is almost instant.
-
+1. Hair from the side: 25 degrees off upright must become about 40, without a bare place behind the ear. Turning the flow alone opened one. So give the locks that start behind the ear their own way first. Meter: `rag.py` and `collide.py` beside her files.
+2. The collar: folded at the back, its two front points up. `up` in `tools/film_clothes.py` knows only the whole collar.
 **Then, in this order:**
-- The same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
+- The skin of her face: fine shine, pores and freckles against the sheet (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
 - Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12). People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.19, the 33rd person takes the place of the 32nd. P6.9, the shirt under the arms. After each round say the share of `tools/share.eid`. It should grow.
 
@@ -50,6 +49,7 @@ Newest first, close to their own words. A line goes only when its proof is named
 
 - The owner: yes or no to two downloads on the RTX 3080, a newer `glslc` (Vulkan SDK) and Node 24.19.0.
 - The owner's computer: look into the older EIDOLON folder for `likeness`, `marks`, `scene`, `drop`, `hair`, `mend` and a flat player. Read only, it stays private.
+- The owner: set the task `eidolon-gauntlet` to Auto. Launches from 10:27 to 12:44 UTC all stopped at a question.
 - The owner: a licence for EIDOLON before it is sold.
 
 ## Decisions

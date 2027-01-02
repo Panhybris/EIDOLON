@@ -41,6 +41,7 @@ const help = `EIDOLON
   play FILE.eid [OPTS...]          Launch a native desktop 3D Vulkan game
   build-game FILE.eid OUT_DIR      Package a Vulkan game (--web|--exe|--native, --dev|--release)
   edit FILE.eid [--port 8130]      Open the live hot-reload Three.js 3D scene & character editor
+  character FOLDER|SHEET --name NAME   Turn drawings of your character into a figure for films
   bake-human --style tactical|casual --out F.glb  Bake a rigged, animated human .glb via Blender
   run FILE.eid [--steps N] [--seed N]
   --wasm name=FILE.wasm           Bind an extern module for run or test (repeatable)
@@ -172,6 +173,7 @@ function main() {
     if (!args[0]) throw new Error('Usage: eid edit FILE.eid [--port 8130]');
     return require('./live-editor').start(args[0], args.slice(1), E);
   }
+  if (cmd === 'character') return require('./character').main(args);
   if (cmd === 'bake-human') {
     const blender = process.env.BLENDER || 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe';
     return launch(blender, ['--background', '--python', path.join(root, 'tools/bake_characters.py'), '--', ...args]);

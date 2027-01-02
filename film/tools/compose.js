@@ -105,7 +105,14 @@ function render(p,options) {
       // drawtext uses the same canvas as the program, translated by overlay.
       const w=a.w??width, h=a.h??height, count=a.last-a.first;
       let layer;
-      if(a.kind==='clip') {
+      if(['drawn','shape','gradient'].includes(a.kind)) {
+        // Painted by EIDOLON itself on clear sheets as large as the picture.
+        const folder=path.join(tmp,'drawn'+k); plates.set('drawn'+k,folder); fs.mkdirSync(folder);
+        const made=require('./drawn').plates(p,a,folder,frame===undefined?null:frame-a.first);
+        if(frame!==undefined||made===1) layer=input(path.join(folder,'000000.png'),true);
+        else { inputs.push('-framerate',String(fps)); layer=input(path.join(folder,'%06d.png')); }
+        layer+='format=rgba';
+      } else if(a.kind==='clip') {
         // A straight cut at matching FPS can seek directly to the source frame.
         // Keep the full plate sequence for time remaps, fractional offsets and FPS conversion.
         const seek=a.scene && frame!==undefined && a.start===1 && a.end===1 &&
@@ -166,9 +173,10 @@ function render(p,options) {
       if(a.fadeOut) layer+=',fade=t=out:alpha=1:st='+num(a.d-a.fadeOut)+':d='+num(a.fadeOut);
       if(a.opacity!==1) layer+=',colorchannelmixer=aa='+num(a.opacity);
       filters.push(layer+',setpts=PTS+'+a.first+'/('+fps+'*TB)[l'+k+']');
-      let x=curve(a,'x',fps), y=curve(a,'y',fps), bottom='[v'+k+']';
+      const own=['drawn','shape','gradient'].includes(a.kind);
+      let x=own?'0':curve(a,'x',fps), y=own?'0':curve(a,'y',fps), bottom='[v'+k+']';
       const target='overlay@layer'+k;
-      if(a.motion) {
+      if(a.motion && !own) {
         [x,y]=a.motion[(frame??a.first)-a.first];
         if(frame===undefined) {
           const commands=a.motion.map(([px,py],i)=>

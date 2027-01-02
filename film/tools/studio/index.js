@@ -18,6 +18,7 @@ const help = `eid studio check|inspect|probe|proof|bake|frame|board|plates|rende
   --vignette 0.3 --grain 0.25          Lens shading and fine grain, both 0..1
   --starburst 1 --rotation 12          Six-blade glare strength 0..3 and angle in degrees
   --detail 1                           Local contrast and sharpness around the subject, 0..2
+  --style anime                        A drawn look: anime, cartoon, comic, manga, pencil, watercolour, oil, pixel, cutout, charcoal, cel
   --haze 0.0015 --wear 0.8             Single scattering and material weathering
   --contrast 1.2 --saturation 0.9      Adjust the print curve and colour
   --warmth 0.15                        Shift the red/blue balance (-1 to 1)
@@ -72,8 +73,8 @@ async function main(args) {
       const i=val.indexOf('=');
       if (i<1) throw Error('Use --set name=value');
       params.set(val.slice(0,i),val.slice(i+1));
-    } else if (['--out','--font','--size','--picks','--review','--codec'].includes(k)) options[k.slice(2)]=val;
-    else if (['--shutter','--haze','--wear','--contrast','--saturation','--warmth','--vignette','--grain','--starburst','--rotation','--detail'].includes(k) && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(val)) options[k.slice(2)]=Number(val);
+    } else if (['--out','--font','--size','--picks','--review','--codec','--style','--styles'].includes(k)) options[k.slice(2)]=val;
+    else if (['--shutter','--haze','--wear','--contrast','--saturation','--warmth','--vignette','--grain','--starburst','--rotation','--detail','--style-much','--line','--stroke','--boil'].includes(k) && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(val)) options[k.slice(2)]=Number(val);
     // The text may come from another file, such as one that an editor has not saved yet.
     else if(k==='--text') options.text=fs.readFileSync(val,'utf8');
     else if (['--frame','--fps','--spp','--start','--end','--samples','--cols'].includes(k) && /^\d+$/.test(val)) options[k.slice(2)]=Number(val);
@@ -95,6 +96,10 @@ async function main(args) {
   if(options.foley && cmd!=='render')throw Error('Use --foley with render');
   const settings=require('./finish').settings(options);
   if(cmd==='bake'&&settings.length)throw Error('Use '+settings[0]+' at render time');
+  if(options.style&&cmd!=='bake')settings.push('--style',options.style);
+  // One picture in many looks: the light is worked out once, only the drawing differs.
+  if(options.styles){if(cmd!=='frame')throw Error('Use --styles with frame');settings.push('--styles',options.styles);}
+  for(const k of ['style-much','line','stroke','boil'])if(options.style&&options[k]!==undefined)settings.push('--'+k,String(options[k]));
   const shutter=options.shutter??0, samples=options.samples??(shutter?2:1);
   if (shutter<0 || shutter>360 || samples<1 || samples>32 || scene.spp%samples || (shutter>0)!==(samples>1))
     throw Error('Use a shutter from 0 to 360 degrees and 2 to 32 time samples dividing spp for an open shutter, 1 for a closed shutter');
@@ -172,7 +177,10 @@ async function main(args) {
       for(let f=first;f<end;f++){const name=String(f).padStart(6,'0')+'.'+codec;fs.copyFileSync(path.join(temp,name),path.join(out,name),fs.constants.COPYFILE_EXCL);}
       return;
     }
-    if (cmd==='frame') fs.copyFileSync(path.join(temp,String(first).padStart(6,'0')+'.png'),out);
+    if (cmd==='frame') {
+      const name=String(first).padStart(6,'0')+'.png'; fs.copyFileSync(path.join(temp,name),out);
+      for(const look of (options.styles||'').split(',').filter(Boolean)) fs.copyFileSync(path.join(temp,look,name),out.replace(/\.png$/i,'.'+look+'.png'));
+    }
     else {
       const sound=path.join(temp,'effects.wav');
       if(scene.knocks?.length||scene.sounds?.length||scene.objects.some(o=>o.owner.water)) options.foley=true;

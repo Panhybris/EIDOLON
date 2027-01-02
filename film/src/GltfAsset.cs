@@ -77,7 +77,11 @@ public sealed class Net {
     public V[] skin, outward;     // for a game: the place on the body under each point, and the way out of it
 }
 
+/// A belt, a strap, a button: drawn points that hang on the net of a garment.
+public sealed class Rider { public int part, net; public float[] bind, share; }
+
 public sealed partial class GltfAsset {
+    public List<Rider> riders = [];
     public List<Net> nets = [];
     /// The whole body, only to be felt by clothes. It is never drawn.
     public PbrPart under;
@@ -729,6 +733,11 @@ public sealed partial class GltfAsset {
                             big[at + k * 5 + 3 + b] = word;
                         }
                     }
+                    // Colours traced from pictures, as a map around the head: bit 5. The places of
+                    // the roughness map, which skin does not use, say how the map lies.
+                    if (emi != null && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("tint", out var te)) {
+                        big[14] |= 32; big[5] = BitConverter.SingleToUInt32Bits(FltOf(te, "axis")); big[6] = BitConverter.SingleToUInt32Bits(FltOf(te, "low")); big[7] = BitConverter.SingleToUInt32Bits(FltOf(te, "tall")); big[8] = BitConverter.SingleToUInt32Bits(FltOf(te, "turn"));
+                    }
                     part.table = big;
                 }
                 if (body && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("cloth", out var ce)) {
@@ -750,6 +759,8 @@ public sealed partial class GltfAsset {
                     if (ce.TryGetProperty("skin", out _)) (net.skin, net.outward) = (Places("skin"), Places("out"));
                     asset.nets.Add(net);
                 }
+                if (body && exEl.ValueKind == JsonValueKind.Object && exEl.TryGetProperty("ride", out var re))
+                    asset.riders.Add(new Rider { part = asset.parts.Count, net = re.GetInt32(), bind = ReadAcc(attrs.GetProperty("_BIND").GetInt32(), out _), share = ReadAcc(attrs.GetProperty("_SHARE").GetInt32(), out _) });
                 if (pr.TryGetProperty("extras", out var px) && px.ValueKind == JsonValueKind.Object && px.TryGetProperty("far", out var fa))
                     part.far = ReadIdx(fa.GetInt32()).Select(x => (uint)x).ToArray();
                 asset.parts.Add(part);

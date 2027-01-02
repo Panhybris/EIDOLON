@@ -290,7 +290,7 @@ const studio = {
   glass:'num num', dispersion:'num', iridescence:'num num',
   knock:'num num num num num num num',
   glaze:'num num num', surface:'text', linear:'num num num num num num num',
-  grade:'num num num num num', detail:'num', atmosphere:'num num', horizon:'text num num', day:'num num num num', starburst:'num num',
+  grade:'num num num num num', detail:'num', style:'text num num num int', atmosphere:'num num', horizon:'text num num', day:'num num num num', starburst:'num num',
   nave:'int', fencer:'text num num text text', clash:'text text int int',
   fur:'int num num num num int', pigment:'num num',
   actor:'text num num num num num', act:'text num num', joint:'text num num num num', plant:'text num num', creature:'text text', bone:'text num num num num num num text', end_creature:'', melt:'num num', follow:'text text num num', limit:'text num', face:'text num num', skin:'num num num num num', eyes:'text num', look:'num num num num num', alive:'num', breeze:'num num num', groom:'text num num num num num int',
@@ -326,6 +326,8 @@ const edits = {
   begin:'int int int num', disc:'text num num int int int num', card:'text num num int int int int',
   clip:'text num num num int int int int', title:'text num num int int int text',
   scene:'text num num num int int int int', control:'text text', param:'text num', shutter:'num int',
+  drawn:'text num num text num num num', shape:'text num num text num', rate:'num', walk:'num', flip:'num', ink:'num',
+  mood:'text num num', blink:'num', gaze:'num num num num', say:'text num num', breath:'num', act:'text num', wind:'num', light:'text num num', shadow:'num num num', gradient:'text num num int int int int',
   fade:'num num', opacity:'num', move:'int int', mask:'text', speed:'num num',
   key:'num int int', follow:'entity', audio:'text text num num num num', master:'num num', grade:'text'
 };
@@ -377,7 +379,7 @@ const shot={
   glass:'indexOfRefraction tintDistance',dispersion:'abbeNumber',iridescence:'nanometres indexOfRefraction',
   knock:'seconds x y z hertz decaySeconds gain',
   glaze:'coatRoughness baseIor coatIor',surface:'name',linear:'red green blue roughness metallic coat emission',
-  grade:'contrast saturation warmth vignette grain',detail:'strength',atmosphere:'haze wear',horizon:'name rotation strength',day:'sunHeightDeg headingDeg haze strength',starburst:'strength angleDegrees',
+  grade:'contrast saturation warmth vignette grain',detail:'strength',style:'look strength line stroke stillFrames',atmosphere:'haze wear',horizon:'name rotation strength',day:'sunHeightDeg headingDeg haze strength',starburst:'strength angleDegrees',
   nave:'seed',fencer:'name enterSeconds bearingDegrees coatHex liningHex',clash:'name move contactFrame side',
   begin:'width height fps frames',sky:'hex exposure bloom spp bounces',
   lamp:'x y z radius red green blue',camera:eye+' verticalDegrees focusMetres apertureRadiusMetres',
@@ -401,6 +403,8 @@ const timeline={
   begin:'width height fps durationSeconds',scene:clip,clip,
   disc:'hex '+timing+' x y diameter stroke',card:'hex '+timing+' '+rect,title:'text '+timing+' x y size hex',
   control:'name value',param:'name value',shutter:'angleDegrees timeSamples',fade:'inSeconds outSeconds',
+  drawn:'file '+timing+' drawing x y height',shape:'hex '+timing+' points round',rate:'drawingsPerSecond',walk:'speed',flip:'on',ink:'thickness',
+  mood:'name atSeconds overSeconds',blink:'atSeconds',gaze:'right up atSeconds overSeconds',say:'text atSeconds durationSeconds',breath:'amount',act:'movement atSeconds',wind:'amount',light:'hex amount fromDegrees',shadow:'length lean darkness',gradient:'colours '+timing+' '+rect,
   opacity:'alpha',move:'x y',mask:'file',speed:'startRate endRate',key:'seconds x y',follow:'entity',
   audio:'bus file '+timing+' offsetSeconds gain',master:'lufs peak',grade:'file',
   text:'name defaultText',num:'name defaultNumber'
@@ -408,7 +412,7 @@ const timeline={
 const trailing = {
   studio_spot:[40,.4,30,27,22,.05],studio_kelvin:[2700],studio_flicker:[.35,2,7],studio_candle:[1,7],studio_night:[35,-30,.45,8000,1],studio_flag:[1,.7],studio_unseen:['camera'],studio_darkness:[1,.98],studio_fog:[.35,'dfe6ee'],
   studio_tide:[20,9.81],studio_buoy:[.075],studio_float:[1],studio_spray:[1,0,0],studio_masonry:['brick'],
-  studio_fur:[.06,.4,.25,42],studio_pigment:[0],studio_actor:[0,0,0,1.75,0],studio_act:[0,1],studio_joint:[0,0,0],studio_creature:['soft'],studio_bone:[''],studio_melt:[.04,0],studio_follow:[1],studio_skin:[0,.35,0,1],studio_eyes:[3.4],studio_look:[1],studio_alive:[1],studio_breeze:[0,.6],studio_groom:[.6,.1,0,1,1,7],
+  studio_fur:[.06,.4,.25,42],studio_pigment:[0],studio_actor:[0,0,0,1.75,0],studio_act:[0,1],studio_joint:[0,0,0],studio_creature:['soft'],studio_bone:[''],studio_melt:[.04,0],studio_follow:[1],studio_skin:[0,.35,0,1],studio_eyes:[3.4],studio_look:[1],studio_alive:[1],studio_style:[1,1,1,0],studio_breeze:[0,.6],studio_groom:[.6,.1,0,1,1,7],
   studio_fade:[''],studio_beam:[0,0,5],studio_chop:[1,.5],studio_afloat:[0],studio_sound:[0,1,0],
   studio_glass:[1.52,1],studio_dispersion:[64.17],studio_iridescence:[1.36],
   studio_knock:[370,.12,.32],
@@ -423,7 +427,7 @@ const trailing = {
   studio_land:[60,60,256],studio_hill:[0],studio_ridge:[0],studio_level:[.5],studio_rough:[12,1,.3],
   studio_terrace:[.7],studio_erode:[.5,1],studio_cover:[0,0,.5,.5],studio_blades:[300000,.3,40],studio_stand:[0],
   film_audio:[0,1],film_disc:[0],film_title:[48,'ffffff'],film_master:[-18,-1.5],
-  film_fade:[0],film_shutter:[180,6]
+  film_fade:[0],film_shutter:[180,6],film_shape:[0],film_walk:[1],film_flip:[1],film_mood:[0,.3],film_gaze:[0,.2],film_say:[0,0],film_act:[0],film_light:[.5,45],film_shadow:[.5,0,.3]
 };
 for(const [kind,catalog] of [['studio',shot],['film',timeline]]){
   for(const [name,labels] of Object.entries(catalog)){

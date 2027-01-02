@@ -1,0 +1,25 @@
+// A drawn figure in a flat film. Pip is made by code in test/pip.js.
+// Your own character: node tools/eid.js character FOLDER --name NAME
+// Render with: node tools/eid.js make examples/drawn.eid
+edit "Pip says hello" 8s at 24 size 1280x720 {
+  gradient("#ffe9c9 #f6c9a8 #c9a0b4",0,8,0,0,1280,720)
+  shape(#e0a594,0,8,"0,560 300,500 640,540 980,490 1280,530 1280,720 0,720",1)
+  shape(#8c5b78,0,8,"0,628 1280,628 1280,720 0,720")
+
+  // It walks in, stops and breathes.
+  drawn("pip.ink",0,4,"walker",240,655,330)
+  walk(1)
+  act("stand",2.6)
+  blink(1.4)
+  mood("happy",2.8,0.4)
+  light(#ffb37a,0.35,60)
+
+  // It turns to us, waves and says hello.
+  drawn("pip.ink",4,4,"wave",640,655,330)
+  rate(12)
+  mood("happy",0.2,0.3)
+  say("hello there",1.0,1.4)
+  blink(2.8)
+  light(#ffb37a,0.35,60)
+  shadow(0.5,0.3,0.25)
+}

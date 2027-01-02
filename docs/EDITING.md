@@ -60,6 +60,42 @@ All times are seconds. The canvas uses pixel coordinates from its upper left cor
 
 Apply motion, masks, fades and speed directly after the layer they affect. A tracked layer uses the simulation clock at each requested frame. Tracking checks the entity generation so a reused slot cannot silently redirect the shot. Each render samples the simulation from startup. Physics simulation and media decoding can still require preceding steps when asking for one frame.
 
+## Drawn figures
+
+A drawn figure is a layer like any other. Make one from your own drawings with `node tools/eid.js character FOLDER --name hero` ([how](CHARACTERS.md)), or try the robot in [drawn.eid](../examples/drawn.eid).
+
+```eid
+edit "Pip" 4s at 24 size 1280x720 {
+  gradient("#ffe9c9 #c9a0b4", 0,4, 0,0,1280,720)
+  shape(#8c5b78, 0,4, "0,628 1280,628 1280,720 0,720")
+  drawn("pip.ink", 0,4, "walker", 240,655,330)
+  walk(1)
+  act("stand", 2.6)
+  mood("happy", 2.8)
+  say("hello there", 3.0, 0.8)
+}
+```
+
+Write these calls in an `edit` block. In `on start` they have `film_` in front.
+
+| Call | What it does |
+|---|---|
+| `drawn(file,at,duration,drawing,x,y,height)` | Show a figure with its feet at x,y. `drawing` is a drawing ("front"), a movement ("walk"), a part of one that plays once ("turn:8-0"), or a figure with bones ("walker"). |
+| `shape(colour,at,duration,points,round)` | Fill a shape. Points are "x,y x,y x,y". `round` 1 makes the corners soft. |
+| `gradient(colours,at,duration,x,y,w,h)` | Fill a rectangle with colours from top to bottom, such as "#ffe9c9 #c9a0b4". |
+| `walk(speed)` | Carry the figure over the ground, so that the foot on the ground stays where it is. Needs a movement with steps, or bones. |
+| `act(movement,at)` | Let a figure with bones walk, run, dash, stride, stand, idle, sit, rise, reach or stumble from that second on. |
+| `rate(perSecond)` | How many drawings a movement shows each second. |
+| `mood(name,at,over)` | calm, happy, laughing, sad, angry, surprised, sleepy or asleep. |
+| `blink(at)`, `gaze(right,up,at,over)` | Close the eyes for a moment, or look somewhere. Values from -1 to 1. |
+| `say(text,at,duration)` | Move the mouth to a text. It makes no sound. Put the voice on a track with `audio`. |
+| `breath(amount)`, `wind(amount)` | How much the figure breathes, and how much hair and cloth blow. |
+| `light(colour,amount,fromDegrees)` | Coloured light from one side. 0 is from the right, 90 from above. |
+| `shadow(length,lean,darkness)` | A shadow on the ground. |
+| `flip()`, `ink(thickness)` | Mirror the figure, or make its lines thicker or thinner. |
+
+Each belongs to the `drawn` layer above it. `move`, `key`, `fade` and `opacity` work too, masks do not. `mood`, `blink`, `gaze` and `say` need a drawing whose eyes and mouth were marked. On other drawings they change nothing, without a warning.
+
 ## Exporting in batches
 
 ```powershell

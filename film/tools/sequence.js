@@ -21,6 +21,7 @@ function sequence(p,{out,codec='png',start=0,end=p.frames,resume},font) {
   const dir=path.resolve(out);
   if (dir.includes('%')) throw Error('Use a sequence directory without a percent sign');
   const files=new Set([p.lut,font,...p.layers.flatMap(a=>[a.file,a.mask]),__filename,require.resolve('./compose')].filter(Boolean));
+  if (p.layers.some(a=>['drawn','shape','gradient'].includes(a.kind))) files.add(require.resolve('./drawn')).add(require.resolve('./drawnface'));
   if (p.layers.some(a=>a.scene)) {
     for (const name of fs.readdirSync(path.join(__dirname,'studio')).filter(n=>/\.js$|^package-lock\.json$/.test(n)))
       files.add(path.join(__dirname,'studio',name));

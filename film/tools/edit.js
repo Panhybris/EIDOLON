@@ -103,6 +103,28 @@ function resolve(film,params,folder,file,options={}) {
       Object.assign(p,{width,height,fps,duration,frames});
       Object.defineProperty(p,'declaration',{value:edit});
     } else if (!p.width) fail('Start with film_begin');
+    else if (kind==='drawn') {
+      // A drawn figure stands with its feet at x,y. Its drawings come from tools/trace_drawing.py.
+      const [name,at,d,pose,x,y,height]=v, drawn=require('./drawn');
+      interval(at,d); range(height,8,16384,'Height of the figure');
+      current={kind,at,d,x,y,height,line,keys:[],opacity:1,fadeIn:0,fadeOut:0,start:1,end:1,rate:12,thick:1,acts:[],file:asset(name)};
+      try { Object.assign(current,drawn.pose(drawn.open(current.file),pose)); } catch(e) { fail(e.message); }
+      p.layers.push(from(current));
+    } else if (kind==='shape') {
+      // A flat shape from the points of its edge: "x,y x,y x,y". round above 0 makes soft corners.
+      const [rgb,at,d,points,round]=v, q=points.trim().split(/[\s;]+/).map(s=>s.split(',').map(Number));
+      interval(at,d); range(round,0,1,'Roundness');
+      if (q.length<3||q.length>4096||q.some(a=>a.length!==2||!a.every(Number.isFinite))) fail('Write at least three points like "0,700 640,520 1280,700"');
+      color(rgb); current={kind,at,d,x:0,y:0,line,keys:[],opacity:1,fadeIn:0,fadeOut:0,start:1,end:1,points:q,round,rgb:'#'+rgb.replace('#','')};
+      p.layers.push(from(current));
+    }
+    else if (kind==='gradient') {
+      // A soft change of colours from top to bottom: "#3b3f73 #d98a8c #fde6c0".
+      const [stops,at,d,x,y,w,h]=v, list=stops.trim().split(/[\s,]+/).map(c=>'#'+c.replace('#',''));
+      interval(at,d); range(w,1,8192,'Layer width'); range(h,1,8192,'Layer height'); if(list.length<2) fail('A gradient needs two colours or more'); list.forEach(color);
+      current={kind,at,d,x,y,w,h,line,keys:[],opacity:1,fadeIn:0,fadeOut:0,start:1,end:1,stops:list};
+      p.layers.push(from(current));
+    }
     else if (['clip','disc','card','title'].includes(kind)) {
       const [value,at,d,...args]=v;
       interval(at,d);
@@ -156,6 +178,22 @@ function resolve(film,params,folder,file,options={}) {
         range(v[0],0,360,'Shutter angle'); range(v[1],1,32,'Time samples');
         if((v[0]>0)!==(v[1]>1)) fail('An open shutter needs multiple time samples, a closed shutter needs one');
         [a.scene.shutter,a.scene.samples]=v;
+      } else if (['rate','walk','flip','ink','mood','blink','gaze','say','breath','act','wind','light','shadow'].includes(kind)) {
+        if (a.kind!=='drawn') fail('Put '+kind+' after drawn');
+        const within=(t,long)=>{ range(t,0,a.d,'Start inside the layer'); if(long!==undefined) range(long,0,60,'Length'); };
+        if (kind==='rate') { range(v[0],1,120,'Drawings per second'); a.rate=v[0]; }
+        else if (kind==='walk') { range(v[0],.05,8,'Walking speed'); if(!a.steps&&!a.figure) fail('"'+a.pose+'" has no steps to walk with. Draw a movement with one foot on the ground'); a.walk=v[0]; if(a.figure&&!a.acts.some(e=>e.act)) a.acts.push({act:'walk',at:0}); }
+        else if (kind==='act') { if(!a.figure) fail('Only a figure with bones can act. "'+a.pose+'" is a drawing'); const L=require('./drawnbones').library(); if(!L[v[0]]) fail('There is no movement "'+v[0]+'". There are '+Object.keys(L).join(', ')); within(v[1]); a.acts.push({act:v[0],at:v[1]}); }
+        else if (kind==='wind') { range(v[0],0,10,'Wind'); a.wind=v[0]; }
+        else if (kind==='flip') a.flip=v[0]!==0;
+        else if (kind==='ink') { range(v[0],0,8,'Thickness of the lines'); a.thick=v[0]; }
+        else if (kind==='light') { color(v[0]); range(v[1],0,1,'Strength of the light'); a.light={rgb:'#'+v[0].replace('#',''),much:v[1],from:v[2]}; }
+        else if (kind==='shadow') { range(v[0],0,4,'Length of the shadow'); range(v[1],-6,6,'Lean of the shadow'); range(v[2],0,1,'Darkness of the shadow'); a.shadow={long:v[0],lean:v[1],much:v[2]}; }
+        else if (kind==='breath') { range(v[0],0,10,'Breath'); a.breath=v[0]; }
+        else if (kind==='mood') { const M=require('./drawn').MOODS; if(!M[v[0]]) fail('There is no mood "'+v[0]+'". There are '+Object.keys(M).join(', ')); within(v[1],v[2]); a.acts.push({mood:v[0],at:v[1],over:v[2]}); }
+        else if (kind==='blink') { within(v[0]); a.acts.push({blink:true,at:v[0]}); }
+        else if (kind==='gaze') { range(v[0],-1,1,'Look to the side'); range(v[1],-1,1,'Look up or down'); within(v[2],v[3]); a.acts.push({look:[v[0],v[1]],at:v[2],over:v[3]}); }
+        else { within(v[1],v[2]); if(!v[0].trim()) fail('Nothing to say'); a.acts.push({say:v[0],at:v[1],long:v[2]||Math.max(.3,v[0].length*.065)}); }
       } else if (kind==='follow') {
         if (a.keys.length || a.follow!==undefined) fail('Use a single motion source per layer');
         a.follow=v[0];
@@ -164,7 +202,7 @@ function resolve(film,params,folder,file,options={}) {
         v.forEach(s=>range(s,0.05,16,'Playback speed'));
         [a.start,a.end]=v;
       } else if (kind==='mask') {
-        if (a.kind==='title') fail('Masks apply to clips and cards');
+        if (a.kind==='title'||a.kind==='drawn'||a.kind==='shape'||a.kind==='gradient') fail('Masks apply to clips and cards');
         a.mask=asset(v[0]);
         a.maskStill=track(a.mask,'video',a.d);
       } else if (kind==='opacity') {
@@ -184,7 +222,7 @@ function resolve(film,params,folder,file,options={}) {
   if (p.master && !p.audio.length) fail('Mastering needs an audio track');
   for (const a of p.layers) {
     edit=a;
-    if (a.file) {
+    if (a.file && a.kind!=='drawn') {
       a.take=a.d*(a.start+a.end)/2;
       if(a.scene) {
         const id=stamp(a.file)+JSON.stringify(a.scene.controls);
@@ -216,7 +254,8 @@ function inspect(p, frame) {
     const [x,y]=a.motion?.[frame-a.first]??position(a,t);
     const speed=a.start+(a.end-a.start)*t/a.d;
     const source=a.kind==='clip'?a.offset+t*(a.start+speed)/2:undefined;
-    layers.push({index,kind:a.kind,line:a.line,x:Math.round(x),y:Math.round(y),source});
+    const shown=a.kind==='drawn'?require('./drawn').moment(a,p.fps,frame-a.first):null;
+    layers.push({index,kind:a.kind,line:a.line,x:Math.round(shown?.x??x),y:Math.round(shown?.y??y),source,...(shown?{drawing:shown.drawing}:{})});
   }
   return {frame,time,layers,audio:p.audio.filter(a=>time>=a.at && time<a.at+a.d).map(a=>a.line)};
 }
@@ -238,7 +277,7 @@ function audit(p) {
     if (!layers.length) warn('No visible layers scheduled',i);
     for (const {index,x,y,line} of layers) {
       const a=p.layers[index];
-      if (x>=p.width||y>=p.height||(a.w && x+a.w<=0)||(a.h && y+a.h<=0)) warn(line+' is outside the picture',i);
+      if (a.kind==='drawn'?x+a.height*.5<=0||x-a.height*.5>=p.width||y<=0||y-a.height>=p.height:x>=p.width||y>=p.height||(a.w && x+a.w<=0)||(a.h && y+a.h<=0)) warn(line+' is outside the picture',i);
       if (a.kind==='title' && (x<0||y<0||y+a.size>p.height)) warn(line+' title may be cropped',i);
     }
   }

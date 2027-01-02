@@ -151,6 +151,21 @@ vec4 resolveCoverage(ivec2 p,ivec2 s,int id,vec4 center){
 // then room to work. Skin behind hair is cleaned as skin, hair as hair. The fourth
 // plane holds what the relief of the skin does to its shine. It is taken out before
 // the filter and put back after it.
+// How much lighter or darker the thing itself is here than right around it: a freckle, a
+// thread, the edge of a lip. The light program knows that without any noise. So it leaves the
+// picture before the grain is filtered and comes back after, and no filter can wipe it off.
+float fineColour(ivec2 p,int id){
+  // Only on skin near enough to show its fine lines. Threads thinner than a point of the picture
+  // are grain themselves: brought back, they took jeans from 3.9 to 6.1 of 255 away from the truth.
+  if(prevAcc[3*F.W*F.H+id].a<=0.)return 1.;
+  vec4 g=aux[id]/float(n),me=aux2[id]/float(n);if(me.a<0.||dot(g.xyz,g.xyz)<.5)return 1.;
+  float sum=0.,all=0.,own=energy(me.rgb);vec3 nm=normalize(g.xyz);
+  for(int y=-3;y<=3;y++)for(int x=-3;x<=3;x++){
+    ivec2 q=p+ivec2(x,y);if(q.x<0||q.y<0||q.x>=F.W||q.y>=F.H)continue;int j=q.y*F.W+q.x;vec4 h=aux[j]/float(n),o=aux2[j]/float(n);if(o.a<0.||dot(h.xyz,h.xyz)<.5)continue;
+    float e=energy(o.rgb),w=exp(-.12*float(x*x+y*y))*exp(-abs(h.w-g.w)/(g.w*.006+.002))*smoothstep(.55,.95,dot(nm,normalize(h.xyz)))*exp(-3.*abs(log((e+.01)/(own+.01))));sum+=w*e;all+=w;
+  }
+  return all>0.?clamp(own/max(1e-4,sum/all),.55,1.8):1.;
+}
 vec4 settle(vec4 sum,float count){
   vec3 mean=max(vec3(0),sum.rgb/count);float l=energy(mean);
   float noise=max(0.,sum.a/count-l*l)/max(1.,count-1.);
@@ -454,6 +469,8 @@ vec3 glass(vec2 uv) {
   }
   return halo;
 }
+float valueNoise(vec2 q,uint salt){ ivec2 i=ivec2(floor(q)); vec2 f=q-vec2(i); f=f*f*(3.-2.*f); float v=0.; for(int k=0;k<4;k++){ ivec2 c=ivec2(k&1,k>>1); vec2 w=mix(1.-f,f,vec2(c)); v+=w.x*w.y*r01(hash(uint(i.x+c.x+40000)*73856093u^uint(i.y+c.y+40000)*19349663u^salt*83492791u)); } return v; }
+#include "drawn.glsl"
 void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mode==7?lv:0); if(p.x>=s.x||p.y>=s.y)return; int id=p.y*s.x+p.x; vec2 uv=(vec2(p)+.5)/vec2(s);
   if(F.set_==4){
     // Real-time desktop 3D Vulkan mode: temporal reprojection + neighborhood clamping + A-trous denoise + filmic bloom + BGRA8 output!
@@ -577,17 +594,23 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
     if(mode==7){pyr[F.W*F.H+s.x*s.y+id]=vec4(diffraction(p,s),0);return;}
     if(mode==12){
       // Lines change the shine by a part of the light that is there, never by more.
-      vec3 add=prevAcc[3*F.W*F.H+id].rgb/float(n);int at=F.W*F.H+id;
+      vec3 add=prevAcc[3*F.W*F.H+id].rgb/float(n);int at=F.W*F.H+id;pyr[at].rgb*=fineColour(p,id);
       pyr[at].rgb=max(vec3(0),pyr[at].rgb+add*min(1.,.5*energy(pyr[at].rgb)/max(1e-6,abs(energy(add)))));return;
     }
     if(mode==10){combHair(p,id);return;}
     if(mode==11){joinHair(p,id);return;}
     if(mode==4){
-      if(lv==23&&step_==0&&splitHair(id)){pyr[id].rgb-=prevAcc[3*F.W*F.H+id].rgb/float(n);return;}
+      float fine=lv==23&&step_==0?fineColour(p,id):1.;
+      if(lv==23&&step_==0){
+        // What every ray agrees on is a line of the skin. What they do not agree on is grain: it
+        // stays in the picture, where the filter takes care of it.
+        vec4 a=prevAcc[3*F.W*F.H+id]/float(n);float mean2=sq(energy(a.rgb)),grainy=max(0.,a.a-mean2)/float(n);prevAcc[3*F.W*F.H+id].rgb*=mean2/max(1e-12,mean2+3.*grainy);
+      }
+      if(lv==23&&step_==0&&splitHair(id)){pyr[id].rgb=(pyr[id].rgb-prevAcc[3*F.W*F.H+id].rgb/float(n))/fine;return;}
       vec4 a=acc[id]/float(n);
       vec4 c=vec4(a.rgb,max(0.,a.a-sq(energy(a.rgb)))/float(max(n-1,1)));
       pyr[id]=step_==0?resolveCoverage(p,s,id,c):c;
-      if(lv==23&&step_==0)pyr[id].rgb-=prevAcc[3*F.W*F.H+id].rgb/float(n);
+      if(lv==23&&step_==0)pyr[id]=vec4((pyr[id].rgb-prevAcc[3*F.W*F.H+id].rgb/float(n))/fine,pyr[id].a/sq(fine));
       return;
     }
     if(mode==3){ filterStudio(p,s,id);return; }
@@ -598,6 +621,8 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
   if(mode==5){ int A=(step_&1)*F.W*F.H; pyr[id]=vec4(pyr[A+id].rgb*aux2[id].rgb/float(n),1); return; }
   if(mode==0){ vec3 c=vec3(0); float w=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ float g=(x==0||x==1?3.:1.)*(y==0||y==1?3.:1.); vec3 src=rd(lv-1,p*2+ivec2(x,y)); c+=(F.set_==3&&lv==1?highlight(src):src)*g; w+=g; } pyr[off(lv)+id]=vec4(c/w,1); return; }
   if(mode==1){ vec2 e=1./vec2(size(lv+1)); vec3 c=bi(lv+1,uv)*4.+(bi(lv+1,uv+vec2(e.x,0))+bi(lv+1,uv-vec2(e.x,0))+bi(lv+1,uv+vec2(0,e.y))+bi(lv+1,uv-vec2(0,e.y)))*2.+bi(lv+1,uv+e)+bi(lv+1,uv-e)+bi(lv+1,uv+vec2(e.x,-e.y))+bi(lv+1,uv+vec2(-e.x,e.y)); pyr[off(lv)+id].rgb=mix(pyr[off(lv)+id].rgb,c/16.,.62); return; }
+  // A drawn look takes the place of the print. lv names it, step_ holds its numbers.
+  if(lv>0){ uvec3 o=uvec3(clamp(drawn(p,lv,step_),0.,1.)*255.+.5); outp[id]=o.x|o.y<<8|o.z<<16|255U<<24; return; }
   vec3 c=rd(0,p); if(F.set_==3)c=subject(p,c,c); if(F.bloom>0.){
     if(F.set_==3) {
       c+=F.bloom*glass(uv);

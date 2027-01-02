@@ -101,7 +101,7 @@ public sealed class Dress {
     }
     V[] normal;
     /// Hangs the drawn points of a garment on its net.
-    public void Cover(int garment,V[] x,Matrix4x4 back,Vtx[] to) {
+    public void Cover(int garment,V[] x,Matrix4x4 back,Vtx[] to,Rider ride=null) {
         var net=asset.nets[garment];int o=first[garment],n=net.points.restPos.Length;var t=net.tri;
         normal??=new V[cloth.count];Array.Clear(normal,o,n);
         for(int k=0;k<t.Length;k+=3) {
@@ -110,25 +110,25 @@ public sealed class Dress {
         }
         for(int i=o;i<o+n;i++){float l=normal[i].Length();normal[i]=l>1e-12f?normal[i]/l:V.UnitY;}
         int m=to.Length;
-        var mesh=asset.parts[net.part].mesh;
+        var mesh=asset.parts[ride?.part??net.part].mesh;float[] bind=ride?.bind??net.bind,share=ride?.share??net.share;
         var own=new V[m];
         Parallel.For(0,m,i=>{
-            int a=o+(int)net.bind[3*i],b=o+(int)net.bind[3*i+1],c=o+(int)net.bind[3*i+2];float u=net.share[4*i],v=net.share[4*i+1],w=net.share[4*i+2];
+            int a=o+(int)bind[3*i],b=o+(int)bind[3*i+1],c=o+(int)bind[3*i+2];float u=share[4*i],v=share[4*i+1],w=share[4*i+2];
             V q=V.Normalize(normal[a]*u+normal[b]*v+normal[c]*w),p=x[a]*u+x[b]*v+x[c]*w;
             // Between the points of the net the cloth is curved, not flat (Boubekeur and
             // Alexa, "Phong tessellation", 2008).
-            if(a!=b) p-=(normal[a]*(u*V.Dot(p-x[a],normal[a]))+normal[b]*(v*V.Dot(p-x[b],normal[b]))+normal[c]*(w*V.Dot(p-x[c],normal[c])))*.75f;
-            to[i].p=V.Transform(p+q*(net.share[4*i+3]*scale),back);own[i]=V.TransformNormal(q,back);
+            if(a!=b&&ride==null) p-=(normal[a]*(u*V.Dot(p-x[a],normal[a]))+normal[b]*(v*V.Dot(p-x[b],normal[b]))+normal[c]*(w*V.Dot(p-x[c],normal[c])))*.75f;
+            to[i].p=V.Transform(p+q*(share[4*i+3]*scale),back);own[i]=V.TransformNormal(q,back);
         });
         // The folded edges have their own shape.
         var edge=new V[m];
         for(int k=0;k<3*mesh.nt;k+=3) {
             int a=(int)mesh.ix[k],b=(int)mesh.ix[k+1],c=(int)mesh.ix[k+2];
-            if(net.bind[3*a]==net.bind[3*a+1]&&net.bind[3*b]==net.bind[3*b+1]&&net.bind[3*c]==net.bind[3*c+1]) continue;
+            if(ride==null&&bind[3*a]==bind[3*a+1]&&bind[3*b]==bind[3*b+1]&&bind[3*c]==bind[3*c+1]) continue;
             V w=V.Cross(to[b].p-to[a].p,to[c].p-to[a].p);edge[a]+=w;edge[b]+=w;edge[c]+=w;
         }
         for(int i=0;i<m;i++) {
-            V q=net.bind[3*i]==net.bind[3*i+1]||edge[i].LengthSquared()<1e-20f?own[i]:edge[i];
+            V q=ride==null&&bind[3*i]==bind[3*i+1]||edge[i].LengthSquared()<1e-24f?own[i]:edge[i];
             to[i].n=Mesh.Pack(V.Normalize(q));
         }
     }

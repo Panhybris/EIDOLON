@@ -127,3 +127,97 @@ def stand(glb,doc,joints,flank=None,carry=5.,seconds=16,hertz=12):
     for i,k in enumerate(b.names):
         if not k.startswith('Eye'): add(i,'rotation',np.array(rows[k]),'VEC4')
     doc.setdefault('animations',[]).append(dict(name='stand',samplers=samplers,channels=channels))
+# One performance for any person. A take is made without a body: joints over time, where the
+# feet stand and what the hand holds. Here somebody performs it with their own bones. What
+# touches the world stays where it was: a planted foot, the hand on a glass, the seat. All
+# else keeps its direction, and the lengths are the person's own.
+NATIVE=dict(Hips=0,Spine=1,Chest=2,Neck=3,Head=4); LEG=('Thigh','Shin','Foot'); ARM=('UpperArm','Forearm','Hand')
+def spin(q):
+    x,y,z,w=q; return np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])
+def step(a,b,x): t=min(1,max(0,(x-a)/(b-a))); return t*t*(3-2*t)
+class Cast:
+    """Somebody who performs a take."""
+    def __init__(s,joints,take,sole=.022,flank=None):
+        import json
+        s.b=Body(joints,flank); at=s.b.at; s.sole=sole
+        with open(take,encoding='utf8') as f: s.head=json.loads(f.readline()); s.frames=[json.loads(l) for l in f]
+        s.bind=np.array(s.head['bind']); s.hz=s.head['hz']; s.side={k:6 if (s.bind[6][0]>0)==(k=='L') else 30 for k in 'LR'}
+        s.size=s.head.get('scale',1.); s.holds=next(k for k in 'LR' if s.side[k]==30)
+        b=s.bind; s.leg0=np.linalg.norm(b[7]-b[6])+np.linalg.norm(b[8]-b[7]); s.arm={k:(np.linalg.norm(at['Forearm_'+k]-at['UpperArm_'+k]),np.linalg.norm(at['Hand_'+k]-at['Forearm_'+k])) for k in 'LR'}; s.leg={k:(np.linalg.norm(at['Shin_'+k]-at['Thigh_'+k]),np.linalg.norm(at['Foot_'+k]-at['Shin_'+k])) for k in 'LR'}
+        s.stand=(b[0][1]-b[8][1]); s.mine=at['Hips'][1]-at['Foot_L'][1]; s.ratio=s.mine/s.stand
+        # How the feet and the hands of this body lie at rest.
+        s.foot={}; s.hand={}
+        for k in 'LR':
+            a,t=at['Foot_'+k],at['Toe_'+k]; f=(t-a)*[1,0,1]; d=unit(f); s.foot[k]=(d,np.linalg.norm(f)+.012,.052,a[1]+sole)
+            across=unit(at['Index1_'+k]-at['Little1_'+k]); mid=unit(at['Middle1_'+k]-at['Hand_'+k]); p=unit(np.cross(across,mid)); tips=sum(at[x+'3_'+k]-at[x+'1_'+k] for x in ('Index','Middle','Ring','Little')); p=p*(1 if p@unit(tips)>0 else -1); s.hand[k]=(unit(mid-p*(mid@p)),p)
+    def feet(s,P,R,Y):
+        """Where each ankle has to be, so that heel or ball stays on its spot."""
+        out={}
+        for k in 'LR':
+            i=s.side[k]+2; a=Y@(P[i]*s.size); F=Y@R[i]; fwd=F@[0,0,1.]; flat=unit(fwd*[1,0,1]); up=math.asin(max(-1,min(1,-fwd[1]))); d0,ball,heel,high=s.foot[k]; n=.082*s.size; W=F@turn([0,1,0],-math.degrees(math.atan2(d0[0],d0[2])))
+            nb,nh=.125,.055
+            def reach(zn,zo): spot=a+F@np.array([0,-n,zn]); return spot*[1,0,1]+flat*(zo-zn),max(0.,spot[1])
+            w=step(-.06,.06,up); (pb,yb),(ph,yh)=reach(nb,ball),reach(-nh,-heel); target=pb*w+ph*(1-w); low=min(yb,yh)
+            local=lambda z:F@np.array([0,-high,z]); o=local(ball)*w+local(-heel)*(1-w); ankle=np.array([target[0]-o[0],0,target[2]-o[2]]); ankle[1]=low-min(local(ball)[1],local(-heel)[1]); out[k]=(ankle,W,flat,up)
+        return out
+    def perform(s,every=2):
+        at=s.b.at; rows={n:[] for n in s.b.names}; moves=[]; frames=s.frames[::every]; drop=[]; plans=[]
+        for f in frames:
+            J=f['joints']; P=np.array([j[:3] for j in J]); R=[spin(j[3:]) for j in J]; y=f['yaw']; c,n=math.cos(y),math.sin(y); Y=np.array([[c,0,n],[0,1,0],[-n,0,c]]); feet=s.feet(P,R,Y); root=np.array(f['root'])
+            tall=(P[0][1]-.082)*s.size; sit=step(.74,.60,tall/(s.stand*s.size)); high=s.foot['L'][3]+tall*s.ratio/s.size*(1-sit)+(tall+.082*s.size-s.foot['L'][3])*sit; hip=Y@(P[0]*s.size)*[1,0,1]+[0,high,0]; H=Y@R[0]
+            # The hips come down where a standing leg would not reach.
+            lack=0.
+            for k in 'LR':
+                h=hip+H@(at['Thigh_'+k]-at['Hips']); d=feet[k][0]-h; l=sum(s.leg[k])*.9985; flat=d[0]**2+d[2]**2
+                if f['left' if s.side[k]==6 else 'right']: lack=max(lack,(h[1]-feet[k][0][1])-math.sqrt(max(1e-6,l*l-flat)))
+            drop.append(lack); plans.append((f,P,R,Y,feet,root,hip,H))
+        # That sinking has to be soft in time: the largest need around each moment, smoothed.
+        from scipy.ndimage import maximum_filter1d,gaussian_filter1d
+        w=max(1,int(.10*s.hz/every)); drop=gaussian_filter1d(maximum_filter1d(np.array(drop),2*w+1),w*.8)
+        for (f,P,R,Y,feet,root,hip,H),low in zip(plans,drop):
+            W={'Hips':H}; hip=hip-[0,low,0]
+            for n in ('Spine','Chest','Neck','Head'): W[n]=Y@R[NATIVE[n]]
+            move=hip-at['Hips']
+            for k in 'LR':
+                i=s.side[k]; ankle,F,flat,up=feet[k]; h=hip+H@(at['Thigh_'+k]-at['Hips']); a,c=s.leg[k]; knee0=Y@((P[i+1]-P[i])*s.size); line=unit(ankle-h); ahead=knee0-line*(knee0@line); ahead=unit(unit(ahead)*step(.01,.06,np.linalg.norm(ahead))+flat*.35); knee=leg(h,ankle,a,c,ahead); rest=s.foot[k][0]; hinge0=np.cross([0,1,0],rest); hinge=np.cross(-line,ahead)
+                W['Thigh_'+k]=frame(knee-h,hinge)@frame(at['Shin_'+k]-at['Thigh_'+k],hinge0).T; W['Shin_'+k]=frame(ankle-knee,hinge)@frame(at['Foot_'+k]-at['Shin_'+k],hinge0).T; W['Foot_'+k]=F
+                bend=max(0.,up); W['Toe_'+k]=turn(np.cross([0,1,0],flat),-math.degrees(min(bend,.9)))@F if bend>0 else F
+            for k,sg in (('L',1),('R',-1)):
+                i=s.side[k]; sh=s.b.where('UpperArm_'+k,W,move); u=Y@unit(P[i+4]-P[i+3]); v=Y@unit(P[i+5]-P[i+4]); el,wr=at['Forearm_'+k],at['Hand_'+k]; d0=unit(el-at['UpperArm_'+k]); own=unit(wr-el); hinge0=unit(np.cross(d0,own)); a,c=s.arm[k]
+                # A coat and hips need a little room beside the trunk.
+                C=W['Chest']; out=C@np.array([sg,0,0]); hang=step(.55,.95,-u[1]); away=math.radians(s.room*hang); u=unit(u+out*math.tan(away)); v=unit(v+out*math.tan(away*.6))
+                # The hand that holds something goes where it has to be, whatever the arm's length.
+                hold=0.
+                if k==s.holds and f.get('goal'):
+                    gap=np.linalg.norm(np.array(f['hand'])-np.array(f['goal'])); hold=max(step(.16,.03,gap),f['grip'])
+                wrist=sh+u*a+v*c
+                if hold>0:
+                    m,p=s.hand[k]; Fd,Pn=Y@R[i+5]@[0,0,1.],Y@R[i+5]@np.array([-sg,0,0.]); grip=at['Middle1_'+k]-at['Hand_'+k]; reach=np.linalg.norm(grip)*.86; want=np.array(f['goal'])-root-Fd*reach-Pn*(s.grip+.018); wrist=wrist*(1-hold)+want*hold
+                pole=(u*a)-unit(wrist-sh)*((u*a)@unit(wrist-sh)); pole=pole if np.linalg.norm(pole)>1e-4 else C@np.array([0,0,-1.]); elbow=leg(sh,wrist,a,c,unit(pole)); d,fore=unit(elbow-sh),unit(wrist-elbow); axis=np.cross(d,fore); base=Y@R[i+3]@np.array([-1.,0,0]); axis=axis if np.linalg.norm(axis)>.05 else base; axis=unit(axis); axis=axis*(1 if axis@base>-.2 else -1)
+                W['UpperArm_'+k]=frame(d,axis)@frame(d0,hinge0).T; E=frame(fore,axis)@frame(own,hinge0).T; W['Forearm_'+k]=E
+                m,p=s.hand[k]; fd,pn=Y@R[i+5]@[0,0,1.],Y@R[i+5]@np.array([-sg,0,0.]); G=frame(fd,pn)@frame(m,p).T; W['Hand_'+k]=G
+                # Half of the hand's turn happens in the forearm.
+                q=E.T@G; x=own; n_=np.cross(x,[0,0,1.]); n_=unit(n_ if np.linalg.norm(n_)>.1 else np.cross(x,[0,1.,0])); t=q@n_; t=t-x*(t@x); ang=math.degrees(math.atan2(np.cross(n_,t)@x,n_@t)) if np.linalg.norm(t)>1e-4 else 0.; W['ForearmTwist_'+k]=E@turn(x,.5*ang)
+                for j,name in enumerate(('Index','Middle','Ring','Little','Thumb')):
+                    b=i+9+3*j; before=Y@R[i+5]@[0,0,1.]; A=G
+                    for l in range(3):
+                        now=Y@R[b+l]@[0,0,1.]; curl=math.degrees(math.acos(max(-1,min(1,before@now))))*(1 if (now-before)@pn>=-1e-3 else -1); before=now; d1=unit(at[name+'2_'+k]-at[name+'1_'+k]); ax=np.cross(d1,p); ax=unit(ax) if np.linalg.norm(ax)>1e-3 else unit(at['Index1_'+k]-at['Little1_'+k])
+                        if name=='Thumb': curl*=.45
+                        A=A@turn(ax,curl); W[name+'%d_'%(l+1)+k]=A
+            # The way through the room belongs to the whole person: clothes and hair lie ready
+            # where the film begins. The clip holds only what the body does on that way.
+            q,m=s.b.write({n:Y.T@w for n,w in W.items()},move)
+            for n in s.b.names:
+                if rows[n] and rows[n][-1]@q[n]<0: q[n]=-q[n]
+                rows[n].append(q[n])
+            moves.append(Y.T@hip)
+        return np.arange(len(frames))*every/s.hz,rows,np.array(moves)
+    room=7.; grip=.036
+def perform(glb,doc,joints,take,name='take',**more):
+    """Adds the take to a person as a clip."""
+    c=Cast(joints,take,more.pop('sole',.022)); [setattr(c,k,v) for k,v in more.items()]; times,rows,moves=c.perform(); clock=glb.put(times.astype('<f4'),'SCALAR',5126); glb.accessors[clock].update(min=[0.],max=[float(times[-1])]); samplers=[]; channels=[]
+    def add(node,path,a,kind): samplers.append(dict(input=clock,output=glb.put(np.ascontiguousarray(a,'<f4'),kind,5126),interpolation='LINEAR')); channels.append(dict(sampler=len(samplers)-1,target=dict(node=node,path=path)))
+    add(0,'translation',moves,'VEC3')
+    for i,k in enumerate(c.b.names):
+        if not k.startswith('Eye'): add(i,'rotation',np.array(rows[k]),'VEC4')
+    doc.setdefault('animations',[]).append(dict(name=name,samplers=samplers,channels=channels))

@@ -168,3 +168,60 @@ def pair(p,joints):
     for kind,l in out.items():
         n=np.cumsum([0]+[len(a[0]) for a in l]); x=np.concatenate([a[0] for a in l]); t=np.concatenate([a[1]+k for a,k in zip(l,n)]); parts[kind]=dict(p=x,t=t,n=ways(x,t),seam=np.concatenate([a[2] for a in l]),j=np.concatenate([a[3] for a in l]),w=np.concatenate([a[4] for a in l]),q=np.concatenate([a[5] for a in l]))
     return parts,shells
+def mirrored_(x): return x[:,0].mean()>0  # the left foot's axes turn the other way around than the film's
+def boots(shoes,p,joints,tall=23.5):
+    """Lace-up boots: the same foot, with a shaft up the leg, facings, hooks and laces.
+    shoes: the parts of a low shoe from pair(). Everything is measured on the leg."""
+    from scipy.spatial import ConvexHull
+    from film_person import gl
+    names=[j[0] for j in joints]; at={n:gl(x) for n,_,x in joints}; out={k:[] for k in ('Shaft','Lace','Eyelet')}; A=np.linspace(-math.pi,math.pi,145)[:-1]
+    for s in 'LR':
+        m=measure(p,None,s); q=100*np.stack([(p-m['origin'])@m['x'],(p-m['origin'])@m['z'],p[:,1]],1); q=q[(p[:,0]*m['k']>0)&(q[:,2]<tall+4)&(q[:,1]<12.4)]; H=np.linspace(4.5,tall,34); C=[]; F=[]
+        for h in H:
+            a=q[np.abs(q[:,2]-h)<.8][:,:2]; c=.5*(a.max(0)+a.min(0)) if h>11 else None; C.append(c); F.append(a)
+        first=next(c for c in C if c is not None); C=np.array([first if c is None else c for c in C]); k=np.ones(7)/7; C=np.stack([np.convolve(np.r_[[C[0,i]]*3,C[:,i],[C[-1,i]]*3],k,'valid') for i in (0,1)],1); R=[]
+        for c,a in zip(C,F):
+            v=a-c; hull=v[ConvexHull(v).vertices]; n=np.stack([np.cos(A),np.sin(A)],1); e=np.roll(hull,-1,0)-hull; o=np.stack([e[:,1],-e[:,0]],1); d=(o*hull).sum(1); g=n@o.T; R.append(np.where(g>1e-9,d/np.maximum(g,1e-9),1e9).min(1))
+        R=np.array(R); R=np.stack([np.convolve(np.r_[[r[0]]*3,r,[r[-1]]*3],k,'valid') for r in R.T],1); f=np.fft.rfft(R,axis=1); R=np.fft.irfft(f*np.exp(-(np.arange(f.shape[1])/9)**2),144,axis=1)
+        # Leather stands off the leg, a little more at the ankle, where it folds.
+        pad=.45+.42*smooth(4.5,8,H)+.16*np.exp(-((H-10.5)/1.6)**2)+.22*smooth(tall-4,tall,H); R=R+pad[:,None]; R+=.07*np.exp(-((H-9.3)/1.1)**2)[:,None]*np.sin(3*A+1)[None]-.10*np.exp(-((H-11.6)/.8)**2)[:,None]*smooth(.2,1,np.sin(A))[None]
+        def on(h,a,off=0.):
+            h,a=np.broadcast_arrays(np.asarray(h,float),np.asarray(a,float)); i=np.clip(np.interp(h,H,np.arange(len(H))),0,len(H)-1.001); i0=i.astype(int); t=i-i0; u=(a+math.pi)/(2*math.pi)*144; u0=np.floor(u).astype(int); v=u-u0; r=lambda y:R[y,u0%144]*(1-v)+R[y,(u0+1)%144]*v; w=r(i0)*(1-t)+r(i0+1)*t+off; c=C[i0]*(1-t)[...,None]+C[i0+1]*t[...,None]; return np.stack([c[...,0]+w*np.cos(a),c[...,1]+w*np.sin(a),h],-1)
+        def add(kind,q,t,seam=None,turn=True):
+            q=q.reshape(-1,3); j=np.zeros((len(q),4),int); w=np.zeros((len(q),4)); b=smooth(6.5,13,q[:,2]); j[:,0]=names.index('Foot_'+s); j[:,1]=names.index('Shin_'+s); w[:,0]=1-b; w[:,1]=b; out[kind].append((place(q,m),t,np.full(len(q),9.) if seam is None else seam.ravel(),j,w,q))
+        rows=[on(h,A) for h in np.linspace(4.5,tall,70)]+[on(tall,A,o)+[0,0,z] for o,z in ((-.02,.10),(-.10,.17),(-.22,.17),(-.32,.08),(-.35,-.5),(-.38,-3.))]; g=np.stack(rows); back=np.abs(np.abs(A+math.pi/2))*3.5
+        add('Shaft',g,grid(g,True),np.tile((back-.35)/100,(len(rows),1)))
+        front=math.pi/2; mid=C[len(H)//2]; r0=lambda h:np.linalg.norm((on(h,front)-np.r_[0,0,0])[...,:2]-np.stack([np.interp(h,H,C[:,i]) for i in (0,1)],-1),axis=-1)
+        lat=lambda h,x:front+x/r0(h)
+        for sg in (1,-1):
+            # Facings with a row of stitches along both edges.
+            h=np.linspace(7.6,tall-.15,60)[:,None]; x=np.linspace(.75,2.55,16)[None]; d=np.minimum(np.minimum(x-.75,2.55-x),np.minimum(h-7.6,tall-.15-h)*1.2); g=on(h+0*x,lat(h+0*x,sg*x),.02+.14*smooth(-.02,.10,d)); add('Shaft',g,grid(g),(np.minimum(x-.75,2.55-x)+0*h-.22)/100)
+        # Eyelets and laces.
+        L=np.linspace(8.3,tall-1.1,8); hole=lambda i,sg,o=.26:on(L[i],lat(L[i],sg*1.35),o)
+        for i in range(len(L)):
+            for sg in (1,-1):
+                c=hole(i,sg,.19); n=unit(c-np.r_[C[len(H)//2],L[i]])*[1,1,.1]; n=unit(n); u=unit(np.cross(n,[0,0,1.])); v=np.cross(u,n); a=np.linspace(0,2*math.pi,20,endpoint=False); b=np.linspace(0,2*math.pi,8,endpoint=False); ring=c+(np.cos(a)[:,None,None]*u+np.sin(a)[:,None,None]*v)*(.25+.085*np.cos(b))[None,:,None]+n*(.085*np.sin(b))[None,:,None]; i_=np.arange(20)[:,None]*8; j_=np.arange(8); o=(i_+8)%160; t=np.stack([i_+j_,i_+(j_+1)%8,o+(j_+1)%8,o+j_],-1).reshape(-1,4); t=np.concatenate([t[:,[0,1,2]],t[:,[0,2,3]]]); w=ring.reshape(-1,3); e=w[t]; t=t if ((e.mean(1)-c)@n*(np.cross(e[:,1]-e[:,0],e[:,2]-e[:,0])@n)).sum()>0 else t[:,[0,2,1]]; add('Eyelet',ring,t)
+        def lace(points,up,wide=.36,thick=.20,n=26):
+            q_=np.array(points,float); l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q_,axis=0),axis=1))]; x=np.linspace(0,l[-1],n); w=np.stack([PchipInterpolator(l,q_[:,c])(x) for c in range(3)],1); a,t=sweep(w,up,wide,thick); add('Lace',a,t)
+        ahead=np.array([0,1.,.15])
+        for i in range(len(L)-1):
+            for sg in (1,-1): a,b=hole(i,sg,.10),hole(i+1,-sg,.34); c=on((L[i]+L[i+1])/2,front,.34+(.16 if sg>0 else 0)); lace([a,hole(i,sg,.30),c,b,hole(i+1,-sg,.08)],ahead)
+        lace([hole(0,1,.05),hole(0,1,.3),on(L[0],front,.36),hole(0,-1,.3),hole(0,-1,.05)],ahead)
+        top=on(tall-.7,front,.62); side=np.array([1.,0,0]); f=np.array([0,.35,-1.])
+        for sg in (1,-1):
+            lace([hole(len(L)-1,sg,.1),hole(len(L)-1,sg,.32),top+side*sg*.2],ahead); lace([top+side*sg*.15,top+side*sg*1.3+[0,.25,.25],top+side*sg*2.5+[0,-.1,-.8],top+side*sg*2.3+[0,-.1,-2.0],top+side*sg*1.1+[0,.25,-1.3],top+side*sg*.2],ahead,n=34); lace([top+side*sg*.1,top+side*sg*.7+[0,.3,-1.2],top+side*sg*1.2+[0,.1,-3.1],top+side*sg*1.0+[0,0,-5.0]],ahead)
+        lace([top+[-.4,.1,0],top+[0,.28,0],top+[.4,.1,0]],ahead,.5,.4,12)
+    parts={k:v for k,v in shoes.items() if k!='Lace'}
+    for kind,l in out.items():
+        fixed=[]
+        for a in l:
+            # The shaft looks away from the leg. Laces and eyelets were turned when they were made.
+            x,t=a[0],a[1]
+            if kind=='Shaft':
+                leg=at['Shin_L' if x[:,0].mean()>0 else 'Shin_R'],at['Foot_L' if x[:,0].mean()>0 else 'Foot_R']; f=np.clip((x[t].mean(1)[:,1:2]-leg[1][1])/(leg[0][1]-leg[1][1]),0,1); axis=leg[1]*(1-f)+leg[0]*f; low=x[t].mean(1)[:,1]<(tall-.1)/100; n_=np.cross(x[t[:,1]]-x[t[:,0]],x[t[:,2]]-x[t[:,0]])
+                if (((x[t].mean(1)-axis)*[1,0,1]*n_).sum(1)[low]).sum()<0: t=t[:,[0,2,1]]
+            elif a[5] is not None and mirrored_(x): t=t[:,[0,2,1]]
+            fixed.append((x,t,*a[2:]))
+        l=fixed; n=np.cumsum([0]+[len(a[0]) for a in l]); x=np.concatenate([a[0] for a in l]); t=np.concatenate([a[1]+k for a,k in zip(l,n)]); v=ways(x,t)
+        parts[kind]=dict(p=x,t=t,n=v,seam=np.concatenate([a[2] for a in l]),j=np.concatenate([a[3] for a in l]),w=np.concatenate([a[4] for a in l]),q=np.concatenate([a[5] for a in l]))
+    return parts

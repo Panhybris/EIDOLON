@@ -212,6 +212,19 @@ public unsafe class Renderer {
         for(int i=0;i<area;i++) pixels[i]=new Vector4((float)channels[i+2*area],
             (float)channels[i],(float)channels[i+area],1);
     }
+    /// A drawn look for the finished picture, 0 for none, and its numbers: how strong, how
+    /// bold the lines, how large dots and strokes, and how many frames a line keeps still
+    /// before it is drawn anew, 0 for lines that never move by themselves.
+    /// The picture drawn last, once more in another look. The light is not worked out again.
+    public byte[] Again(int look,int spp,int frame) {
+        int had=style;style=look;g.Begin();g.Dispatch(post,new Push(2,look,spp,StyleNumbers(frame)),(W+7)/8,(H+7)/8);g.End();style=had;var o=new byte[W*H*4];g.Read<byte>(outp,o);return o;
+    }
+    public int style; public float styleMuch=1, styleBold=1, styleSize=1; public int boil;
+    public static readonly string[] Styles=["","anime","cartoon","comic","manga","pencil","watercolour","oil","pixel","cutout","charcoal","cel"];
+    int StyleNumbers(int frame) {
+        static int Byte(float v)=>Math.Clamp((int)MathF.Round(v),0,255);
+        return style==0?0:Byte(styleMuch*127)|Byte(styleBold*64)<<8|Byte(styleSize*64)<<16|(boil>0?1+frame/boil%126:0)<<24|(Layered?1<<31:0);
+    }
     // Resolve true scene-linear radiance before the display transform.
     public Vector4[] Radiance(int spp) {
         var pixels = new Vector4[W*H];
@@ -256,7 +269,7 @@ public unsafe class Renderer {
             Pass(9,tilesX,tilesY);         // expand by the longest ray
             Pass(7,qw,qh);                 // diffraction in affected tiles
         }
-        for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); } g.Dispatch(post, new Push(2, 0, spp, deep ? 1 : 0), G8(w), G8(h)); g.End(); var o = new byte[w * h * (deep ? 8 : 4)]; g.Read<byte>(outp, o); return o; }
+        for (int i = lv - 1; i >= 1; i--) { g.Dispatch(post, new Push(1, i, spp, 0), G8(w >> i) + 1, G8(h >> i) + 1); g.Barrier(); } g.Dispatch(post, new Push(2, style, spp, style == 0 ? (deep ? 1 : 0) : StyleNumbers(frame)), G8(w), G8(h)); g.End(); var o = new byte[w * h * (deep ? 8 : 4)]; g.Read<byte>(outp, o); return o; }
     // Light in skin and hair takes many steps. Keep each piece of work far below
     // the two seconds after which Windows restarts the graphics card.
     bool Patient(int from, int per, int spp, int w, int h) {

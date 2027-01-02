@@ -1,7 +1,7 @@
 // Cloth, leather and rubber on people. Everything is drawn from the place in the
 // flat pattern, so threads, seams and stitches move and fold with the garment.
 // Surface: colour and roughness. Finish y says what it is: 1 jersey, 2 denim,
-// 3 sock, 4 leather, 5 rubber, 6 plain weave.
+// 3 sock, 4 leather, 5 rubber, 6 plain weave, 7 thick wool.
 struct Weft { vec2 slope; vec3 colour; };
 // A row of stitches beside a line: height and colour. off: metres from the row.
 float stitch(float off,float along,float wide,float step_,inout vec2 lean,vec2 across,vec2 run){
@@ -26,7 +26,7 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
   vec3 e1=m*(b.p-a.p),e2=m*(c.p-a.p);
   vec2 u1=r[1].xy-r[0].xy,u2=r[2].xy-r[0].xy;
   float det=u1.x*u2.y-u1.y*u2.x;
-  bool flat_=kind<=3&&abs(det)>1e-14;
+  bool flat_=(kind<=3||kind==7)&&abs(det)>1e-14;
   vec3 T=vec3(0),B=vec3(0);
   if(flat_){T=(e1*u2.y-e2*u1.y)/det;B=(e2*u1.x-e1*u2.x)/det;}
   vec2 slope=vec2(0);
@@ -103,6 +103,22 @@ void clothSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int b
     s.alpha=sq(mix(obj.surface.a,.62,.35*skin));
     if(abs(line)<.0009){float t=fract(dot(q,vec3(310.,0.,310.)));colour*=t<.72?1.02:.55;}
     colour*=1.-.45*exp(-sq((abs(line)-.0009)/.00025))*step(abs(line),.004);
+  }else if(kind==7){
+    // Felted wool: the weave hides under matted hair. Small loose curls, threads of two
+    // dyes, and hair that stands off and catches the light at the rim.
+    const float e=.00022;
+    float a0=softNoise(vec3(q.xy*820.,7.),71u),b0=softNoise(vec3(q.xy*330.,8.),72u),c0=softNoise(vec3(q.x*2600.,q.y*1500.,9.),73u);
+    if(bounce==0){
+      float ax=softNoise(vec3((q.xy+vec2(e,0))*820.,7.),71u),ay=softNoise(vec3((q.xy+vec2(0,e))*820.,7.),71u);
+      float bx=softNoise(vec3((q.xy+vec2(e,0))*330.,8.),72u),by=softNoise(vec3((q.xy+vec2(0,e))*330.,8.),72u);
+      slope-=vec2(ax-a0,ay-a0)/e*.00085+vec2(bx-b0,by-b0)/e*.0015;
+    }
+    colour*=.50+.62*a0+.42*b0+.30*(slow-.5);
+    colour+=vec3(.030,.033,.046)*smoothstep(.70,.95,c0);
+    s.fabric=.75;
+    float run=dot(q.xy,runSeam);
+    slope-=upSeam*(.75*exp(-sq(seam/.0020)));colour*=1.-.40*exp(-sq(seam/.0008));
+    slope+=runSeam*(.10*exp(-sq(seam/.008))*sin(run*TAU/.021+4.*slow));
   }else if(kind==5){
     colour*=.95+.10*softNoise(q*70.,66u);
   }else{

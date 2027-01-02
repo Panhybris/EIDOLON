@@ -2040,7 +2040,7 @@ void main(){
 #ifdef PEOPLE
     // Hair is kept apart from what is behind it. Each is cleaned in its own way.
     if(firstStrand.z>0.){hair+=vec4(c,sq(dot(Y,c)));way+=firstStrand;continue;}
-    if(!any(isnan(fineShine))&&!any(isinf(fineShine)))shine.rgb+=fineShine*(F.fog>0.?exp(-F.fog*min(g.w,100.)):1.);
+    if(!any(isnan(fineShine))&&!any(isinf(fineShine))){vec3 fs=fineShine*(F.fog>0.?exp(-F.fog*min(g.w,100.)):1.);shine+=vec4(fs,sq(dot(fs,vec3(.2126,.7152,.0722))));}
 #endif
     geo+=g;guide+=al;
   }

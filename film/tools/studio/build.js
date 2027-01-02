@@ -193,6 +193,13 @@ function compile(file,params=new Map(),options={}) {
           range(x,.6,1.8,'Contrast');range(y,0,2,'Saturation');range(z,-1,1,'Warmth');
           range(a,0,1,'Vignette');range(b,0,1,'Grain');
           scene.grade={contrast:x,saturation:y,warmth:z,vignette:a,grain:b};break;
+        case 'style':{
+          // A drawn look for the whole film: one finish, one word.
+          const looks=['anime','cartoon','comic','manga','pencil','watercolour','oil','pixel','cutout','charcoal','cel'];
+          if(!looks.includes(x))throw Error('Unknown style '+x+'. Try '+looks.join(', '));
+          range(y,0,2,'Strength');range(z,0,3.9,'Line');range(a,.25,3.9,'Stroke');range(b,0,48,'Frames a line keeps still');
+          scene.style={style:x,'style-much':y,line:z,stroke:a,boil:b};break;
+        }
         case 'detail':
           range(x,0,2,'Detail');
           scene.detail={detail:x};break;
@@ -302,7 +309,7 @@ function compile(file,params=new Map(),options={}) {
           if(kind==='act'){named(who.model.clips,'clip');range(z,0,20,'Speed');who.clip=x;who.stands=x==='stand';who.clipKeys=[[0,y],[scene.frames/scene.fps+1,y+z*(scene.frames/scene.fps+1)]];}
           else if(kind==='joint'){named(who.model.joints,'joint');for(const n of [z,a,b])range(n,-360,360,'Turn');track(who.turns,[y,z,a,b]);}
           else if(kind==='face'){named(who.model.shapes,'face shape');range(z,-2,2,'Weight');track(who.shapes,[y,z]);}
-          else if(kind==='eyes'){range(y,1,9,'Pupil in millimetres');who.look.splice(8,4,...color(x),y*.0005);}
+          else if(kind==='eyes'){range(y,1,9,'Pupil in millimetres');who.look.splice(8,4,...color(x),(who.model.extras?.look?.stylise?-1:1)*y*.0005);}
           else{range(x,0,2,'Melanin');range(y,-1,2,'Blood');range(z,0,1,'Oil');range(a,0,1,'Freckles');range(b,.1,4,'Depth');
             who.look.splice(0,3,x,y,a);who.look.splice(4,2,z,b);}
           break;
@@ -330,10 +337,10 @@ function compile(file,params=new Map(),options={}) {
           }
           // A person's own description may give the brows another colour than the hair.
           const own=who.model.extras?.look?.brows||{};
-          wear(grown(()=>grow.brows(who.model,{thick:own.thick||1})),own.melanin??y*1.1+.06,own.red??z);
+          wear(grown(()=>grow.brows(who.model,{thick:own.thick||1,soft:own.soft||0,long:own.long||1})),own.melanin??y*1.1+.06,own.red??z);
           wear(grown(()=>grow.lashes(who.model,who.model.extras?.look?.lashes||{})),Math.max(.8,y),0);
           if(a>0)wear(grown(()=>grow.beard(who.model,{millimetres:a})),y*.95+.05,Math.min(1,z+.12));
-          wear(grown(()=>grow.down(who.model)),.10,.05,{along:.25,around:.35});
+          wear(grown(()=>grow.down(who.model,{much:who.model.extras?.look?.down??1})),.10,.05,{along:.25,around:.35});
           break;
         }
         case 'form':{

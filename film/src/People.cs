@@ -195,7 +195,7 @@ public sealed partial class Actor {
                 shape[i]=new Vtx[m.nv];
                 Array.Copy(m.v,shape[i],m.nv);
             } else if(!p.skinned) continue;
-            if(p.skinned&&(asset.under==null||stiff||held!=null||!asset.nets.Exists(n=>n.part==i))) {
+            if(p.skinned&&(asset.under==null||stiff||held!=null||!asset.nets.Exists(n=>n.part==i)&&!asset.riders.Exists(n=>n.part==i))) {
                 if(!skinPoses.TryGetValue(p.skinIndex,out var joints)) {
                     joints=skinPoses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
                     asset.Resolve(p.skinIndex,joints,local,world,st,sr,ss);
@@ -242,6 +242,10 @@ public sealed partial class Actor {
                 int i=asset.nets[k].part;
                 dress.Cover(k,cloth,back,shape[i]);
                 shape[i].CopyTo(staging[i].Span<Vtx>());
+            }
+            foreach(var ride in asset.riders) {
+                dress.Cover(ride.net,cloth,back,shape[ride.part],ride);
+                shape[ride.part].CopyTo(staging[ride.part].Span<Vtx>());
             }
         }
         // All index uploads must finish before recording the moving geometry.

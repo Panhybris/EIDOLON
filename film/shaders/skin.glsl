@@ -26,6 +26,20 @@ vec2 nearestTwo(vec3 p,uint salt){
   }
   return sqrt(best);
 }
+// Freckles: small ones in great number, a few large ones, each as strong as it likes.
+// A cell asks its neighbours too, so that no freckle ends at the edge of its cell.
+float freckles(vec3 p,float much,float rough){
+  ivec3 base=ivec3(floor(p));float sum=0.;
+  for(int k=0;k<27;k++){
+    ivec3 c=base+ivec3(k%3,(k/3)%3,k/9)-1;
+    uint h=hash(uint(c.x)*92821u^uint(c.y)*68917u^uint(c.z)*28657u);
+    if(r01(h)>much)continue;
+    float a=r01(hash(h^71u)),b=r01(hash(h^193u)),size=mix(.13,.42,a*a*a);
+    float far=length(vec3(c)+.15+.7*cellPoint(c,26u)-p)+.10*rough;
+    sum+=mix(.35,1.,b)*(1.-smoothstep(.35*size,size,far));
+  }
+  return min(sum,1.3);
+}
 float softNoise(vec3 p,uint salt){
   vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
   float sum=0.;
@@ -98,14 +112,13 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
   float melanin=obj.surface.x*(1.+.22*(tone[3]-.5)+.16*(tone[4]-.5));
   float blood=obj.surface.y+.9*z.flush*(1.+patches)+.55*patches;
   if(obj.surface.z>0.){
-    vec2 spot=nearestTwo(q/.0042,26u);
-    ivec3 cell=ivec3(floor(q/.0042));
-    float there=step(r01(hash(uint(cell.x)*92821u^uint(cell.y)*68917u^uint(cell.z)*28657u)),.55*obj.surface.z);
-    melanin+=there*.55*(1.-smoothstep(.12,.26,spot.x+.06*(tone[4]+tone[2]-.5)))*(.4+z.flush+z.oily);
+    // The sun makes them: many on the nose and the cheeks, few anywhere else.
+    float sun=clamp(.10+1.1*z.flush,0.,1.)*(1.-z.lips)*(1.-z.wet);
+    melanin+=.50*freckles(q/.0031,min(.9,1.5*obj.surface.z*sun),tone[4]+tone[2]-1.)*(.45+.55*sun);
   }
   vec3 loss=skinLoss(melanin,blood)+z.socket*vec3(.08,.12,.05);
   loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2)+max(0.,z.flush-.5)*vec3(.30,2.1,1.55),z.lips);
-  loss=mix(loss,vec3(.42,1.25,1.15),.8*z.wet);
+  loss=mix(loss,vec3(.50,1.02,1.02),.7*z.wet);
   if(z.beard*obj.tint>.02){
     // Shaved hair shows through as a grey shadow, and close up as dark points.
     float point=1.-smoothstep(.10,.30,nearestTwo(q/.00115,28u).x);
@@ -119,6 +132,14 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
   loss+=z.fold*vec3(.03,.09,.08);
   loss=mix(loss,mix(vec3(.17,.56,.60),vec3(.16,.24,.36),edge),nail);
   s.diffuse=exp(-loss);
+  if((flags&32u)!=0u){
+    // The person's own colours, traced from pictures, as a map around the head.
+    vec2 st=vec2(atan(q.x,q.z-uintBitsToFloat(tab.d[5]))/uintBitsToFloat(tab.d[8])*.5+.5,1.-(q.y-uintBitsToFloat(tab.d[6]))/uintBitsToFloat(tab.d[7]));
+    if(st.x>.001&&st.x<.999&&st.y>.001&&st.y<.999){
+      vec4 own=sampleRgbaBilinear(tab,tab.d[11],tab.d[12],tab.d[13],st);
+      s.diffuse=mix(s.diffuse,srgbToLin(own.rgb),own.a*(1.-z.wet));
+    }
+  }
   // Oil makes the middle of the face shine, water the rims of the eyes.
   s.coat=clamp(obj.finish.x*(.55+.9*z.oily)+.35*z.lips*obj.finish.x+z.wet,0.,1.);
   s.coatR=mix(mix(.10,.065,z.oily),.0036,z.wet);
@@ -204,6 +225,16 @@ void eyeSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,inout S
     uint at=tab.d[15]+i[k]*5u;
     r[k]=vec3(uintBitsToFloat(tab.d[at]),uintBitsToFloat(tab.d[at+1u]),uintBitsToFloat(tab.d[at+2u]));
     q+=w[k]*r[k];
+  }
+  if(obj.surface.a<0.){
+    // A painted eye: dark above, light below, a ring, a pupil and two lights that never move.
+    vec2 p=q.xy/EYE_RIM;float from=length(p*vec2(1.,.94));vec3 base=obj.surface.rgb;
+    vec3 white=vec3(.90,.90,.93)*mix(1.,.62,smoothstep(.10,1.05,p.y)),iris=mix(base*.30,min(vec3(.9),base*3.0+.03),1.-smoothstep(-.95,.55,p.y));
+    iris=mix(iris,min(vec3(.95),base*4.2+.07),smoothstep(.62,.78,from)*(1.-smoothstep(.80,.90,from))*(1.-smoothstep(-.5,.1,p.y))*.8);
+    iris=mix(iris,base*.10,smoothstep(.86,.92,from));iris=mix(iris,base*.045,1.-smoothstep(.34,.40,length(p*vec2(1.05,.86))));
+    vec3 body=q.z>0.?mix(iris,white,smoothstep(.985,1.03,from)):white;
+    if(q.z>0.){body=mix(body,vec3(.95),1.-smoothstep(.235,.27,length((p-vec2(-.36,.40))*vec2(1.,.82))));body=mix(body,vec3(.90),1.-smoothstep(.10,.13,length(p-vec2(.38,-.42))));}
+    s.diffuse=body;s.law=CLEAR;s.f0=vec3(.0);s.alpha=.5;s.coat=0.;s.flesh=-1.;s.axis=s.n;return;
   }
   // The turn from the eye as it is now to the eye at rest.
   mat3 still,now;

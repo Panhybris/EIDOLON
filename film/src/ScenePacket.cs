@@ -594,6 +594,14 @@ public static class ScenePacket {
         Check(r.F.wet>=0 && r.F.wet<=1, "wear must be in 0..1");
         r.F.stainOn=float.Parse(opt("detail","0"));
         Check(r.F.stainOn>=0 && r.F.stainOn<=2, "detail must be in 0..2");
+        string[] looks=has("styles")?opt("styles","").Split(',',StringSplitOptions.RemoveEmptyEntries):[];
+        foreach(string look in looks){Check(Array.IndexOf(Renderer.Styles,look)>0,"Unknown style "+look);Directory.CreateDirectory(Path.Combine(opt("out","."),look));}
+        if(has("style")){
+            r.style=Array.IndexOf(Renderer.Styles,opt("style",""));
+            Check(r.style>0,"Unknown style. Try "+string.Join(", ",Renderer.Styles.Skip(1)));
+            r.styleMuch=float.Parse(opt("style-much","1"));r.styleBold=float.Parse(opt("line","1"));r.styleSize=float.Parse(opt("stroke","1"));r.boil=int.Parse(opt("boil","0"));
+            Check(r.styleMuch is >=0 and <=2 && r.styleBold is >=0 and <=3.9f && r.styleSize is >=.25f and <=3.9f && r.boil is >=0 and <=48,"Invalid style numbers");
+        }
         if(has("contrast")){
             float slope=float.Parse(opt("contrast","1.24"));
             float saturation=float.Parse(opt("saturation","0.96"));
@@ -876,6 +884,12 @@ public static class ScenePacket {
             if(has("exr")){var light=r.Radiance(spp);writers.Enqueue(Task.Run(()=>Renderer.Exr(dest+".exr",light,w,h)));}
             else if(r.deep)writers.Enqueue(Task.Run(()=>Renderer.Png16(dest+".png",rgba,w,h)));
             else writers.Enqueue(Task.Run(()=>Renderer.Png(dest+".png",rgba,w,h,fast:true)));
+            // The same moment in other looks, each in a folder of its own. Only the last step differs.
+            foreach(string look in looks) {
+                var drawn=r.Again(Array.IndexOf(Renderer.Styles,look),spp,f);string to=Path.Combine(dir,look,$"{f:D6}.png");
+                if (writers.Count>=slots) writers.Dequeue().GetAwaiter().GetResult();
+                writers.Enqueue(Task.Run(()=>Renderer.Png(to,drawn,w,h,fast:true)));
+            }
             if(samplesMs!=null) {
                 double elapsed=clock.Elapsed.TotalSeconds;
                 samplesMs.Add(1000*(elapsed-lastFrame));
