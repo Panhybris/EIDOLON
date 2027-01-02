@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · The new collar and the new face on one person
+
+- **What.** Two pieces of work that were made at the same time, joined in groom.js and film_person.py.
+- **Why.** Both belong to the same person. She was built and drawn with both, from three sides.
+- **Proof.** eyes.js: Eyes: 5634 dark moist points and no hair on them, corners closed to 12.2 mm beside the pupil, lash tips 69% as far apart, lower lid 0.35 mm lower, face sharp to 0.04 mm. collar.js: Collar passed.
+- **Proved by.** `test/eyes.js`, `test/collar.js`.
+- **Files.** `film/tools/studio/groom.js`, `tools/film_person.py`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Her new face and her new collar now work together.
+
 ## 2027-01-02 · Eyes, mouth and skin of a person made from pictures
 
 - **What.** Eyes: a fold above the lid, a dark line between the lashes, corners closed by a sheet between lids and ball, an iris that ends in a dark ring and can stand a few degrees outward, whites that are less white, lashes that lean together into points. Mouth: what no picture sees of the lips takes the colour of the lips, no brown band any more. Nostrils are dark inside. Traced colours keep pores and small freckles. The lid edge is fitted 0.35 and 0.95 mm outside the traced line. The comparing camera is sharp on the face and can take soft daylight. tools/room.py draws many pictures from one load.
