@@ -5,6 +5,13 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {LandSkin} from './brush.js';
 import {PersonSkin,SolidSkin} from './person.js';
+// Against stripes of shadow a place is moved a little along the way its surface looks, before it asks
+// whether the lamp sees it. Seen from inside, that way leads into the surface: there it is turned around.
+{const find='vec4 shadowWorldPosition;',at='shadowmap_vertex';if(!T.ShaderChunk[at].includes(find))throw Error('three.js has changed: its shadows need another look');
+  T.ShaderChunk[at]=T.ShaderChunk[at].replace(find,find+`
+	#ifdef DOUBLE_SIDED
+		if(dot(transformedNormal,mvPosition.xyz)>0.)shadowWorldNormal=-shadowWorldNormal;
+	#endif`);}
 // The film curve of the renderer (printSDR in film/shaders/post.comp), so that the quick
 // view has the same brightness and colours. Once for the graphics card and once for plain numbers.
 const CURVE=(a,b,w)=>`vec3 CustomToneMapping(vec3 color){
@@ -56,7 +63,8 @@ export class View{
     const p=(async()=>{const b=await this.fetchMesh(id),h=new DataView(b),n=h.getUint32(0,true),t=h.getUint32(4,true),g=new T.BufferGeometry(),v=new T.InterleavedBuffer(new Float32Array(b,8,n*6),6);g.setAttribute('position',new T.InterleavedBufferAttribute(v,3,0));g.setAttribute('normal',new T.InterleavedBufferAttribute(v,3,3));g.setIndex(new T.BufferAttribute(new Uint32Array(b,8+n*24,t*3),1));g.computeBoundingSphere();g.computeBoundingBox();this.shapes.set(id,g);return g;})();
     this.shapes.set(id,p);return p;
   }
-  coat(o){const [r,g,b,rough,metal,clear,glow]=o.paint,key=JSON.stringify([o.paint,o.finish]);this.coats??=new Map();let m=this.coats.get(key);if(!m){m=new T.MeshPhysicalMaterial({roughness:Math.max(.04,rough),metalness:metal,clearcoat:Math.min(1,clear),clearcoatRoughness:.06});m.color.setRGB(r,g,b);if(metal>.5&&this.glints)m.envMap=this.glints.texture;if(glow>0){m.emissive.setRGB(r,g,b);m.emissiveIntensity=glow;}if(o.glass){m.transmission=1;m.thickness=.2;m.ior=1.52;m.clearcoat=0;m.metalness=0;}this.coats.set(key,m);if(this.coats.size>600)this.coats.delete(this.coats.keys().next().value);}return m;}
+  // Both sides are drawn, so that an open bowl has an inside. Shadows come from the inner side alone.
+  coat(o){const [r,g,b,rough,metal,clear,glow]=o.paint,key=JSON.stringify([o.paint,o.finish]);this.coats??=new Map();let m=this.coats.get(key);if(!m){m=new T.MeshPhysicalMaterial({roughness:Math.max(.04,rough),metalness:metal,clearcoat:Math.min(1,clear),clearcoatRoughness:.06,side:o.glass?T.FrontSide:T.DoubleSide,shadowSide:T.BackSide});m.color.setRGB(r,g,b);if(metal>.5&&this.glints)m.envMap=this.glints.texture;if(glow>0){m.emissive.setRGB(r,g,b);m.emissiveIntensity=glow;}if(o.glass){m.transmission=1;m.thickness=.2;m.ior=1.52;m.clearcoat=0;m.metalness=0;}this.coats.set(key,m);if(this.coats.size>600)this.coats.delete(this.coats.keys().next().value);}return m;}
   // The ground of a film. The one from before is taken over, so that one more stroke costs next to nothing.
   skin(owner,spec,paint){this.lands??=new Map();const key=JSON.stringify(spec)+paint.slice(0,3),old=this.lands.get(owner);if(old?.key===key)return old.geometry;const s=new LandSkin(spec,paint.slice(0,3),old);s.key=key;this.lands.set(owner,s);old?.geometry.dispose();return s.geometry;}
   // Takes a new scene over. Shapes and materials that are there already are used again.
@@ -91,6 +99,8 @@ export class View{
     // A plain background is not developed by the card, so its colour is worked out here.
     this.back=this.dome||new T.Color().setRGB(...curve(s,film.exposure??1,this.grade));this.scene.background=this.back;
   }
+  // The shadow picture of a soft lamp would open 172 degrees wide, and one dot of it would cover 8 cm of
+  // a thing 3 m away. It stops at 152: beyond, the lamp sends less than a quarter of its light.
   lights(data){
     for(const l of [...this.lit.children]){l.shadow?.map?.dispose();this.lit.remove(l);}this.marks.clear();let shadows=0;
     data.lights.forEach((l,i)=>{const [x,y,z,rad,r,g,b]=l.v,most=Math.max(r,g,b,1e-6);let q;
@@ -98,7 +108,7 @@ export class View{
       else if(l.axes&&l.axes.some(Boolean)&&!FAR.has(l.kind)){const a=new T.Vector3(...l.axes.slice(0,3)),c=new T.Vector3(...l.axes.slice(3,6)),n=a.clone().cross(c).normalize();q=new T.SpotLight(0xffffff,most,0,1.5,1,2);q.target.position.set(x,y,z).add(n);this.lit.add(q.target);}
       else if(FAR.has(l.kind)||Math.hypot(x,y,z)>500){q=new T.DirectionalLight(0xffffff,most/(x*x+y*y+z*z));const d=new T.Vector3(x,y,z).normalize().multiplyScalar(30);q.position.copy(d);const c=q.shadow.camera;c.left=c.bottom=-8;c.right=c.top=8;c.far=80;}
       else q=new T.PointLight(0xffffff,most,0,2);
-      q.color.setRGB(r/most,g/most,b/most);if(!FAR.has(l.kind)&&Math.hypot(x,y,z)<=500)q.position.set(x,y,z);if(shadows<4&&!q.isPointLight||shadows<2){q.castShadow=true;q.shadow.mapSize.set(1024,1024);q.shadow.bias=-.0004;q.shadow.normalBias=.02;q.shadow.radius=6;shadows++;}this.lit.add(q);
+      q.color.setRGB(r/most,g/most,b/most);if(!FAR.has(l.kind)&&Math.hypot(x,y,z)<=500)q.position.set(x,y,z);if(shadows<4&&!q.isPointLight||shadows<2){q.castShadow=true;const fine=q.isSpotLight?2048:1024;q.shadow.mapSize.set(fine,fine);if(q.angle>1.33)q.shadow.focus=1.33/q.angle;q.shadow.bias=-.0004;q.shadow.normalBias=.02;q.shadow.radius=6;shadows++;}this.lit.add(q);
       if(Math.hypot(x,y,z)<=500){const ink=new T.LineBasicMaterial({color:q.color,depthTest:false}),grab=new T.MeshBasicMaterial({visible:false,side:T.DoubleSide});let m;
         // A soft light is drawn as the surface that it is, with the way it looks. A lamp is a small mark that is as large from near as from far.
         if(l.kind==='spot'){const way=new T.Vector3(...l.axes.slice(0,3)),far=.55,wide=far*Math.tan(Math.min(1.4,Math.acos(l.axes[3]))),u=new T.Vector3(0,1,0).cross(way);if(u.lengthSq()<1e-6)u.set(1,0,0);u.normalize();const w=way.clone().cross(u),rim=Array.from({length:25},(_,i)=>{const t=i/24*Math.PI*2;return way.clone().multiplyScalar(far).addScaledVector(u,wide*Math.cos(t)).addScaledVector(w,wide*Math.sin(t));}),o=new T.Vector3();m=new T.LineSegments(new T.BufferGeometry().setFromPoints([...rim.slice(1).flatMap((v,i)=>[rim[i],v]),...[0,6,12,18].flatMap(i=>[o,rim[i]])]),ink);m.userData.even=.16;m.add(new T.Mesh(new T.SphereGeometry(.22),grab));}
