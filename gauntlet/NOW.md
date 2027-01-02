@@ -5,8 +5,8 @@ The next launch reads this first and goes on exactly here. Newest facts only, ne
 Paused: no
 Round: 15
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 15:00 UTC, the computer with the RTX 3080, branch `claude/woman-real`
-Doing now: nothing. The next launch may begin
+Sign of life: 2027-01-02 15:57 UTC, the computer with the RTX 3080, branch `claude/woman-real`
+Doing now: her hair from the side and the collar, by the launch of 14:41 UTC, in the worktree `woman`. Another launch takes another step
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
 Skills used: `blender-hair-grooming` asks for the silhouette first, and the collar had pushed the hair away; `compare-screenshots` gave the meter, hair lines lean 39 degrees in the sheet and 17 in ours; `fable-judge` found hair in the face from my own repair, and grain on jeans from a filter of the older branch, both repaired
 Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 3 hold, 2 broken, 7 not looked at. Hold: pulls stay small, known by hair and clothes first, hair lies on the clothes. Broken: about one hair in twenty strays, flow before locks
