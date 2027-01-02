@@ -625,6 +625,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     else if (t.v === 'law') { next(); const n = ident('a name for this law'); need('for', 'and what it applies to'); const f = ident(); out.push({ ...kindBody(t, n), k: 'law', target: f }); }
     else if (t.v === 'let') { next(); const n = ident(), q = {}; const ty = eat(':') ? quantityType(q) : null; let v = null; if (eat('=')) v = expr(); out.push(N('global', t, { n, ty, ...q, v })); }
     else if (t.v === 'const') { next(); const n = ident(); need('='); out.push(N('const', t, { n, v: expr() })); }
+    else if (t.v === 'list' && peek(1).t === 'id') { next(); const nt = peek(), n = ident(), q = {}; need(':', 'and what the list holds, like list names: text'); const ty = quantityType(q); out.push(N('list', t, { n, nt, ty, ...q })); }
     else if (t.v === 'array' || t.v === 'scratch') { next(); const n = ident(), q = {}; need(':'); const ty = quantityType(q); need('['); const z = expr(); need(']'); if(t.v==='scratch') q.scratch=true; out.push(N('array', t, { n, ty, ...q, z })); }
     else if (t.v === 'prop') { next(); const n = ident(); need(':'); const ty = typeName(); out.push(N('baseprop', t, { n, ty, v: eat('=') ? expr() : null })); }
     else if (t.v === 'game') { next(); const title = peek().t === 'str' ? next().v : ''; out.push(N('game', t, { title, o: is('{') ? settings() : [] })); }

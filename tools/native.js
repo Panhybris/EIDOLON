@@ -73,6 +73,7 @@ exports.build = function(E, src, options, args) {
   const app = entry === '--app';
   const opt = {...options, shared:false, simd:false, nativeLoops:true, optimize:profile !== 'O0'};
   const c = app ? E.compile(src,E.LIBS,opt) : E.compileKernel(src,[entry],opt);
+  if (c.lists) throw Error('A native program cannot use lists that grow yet: '+Object.keys(c.lists).join(', ')+'. Use arrays, or build a portable program');
   if (app) {
     const unsupported = [...c.standard.filter(n=>!supported.has(n)),
       ...c.hostServices.filter(n=>n==='storage' || n==='assets'), ...c.blood, ...c.externals.map(e=>e.name)];

@@ -9,9 +9,12 @@ E.where = (c, n) => { const f = c.files[Math.floor(n / 1e6)]; return `${f?.name 
 // of text do not fit, -2 that too many calls inside each other hold texts.
 E.noRoom = (c, line, i, n) => {
   if (n === -2) throw new RangeError('Too many calls inside each other');
+  if (n === -3) throw Object.assign(new Error(`There is no room for a list of ${i.toLocaleString('en-US')} places`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name,
+    hint: 'All lists together have up to 2 GB, or the memory that the program allows itself' });
   throw Object.assign(new Error(`There is no room for a text of ${i} bytes`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name,
     hint: 'All texts in use at one time share 262,144 bytes. Put away fewer or shorter ones' });
 };
+E.outside = (i, n) => `position ${i} is outside the list, which ${n > 1 ? 'has places 0 to ' + (n - 1) : n ? 'has only place 0' : 'is empty'}. Nothing was changed there`;
 // Standalone numerical modules use only math and diagnostics. Keep state
 // per instance and expose the Wasm memory directly for zero-copy array views.
 // Packaged programs carry a copy of headless() without the developer tools.
@@ -40,7 +43,7 @@ E.instantiateKernel = (c, mod = new WebAssembly.Module(c.wasm)) => {
     past(line,i,n) {
       if (said.has(line)) return;
       said.add(line);
-      log.push(E.where(c,line) + ': position ' + i + ' is outside the list, which has places 0 to ' + (n-1) + '. Nothing was changed there');
+      log.push(E.where(c,line) + ': ' + E.outside(i,n));
     }
   };
   const api = new WebAssembly.Instance(mod,{env}).exports;
@@ -67,7 +70,7 @@ E.headless = (build, opt = {}) => {
   let G = null, began = 0;
   const start = room => { const c = build(room), N = { c, quiet: false, migrations:opt.migrations }; const team = c.shares ? E.hands(N) : null, memory = c.hands ? new WebAssembly.Memory({ initial: c.pages, maximum: c.pages, shared: true }) : undefined; const text = p => E.textAt(N, p), say = t => { if (N.quiet) return; if (N.hold) N.hold.push(t); else tell(t); };
     const desk = opt.desk ||= E.solidDesk(f => { const p = path.resolve(opt.folder || root, f); return fs.existsSync(p) ? fs.readFileSync(p) : null; }), what_tall = at => new DataView(N.mem.buffer).getFloat64(at, true);
-    const env = { ...trace?.bind(N), ...E.loopHooks?.(c,N), ...E.linkModules(c, opt.modules), ...E.standardEnv(N, opt), contract: index => E.contractError(c, index), memory, together: (s, a, z) => team.run(s, a, z), exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, print: p => say(text(p)), numbers: (f, what, at, room) => { const a = desk(text(f), text(what), what_tall(at)); if (!a) return 0; const n = Math.min(a.length, room); new a.constructor(N.mem.buffer, at, n).set(a.subarray(0, n)); return n; }, save: p => K.ask('save', text(p)), load: p => K.ask('load', text(p)), saved: p => K.has(text(p)) ? 1 : 0, past: (line, i, n) => { if (n < 0) E.noRoom(c, line, i, n); if (!said.has(line)) { said.add(line); say(`${E.where(c, line)}: position ${i} is outside the list, which has places 0 to ${n - 1}. Nothing was changed there`); } }, busy: line => { if (performance.now() - began > E.PATIENCE * 1000) throw Object.assign(new Error(`This loop ran for ${E.PATIENCE} seconds without ending, so it was stopped`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name, hint: 'If it is meant to take that long, split the work over several steps' }); } };
+    const env = { ...trace?.bind(N), ...E.loopHooks?.(c,N), ...E.linkModules(c, opt.modules), ...E.standardEnv(N, opt), contract: index => E.contractError(c, index), memory, together: (s, a, z) => team.run(s, a, z), exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, print: p => say(text(p)), numbers: (f, what, at, room) => { const a = desk(text(f), text(what), what_tall(at)); if (!a) return 0; const n = Math.min(a.length, room); new a.constructor(N.mem.buffer, at, n).set(a.subarray(0, n)); return n; }, save: p => K.ask('save', text(p)), load: p => K.ask('load', text(p)), saved: p => K.has(text(p)) ? 1 : 0, past: (line, i, n) => { if (n < 0) E.noRoom(c, line, i, n); if (!said.has(line)) { said.add(line); say(`${E.where(c, line)}: ${E.outside(i, n)}`); } }, busy: line => { if (performance.now() - began > E.PATIENCE * 1000) throw Object.assign(new Error(`This loop ran for ${E.PATIENCE} seconds without ending, so it was stopped`), { line: line % 1e6, file: c.files[Math.floor(line / 1e6)]?.name, hint: 'If it is meant to take that long, split the work over several steps' }); } };
     const inst = opt.instantiate ? opt.instantiate(env) : new WebAssembly.Instance(new WebAssembly.Module(c.wasm), {env}); N.mem = inst.exports.memory; N.x = inst.exports; N.team = team; return N; };
   const K = E.keeper({ game: () => G, make: start, swap: N => { G.team?.stop(); G = N; }, store: opt.store || E.memoryStore(), say: tell });
   const of1 = (d, a) => E.nominal[d.t] ? of1({t:E.nominal[d.t]},a) : d.t === 'num' ? new Float64Array(G.mem.buffer, a, 1)[0] : d.t === 'text' ? E.textAt(G, new Int32Array(G.mem.buffer, a, 1)[0]) : d.t === 'int' || d.t === 'bool' || d.t === 'entity' || d.t.startsWith('enum:') ? new Int32Array(G.mem.buffer, a, 1)[0] : [...new Float64Array(G.mem.buffer, a, { vec: 2, vec3: 3, color: 4 }[d.t])];
@@ -85,7 +88,7 @@ E.headless = (build, opt = {}) => {
     try {
       new DataView(G.mem.buffer).setFloat64(G.c.globals.time.a,seconds,true);
       run(G.x.render);
-    } finally { G.presenting=false; memory.set(before); }
+    } finally { G.presenting=false; new Uint8Array(G.mem.buffer).set(before); } // a list may have made the memory longer
   }
   // Events with the same tick are consumed in insertion order, before
   // input tasks. The last transition for a key determines its sampled state.

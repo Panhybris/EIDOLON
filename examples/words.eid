@@ -1,0 +1,59 @@
+// Which words does a text use most? Reads the text from stdin and writes a small table.
+//   type FILE | node tools/eid.js run examples/words.eid --stdin
+// The two lists grow with the text, so nobody has to guess how many words there will be.
+list words: text
+list often: int
+
+fn add_word(word: text) needs {} {
+  for i in 0..count(words) {
+    if words[i] == word { often[i] += 1  return }
+  }
+  push(words, word)
+  push(often, 1)
+}
+fn read_words(all: text) needs {} {
+  for i in 0..line_count(all) {
+    let row = lower(replace_all(replace_all(line_at(all, i), ",", " "), ".", " "))
+    for k in 0..part_count(row, " ") {
+      let word = part_at(row, " ", k)
+      if word != "" { add_word(word) }
+    }
+  }
+}
+// The place of the word that is used most, or -1 in an empty text.
+fn most() -> int needs {} {
+  let best = -1
+  for i in 0..count(often) { if best < 0 or often[i] > often[best] { best = i } }
+  return best
+}
+fn table(rows: int) -> text needs {} {
+  let out = ""
+  for i in 0..rows {
+    let at = most()
+    if at < 0 { break }
+    out = "{out}{often[at]}\t{words[at]}\n"
+    remove(words, at)
+    remove(often, at)
+  }
+  return out
+}
+on start {
+  read_words(read_stdin())
+  let different = count(words)
+  log "{table(10)}{different} different words"
+}
+test "words counted by hand" {
+  clear(words)
+  clear(often)
+  read_words("The sea, the sky.\nThe end")
+  assert count(words) == 4
+  assert table(2) == "3\tthe\n1\tsea\n"
+  assert count(words) == 2
+}
+test "a text without words" {
+  clear(words)
+  clear(often)
+  read_words(" ,. \n")
+  assert most() == -1
+  assert table(5) == ""
+}

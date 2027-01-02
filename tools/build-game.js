@@ -62,7 +62,7 @@ function three(out){
 function buildLauncher(E, compiled, title) {
   const sources = ['standard', 'keep', 'hands', 'solid'].map(name =>
     fs.readFileSync(path.join(__dirname, '../src', name + '.js'), 'utf8'));
-  const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'noRoom', 'where', 'show', 'headless']
+  const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'noRoom', 'outside', 'where', 'show', 'headless']
     .map(name => 'E.' + name + ' = ' + E[name].toString() + ';');
   const playSrc = fs.readFileSync(path.join(__dirname, 'play.js'), 'utf8')
     .replace("const { mirrorKeys } = require('./live-shared.js');", () => mirrorKeys.toString());
@@ -109,7 +109,7 @@ function buildWebBundle(E, compiled, file, out, title) {
   const assetCount = copyAssets(folder, out);
   const runtimeSrc = ['standard', 'keep', 'hands', 'solid'].map(n =>
     fs.readFileSync(path.join(__dirname, '../src', n + '.js'), 'utf8')).join('\n');
-  const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'noRoom', 'where', 'show', 'headless']
+  const api = ['linkBlood', 'linkModules', 'contractError', 'deep', 'noRoom', 'outside', 'where', 'show', 'headless']
     .map(n => 'E.' + n + ' = ' + E[n].toString() + ';').join('\n');
   fs.writeFileSync(path.join(out, 'eid-runtime.js'),
     `'use strict';\nconst E = globalThis.EID = {};\n${runtimeSrc}\n${api}\nE.KEYS = ${JSON.stringify(E.KEYS)};\n`);

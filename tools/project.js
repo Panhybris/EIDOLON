@@ -82,6 +82,7 @@ function manifest(E,file,project) {
     groups.public[d.n]=d.k;
     if(d.k==='enum')groups.enums[d.n]=d.variants.map(v=>v.n);
     if(d.k==='array')field('a',d.n,c.arrays[d.n]);
+    if(d.k==='list')groups.lists={...groups.lists,[d.n]:c.lists[d.n].t};
     if(d.k==='kind') {
       groups.bindings[d.n]=d.it.filter(it=>it.k==='on').map(it=>it.ev);
       for(const n of c.kinds.find(k=>k.n===d.n).own)field('p',n,c.props[n]);

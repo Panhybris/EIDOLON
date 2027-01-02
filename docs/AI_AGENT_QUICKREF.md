@@ -10,7 +10,8 @@ Concise single-page syntax & API map so AI agents hit zero-retry compiles.
 - **Power:** `x ^ y` (or `pow(x, y)`).
 - **Loops:** `for i in 0..n { ... }` (exclusive upper bound).
 - **Types:** `int`, `num`, `bool`, `text`. Declare globals with `let x: num = 0.0`.
-- **Arrays:** `array buf: num[MAX]`.
+- **Arrays:** `array buf: num[MAX]`, a fixed size.
+- **Lists that grow:** `list names: text` at the top level, then `push(names, x)`, `pop(names)`, `remove(names, i)`, `clear(names)`, `count(names)`, `names[i]`, `for n in names`. Never write your own growing array.
 - **Strings:** Interpolation `"FPS {live_fps():0}"`, `"{val:2}"`. Line break `\n`, tab `\t`, brackets `\{` `\}`. Other backslashes and whole Windows paths stay.
 - **Opt-in libraries:** `use "human"`, `use "crowd"`, `use "physics"` (loaded only when called).
 

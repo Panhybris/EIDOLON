@@ -572,6 +572,38 @@ fn text_frame(n: int) -> int {              // n bytes of tmp_texts for the text
   root_p = at + n
   return at
 }
+// ---- lists that grow: list names: text
+// place: where the block of a list is, how many it holds, how many fit, and the size of the block as
+// a number from 0 (128 bytes) on, each twice the one before. home: the end of the last block, and for
+// every size the first one that is free again. The blocks lie behind the memory of the program itself.
+// A block begins with 32 spare bytes for a place that does not exist.
+fn list_fit(line: int, place: int, size: int, want: int, home: int) {
+  if want <= load32(place + 8) { return }
+  let k = 0
+  let bytes = 128
+  while k < 23 and (bytes - 32) / size < want { bytes += bytes  k += 1 }
+  if (bytes - 32) / size < want { text_stop(line, want, -3) }
+  let at = load32(home + 8 + k * 4)
+  if at != 0 { store32(home + 8 + k * 4, load32(at)) } else {
+    at = load32(home)
+    if at == 0 { at = list_base() }
+    if at > LISTS_END - bytes { text_stop(line, want, -3) }
+    let pages = ((at + bytes + 65535) >> 16) - mem_pages()
+    if pages > 0 { if mem_more(pages) < 0 { text_stop(line, want, -3) } }
+    store32(home, at + bytes)
+  }
+  let old = load32(place)
+  copy(at + 32, old, load32(place + 4) * size)
+  wipe(at, 32)
+  if load32(place + 8) > 0 {                // the block before is free for the next list that needs this size
+    let j = load32(place + 12)
+    store32(old - 32, load32(home + 8 + j * 4))
+    store32(home + 8 + j * 4, old - 32)
+  }
+  store32(place, at + 32)
+  store32(place + 8, int((bytes - 32) / size))
+  store32(place + 12, k)
+}
 fn str_same(a: int, b: int) -> bool {
   if a == b { return true }
   let n = load32(a)

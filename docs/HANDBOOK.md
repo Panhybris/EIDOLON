@@ -351,6 +351,22 @@ test "one second" {
 node app.cjs
 ```
 
+A list that grows begins with `list` at the top of the file and the type of what it holds. Nobody has to say how much it will ever hold.
+
+```eid
+list names: text
+on start {
+  push(names, "Ada")
+  push(names, "Bo")
+  names[1] = "Ben"
+  for name in names { log name }
+  remove(names, 0)
+  log "{count(names)} left, the last is {pop(names)}"
+}
+```
+
+`push` puts a value behind all others. `pop` takes the last one away and gives it back. `remove` takes one out and closes the gap. `clear` empties the list and `count` says how many there are. The first place is 0. A place that does not exist gives a message, and nothing is changed. A loop over a list goes as far as the list was long when it began, so take nothing away inside it. Saves keep these lists. They cannot hold a struct yet, a function cannot take one as a value, and native builds refuse them. For a fixed number of places, `array marks: num[20]` is there as before. [A program that counts words](../examples/words.eid) uses two of them.
+
 Inside a text, `{value}` puts a value in, `\n` begins a new line, `\t` is a tab, and `\{` and `\}` are the brackets themselves. Every other backslash stays as it is, and a Windows path like `"C:\new\{name}.csv"` keeps all of them. Between `"""` and `"""` a text runs over several lines just as it is written, without values.
 
 ```eid

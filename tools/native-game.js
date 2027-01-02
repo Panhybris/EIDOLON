@@ -15,6 +15,8 @@ const services={print:['text'],busy:['int'],past:['int','int','int'],save:['text
   saved:['text'],numbers:['text','text','int','int'],contract:['int']};
 
 module.exports=function(E,c,header,title) {
+  // The keeper of a native game copies memory of a fixed size. Nobody has taught it lists that grow.
+  if(c.lists) throw Error('A native game cannot use lists that grow yet: '+Object.keys(c.lists).join(', ')+'. Use arrays, or a standard desktop build');
   if(c.hostServices.includes('assets')) throw Error('Native Film does not support numeric asset imports.');
   const calls=[],code=[require('./native-loops')(c,E.wasm.O,'ctx->module')];
   for(const item of WebAssembly.Module.imports(new WebAssembly.Module(c.wasm))) {
