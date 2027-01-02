@@ -8,7 +8,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 17 | 5 | The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 18 | 5 | The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 2 | 2 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake The noise filter ate the fine lines of the skin. They are now carried around it |
 | `systematic-debugging` | 4 | 4 | Why films did not repeat: samples were grouped by measured speed. Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
@@ -24,7 +24,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 | `blender-clothing` | 2 | 1 | "Check it in motion, and from behind": both shirts go through themselves under the arms, and her shoulder blades come through the shirt when the arms go up |
 | `3d-cloth-material` | 1 | 0 | Weave, hems and seams hold. Backlit cloth and wear were not looked at |
 | `blender-character-rigging` | 1 | 1 | "Look at the arms raised": his arm overtook its sleeve in fast movement |
-| `blast-radius` | 1 | 0 | Only the clothes of film people use the felt body. Live games do not |
+| `blast-radius` | 2 | 1 | A table for joints with 4,099 places would have hung the game as soon as more joints were allowed. Only the clothes of film people use the felt body. Live games do not |
 | `screenshot-critique` | 1 | 1 | Arguing against the close-ups showed his short hair in tufts, like a spotted coat |
 | `blender-pbr-materials` | 1 | 1 | Shine and colour of the skin are healthy. Under side light the hands were as smooth as wax: the noise filter eats the fine lines |
 | `blender-sculpting` | 2 | 1 | "Largest shapes first, compare the outline": her cheeks were 3 to 7 mm too wide beside the drawing |

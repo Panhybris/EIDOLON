@@ -532,6 +532,7 @@ Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its 
 - [ ] **G7.16** The same contact 10 km from the middle of the world.
 - [ ] **G7.17** Pieces of a broken wall on a thin sheet, in films.
 - [ ] **G7.18** Lists that run full say so or grow. Today only 1,024 of 1,100 ropes in a flat game exist, without a message. Contacts and waves have such a limit too.
+- [ ] **G7.19** One too many never takes the place of another. Today person 33 of `human_create`, agent 513 of `crowd_spawn`, and actor 33 of `gameplay` and `nav3d` get the number of the last one without a word, so two share one body. The limits for points in 3D contact (256), lights (256) and drawn shapes (49,152) say nothing either.
 
 ## H. Chemistry and heat
 

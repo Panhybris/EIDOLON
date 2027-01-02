@@ -16,6 +16,7 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-02, limits: the new test was green, and the repair still broke programs with a memory limit. Only the other 90 tests showed it, and the first two runs of those had tested nothing, for want of a path and of modules. Rule: after a change in the core run every test, and count how many really ran.
 - 2027-01-01, near and far: the repair of the noise filter was proven at 50 cm only. From five metres it strewed white dots over faces, and it was already on GitHub. Rule: look at every change of the light from near, from the middle and from far before it is pushed.
 - 2027-01-01, patents: the first good idea for the noise filter belonged to Disney. One search of a minute found it before a line was written. Rule: search the patent before the code, not after.
 - 2027-01-01, scripts that stay silent: a typing mistake in a film left the old picture in place, and I nearly judged it. Rule: a script that draws deletes the old picture first and stops with the reason.
