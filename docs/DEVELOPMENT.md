@@ -21,7 +21,7 @@ node tools/eid.js test
 
 [The report](../examples/report.eid) reads a header and rows, keeps three measurements, rejects one invalid value, and computes a mean of 11 ms. `--stdin` reads piped text instead of mapping a file. `--` separates application arguments. `--read name=path` loads UTF-8 text into a named slot and `--write name=new-file` publishes a slot only after successful execution. Existing output files are refused. Multiple outputs are published individually. Run only trusted projects. Other facilities such as source imports and asset loaders have their own file access.
 
-`build FILE.eid output.cjs` packages the compiled WebAssembly and Node host in a single script. Supply any external assets and companion Wasm separately. Entity capacity is fixed in a portable build and shared loops run serially. `build FILE.eid output.wasm` writes just the module for a compatible EIDOLON host. Neither output is a native machine-code executable. Use [the film commands](EDITING.md) to render a timeline.
+`build FILE.eid output.cjs` packages the compiled WebAssembly and Node host in a single script. Supply any external assets and companion Wasm separately. A portable build carries larger sizes of itself, so objects and lists go on growing as they do in development. Shared loops run serially. `build FILE.eid output.wasm` writes just the module for a compatible EIDOLON host. Neither output is a native machine-code executable. Use [the film commands](EDITING.md) to render a timeline.
 
 ## Data operations
 

@@ -43,7 +43,7 @@ function release(E,file,dest) {
     track('project',folder,item.file);
     if(item.provides)track('project',folder,item.provides);
   }
-  for(const name of ['toolchain.lock.json','tools/release.js','tools/eid.js','tools/program.js','tools/project.js','tools/package-node.js',
+  for(const name of ['toolchain.lock.json','tools/release.js','tools/eid.js','tools/program.js','tools/project.js','tools/package-node.js','tools/sizes.js',
     ...fs.readdirSync(path.join(root,'src')).filter(n=>n.endsWith('.js')).sort().map(n=>'src/'+n),
     ...Object.keys(E.LIBS).sort().map(n=>'lib/'+n+'.eid')])track('tool',root,name);
   const notices=['THIRD_PARTY_NOTICES.md',...fs.readdirSync(path.join(root,'licenses')).sort().map(n=>'licenses/'+n)];

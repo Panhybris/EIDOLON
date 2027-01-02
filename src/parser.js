@@ -182,16 +182,20 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     });
   }
   function interp(t) {
-    if (t.raw || !t.v.includes('{')) return N('str', t, { v: t.v });
-    const parts = []; const re = /\{([^}:]+)(?::(\d))?\}/g; let m, last = 0;
+    // \n \t \{ \} mean a line break, a tab and the brackets themselves. Any other backslash stays,
+    // and a path like C:\new keeps all of them.
+    const plain = v => t.raw || legacyWarnings || /^([A-Za-z]:\\|\\\\)/.test(t.v) ? v : v.replace(/\\([nt{}])/g, (_, c) => c === 'n' ? '\n' : c === 't' ? '\t' : c);
+    if (t.raw || !t.v.includes('{')) return N('str', t, { v: plain(t.v) });
+    const parts = []; const re = plain('\\{') === '{' ? /\\[{}]|\{([^}:]+)(?::(\d))?\}/g : /\{([^}:]+)(?::(\d))?\}/g; let m, last = 0;
     while ((m = re.exec(t.v))) {
-      if (m.index > last) parts.push({ v: t.v.slice(last, m.index) });
+      if (m[1] === undefined) continue;
+      if (m.index > last) parts.push({ v: plain(t.v.slice(last, m.index)) });
       let sub; try { sub = parse(`__x = ${m[1]}`, lib, file, 0, legacyWarnings); } catch (e) { if(e.code==="E1002") throw new EidError(e.message,t,e.hint,{code:e.code}); fail(`The part {${m[1]}} inside this text isn't right: ${e.message}`, t, e.hint); }
       const fix = o => { if (o && typeof o === 'object') { if (Array.isArray(o)) o.forEach(fix); else { if ('line' in o) { o.line = t.line; o.s = t.s; o.e = t.e; } Object.values(o).forEach(fix); } } };
       const x = sub[0].e2 ?? sub[0].v; fix(x);
       parts.push({ x, d: m[2] === undefined ? -1 : +m[2] }); last = re.lastIndex;
     }
-    if (last < t.v.length) parts.push({ v: t.v.slice(last) });
+    if (last < t.v.length) parts.push({ v: plain(t.v.slice(last)) });
     return N('interp', t, { parts });
   }
   let words = null, noBrace = false;
@@ -622,6 +626,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     else if (t.v === 'let') { next(); const n = ident(), q = {}; const ty = eat(':') ? quantityType(q) : null; let v = null; if (eat('=')) v = expr(); out.push(N('global', t, { n, ty, ...q, v })); }
     else if (t.v === 'const') { next(); const n = ident(); need('='); out.push(N('const', t, { n, v: expr() })); }
     else if (t.v === 'array' || t.v === 'scratch') { next(); const n = ident(), q = {}; need(':'); const ty = quantityType(q); need('['); const z = expr(); need(']'); if(t.v==='scratch') q.scratch=true; out.push(N('array', t, { n, ty, ...q, z })); }
+    else if (t.v === 'list' && peek(1)?.t === 'id') { next(); const n = ident(), q = {}; need(':'); const ty = quantityType(q); if (is('[')) fail(`A list grows by itself and has no size. Write: list ${n}: ${ty}`, peek(), `Or, for a fixed size: array ${n}: ${ty}[...]`); out.push(N('list', t, { n, ty, ...q })); }
     else if (t.v === 'prop') { next(); const n = ident(); need(':'); const ty = typeName(); out.push(N('baseprop', t, { n, ty, v: eat('=') ? expr() : null })); }
     else if (t.v === 'game') { next(); const title = peek().t === 'str' ? next().v : ''; out.push(N('game', t, { title, o: is('{') ? settings() : [] })); }
     else if (t.v === 'world') { next(); if (peek().t === 'id') next(); out.push(N('world', t, { o: settings() })); }

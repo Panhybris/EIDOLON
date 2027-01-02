@@ -536,6 +536,8 @@ Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its 
 - [x] **G7.18** Lists that run full say so or grow. Today only 1,024 of 1,100 ropes in a flat game exist, without a message. Contacts and waves have such a limit too. Done 2027-01-02.
 - [x] **G7.19** One too many never takes the place of another: people of `human_create`, a crowd, actors, agents, and boxes and walkers in 3D. Before, person 33 got the number of person 32 without a word, and box 257 in 3D was a ghost. Done 2027-01-02.
 - [ ] **G7.20** The lists for lights (256) and drawn shapes (49,152) of a flat picture say when they are full. A picture puts the memory of the game back after drawing, so the host must remember that it was said. Rooms, doors (64) and screens (8) of `gameplay` and features of `lib/solid.eid` are silent too.
+- [x] **G7.21** Lists of the language grow by themselves, and a finished game gets more room while it is played, as in development. Done 2027-01-02.
+- [ ] **G7.22** A native game (`--native`) grows too. Today it has one size: a full list says so, and no more objects are made.
 
 ## H. Chemistry and heat
 

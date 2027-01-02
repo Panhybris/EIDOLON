@@ -351,6 +351,15 @@ test "one second" {
 node app.cjs
 ```
 
+Inside a text, `{value}` puts a value in, `\n` begins a new line, `\t` is a tab, and `\{` and `\}` are the brackets themselves. Every other backslash stays as it is, and a Windows path like `"C:\new\{name}.csv"` keeps all of them. Between `"""` and `"""` a text runs over several lines just as it is written, without values.
+
+```eid
+on start {
+  let hits = 3
+  log "Hits: {hits}\nfn empty() \{ \}"
+}
+```
+
 A `use` declaration loads a local module. Keep modules inside the project's folder. A pure helper declares `needs {}`. The compiler checks effects. See [Development](DEVELOPMENT.md) for CSV files, typed inputs, command arguments, reusable builds, packages and external WebAssembly modules.
 
 ## Calculations

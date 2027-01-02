@@ -23,7 +23,7 @@ Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, c
 2. The hair over the collar on her right, which the collar pushes out flat.
 **Then, in this order:**
 - Her nostrils and the throat under the chin, then her skin from the side (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
-- The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
+- The language learns what large work needs: maps (names to values), lists handed to functions, functions as values, more than 256 KB of text. Lists that grow are done (`test/lists.js`), line breaks too. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
 - Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12). People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.20, lists of lights and shapes that run full in silence. G7.19 is done: everybody keeps their own place (`test/one-too-many.js`). P6.9, the shirt under the arms. After each round say the share of `tools/share.eid`. It should grow.
 
 ## The owner said
