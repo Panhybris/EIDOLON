@@ -19,6 +19,30 @@ All 30 shipped examples and benchmarks/jobs.eid compiled before and after the ch
 
 On 8899030, storing (4,5,6) on a second actor changed the previous actor’s (1,2,3) to (1,2,4). The compiler stepped 16 bytes between 24-byte vec3 properties. New programs use all 24 bytes for each actor. Save property layout 2 stores separate triples. The [old rig fixture](../test/contracts.js) verifies that an old save restores (1,2,4) and (4,5,6) as independent triples. An earlier overwritten component cannot be reconstructed.
 
+## Lists that grow
+
+`list names: text` is a list without a size. It stands at the top level and holds `num`, `int`, `bool`, `text`, `vec`, `byte` and the like, or a `struct` or `enum` of your own.
+
+```eid
+struct Item { name: text, price: num }
+list bag: Item
+on start {
+  add(bag, Item { name: "rope", price: 2.5 })
+  for item in bag where item.price > 2 { item.price *= 2 }
+  log "{count(bag)} {bag[0].price}"
+  remove(bag, 0)
+  clear(bag)
+}
+```
+
+- Places go from 0 to `count(bag) - 1`. Anything else is reported, and the list stays as it is.
+- `remove` closes the gap, so the order stays. That takes time in a very long list.
+- In `for item in bag` a struct is the place itself, so `item.price` changes the list. Other values are copies.
+- A list begins with room for 4,096 entries, or the `capacity` of the game. When that is used up, the game goes back a moment, gets four times the room and goes on, as it does for objects. All of its storage grows with it, up to about 975,000 entries a list. A game that has grown that far needs over 200 MB. Without memory for that it says so once and adds nothing more.
+- Saves, rewinding and bigger worlds keep lists. A kernel has arrays only.
+
+[lists.js](../test/lists.js) compares 12,000 random steps with a JavaScript array.
+
 ## Numerical and memory boundaries
 
 | Operation | Ordinary example | Edge case |

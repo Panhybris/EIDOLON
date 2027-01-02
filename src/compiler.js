@@ -256,6 +256,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const placeOf = x => callSites ? E.CALL_SITE + callSites.push({ name:x.f, line:lineOf(x), file:x.file || '', s:x.s - (files[fileNo.get(x.file) || 0]?.base || 0) }) - 1 : lineOf(x);
   const user = files.flatMap(f => f.ast), ast = [];
   for (const [n, s] of libs) for (const d of parsed(s, n, undefined, 0, opt)) ast.push(d);
+  const lists = E.growLists(user, (m, n) => { throw new Err(m, n); });
+  if (lists.size && opt.kernel) throw new Err('A kernel has arrays only, because nobody can give it more room while it runs', [...lists.values()][0]);
   const libCount = ast.length; ast.push(...user);
   { const own = new Map(user.filter(d => ['kind', 'struct', 'enum'].includes(d.k) && E.units.parse(d.n)).map(d => [d.n, 1]));
     const undo = o => { if (!o || typeof o !== 'object') return; if (o.u && own.has(o.u)) { if (o.k === 'fn') o.ret = o.was; else o.ty = o.was; delete o.u; } Object.values(o).forEach(undo); };
@@ -336,7 +338,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // Number.isInteger cannot tell the literal 3.0 from 3. Keep the type
   // through named constants and narrow every integer intermediate.
-  const integerConstants = new Set(['MAX','KINDS','HASH','ROOM_JOINTS','ROOM_WAVES','ROOM_MORE','SPECIES','REACTIONS','CHEM','HEAT']);
+  const integerConstants = new Set(['MAX','KINDS','HASH','ROOM_JOINTS','ROOM_WAVES','ROOM_MORE','ROOM_LIST','SPECIES','REACTIONS','CHEM','HEAT']);
   function integerTree(x) {
     if (x.k==='num') return x.isInt;
     if (x.k==='id') return integerConstants.has(x.n);
@@ -388,7 +390,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
   // Small in a world of normal size, where memory is counted. A world that has grown has plenty.
-  consts.set('ROOM_JOINTS', 1024 + (MAX >> 2) + Math.max(0, MAX - 4096) * 4); consts.set('ROOM_WAVES', 8 + (MAX >> 6)); consts.set('ROOM_MORE', MAX >> 4);
+  consts.set('ROOM_JOINTS', 1024 + (MAX >> 2) + Math.max(0, MAX - 4096) * 4); consts.set('ROOM_WAVES', 8 + (MAX >> 6)); consts.set('ROOM_MORE', MAX >> 4); consts.set('ROOM_LIST', Math.max(256, MAX) + Math.max(0, MAX - 4096) * 15);
   const limits = new Map();
   for (const [name, id, max] of [['instances','IMAX',1000000], ['particles','PMAX',1000000],
     ['fibers','FIBERS',65535], ['component_rows','COMPONENT_ROWS',65000], ['memory','bytes',0x7fffffff]]) {
@@ -483,7 +485,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         const ft = typ(f.ty, f.t);
         if (!elSize(ft)) die(`I don't know the type "${f.ty}"`, f.t);
         const cname = d.n + '__' + f.n;
-        arrays.set(cname, { n: cname, t: ft, len: n, addr: alloc(elSize(ft) * (n + 1)), lib: d.lib });
+        arrays.set(cname, { n: cname, t: ft, len: n, addr: alloc(elSize(ft) * (n + 1)), lib: d.lib, ...(d.list && { used: d.list }) });
         cols.set(f.n, cname);
         layoutSig.push(cname + ft + n);
       }
@@ -492,12 +494,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     }
     if (!arrays.has(d.n)) {
       const n = cev(d.z) | 0;
+      if (!d.lib && (enums.has(d.ty) || kinds.has(d.ty) || kindIds.has(d.ty))) d.ty = enums.has(d.ty) ? 'enum:' + d.ty : 'entity';
       if (!elSize(d.ty)) die(`I don't know the type "${d.ty}"`, d);
       // Separate large AOT streams in the linear address space. The
       // allocator makes no assumption about the host pointer's alignment.
       const alignment = nativeLoops && !d.lib && d.ty==='num' && n>=1024 ? 512 : 8;
       const addr=alloc(elSize(d.ty)*(n+1),alignment);
-      arrays.set(d.n,{n:d.n,t:d.ty,len:n,u:d.u,addr,lib:d.lib});
+      arrays.set(d.n,{n:d.n,t:d.ty,len:n,u:d.u,addr,lib:d.lib,...(d.list && { used: d.list })});
       layoutSig.push(d.n+d.ty+n);
     } break;
     case 'baseprop': addProp(d.n, d.ty, true, { init: d.v }); break;
@@ -946,20 +949,22 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
       const a = x.o.k === 'id' && arrays.get(x.o.n); if (!a) die('Only arrays can use [ ]', x);
       let fold = 0, ix = x.i; if (F.lib && ix.k === 'bin' && ix.op === '+' && ix.b.k === 'num' && ix.b.isInt) { fold = ix.b.v; ix = ix.a; } // constant part goes into the address
       let i = whole(ix, 1) || conv(ex(ix), 'int', x.i, 'An array position');
-      const sure = !F.lib && range(ix), proved = optimize && sure && sure[0] >= 0 && sure[1] < a.len;
+      const sure = !F.lib && range(ix), proved = optimize && !a.used && sure && sure[0] >= 0 && sure[1] < a.len;
       if (!F.lib) {
         checkedIndex(proved);
-        if (sure && (sure[1] < 0 || sure[0] >= a.len)) {
+        if (sure && (sure[1] < 0 || sure[0] >= a.len && !a.used)) {
           warnings.push(E.diagnostic(new Err('Index outside "'+a.n+'" (0..'+a.len+')',x.i,null,{code:'W1001'}),files.find(f=>f.name===x.file)?.base||0));
         }
       }
       if (!F.lib && !proved) {
         const r = tmp(I32);
-        const guard = [O.get(r), O.i32(a.len), O.geu, { iff: 1, a: [
-          O.i32(lineOf(x)), O.get(r), O.i32(a.len), O.call(imp.past), O.i32(a.len), O.set(r)
+        // A list ends where its used part ends. The spare place for a wrong position lies behind all its room.
+        const many = a.used ? globalRef(globals.get(a.used)).load().parts : O.i32(a.len);
+        const guard = [O.get(r), many, O.geu, { iff: 1, a: [
+          O.i32(lineOf(x)), O.get(r), many, O.call(imp.past), O.i32(a.len), O.set(r)
         ] }];
         const proof = ix.k === 'id' && lookup(ix.n)?.proof;
-        if (proof) {
+        if (proof && !a.used) {
           proof.checks.add(guard);
           proof.length = Math.min(proof.length, a.len);
         }
@@ -1578,7 +1583,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (loop.k!=='for' || !fixedLocal(loop) || loop.by || !loop.a?.isInt || !loop.z?.isInt || loop.a.unit || loop.z.unit ||
         loop.a.v<0 || loop.a.v>=loop.z.v || loop.b.length!==1) return false;
     const indexed=x=>x?.k==='index' && x.o.k==='id' && x.i.k==='id' && x.i.n===loop.n &&
-      arrays.get(x.o.n)?.t==='num' && arrays.get(x.o.n).len>=loop.z.v;
+      arrays.get(x.o.n)?.t==='num' && !arrays.get(x.o.n).used && arrays.get(x.o.n).len>=loop.z.v;
     const pure=x=>indexed(x) || x.k==='num' && !x.unit ||
       x.k==='bin' && ['+','-','*','/'].includes(x.op) &&
       (x.op!=='/' || x.b.k==='num' && !x.b.isInt && x.b.v!==0) && pure(x.a) && pure(x.b);
@@ -1659,13 +1664,14 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
           emit(e.pre);
           const idx = reg(conv(ex(x.l.i), 'int', x.l.i, 'An array position'));
           emit(idx.pre);
+          // Checked once for the whole struct. A wrong position goes to the spare place of every column.
+          const spot = tmp(I32), first = arrays.get(sa.cols.get(sa.s.fields[0].n)), many = first.used ? globalRef(globals.get(first.used)).load().parts : O.i32(first.len);
+          emit(idx.parts, O.set(spot), O.get(spot), many, O.geu, { iff: 1, a: [O.i32(lineOf(x)), O.get(spot), many, O.call(imp.past), O.i32(first.len), O.set(spot)] });
           for (const f of sa.s.fields) {
             const cname = sa.cols.get(f.n);
-            const r = ref({ k: 'index', o: { k: 'id', n: cname, line: x.line, file: x.file }, i: { k: 'num', v: 0, isInt: true, line: x.line, file: x.file }, line: x.line, file: x.file });
             const arr = arrays.get(cname), es = elSize(arr.t), sh = Math.log2(es);
             const ad = tmp(I32);
-            const guard = [idx.parts, O.i32(arr.len), O.geu, { iff: 1, a: [O.i32(lineOf(x)), idx.parts, O.i32(arr.len), O.call(imp.past)] }];
-            emit(guard, idx.parts, Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(ad), storeAt(arr.t, O.get(ad), arr.addr, e.vals.get(f.n)));
+            emit(O.get(spot), Number.isInteger(sh) ? [O.i32(sh), O.shl] : [O.i32(es), O.mul], O.set(ad), storeAt(arr.t, O.get(ad), arr.addr, e.vals.get(f.n)));
           }
           return;
         }
@@ -1884,7 +1890,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     function column(node,index,type,len) {
       if (node?.k !== 'index' || node.o.k !== 'id' || !id(node.i,index)) return;
       const a = arrays.get(node.o.n);
-      if (a && !a.lib && !a.u && a.t === type && a.len >= len && a.addr >= 0 &&
+      if (a && !a.lib && !a.u && !a.used && a.t === type && a.len >= len && a.addr >= 0 &&
           a.addr + len * elSize(type) <= 0x7fffffff) return a;
     }
     const keys = column(key,scan.n,'int',n), values = column(add.v,scan.n,'num',n);
@@ -2098,7 +2104,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     if (s?.k !== 'set' || s.op !== '=' || s.v.k !== 'num' || !s.v.isInt ||
         l.k !== 'index' || l.i.k !== 'id' || l.i.n !== n) return null;
     const a = arrays.get(l.o.n);
-    return a?.t === 'byte' ? a : null;
+    return a?.t === 'byte' && !a.used ? a : null;
   }
   // Check endpoints once. Fall back to the original instructions on any
   // uncertain range so out-of-bounds diagnostics and partial writes survive.
@@ -2626,10 +2632,13 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),
-    wasm: image, hands, shares, pages: M.pages, title, letters, textLayout:2, cfg, globals: G, arrays: A, props: PP, max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
+    wasm: image, hands, shares, pages: M.pages, title, letters, textLayout:2, cfg, globals: G, arrays: A, props: PP, lists: [...arrays.values()].filter(a => a.used).map(a => [a.used, a.n]), max: MAX, stateStart, stateEnd, frames, sites, sig: (opt.saveSchema ? JSON.stringify(opt.saveSchema)+'|' : '') + layoutSig.join('|') + '|' + [...kinds.keys()].join(), kinds: [...kinds.values()].map(k => ({ n: k.n, id: k.id, own: [...k.own.keys()] })),
     energies, species: [...species.keys()], ppm: E.PPM, fills: usedFills, paints: paintSrc, uniforms: [...uniforms.values()], glslLib: gl.lib, layers: layers.map(l => ({ n: l.n, ...l.o })), post: post?.n, sounds: [...sounds].map(([n, s]) => ({ n, o: s.o })), musics: [...musics].map(([n, m]) => ({ n, ...m.m })),
     files: files.map(f => ({ name: f.name || '', base: f.base })), waits: Object.fromEntries(M.table.map((f, i) => [i, waits.get(f)]).filter(q => q[1])), names2: { mat: idNames(mats, 'id'), fill: usedFills.slice(), frame: [...sprites.values()].flatMap(s => s.frames.map((_, i) => s.n + ':' + i)), clip: clips.map((_, i) => 'clip' + i) },
     fiberSig: M.table.map(f => f.name).join('|'), names: M.funcs.map(f => f.name), stats: { libraryFunctions:[...libraryFns.values()].filter(f=>f.state===2).length, bounds, optimizations, loopReport, ms: performance.now() - t0, bytes: image.length, functions: M.funcs.length, lines: src.split('\n').length },
   };
 };
+// The same program in another size, for tools/sizes.js. It is no part of what is compared, copied or written down.
+const once = E.compile;
+E.compile = (src, libs, opt) => Object.defineProperty(once(src, libs, opt), 'again', { value: room => once(src, libs, { ...opt, cache: undefined, room }) });
 })(globalThis.EID ??= {});

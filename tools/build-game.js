@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mirrorKeys, makePreset } = require('./live-shared.js');
+const sizes = require('./sizes');
 
 const ASSET_EXT = new Set(['.glb', '.gltf', '.bin', '.hdr', '.png', '.jpg', '.jpeg', '.wav']);
 const ENGINE_FILES = [
@@ -82,8 +83,9 @@ function buildLauncher(E, compiled, title) {
     'const playMod = { exports: {} };',
     '(function(module, exports, require, __dirname, __filename) {\n' + playSrc + '\n})(playMod, playMod.exports, require, root, __filename);',
     'const { parseArgs, findEngine, createLiveState, runLoop } = playMod.exports;',
+    'const larger = ' + sizes.packed(compiled) + sizes.unpack + ';',
     'function start(options={}) {',
-    '  return E.headless(room => { if (room && room > c.max) throw new Error("Entity capacity exceeded"); return c; }, {folder:root,live:createLiveState(),...options});',
+    '  return E.headless(E.sizes(c, larger), {folder:root,live:createLiveState(),...options});',
     '}',
     'module.exports = {start};',
     'if (require.main === module) {',
@@ -104,6 +106,7 @@ function buildWebBundle(E, compiled, file, out, title) {
   three(out);notices(out);
   fs.writeFileSync(path.join(out,'memory.json'),JSON.stringify(compiled.memory,null,2));
   fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
+  fs.writeFileSync(path.join(out, 'game.larger.gz'), sizes.bundle(compiled));
   const { wasm, sourceFiles, stats, ...metadata } = compiled;
   fs.writeFileSync(path.join(out, 'game.meta.json'), JSON.stringify(metadata));
   const assetCount = copyAssets(folder, out);
@@ -133,6 +136,13 @@ const E = globalThis.EID;
 const meta = await (await fetch('game.meta.json')).json();
 meta.wasm = new Uint8Array(await (await fetch('game.wasm')).arrayBuffer());
 meta.sourceFiles = {};
+// Larger sizes of the same game, for when it runs out of room while it is played. Some servers unpack the file on the way.
+let larger = [];
+try {
+  const packed = await (await fetch('game.larger.gz')).blob(), zipped = new Uint8Array(await packed.slice(0, 2).arrayBuffer())[0] === 0x1f;
+  larger = await new Response(zipped ? packed.stream().pipeThrough(new DecompressionStream('gzip')) : packed).json();
+  for (const c of larger) c.wasm = Uint8Array.from(atob(c.wasm), q => q.charCodeAt(0));
+} catch (e) { console.warn('The larger sizes of this game could not be read: ' + e.message); }
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -181,7 +191,7 @@ addEventListener('mousemove', e => { live.mouse.dx += e.movementX || 0; live.mou
 addEventListener('mousedown', e => { live.mouse.down.add(e.button); live.mouse.pressed.add(e.button); });
 addEventListener('mouseup', e => live.mouse.down.delete(e.button));
 
-const game = E.headless(() => meta, { live, seed: 1 });
+const game = E.headless(E.sizes(meta, larger), { live, seed: 1 });
 const d2r = Math.PI / 180;
 ${makePreset}
 ${mirrorKeys}

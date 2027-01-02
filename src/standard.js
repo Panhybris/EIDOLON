@@ -625,7 +625,8 @@ defLive('live_hud_rect', 'num num num num text num num', 'void', 'film',
 defLive('live_hud_bar', 'num num num num num text text', 'void', 'film',
   (h, x, y, w, hh, ratio, fg, bg) => liveState(h).cmds.push(['hud_bar', x, y, w, hh, ratio, fg, bg]));
 defLive('live_hud_text', 'text num num num text num int', 'void', 'film',
-  (h, text, x, y, size, hex, alpha, align) => liveState(h).cmds.push(['hud_text', text, x, y, size, hex, alpha, align]));
+  // Every line of a text is its own row, 1.3 letters high, so that all screens show the same.
+  (h, text, x, y, size, hex, alpha, align) => text.split('\n').forEach((row, i, all) => { if (row || all.length === 1) liveState(h).cmds.push(['hud_text', row, x, y + i * size * 1.3, size, hex, alpha, align]); }));
 defLive('live_hud_line', 'num num num num num text num', 'void', 'film',
   (h, x0, y0, x1, y1, w, hex, alpha) => liveState(h).cmds.push(['hud_line', x0, y0, x1, y1, w, hex, alpha]));
 defLive('live_key_down', 'int', 'bool', 'input', (h, vk) => liveState(h).keys.has(vk));
