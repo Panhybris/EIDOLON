@@ -14,8 +14,8 @@ Still wrong: behind her ears the hair still hangs too steeply, 19 degrees, no be
 
 ## Next action
 
-The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file.
-Kind: look back, after two repairs. Then repair, 1 of 2
+First the look back that follows two repairs. Then the invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file.
+Kind: look back
 Skills: for the look back the most wanted in [SKILLS.md](SKILLS.md), then `blender-clothing`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
