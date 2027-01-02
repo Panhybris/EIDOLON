@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · A line break inside a text
+
+- **What.** In a text, \n is a line break, \t a tab, \{ and \} the brackets themselves. Other backslashes stay, and a text that begins like a Windows path keeps all of its own. live_hud_text puts every line on its own row, 1.3 letters high. The legacy edition reads old sources as before. Skills: karpathy-guidelines (no escape for quotes and for the backslash itself, because nothing needs them yet and a path could break).
+- **Why.** A text with values could not hold a line break or a curly bracket, so a program in EIDOLON could not write a file of several lines or a piece of code from one text. That kept such tools in JavaScript. No program in the repository had a backslash in a text. Seen: a film title of two lines, a file written by the running and by the built program, the same to the last byte. 74 of 77 tests of the language pass, the other three need WABT or Node 24.19.0, which are not on this computer. A relative path like textures\new.png now holds a line break: write it with / instead.
+- **Proof.** line-breaks.js: Line breaks passed: 22 texts, two ways of compiling. conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded. documentation.js: 23 executable documentation blocks and 318 host signatures passed.
+- **Proved by.** `test/line-breaks.js`, `test/conformance.js`, `test/documentation.js`.
+- **Files.** `src/parser.js`, `src/standard.js`.
+- **New files.** `test/line-breaks.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Texts in EIDOLON can now have several lines, in files, in films and on the screen of a game.
+
 ## 2027-01-02 · The new collar and the new face on one person
 
 - **What.** Two pieces of work that were made at the same time, joined in groom.js and film_person.py.
