@@ -233,7 +233,7 @@ fe815d88029f film/tools/timeline.js
 8a9c9bc29788 gauntlet/rounds.js
 52fb97fe866b lib/body.eid
 e79f1c46a1c7 lib/components.eid
-032dff43665a lib/core.eid
+975d4753c551 lib/core.eid
 2e139566f5e5 lib/crowd.eid
 44aac55d38ec lib/game3d.eid
 4227c52116d4 lib/gameplay.eid
@@ -244,13 +244,14 @@ e79f1c46a1c7 lib/components.eid
 2135e41f6be5 lib/solid.eid
 19ed686a86b0 main.eid
 00657a53065f src/chem.js
-7a1346241f5d src/compiler.js
+109c34ab2316 src/compiler.js
 5e73e7feaec5 src/debug.js
 f6bfccb4df8a src/glsl.js
 7758b58639e1 src/hands.js
-dd20e0443d46 src/keep.js
-3e7a3cb1272f src/node.js
-c0db5c9115f9 src/parser.js
+1483eec21a1b src/keep.js
+3ba5f21f588e src/lists.js
+b5d3e1951639 src/node.js
+90aab1462b6b src/parser.js
 fd839e815909 src/solid.js
 df3f2c537201 src/standard.js
 fcb8f97ed65a src/units.js
@@ -269,7 +270,7 @@ a71fe952c358 test/clouds.js
 09245ace0403 test/collar.js
 6bcdb41e6580 test/comparisons.js
 1a43e28d11c7 test/components.js
-fa3fd500398d test/conformance.js
+6c745f893219 test/conformance.js
 f2e132963e37 test/contact-layout.js
 e762dd28fdce test/contracts.js
 9624d319883b test/creature.js
@@ -308,6 +309,7 @@ f842aa565698 test/human_bio.js
 ea44e2eef688 test/land.js
 fc261e8f535f test/light.js
 0dc6f7482885 test/line-breaks.js
+154680dea2f2 test/lists.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
 469ffef95b67 test/look.js
@@ -374,7 +376,7 @@ e41a2018d18c tools/bake_characters.py
 ae7baf5ca363 tools/bake_human_cc0.py
 cd8dd1342f45 tools/beside.py
 c4fdc91f1ce1 tools/brief.js
-9bd5686bc0d6 tools/build-game.js
+2cb612988261 tools/build-game.js
 66614bdaec72 tools/build-studio.js
 9999af3f513e tools/cast.js
 3126565bcb08 tools/changes.js
@@ -409,7 +411,7 @@ ee4b9c796503 tools/live_person.py
 c0186217ad8a tools/native-loops.js
 c6be78fd67ca tools/native.js
 5f2301df8fc5 tools/pack_body.py
-3c82ce7bd120 tools/package-node.js
+f3f71f628ab5 tools/package-node.js
 5a143dcefa6b tools/panstudio/darkroom.js
 b33e869eee14 tools/panstudio/link.js
 97e36ea37427 tools/panstudio/page/bones.js
@@ -435,10 +437,11 @@ fa5b04606ee2 tools/people_lab/veins.py
 a1488debf558 tools/play.js
 2aaa0ddd156d tools/program.js
 77ac66411e65 tools/project.js
-16e2b24433a9 tools/release.js
+97af5977ce0b tools/release.js
 3adee7824935 tools/room.py
 66733d889c3a tools/schema.js
-16296f77aeb8 tools/share.eid
+f485094298e7 tools/share.eid
+48bd86859391 tools/sizes.js
 df5a06584056 tools/split_sheet.py
 ec344cc09a0a tools/todo.js
 9456cae62879 tools/trace_drawing.py

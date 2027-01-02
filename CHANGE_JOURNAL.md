@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Lists that grow, and finished games that grow as well
+
+- **What.** list names: text with add, count, remove, clear, names[i] and for n in names, also for structs and enums (src/lists.js turns them into arrays with a count, lib/core.eid asks for more room). Finished Node, web and desktop games carry up to three larger sizes of themselves (tools/sizes.js). Writing a whole struct past the end of an array no longer overwrites the next array. tools/share.eid uses lists and names the largest programs that are not EIDOLON yet.
+- **Why.** The language lacked what large programs need. 12,000 random steps agree with a JavaScript array. Found on the way: a finished game with 5,000 objects crashed in the middle of play, where the same game went on in development, and a struct past the end changed the next array while the message said that nothing was changed. fable-judge first sent it back, because add did not work after => in a match and two pages were out of date, and then gave: verified with caveats. Caveats: a native game still has one size, a list grown to 975,000 entries makes the game take over 200 MB, lists cannot be handed to functions, a finished game is about 0.2 MB larger, and native, native-app and release could not be run here because WABT and Node 24.19.0 are missing.
+- **Proof.** lists.js: Lists that grow: 37 checks. conformance.js: Outputs, warnings, state and failures agree across development, portable Node, web and desktop simulation. GPU presentation excluded.
+- **Proved by.** `test/lists.js`, `test/conformance.js`.
+- **Files.** `lib/core.eid`, `src/compiler.js`, `src/keep.js`, `src/node.js`, `src/parser.js`, `test/conformance.js`, `tools/build-game.js`, `tools/package-node.js`, `tools/release.js`, `tools/share.eid`.
+- **New files.** `src/lists.js`, `test/lists.js`, `tools/sizes.js`.
+- **Done on the list.** G7.21.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** EIDOLON now has lists that grow by themselves, and a finished game no longer crashes when it holds more things than it began with.
+
 ## 2027-01-02 · A line break inside a text
 
 - **What.** In a text, \n is a line break, \t a tab, \{ and \} the brackets themselves. Other backslashes stay, and a text that begins like a Windows path keeps all of its own. live_hud_text puts every line on its own row, 1.3 letters high. The legacy edition reads old sources as before. Skills: karpathy-guidelines (no escape for quotes and for the backslash itself, because nothing needs them yet and a path could break).
