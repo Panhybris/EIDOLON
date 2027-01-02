@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · A program that counts words, and the next step for lists
+
+- **What.** examples/words.eid reads a text and writes a table of its most used words, with two lists that grow and with line breaks. New box C2.13: lists with memory of their own. Skills: karpathy-guidelines (one way to write lists, not two), blast-radius (no fault found by it).
+- **Why.** Two sessions built growing lists at the same time. The version on main has structs and stays. The other one stays on the branch claude/lists-own-memory, because it holds far more: 5 million numbers in 152 MB, where main is full at 978,560, and 100,000 numbers in 20 MB instead of 57. Measured with the same program on both. Putting it under the words of main is a round of its own.
+- **Proof.** documentation.js: 24 executable documentation blocks and 318 host signatures passed. lists.js: Lists that grow: 37 checks. line-breaks.js: Line breaks passed: 22 texts, two ways of compiling.
+- **Proved by.** `test/documentation.js`, `test/lists.js`, `test/line-breaks.js`.
+- **New files.** `examples/words.eid`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A first small tool in EIDOLON uses the new lists and line breaks: it counts the words of any text.
+
 ## 2027-01-02 · Hair at the sides falls in arcs, and its ends are seen
 
 - **What.** groom.js, only the cut that follows drawn locks: at the sides of the head the turned ends run along the head, forward beside the neck and mostly back behind it. Locks end at more heights and sway more below the ear. hair_ends.js checks it from the side.

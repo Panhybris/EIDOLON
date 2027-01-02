@@ -351,6 +351,8 @@ test "one second" {
 node app.cjs
 ```
 
+[A program that counts words](../examples/words.eid) uses two lists that grow and writes a table with line breaks.
+
 Inside a text, `{value}` puts a value in, `\n` begins a new line, `\t` is a tab, and `\{` and `\}` are the brackets themselves. Every other backslash stays as it is, and a Windows path like `"C:\new\{name}.csv"` keeps all of them. Between `"""` and `"""` a text runs over several lines just as it is written, without values.
 
 ```eid

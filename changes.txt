@@ -71,6 +71,7 @@ ea2afdf0c9dc examples/valley.eid
 85264e98f291 examples/verification.eid
 9a2c1957d4c9 examples/watch.eid
 bf2c80f88364 examples/wet_courtyard.eid
+a281f3627294 examples/words.eid
 c72d6f20f227 film/film.csproj
 64db6c713128 film/people/fisher.eid
 b5243a0c5c8d film/people/man.eid

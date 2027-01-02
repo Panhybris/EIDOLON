@@ -16,6 +16,7 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-02, built twice: two sessions taught the language growing lists in the same hour. I had told one session what I took, and there were three. An hour was lost. Rule: a claim stands in NOW.md on `main` before the work begins, messages to single sessions do not replace it. And look at `main` again after every hour of work, not only before the push.
 - 2027-01-02, lucky seeds: I tuned her hair on three seeds and it looked 20% better. On three others it was 4%, and the hair over the neck had got worse. The rule was wrong, not the numbers, and the next rule held on six new seeds, 29%. Rule: where chance is in the work, tune on some seeds and judge on others.
 - 2027-01-02, wrong aim: three rounds tried to make the hair behind her ear lean like the sheet, 40 degrees. That number counted drawn lines with their turned ends. Measured in the same way in both pictures, the sheet leans 4 degrees there and ours 11. Rule: before chasing a number, measure the picture you want and the picture you have with the same meter.
 - 2027-01-02, two hands in one folder: I kept her old state in `before18`, and another launch had its own copy there already. Mine replaced it. Rule: look into a folder before writing to it, and give each piece of work its own.
