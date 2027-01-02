@@ -1,6 +1,6 @@
 # Now
 
-The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones live in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
+The next launch reads this first and goes on exactly here. Newest facts only, never more than 60 lines. Older ones are in [CHART.md](CHART.md), [LESSONS.md](LESSONS.md) and the change record. This file is public, so nothing private goes in.
 
 Paused: no
 Round: 14
@@ -32,6 +32,7 @@ Craft: [The language](CRAFT.md#the-language), [Play and screens](CRAFT.md#play-a
 
 Newest first, close to their own words. A line goes only when its proof is named.
 
+- Panstudio must animate, rig and place bones like Blender. Begun: bones of people and of creatures, `test/panstudio-bones.js`. Open: painting weights, limits for joints, longer chains, animation layers.
 - Continue what is best, but EIDOLON must stay a big part. Tell me when something is built in another language. Keep the loop. Just make this work.
 - Panstudio: a builder like Blender, where code and picture are one project, for every style and every character, at the highest quality. Every film made so far must be possible in it. Photographs too.
 - People are different. Everyone made so far looks like the others. The language must be able to make everything: other builds and ages, animals, monsters, plants, buildings. And in every style, cartoon and anime too, not only photorealistic.

@@ -1,0 +1,93 @@
+// A small animal from scratch: turned shapes, a skeleton of its own, and a trot. Nothing comes from a file.
+//   node tools/eid.js make examples/fennel.eid
+//   node tools/eid.js panstudio examples/fennel.eid   then P, and pull its bones
+film "Fennel" 4s at 24 size 1280x720 {
+  sky(#39424d, exposure:1.5)
+  lens(0, 2.3,0.72,0.1, 0,0.42,-1.25, 34)
+  lens(4, 2.3,0.72,2.77, 0,0.42,1.42, 34)
+  area(-1,3.2,2.6, 0,0.4,0, 2.2,1.6, 62,57,50)
+  area(3,2.4,-2.5, 0,0.5,0, 1.6,1.2, 26,30,36)
+  paint(#6c716c, 0.9)
+  box(0,-0.05,0, 14,0.1,14)
+
+  creature("fennel")
+    paint(#b07a45, 0.8)
+    section(0,-0.34)  arc(0.09,-0.34, 0.15,-0.28, 0.15,-0.2)  section(0.13,0.02)  section(0.16,0.2)  arc(0.16,0.3, 0.09,0.36, 0,0.36)
+    lathe(0,0.5,0, 64)
+    turn(90,0,0)
+    ball(0,0.78,0.4, 0.12)                          // head
+    section(0,0)  section(0.055,0.02)  section(0.045,0.1)  section(0.03,0.16)  section(0,0.175)
+    lathe(0,0.755,0.44, 40)                          // nose
+    turn(100,0,0)
+    section(0.1,0)  section(0.085,0.12)  section(0.08,0.24)  section(0,0.26)
+    lathe(0,0.56,0.24, 48)                           // neck
+    turn(32,0,0)
+    for side in 0..2 {
+      let x = side * 0.22 - 0.11
+      section(0.045,0)  section(0.03,0.07)  section(0,0.14)
+      lathe(x*0.75,0.86,0.37, 24)
+      turn(-10,0,-x*200)
+      for end in 0..2 {
+        let z = end * 0.46 - 0.24
+        section(0,0)  section(0.05,0.006)  section(0.045,0.05)  section(0.036,0.1)  section(0.04,0.24)  section(0.075,0.4)  section(0.06,0.5)  section(0,0.54)
+        lathe(x,0,z, 40)
+      }
+    }
+    section(0,0)  section(0.035,0.02)  section(0.06,0.2)  section(0.045,0.34)  section(0,0.44)
+    lathe(0,0.56,-0.31, 40)                          // tail
+    turn(-55,0,0)
+
+    bone("Hips", 0,0.52,-0.1, 0,0.52,-0.28)
+    bone("Spine", 0,0.52,-0.1, 0,0.53,0.2, "Hips")
+    bone("Neck", 0,0.56,0.22, 0,0.76,0.36, "Spine")
+    bone("Head", 0,0.76,0.36, 0,0.76,0.58, "Neck")
+    bone("Tail 1", 0,0.56,-0.3, 0,0.68,-0.46, "Hips")
+    bone("Tail 2", 0,0.68,-0.46, 0,0.81,-0.66, "Tail 1")
+    bone("Thigh_L", 0.11,0.48,-0.24, 0.11,0.25,-0.22, "Hips")
+    bone("Shin_L", 0.11,0.25,-0.22, 0.11,0.02,-0.24, "Thigh_L")
+    bone("Thigh_R", -0.11,0.48,-0.24, -0.11,0.25,-0.22, "Hips")
+    bone("Shin_R", -0.11,0.25,-0.22, -0.11,0.02,-0.24, "Thigh_R")
+    bone("UpperArm_L", 0.11,0.48,0.22, 0.11,0.25,0.2, "Spine")
+    bone("Forearm_L", 0.11,0.25,0.2, 0.11,0.02,0.22, "UpperArm_L")
+    bone("UpperArm_R", -0.11,0.48,0.22, -0.11,0.25,0.2, "Spine")
+    bone("Forearm_R", -0.11,0.25,0.2, -0.11,0.02,0.22, "UpperArm_R")
+
+
+    // It trots: the left front leg and the right hind leg together, then the other two. Each paw
+    // is planted while it carries, so it cannot slide, and swings forward while it is in the air.
+    let beat = 0.3
+    let stride = 0.2
+    let start = -1.35
+    key(0, 0,-0.018,start)                       // knees a little bent
+    key(4, 0,-0.018,start + 4 / beat * stride)
+    for leg in 0..4 {
+      let upper = if leg == 0 then "UpperArm_L" else (if leg == 1 then "UpperArm_R" else (if leg == 2 then "Thigh_L" else "Thigh_R"))
+      let lower = if leg == 0 then "Forearm_L" else (if leg == 1 then "Forearm_R" else (if leg == 2 then "Shin_L" else "Shin_R"))
+      let first = if leg == 0 or leg == 3 then 0 else 1
+      let bends = if leg < 2 then 1 else -1
+      let reach = stride / 2 / 0.46 * 57.3
+      if first == 1 { joint(upper, 0, -6,0,0)  joint(lower, 0, 62 * bends * 0.6,0,0) }
+      for step in 0..8 {
+        let t = (step * 2 + first) * beat
+        if t >= 4 { continue }
+        joint(upper, t, -reach - 14 * bends,0,0)
+        joint(lower, t, 27 * bends,0,0)
+        joint(upper, t + beat - 0.02, reach,0,0)
+        joint(lower, t + beat - 0.02, 6 * bends,0,0)
+        joint(upper, t + beat * 1.5, (if leg < 2 then -14 else -20),0,0)
+        joint(lower, t + beat * 1.5, 58 * bends,0,0)
+        plant("{lower} tip", t, t + beat - 0.02)
+      }
+    }
+    for step in 0..14 {
+      let t = step * beat
+      if t > 4 { continue }
+      let way = if step % 2 == 0 then 1 else -1
+      joint("Spine", t, 0,2.5 * way,1.5 * way)
+      joint("Neck", t, 3,-3 * way,0)
+      joint("Head", t, -4,-2 * way,2 * way)
+      joint("Tail 1", t, -6,14 * way,0)
+      joint("Tail 2", t, -4,-10 * way,0)
+    }
+  end_creature()
+}

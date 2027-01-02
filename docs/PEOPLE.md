@@ -59,7 +59,8 @@ film "portrait" 4s at 24 fps size 480x720 {
 | `act(clip,start,speed)` | Plays a movement of the model. Both models have `stand`, 16 seconds that repeat |
 | `look(second,x,y,z[,hurry])` | Eyes, then head, then chest turn to a place, as people do |
 | `alive(amount)` | Breath, blinks and small eye movements. 1 unless you say otherwise |
-| `joint(name,second,pitch,yaw,roll)` | Turns one joint by hand, for example `"Head"` or `"Forearm_L"` |
+| `joint(name,second,pitch,yaw,roll)` | Turns one joint by hand, for example `"Head"` or `"Forearm_L"`. Between two keys, a large turn around several axes goes the shortest way |
+| `plant(name,from,until)` | Keeps a foot or a hand where it stands at the first moment, until the last one, whatever the body does. `"Foot_L"`, `"Hand_R"`, and for a creature the tip of its last bone, such as `"Shin_L tip"` |
 | `face(shape,second,weight)` | `blink_L`, `blink_R` and their halves. More shapes are still to be made |
 | `skin(melanin,blood,oil,freckles,depth)` | 0 is the palest, 1 the darkest melanin |
 | `eyes(iris,pupil)` | Iris colour, pupil in millimetres |
@@ -67,6 +68,31 @@ film "portrait" 4s at 24 fps size 480x720 {
 | `breeze(speed,heading,gusts)` | Wind in metres a second, for hair and clothes |
 
 The movement must stay calm. The owner saw an early version and found it too fast and not human. Turns start and end softly, and weight shifts take one to two seconds.
+
+## Bones for anything else
+
+`creature` makes one body out of shapes and gives it a skeleton of its own. Then `joint`, `key` and `plant` move it like a person.
+
+```eid
+film "Worm" 2s at 24 {
+  lens(0, 1.5,1,2.6, 0,0.5,0, 36)
+  area(-1.5,2.6,1.8, 0,0.4,0, 1.6,1.2, 46,42,37)
+  creature("worm")
+    section(0,0)  section(0.14,0.02)  section(0.1,0.9)  section(0,1)
+    lathe(0,0,0, 64)
+    bone("Low", 0,0,0, 0,0.5,0)
+    bone("High", 0,0.5,0, 0,1,0, "Low")
+    joint("High", 0, 0,0,0)
+    joint("High", 1, 60,0,0)
+  end_creature()
+}
+```
+
+- `bone(name, x,y,z, toX,toY,toZ, parent)` goes from its head to its tip, in the places of the film. First the shapes, then the bones, then the movement, then `end_creature()`.
+- A point of the skin follows the nearest bone. Around a joint the share goes over from one to the other smoothly. `creature("robot", "stiff")` gives each shape to one bone as a whole.
+- Names that end in `_L` and `_R` are the two sides. `joint` turns around x, y and z of the film, as the body stands at rest.
+- [fennel.eid](../examples/fennel.eid) is an animal made this way, with 14 bones and a trot. Its paws do not slide.
+- Shapes that only touch are not melted together, so a seam can show where they meet. Weights cannot be painted by hand yet, and a tail or a tentacle is pulled by its last two bones only.
 
 ## Make another person
 

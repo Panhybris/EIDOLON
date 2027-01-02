@@ -968,22 +968,22 @@ Done when two people from authorised photographs are recognised by those who kno
 
 Done when a person, a dog, a crane and a paper puppet are rigged in Panstudio.
 
-- [ ] **E15.1** Bone creation, bone hierarchies, skeleton hierarchies, manual rigging.
-- [ ] **E15.2** Automatic rigging, automatic skinning, automatic skin binding.
-- [~] **E15.3** Forward kinematics, inverse kinematics. In the language.
-- [ ] **E15.4** Full-body IK, spline IK.
+- [x] **E15.1** Bone creation, bone hierarchies, skeleton hierarchies, manual rigging. Done 2027-01-02.
+- [~] **E15.2** Automatic rigging, automatic skinning, automatic skin binding.
+- [x] **E15.3** Forward kinematics, inverse kinematics. In the language. Done 2027-01-02.
+- [~] **E15.4** Full-body IK, spline IK.
 - [ ] **E15.5** Bone constraints, joint constraints, joint limits, twist bones.
 - [ ] **E15.6** Weight painting.
 - [~] **E15.7** Dual quaternion skinning. See P1.11.
 - [ ] **E15.8** Corrective deformation, corrective blendshapes, pose-space deformation, shape keys.
 - [ ] **E15.9** Muscle simulation, muscle deformation, physics-driven bones.
-- [ ] **E15.10** Facial controllers, finger controllers, custom rig controls.
+- [~] **E15.10** Facial controllers, finger controllers, custom rig controls.
 - [~] **E15.11** Animation retargeting. See P1.
 - [ ] **E15.12** Cutout rigs, cutout animation, drawing substitution, dynamic drawing order, dynamic layer ordering.
 - [ ] **E15.13** Puppet deformation, triangular mesh deformation, curve-based bones, deformation pins.
 - [ ] **E15.14** Free-form deformation and lattice deformation of drawings.
 - [ ] **E15.15** View-dependent deformation, 2.5D head rotation.
-- [ ] **E15.16** Humans, animals, creatures, robots, machines, vehicles and unconventional bodies, with own rules in code.
+- [~] **E15.16** Humans, animals, creatures, robots, machines, vehicles and unconventional bodies, with own rules in code.
 
 ### E16 Phase 3: bodies that move by themselves
 
@@ -1023,21 +1023,21 @@ Done when a face speaks a sentence in two languages, sad and glad, and stays the
 Done when a walk is written in code, changed on the timeline, and the code shows the change.
 
 - [ ] **E18.1** Timeline with play, stop, scrub and preview ranges.
-- [ ] **E18.2** Timeline-generated keyframes, keyframe animation, automatic keyframing: a key from the picture or the timeline is written into the code.
-- [ ] **E18.3** Dope sheet, frame snapping.
-- [ ] **E18.4** Graph editor, curve editor, keyframe handles.
+- [~] **E18.2** Timeline-generated keyframes, keyframe animation, automatic keyframing: a key from the picture or the timeline is written into the code.
+- [~] **E18.3** Dope sheet, frame snapping.
+- [~] **E18.4** Graph editor, curve editor, keyframe handles.
 - [~] **E18.5** Linear interpolation, cubic Hermite interpolation. Keys run straight or smooth.
 - [ ] **E18.6** Stepped interpolation, Bézier interpolation, quaternion interpolation.
 - [ ] **E18.7** Custom mathematical curves, user-defined easing functions, physically based damping.
 - [ ] **E18.8** Every property can be animated, not only place, turn and size.
 - [ ] **E18.9** Exposure sheet, frame-by-frame animation, drawing substitution.
 - [ ] **E18.10** Onion skinning, ghost poses, motion paths.
-- [ ] **E18.11** Pose library, pose libraries, pose-to-pose animation.
+- [~] **E18.11** Pose library, pose libraries, pose-to-pose animation.
 - [ ] **E18.12** Animation layers, animation masks, nonlinear animation, animation clips, loop editing.
 - [ ] **E18.13** Time stretching, speed ramping, subframe editing, animation baking.
 - [~] **E18.14** Audio waveform display, audio waveforms under the timeline. Sound exists, the picture of it does not.
 - [ ] **E18.15** Procedural animation, procedural movement, path animation, constraint animation, physics-based animation on one timeline.
-- [ ] **E18.16** A command chosen in the code shows its place on the timeline.
+- [~] **E18.16** A command chosen in the code shows its place on the timeline.
 
 ### E19 Phase 3: cartoon and anime movement
 

@@ -72,7 +72,7 @@ function film({file,text,time=0,root}){
   });
   const SOLID=new Set(['box','ball','ring','lathe','plate','crag','facet','globe','meteor','cove']);
   owners.forEach((a,i)=>{const own=scene.objects.filter(o=>o.owner===a);if(own.length===1&&SOLID.has(a.declaration?.kind)&&things[i].at&&!a.body&&!a.buoy&&!a.deform&&!a.water&&!own[0].strands)things[i].clay=shape(a.unshaped||own[0].mesh,meshes);});
-  for(const p of scene.people||[]){const w=owners.indexOf(p.objects[0].owner);if(w>=0)things[w].person={file:path.relative(root,path.resolve(folder,p.file)).replaceAll('\\','/'),height:p.height};}
+  for(const p of scene.people||[]){const w=owners.indexOf(p.objects[0].owner);if(w>=0)things[w].person=p.creature?{creature:p.creature,height:p.height}:{file:path.relative(root,path.resolve(folder,p.file)).replaceAll('\\','/'),height:p.height};}
   for(const t of things)t.of=count.get(t.at?t.at.file+':'+t.at.s:'made:'+t.kind);
   const zones=[...(scene.darks||[]).map(d=>({what:'darkness',at:site(d.declaration),values:d.declaration.values,box:[d.x,d.y,d.z,d.radius,d.radius,d.radius],round:true})),...(scene.fogs||[]).map(f=>({what:'fog',at:site(f.declaration),values:f.declaration.values,box:[f.x,f.y,f.z,f.width/2,f.height/2,f.depth/2],color:f.color}))];
   const answer={result:{ms:Math.round(performance.now()-t0),film:{width:scene.width,height:scene.height,fps:scene.fps,frames:scene.frames,spp:scene.spp,curve:scene.curve,sky:scene.sky,exposure:scene.exposure,bloom:scene.bloom,style:scene.style,print,horizon:scene.horizon?{id:heaven(scene.horizon,meshes),rotation:scene.horizon.rotation,gain:scene.horizon.gain,sea:things.some(t=>t.kind==='sea')}:null},

@@ -118,7 +118,7 @@ export class View{
   // One light alone, or all but one. Only for looking, the film stays as it is.
   only(i,without){this.solo=i===null?null:{i,without};for(const q of this.lit.children)if(q.userData.power!==undefined)q.intensity=!this.solo||(q.userData.light===i)!==!!without?q.userData.power:0;this.need();}
   async people(data){
-    for(const [i,t] of data.things.entries()){if(!t.person)continue;const key=t.person.file;let m=this.models.get(key);
+    for(const [i,t] of data.things.entries()){if(!t.person?.file)continue;const key=t.person.file;let m=this.models.get(key);
       if(!m){m=(async()=>{this.say?.('Loading '+key+' …');const b=await this.fetchAsset(key);let p=null;
           // Our own people can be shaped by hand. Any other model is only shown.
           try{p={model:window.EidForm.read(b)};if(!p.model.parts.some(q=>/skin/i.test(q.name)&&!q.net))throw Error('no skin');}catch{const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js'),g=await new GLTFLoader().parseAsync(b,'');g.scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false;}});p={scene:g.scene,tall:g.parser.json.extras?.standing||1.7,sole:g.parser.json.extras?.sole||0};}
@@ -128,7 +128,7 @@ export class View{
       Object.assign(o.userData,{owner:i,first,key,height:t.person.height});const skin=o.userData.skin;
       if(skin){const forms=Object.fromEntries(t.changes.filter(c=>c.kind==='form').map(c=>[window.EidForm.known(c.values[0]),c.values[1]])),file=t.changes.find(c=>c.kind==='sculpt')?.values[0];let strokes=[];if(file)try{strokes=await this.strokes(file);}catch(e){this.say?.(e.message);}if(this.data!==data)continue;skin.set(forms,strokes);}
       this.place(this.now);this.onPerson?.(i);this.need();}
-    for(const [i,o] of this.bodies||[])if(!data.things[i]?.person){this.world.remove(o);this.bodies.delete(i);}
+    for(const [i,o] of this.bodies||[])if(!data.things[i]?.person?.file){this.world.remove(o);this.bodies.delete(i);}
   }
   skinOf(owner){return this.bodies?.get(owner)?.userData.skin||this.clays?.get(owner)||null;}
   // A solid thing that has strokes, or that the brush is about to touch, shows as clay in place of its plain shape.
@@ -155,6 +155,7 @@ export class View{
   stand(){return [this.free.position.clone(),this.free.quaternion.clone()];}
   lens(v){this.seen=Array.from(v.slice(0,9));const c=this.film;c.position.set(v[0],v[1],v[2]);c.up.set(0,1,0);c.lookAt(v[3],v[4],v[5]);if(c.fov!==v[6]){c.fov=v[6];c.updateProjectionMatrix();}c.updateMatrixWorld();this.need();}
   base(owner){const m=this.meshes.find(q=>q.userData.owner===owner);return m?.matrix;}
+  boxOf(owner){const b=new T.Box3();for(const m of this.meshes)if(m.userData.owner===owner)b.expandByObject(m);return b;}
   centre(){const b=new T.Box3();for(const m of this.meshes)if(m.userData.owner===this.chosen)b.expandByObject(m);return b.isEmpty()?this.hook.position.clone():b.getCenter(new T.Vector3());}
   choose(owner,same=[],hook=null,can=true){this.chosen=owner;this.same=same;const on=!!((owner!==null&&owner!==undefined||hook)&&can);this.hooked=hook;this.gizmo.enabled=on;this.gizmo.getHelper().visible=on;this.settle();this.need();}
   settle(){if(this.hooked){this.hook.position.copy(this.hooked);this.hook.quaternion.identity();this.hook.scale.set(1,1,1);}else if(this.chosen!==null){const m=this.base(this.chosen);if(m){const s=new T.Vector3();m.decompose(this.hook.position,this.hook.quaternion,s);this.hook.scale.set(1,1,1);}}this.hook.updateMatrixWorld();}
@@ -163,7 +164,7 @@ export class View{
   carry(){if(this.hooked||this.chosen===null||!this.start)return;this.hook.updateMatrix();const a=new T.Matrix4().compose(this.start.p,this.start.q,this.start.s),by=this.hook.matrix.clone().multiply(a.invert());this.carried??=null;const list=this.meshes.filter(m=>m.userData.owner===this.chosen);if(!this.rest){this.rest=list.map(m=>m.matrix.clone());const b=this.bodies?.get(this.chosen);this.restBody=b&&b.matrix.clone();}list.forEach((m,i)=>{m.matrix.copy(by).multiply(this.rest[i]);m.matrixWorldNeedsUpdate=true;});const b=this.bodies?.get(this.chosen);if(b){b.matrix.copy(by).multiply(this.restBody);b.matrixWorldNeedsUpdate=true;}}
   let_go(){this.rest=this.restBody=null;}
   change(){const h=this.hook,s=this.start;return {move:h.position.clone().sub(s.p).toArray(),at:h.position.toArray(),turn:new T.Euler().setFromQuaternion(h.quaternion,'YXZ').toArray().slice(0,3).map(a=>a*180/Math.PI),extra:new T.Euler().setFromQuaternion(s.q.clone().invert().multiply(h.quaternion),'YXZ').toArray().slice(0,3).map(a=>a*180/Math.PI),size:h.scale.toArray()};}
-  pick(e){if(this.bones?.on){const q=this.bones.under(e);if(q)return this.onPick({bone:q.bone,pull:q.pull});}const b=this.canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,v=this.cam===this.film&&this.box?this.box:{x:0,y:0,w:this.w,h:this.h},p=new T.Vector2((x-v.x)/v.w*2-1,1-(y-v.y)/v.h*2);if(Math.abs(p.x)>1||Math.abs(p.y)>1)return;const ray=new T.Raycaster();ray.setFromCamera(p,this.cam);
+  pick(e){if(this.bones?.on){const q=this.bones.under(e);if(q)return this.onPick(q);}const b=this.canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,v=this.cam===this.film&&this.box?this.box:{x:0,y:0,w:this.w,h:this.h},p=new T.Vector2((x-v.x)/v.w*2-1,1-(y-v.y)/v.h*2);if(Math.abs(p.x)>1||Math.abs(p.y)>1)return;const ray=new T.Raycaster();ray.setFromCamera(p,this.cam);
     if(this.cam===this.free&&this.marks.visible){const m=ray.intersectObjects([...(this.sight?.children||[]),...this.marks.children].flatMap(q=>q.children),false).find(h=>!h.object.isLine);if(m){const u=m.object.userData;return this.onPick(u.aim?{aim:true}:u.zone!==undefined?{zone:u.zone}:u.light!==undefined?{light:u.light}:{camera:u.camera});}}
     const hit=ray.intersectObjects(this.world.children,true).find(h=>h.object.visible);if(!hit)return this.onPick(null);let o=hit.object;while(o&&o.userData.owner===undefined)o=o.parent;this.onPick(o?{owner:o.userData.owner}:null,e.altKey);}
   // The picture of the renderer as a texture. Another size needs another texture.

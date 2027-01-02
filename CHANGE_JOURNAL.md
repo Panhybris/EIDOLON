@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Bones in Panstudio: place them, pull them, animate them
+
+- **What.** P shows the skeleton of a person in the true light. A bone is turned, a hand, foot or the hips are pulled and the limb follows. Each pose becomes joint lines, moves there from the pose before, can be copied, mirrored, shaped as a curve and pulled through time. New words: plant holds a foot where it stands, creature, bone and end_creature give any solid shapes a skeleton. Bones can be placed, grown, joined and mirrored by hand. The skeleton (rig.eid) and the shares of the skin (weigh.eid) are written in EIDOLON and used by the window and the film builder alike. Large turns between two keys go the shortest way.
+- **Why.** The owner: Panstudio must be able to animate and rig animations and place bones like Blender. Said before building: arithmetic in EIDOLON, handles and two small answers of the renderer in the existing JavaScript and C#. Skill: blender-animation, which asks for planted contact feet.
+- **Proof.** rig.js: Skeleton in EIDOLON: 20000 bones agree with three.js to 6.7e-12 m, 9000 pulls reach their goal to 8.4e-13 m, feet keep their turn, the largest step of a bone between two pictures 2.7 degrees. plant.js: Planted feet: 0.000 mm and 0.000 degrees while the body goes down 26 cm and up again, 52 mm without it. Let go without a jump, largest step 17.0 mm. creature.js: Creatures: shares add up to 1, half and half at a joint, no tear (24.8 a metre), stiff pieces stay whole, 9 mistakes are explained. panstudio-bones.js: Bones in Panstudio: 7 steps, 29 s. documentation.js: 21 executable documentation blocks and 298 host signatures passed. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 106 links, 6799 words.
+- **Proved by.** `test/rig.js`, `test/plant.js`, `test/creature.js`, `test/panstudio-bones.js`, `test/documentation.js`, `test/gauntlet-prompt.js`.
+- **What failed first.** Moving the hips with keys alone let the feet slide by 5 cm between two keys. Asking the renderer for the bones while it still held an older film threw the pose back.
+- **Not good enough yet.** No painting of weights, no limits for joints, a tail is pulled by its last two bones only, no animation layers, no automatic walk. Shapes of a creature are not melted together, so seams can show. Clothes go along with the skin while bones are shown. Bones need the true light.
+- **Files.** `film/src/GltfAsset.cs`, `film/src/Mould.cs`, `film/src/People.cs`, `film/src/Room.cs`, `film/src/ScenePacket.cs`, `film/tools/studio/build.js`, `film/tools/studio/folk.js`, `film/tools/studio/glb.js`, `film/tools/studio/packet.js`, `src/standard.js`, `tools/panstudio/page/index.html`, `tools/panstudio/page/main.js`, `tools/panstudio/page/truth.js`, `tools/panstudio/page/view.js`, `tools/panstudio/server.js`, `tools/panstudio/work.js`.
+- **New files.** `examples/fennel.eid`, `film/tools/studio/creature.js`, `film/tools/studio/plant.js`, `film/tools/studio/rig.eid`, `film/tools/studio/rig.js`, `film/tools/studio/weigh.eid`, `test/creature.js`, `test/panstudio-bones.js`, `test/plant.js`, `test/rig.js`, `tools/panstudio/page/bones.js`.
+- **Done on the list.** E15.1, E15.3.
+- **Begun on the list.** E15.2, E15.4, E15.10, E15.16, E18.2, E18.3, E18.4, E18.11, E18.16, E16.3.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** You can now show the bones of a person or give bones to anything you build, pull arms, legs and hips with the mouse, and animate them on the timeline.
+
 ## 2027-01-02 · Panstudio: code and picture as one project, with light, land, sculpting and photographs
 
 - **What.** A window for EIDOLON (eid panstudio) with the true light of the film renderer live in it: choose, move, keys, physics, cut films, land and sculpting brushes, darkness and fog, photographs with masks, curves, crop and repairs. New words for light, night, land, forms, sculpt and photo. Films repeat to the last bit except with glass or people. Exports with HEVC, FFV1, PNG 16 bit and OpenEXR. Shaders are compiled side by side, 27 s instead of 112 s. tools/share.eid counts how much is EIDOLON: 17.8 percent today. Renamed examples: terminator to shock_front, bodycam_courtyard to wet_courtyard.
