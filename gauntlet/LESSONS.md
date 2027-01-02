@@ -51,3 +51,4 @@ The third and the fourth number must stop growing.
 - 2027-01-01, silence: a very wide floor in a flat game was not there at all, and no message said so. Rule: try every case also with something huge and something tiny.
 - 2027-01-01, owner: the first draft of the prompt spoke mostly of 3D. Rule: name all six worlds in every subject, every limit and every sheet.
 - 2027-01-01, owner: the prompt came late, because facts were checked for too long. Rule: show the first complete result early, then check and polish.
+- 2027-01-02, full lists: making room for more people opened a second hole, because a save with many people fitted into a small game and was cut. Rule: whoever lets a list grow also saves it large and loads it small.

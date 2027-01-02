@@ -5,8 +5,8 @@
 const NAV_MAX_W = 48
 const NAV_MAX_H = 48
 const NAV_MAX_CELL = NAV_MAX_W * NAV_MAX_H
-const NAV_MAX_OBS = 128
-const NAV_MAX_AGENT = 32
+const NAV_MAX_OBS = 128 + ROOM_MORE * 4
+const NAV_MAX_AGENT = 32 + ROOM_MORE   // one more place than this, for nobody: what does not fit never takes the place of another
 const NAV_MAX_PATH = 256
 const NAV_SQRT2 = 1.4142135623730951
 
@@ -42,30 +42,30 @@ array nav_oact: int[NAV_MAX_OBS]
 let nav_ocount: int = 0
 
 // NPC agent state (0=Patrol, 1=Suspicious, 2=Chase, 3=Search, 4=Attack, 5=Stagger, 6=Dead)
-array nav_ax: num[NAV_MAX_AGENT]
-array nav_ay: num[NAV_MAX_AGENT]
-array nav_az: num[NAV_MAX_AGENT]
-array nav_avx: num[NAV_MAX_AGENT]
-array nav_avz: num[NAV_MAX_AGENT]
-array nav_ayaw: num[NAV_MAX_AGENT]
-array nav_avrng: num[NAV_MAX_AGENT]
-array nav_afov: num[NAV_MAX_AGENT]
-array nav_ahrng: num[NAV_MAX_AGENT]
-array nav_aaware: num[NAV_MAX_AGENT]
-array nav_asee: int[NAV_MAX_AGENT]
-array nav_aheard: int[NAV_MAX_AGENT]
-array nav_alkx: num[NAV_MAX_AGENT]
-array nav_alkz: num[NAV_MAX_AGENT]
-array nav_aunseen: num[NAV_MAX_AGENT]
-array nav_astate: int[NAV_MAX_AGENT]
-array nav_adwell: num[NAV_MAX_AGENT]
-array nav_alast_x: num[NAV_MAX_AGENT]
-array nav_alast_z: num[NAV_MAX_AGENT]
-array nav_astall_t: num[NAV_MAX_AGENT]
-array nav_astuck: int[NAV_MAX_AGENT]
-array nav_asearch_t: num[NAV_MAX_AGENT]
-array nav_astagger_t: num[NAV_MAX_AGENT]
-array nav_atrans: int[NAV_MAX_AGENT]
+array nav_ax: num[NAV_MAX_AGENT + 1]
+array nav_ay: num[NAV_MAX_AGENT + 1]
+array nav_az: num[NAV_MAX_AGENT + 1]
+array nav_avx: num[NAV_MAX_AGENT + 1]
+array nav_avz: num[NAV_MAX_AGENT + 1]
+array nav_ayaw: num[NAV_MAX_AGENT + 1]
+array nav_avrng: num[NAV_MAX_AGENT + 1]
+array nav_afov: num[NAV_MAX_AGENT + 1]
+array nav_ahrng: num[NAV_MAX_AGENT + 1]
+array nav_aaware: num[NAV_MAX_AGENT + 1]
+array nav_asee: int[NAV_MAX_AGENT + 1]
+array nav_aheard: int[NAV_MAX_AGENT + 1]
+array nav_alkx: num[NAV_MAX_AGENT + 1]
+array nav_alkz: num[NAV_MAX_AGENT + 1]
+array nav_aunseen: num[NAV_MAX_AGENT + 1]
+array nav_astate: int[NAV_MAX_AGENT + 1]
+array nav_adwell: num[NAV_MAX_AGENT + 1]
+array nav_alast_x: num[NAV_MAX_AGENT + 1]
+array nav_alast_z: num[NAV_MAX_AGENT + 1]
+array nav_astall_t: num[NAV_MAX_AGENT + 1]
+array nav_astuck: int[NAV_MAX_AGENT + 1]
+array nav_asearch_t: num[NAV_MAX_AGENT + 1]
+array nav_astagger_t: num[NAV_MAX_AGENT + 1]
+array nav_atrans: int[NAV_MAX_AGENT + 1]
 let nav_acount: int = 0
 
 fn nav_init(ox: num, oz: num, cell_size: num, w: int, h: int) {
@@ -113,7 +113,7 @@ fn nav_bake_box(cx: num, cy: num, cz: num, hx: num, hy: num, hz: num, agent_radi
     nav_ohy[id] = hy
     nav_ohz[id] = hz
     nav_oact[id] = 1
-  }
+  } else { no_room(128) }
   let r = max(0.0, agent_radius)
   if cy + hy > 0.35 and cy - hy < 2.2 {
     let x0 = nav_to_gx(cx - hx - r)
@@ -388,9 +388,8 @@ fn nav_los(ax: num, ay: num, az: num, bx: num, by: num, bz: num) -> bool {
 }
 
 fn nav_agent_spawn(x: num, y: num, z: num, yaw_rad: num, vision_range: num, fov_cos: num, hear_range: num) -> int {
-  if nav_acount >= NAV_MAX_AGENT { return NAV_MAX_AGENT - 1 }
   let id = nav_acount
-  nav_acount += 1
+  if id >= NAV_MAX_AGENT { no_room(64) } else { nav_acount += 1 }
   nav_ax[id] = x
   nav_ay[id] = y
   nav_az[id] = z
@@ -420,7 +419,7 @@ fn nav_agent_spawn(x: num, y: num, z: num, yaw_rad: num, vision_range: num, fov_
 
 // Cheap-to-expensive sensor: dist^2 -> FOV cone -> 2-height (chest+head) LOS raycast + hearing
 fn nav_agent_perceive(id: int, tx: num, ty: num, tz: num, target_noise: num, dt: num) -> int {
-  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  let i = clamp(id, 0, NAV_MAX_AGENT)
   if nav_astate[i] == 6 { return 0 }
   let px = nav_ax[i]
   let py = nav_ay[i] + 1.55
@@ -470,7 +469,7 @@ fn nav_agent_perceive(id: int, tx: num, ty: num, tz: num, target_noise: num, dt:
 
 // Hysteresis FSM with separate enter/exit thresholds and minimum dwell time (anti-flicker)
 fn nav_agent_fsm(id: int, dist_to_target: num, dt: num) -> int {
-  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  let i = clamp(id, 0, NAV_MAX_AGENT)
   let st = nav_astate[i]
   if st == 6 { return 6 }
   nav_adwell[i] += dt
@@ -514,7 +513,7 @@ fn nav_agent_fsm(id: int, dist_to_target: num, dt: num) -> int {
 }
 
 fn nav_agent_set_state(id: int, state: int, dur: num) {
-  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  let i = clamp(id, 0, NAV_MAX_AGENT)
   if nav_astate[i] != state { nav_atrans[i] += 1 }
   nav_astate[i] = state
   nav_adwell[i] = 0.0
@@ -523,7 +522,7 @@ fn nav_agent_set_state(id: int, state: int, dur: num) {
 
 // Priority-truncated steering with wall collision pushout & 2s stuck detection
 fn nav_agent_steer(id: int, gx: num, gz: num, max_spd: num, dt: num) {
-  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  let i = clamp(id, 0, NAV_MAX_AGENT)
   if nav_astate[i] == 6 or nav_astate[i] == 5 or dt <= 0.0 { return }
   let px = nav_ax[i]
   let pz = nav_az[i]
@@ -587,7 +586,7 @@ fn nav_agent_steer(id: int, gx: num, gz: num, max_spd: num, dt: num) {
 }
 
 fn nav_agent_set_pos(id: int, x: num, y: num, z: num) {
-  let i = clamp(id, 0, NAV_MAX_AGENT - 1)
+  let i = clamp(id, 0, NAV_MAX_AGENT)
   nav_ax[i] = x
   nav_ay[i] = y
   nav_az[i] = z
@@ -597,14 +596,14 @@ fn nav_agent_set_pos(id: int, x: num, y: num, z: num) {
   nav_astuck[i] = 0
 }
 
-fn nav_agent_x(id: int) -> num { return nav_ax[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_y(id: int) -> num { return nav_ay[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_z(id: int) -> num { return nav_az[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_yaw_deg(id: int) -> num { return nav_ayaw[clamp(id, 0, NAV_MAX_AGENT - 1)] * 57.2957795 }
-fn nav_agent_state(id: int) -> int { return nav_astate[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_awareness(id: int) -> num { return nav_aaware[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_see(id: int) -> bool { return nav_asee[clamp(id, 0, NAV_MAX_AGENT - 1)] == 1 }
-fn nav_agent_lkx(id: int) -> num { return nav_alkx[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_lkz(id: int) -> num { return nav_alkz[clamp(id, 0, NAV_MAX_AGENT - 1)] }
-fn nav_agent_stuck(id: int) -> bool { return nav_astuck[clamp(id, 0, NAV_MAX_AGENT - 1)] == 1 }
-fn nav_agent_transitions(id: int) -> int { return nav_atrans[clamp(id, 0, NAV_MAX_AGENT - 1)] }
+fn nav_agent_x(id: int) -> num { return nav_ax[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_y(id: int) -> num { return nav_ay[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_z(id: int) -> num { return nav_az[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_yaw_deg(id: int) -> num { return nav_ayaw[clamp(id, 0, NAV_MAX_AGENT)] * 57.2957795 }
+fn nav_agent_state(id: int) -> int { return nav_astate[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_awareness(id: int) -> num { return nav_aaware[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_see(id: int) -> bool { return nav_asee[clamp(id, 0, NAV_MAX_AGENT)] == 1 }
+fn nav_agent_lkx(id: int) -> num { return nav_alkx[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_lkz(id: int) -> num { return nav_alkz[clamp(id, 0, NAV_MAX_AGENT)] }
+fn nav_agent_stuck(id: int) -> bool { return nav_astuck[clamp(id, 0, NAV_MAX_AGENT)] == 1 }
+fn nav_agent_transitions(id: int) -> int { return nav_atrans[clamp(id, 0, NAV_MAX_AGENT)] }

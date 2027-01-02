@@ -95,6 +95,7 @@ Deep figures:
 - Never trust a switch called protection. One skill measured a ball of 4 pixels that still went through a wall of 4 pixels in Godot with the protection on. Shoot and count.
 - No list of neighbours may run full in silence. Our flat worlds sort things into squares, and a floor with too many squares was simply forgotten. Now what does not fit is held against every other thing, one by one, and each small thing keeps its place.
 - A bigger list costs every program, also those that never need it. Raising three limits for all added 3 MB, and programs with a memory limit of 14 MB stopped. Keep lists small in a normal world and let the world grow when one runs full (`test/full-lists.js`).
+- A full list never hands out the number of its last one. It keeps one spare place that belongs to nobody, and says so (`test/one-too-many.js`).
 - Look at both sides of a limit. A floor just too wide was a ghost. A floor just narrow enough took all the room, and 34 of 40 balls fell.
 - After a stall do only a few steps to catch up, or the next picture is late too.
 - A solver likes weights up to 1 to 10. Test 1 to 10,000 on purpose.

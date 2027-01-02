@@ -532,7 +532,8 @@ Done when every case in the contact table of `gauntlet/PROMPT.md` is inside its 
 - [ ] **G7.16** The same contact 10 km from the middle of the world.
 - [ ] **G7.17** Pieces of a broken wall on a thin sheet, in films.
 - [x] **G7.18** Lists that run full say so or grow. Today only 1,024 of 1,100 ropes in a flat game exist, without a message. Contacts and waves have such a limit too. Done 2027-01-02.
-- [ ] **G7.19** One too many never takes the place of another. Today person 33 of `human_create`, agent 513 of `crowd_spawn`, and actor 33 of `gameplay` and `nav3d` get the number of the last one without a word, so two share one body. The limits for points in 3D contact (256), lights (256) and drawn shapes (49,152) say nothing either.
+- [x] **G7.19** One too many never takes the place of another: people of `human_create`, a crowd, actors, agents, and boxes and walkers in 3D. Before, person 33 got the number of person 32 without a word, and box 257 in 3D was a ghost. Done 2027-01-02.
+- [ ] **G7.20** The lists for lights (256) and drawn shapes (49,152) of a flat picture say when they are full. A picture puts the memory of the game back after drawing, so the host must remember that it was said. Rooms, doors (64) and screens (8) of `gameplay` and features of `lib/solid.eid` are silent too.
 
 ## H. Chemistry and heat
 

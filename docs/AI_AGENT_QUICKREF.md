@@ -71,7 +71,7 @@ on start {
 ## 5. Crowd Engine (`use "crowd"`)
 - `crowd_reset()`, `crowd_count() -> int`
 - `crowd_spawn(x, z, radius, max_spd) -> int`, `crowd_set_goal(id, gx, gz)`
-- `crowd_step(dt)` (O(N) 32x32 spatial hash separation + steering, up to 512 agents)
+- `crowd_step(dt)` (O(N) 32x32 spatial hash separation + steering. Room for 512 agents and more; the game grows when they do not fit)
 - `crowd_x(id) -> num`, `crowd_z(id) -> num`, `crowd_yaw(id) -> num`
 
 ## 6. Photographs and posters

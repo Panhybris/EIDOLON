@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Everybody keeps their own place when a list is full
+
+- **What.** People, crowds, actors, agents, and boxes and walkers in 3D get more room, and the world grows when they still do not fit. Each list has one spare place for nobody. A save that does not fit is refused.
+- **Why.** Person 33 got the number of person 32 without a word, so two people shared one body. Wall 257 in 3D did not exist and things went through it. Skills: test-evidence showed that half of a repair was not needed, fable-judge found that a save with 400 people was cut in a small game.
+- **Proof.** one-too-many.js: One too many: 117 cases, everybody keeps their own place. engine3d.js: Engine3D: 8 checks passed.
+- **Proved by.** `test/one-too-many.js`, `test/engine3d.js`.
+- **What failed first.** Saying once that the lists of lights and shapes are full: a picture puts the memory of the game back after drawing, so it would be said again in every picture. Now box G7.20.
+- **Not good enough yet.** WABT and Node 24.19.0 are missing here, so test/native.js, test/native-app.js and test/release.js did not run. Film tests were not run, films do not use these lists.
+- **Files.** `lib/core.eid`, `lib/crowd.eid`, `lib/game3d.eid`, `lib/gameplay.eid`, `lib/human.eid`, `lib/nav3d.eid`, `lib/physics.eid`, `src/compiler.js`, `src/keep.js`.
+- **New files.** `test/one-too-many.js`.
+- **Done on the list.** G7.19.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A game can now have far more than 32 people, and no two of them share one body. Walls in large 3D games no longer vanish.
+
 ## 2027-01-02 · A test names its file without the folders above it
 
 - **What.** test/pip.js prints examples/pip.ink and no longer the whole path of this computer.

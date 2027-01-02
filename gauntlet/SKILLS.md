@@ -8,7 +8,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 
 | Skill | Looks | Finds | What it found |
 | --- | --- | --- | --- |
-| `fable-judge` | 19 | 6 | My own repair of her hair sent hairs into the face. The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
+| `fable-judge` | 20 | 7 | A save with 400 people, put into a small game, was cut instead of refused. My own repair of her hair sent hairs into the face. The photo part had copied a freckle onto a repaired place, and a cut-off JPEG opened mostly green. The contact meter tested a copy of the film code. A promise about photos was wrong. A slow film that in truth ran at life speed |
 | `physics-tuning` | 3 | 1 | Coins and rods that only fall went through thin sheets in films |
 | `shader-programming` | 2 | 2 | 12 soft edges with swapped numbers in skin, cloth, iris and ship wake The noise filter ate the fine lines of the skin. They are now carried around it |
 | `systematic-debugging` | 4 | 4 | Why films did not repeat: samples were grouped by measured speed. Why her shoulder blades came through the shirt: the felt body swelled upward, the skin outward. Why a wide floor in a flat game is a ghost. Why the neck of both people was torn |
@@ -29,6 +29,7 @@ A skill with many finds comes first for its job. Three looks in a row without a 
 | `blender-pbr-materials` | 1 | 1 | Shine and colour of the skin are healthy. Under side light the hands were as smooth as wax: the noise filter eats the fine lines |
 | `blender-sculpting` | 2 | 1 | "Largest shapes first, compare the outline": her cheeks were 3 to 7 mm too wide beside the drawing |
 | `frontend-design` | 1 | 0 | It gave the window of Panstudio its dense and calm layout. It was used for building, not for a check |
+| `test-evidence` | 1 | 1 | The new test had to fail on the old code in each part. That showed which half of a repair was not needed |
 | `dotnet-pinvoke` | 1 | 0 | The calls to the window system are healthy |
 
 `anatomy` does not fit, in spite of its name: it draws machines cut open, not bodies.
@@ -45,4 +46,4 @@ For the look back. In the order of the owner's first wish, and the first one tha
 6. **Sound:** `sound-studio`, `audio-design`, `author-game-foley`
 7. **Memory and speed:** `csharp-unsafe-code`, `vectorization`, `performance-optimization`, `analyzing-dotnet-performance`, `game-feel`, `camera-systems`
 8. **Film and play:** `scenario-blender-previs-storyboard`, `control-camera-lenses`, `cinematic-film`, `sw-premise-theme`, `sw-story-structure`, `sw-scene-craft`, `sw-character-conflict`, `sw-dialogue`, `better-interface`, `better-accessibility`, `better-writing`, `build-wayfinder-hud`, `game-ai`, `dialogue-systems`
-9. **Any code and any words:** `karpathy-guidelines`, `test-evidence`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `implementation-brief`, `skill-creator`
+9. **Any code and any words:** `karpathy-guidelines`, `find-bugs`, `security-review`, `simplify`, `simple-english`, `humanizer`, `eli5`, `true-memory-verify`, `deep-research`, `implementation-brief`, `skill-creator`

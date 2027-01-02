@@ -3,56 +3,56 @@
 // Hof (2008, PMID 18045721) extrapolated center of mass (XcoM), and Sekiya & Nagasaki (1998, PMID 9574913) walk ratio.
 // Opt-in via E.ONCALL (`human_`); zero overhead when unused.
 
-const HUMAN_MAX = 32
+const HUMAN_MAX = 32 + ROOM_MORE   // one more place than this, for nobody: what does not fit never takes the place of another
 const HUMAN_SEGS = 13 // 0 pelvis, 1 trunk, 2 head, 3/6 thigh, 4/7 shank, 5/8 foot, 9/11 upperArm, 10/12 forearm+hand
 
-array hm_used: int[HUMAN_MAX]
-array hm_stature: num[HUMAN_MAX]
-array hm_mass: num[HUMAN_MAX]
-array hm_fat: num[HUMAN_MAX]
-array hm_muscle: num[HUMAN_MAX]
-array hm_age: num[HUMAN_MAX]
-array hm_sex: num[HUMAN_MAX]     // 0 = male ref, 1 = female ref (interpolated continuously)
-array hm_seed: int[HUMAN_MAX]
-array hm_bsa: num[HUMAN_MAX]
-array hm_asym: num[HUMAN_MAX]    // deterministic bounded natural asymmetry (-0.015..+0.015)
+array hm_used: int[HUMAN_MAX + 1]
+array hm_stature: num[HUMAN_MAX + 1]
+array hm_mass: num[HUMAN_MAX + 1]
+array hm_fat: num[HUMAN_MAX + 1]
+array hm_muscle: num[HUMAN_MAX + 1]
+array hm_age: num[HUMAN_MAX + 1]
+array hm_sex: num[HUMAN_MAX + 1]     // 0 = male ref, 1 = female ref (interpolated continuously)
+array hm_seed: int[HUMAN_MAX + 1]
+array hm_bsa: num[HUMAN_MAX + 1]
+array hm_asym: num[HUMAN_MAX + 1]    // deterministic bounded natural asymmetry (-0.015..+0.015)
 
 // Per-segment anthropometric & inertial properties (de Leva 1996 correlated scaling)
-array hm_seg_m: num[HUMAN_MAX * HUMAN_SEGS]
-array hm_seg_l: num[HUMAN_MAX * HUMAN_SEGS]
-array hm_seg_i: num[HUMAN_MAX * HUMAN_SEGS]
+array hm_seg_m: num[(HUMAN_MAX + 1) * HUMAN_SEGS]
+array hm_seg_l: num[(HUMAN_MAX + 1) * HUMAN_SEGS]
+array hm_seg_i: num[(HUMAN_MAX + 1) * HUMAN_SEGS]
 
 // Physiological involuntary state (breathing, postural sway, spontaneous blinking)
-array hm_time: num[HUMAN_MAX]
-array hm_gaze_time: num[HUMAN_MAX]
-array hm_breath_phase: num[HUMAN_MAX]
-array hm_speed: num[HUMAN_MAX]
-array hm_accel: num[HUMAN_MAX]
-array hm_effort: num[HUMAN_MAX]
-array hm_breath_val: num[HUMAN_MAX]
-array hm_sway_x_val: num[HUMAN_MAX]
-array hm_sway_z_val: num[HUMAN_MAX]
-array hm_blink_t: num[HUMAN_MAX]
-array hm_blink_next: num[HUMAN_MAX]
-array hm_blink_val: num[HUMAN_MAX]
+array hm_time: num[HUMAN_MAX + 1]
+array hm_gaze_time: num[HUMAN_MAX + 1]
+array hm_breath_phase: num[HUMAN_MAX + 1]
+array hm_speed: num[HUMAN_MAX + 1]
+array hm_accel: num[HUMAN_MAX + 1]
+array hm_effort: num[HUMAN_MAX + 1]
+array hm_breath_val: num[HUMAN_MAX + 1]
+array hm_sway_x_val: num[HUMAN_MAX + 1]
+array hm_sway_z_val: num[HUMAN_MAX + 1]
+array hm_blink_t: num[HUMAN_MAX + 1]
+array hm_blink_next: num[HUMAN_MAX + 1]
+array hm_blink_val: num[HUMAN_MAX + 1]
 
 // Phase 3: 3-compartment muscle fatigue state (Frey-Law et al. 2012, Xia & Frey-Law 2008)
-array hm_fat_active: num[HUMAN_MAX]
-array hm_fat_fatigued: num[HUMAN_MAX]
-array hm_fat_resting: num[HUMAN_MAX]
+array hm_fat_active: num[HUMAN_MAX + 1]
+array hm_fat_fatigued: num[HUMAN_MAX + 1]
+array hm_fat_resting: num[HUMAN_MAX + 1]
 
 // Phase 4: Viscoelastic soft-tissue secondary dynamics (Neo-Hookean + Kelvin-Voigt + 1-term Prony)
-array hm_st_disp: num[HUMAN_MAX]
-array hm_st_vel: num[HUMAN_MAX]
-array hm_st_prony: num[HUMAN_MAX]
+array hm_st_disp: num[HUMAN_MAX + 1]
+array hm_st_vel: num[HUMAN_MAX + 1]
+array hm_st_prony: num[HUMAN_MAX + 1]
 
 // Phase 5: Ocular gaze state, discrete Cosserat hair tip & textile cloth shell dynamics
-array hm_eye_yaw: num[HUMAN_MAX]
-array hm_eye_pitch: num[HUMAN_MAX]
-array hm_hair_x: num[HUMAN_MAX]
-array hm_hair_vx: num[HUMAN_MAX]
-array hm_cloth_x: num[HUMAN_MAX]
-array hm_cloth_vx: num[HUMAN_MAX]
+array hm_eye_yaw: num[HUMAN_MAX + 1]
+array hm_eye_pitch: num[HUMAN_MAX + 1]
+array hm_hair_x: num[HUMAN_MAX + 1]
+array hm_hair_vx: num[HUMAN_MAX + 1]
+array hm_cloth_x: num[HUMAN_MAX + 1]
+array hm_cloth_vx: num[HUMAN_MAX + 1]
 
 let hm_next_id: int = 0
 
@@ -65,8 +65,7 @@ fn hm_hash01(s: int) -> num {
 // Create a correlated parametric human with exact mass conservation (segment masses sum strictly to mass_kg).
 fn human_create(stature: num, mass_kg: num, body_fat: num, muscularity: num, age: num, sex: num, seed: int) -> int {
   let id = hm_next_id
-  if id >= HUMAN_MAX { return HUMAN_MAX - 1 }
-  hm_next_id += 1
+  if id >= HUMAN_MAX { no_room(8) } else { hm_next_id += 1 }
   let H = max(0.5, stature)
   let M = max(5.0, mass_kg)
   let F = clamp(body_fat, 0.04, 0.55)
@@ -179,14 +178,14 @@ fn human_create(stature: num, mass_kg: num, body_fat: num, muscularity: num, age
   return id
 }
 
-fn human_bsa(id: int) -> num { return hm_bsa[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_asym(id: int) -> num { return hm_asym[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_seg_mass(id: int, seg: int) -> num { return hm_seg_m[clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
-fn human_seg_len(id: int, seg: int) -> num { return hm_seg_l[clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
-fn human_seg_inertia(id: int, seg: int) -> num { return hm_seg_i[clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
+fn human_bsa(id: int) -> num { return hm_bsa[clamp(id, 0, HUMAN_MAX)] }
+fn human_asym(id: int) -> num { return hm_asym[clamp(id, 0, HUMAN_MAX)] }
+fn human_seg_mass(id: int, seg: int) -> num { return hm_seg_m[clamp(id, 0, HUMAN_MAX) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
+fn human_seg_len(id: int, seg: int) -> num { return hm_seg_l[clamp(id, 0, HUMAN_MAX) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
+fn human_seg_inertia(id: int, seg: int) -> num { return hm_seg_i[clamp(id, 0, HUMAN_MAX) * HUMAN_SEGS + clamp(seg, 0, HUMAN_SEGS - 1)] }
 
 fn human_total_mass(id: int) -> num {
-  let b = clamp(id, 0, HUMAN_MAX - 1) * HUMAN_SEGS
+  let b = clamp(id, 0, HUMAN_MAX) * HUMAN_SEGS
   let tot = 0.0
   for i in 0..HUMAN_SEGS { tot += hm_seg_m[b + i] }
   return tot
@@ -299,7 +298,7 @@ fn human_walk_cadence(speed: num, stature: num) -> num {
 
 // Advance non-frozen physiological state: thoracic/abdominal breathing, non-periodic sway, stochastic blinks.
 fn human_physio_step(id: int, dt: num, exertion: num) {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let ex = clamp(exertion, 0.0, 1.0)
   hm_time[i] += max(0.0, dt)
   let t = hm_time[i]
@@ -330,10 +329,10 @@ fn human_physio_step(id: int, dt: num, exertion: num) {
   }
 }
 
-fn human_breath(id: int) -> num { return hm_breath_val[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_sway_x(id: int) -> num { return hm_sway_x_val[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_sway_z(id: int) -> num { return hm_sway_z_val[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_blink(id: int) -> num { return hm_blink_val[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_breath(id: int) -> num { return hm_breath_val[clamp(id, 0, HUMAN_MAX)] }
+fn human_sway_x(id: int) -> num { return hm_sway_x_val[clamp(id, 0, HUMAN_MAX)] }
+fn human_sway_z(id: int) -> num { return hm_sway_z_val[clamp(id, 0, HUMAN_MAX)] }
+fn human_blink(id: int) -> num { return hm_blink_val[clamp(id, 0, HUMAN_MAX)] }
 
 // =========================================================== Phase 3: Musculotendon Actuation, Co-Contraction & Fatigue
 // Thelen (2003) activation/deactivation dynamics (tau_act=15ms, tau_deact=50ms) with exact exponential integration.
@@ -389,7 +388,7 @@ fn human_cocontraction_stiffness(act_ag: num, act_ant: num, r_ag: num, r_ant: nu
 // 3-compartment muscle fatigue model (Xia & Frey-Law 2008; Frey-Law et al. 2012):
 // M_A (active) + M_F (fatigued) + M_R (resting) == 1.0 strictly. Returns residual capacity (1 - M_F).
 fn human_fatigue_step(id: int, target_load: num, dt: num) -> num {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let tl = clamp(target_load, 0.0, 1.0)
   let dt_c = max(0.0, dt)
   if dt_c <= 0.0 { return 1.0 - hm_fat_fatigued[i] }
@@ -432,16 +431,16 @@ fn human_fatigue_step(id: int, target_load: num, dt: num) -> num {
   return 1.0 - mf
 }
 
-fn human_fatigue_capacity(id: int) -> num { return 1.0 - hm_fat_fatigued[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_fatigue_active(id: int) -> num { return hm_fat_active[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_fatigue_fatigued(id: int) -> num { return hm_fat_fatigued[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_fatigue_resting(id: int) -> num { return hm_fat_resting[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_fatigue_capacity(id: int) -> num { return 1.0 - hm_fat_fatigued[clamp(id, 0, HUMAN_MAX)] }
+fn human_fatigue_active(id: int) -> num { return hm_fat_active[clamp(id, 0, HUMAN_MAX)] }
+fn human_fatigue_fatigued(id: int) -> num { return hm_fat_fatigued[clamp(id, 0, HUMAN_MAX)] }
+fn human_fatigue_resting(id: int) -> num { return hm_fat_resting[clamp(id, 0, HUMAN_MAX)] }
 
 // =========================================================== Phase 4: Soft-Tissue Viscoelasticity & Strain Wrinkles
 // Neo-Hookean elasticity + Kelvin-Voigt viscous damping + 1-term Prony series relaxation,
 // coupled to body composition (adipose vs muscularity) and localized segment acceleration.
 fn human_soft_tissue_step(id: int, accel: num, dt: num) -> num {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let dt_c = max(0.0, dt)
   if dt_c <= 0.0 { return hm_st_disp[i] }
   let fat = hm_fat[i]
@@ -480,7 +479,7 @@ fn human_soft_tissue_step(id: int, accel: num, dt: num) -> num {
   return x
 }
 
-fn human_soft_tissue_disp(id: int) -> num { return hm_st_disp[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_soft_tissue_disp(id: int) -> num { return hm_st_disp[clamp(id, 0, HUMAN_MAX)] }
 
 // Strain-dependent skin compression wrinkle amplitude in [0, 1] (0 under tension).
 fn human_skin_wrinkle_strain(strain: num) -> num {
@@ -509,7 +508,7 @@ fn human_pupil_diameter(lux: num) -> num {
 
 // Ballistic eye saccade with bounded microsaccade jitter (clamped to +-0.60 yaw / +-0.45 pitch rad).
 fn human_saccade_step(id: int, target_yaw: num, target_pitch: num, dt: num) -> num {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let ty = clamp(target_yaw, -0.60, 0.60)
   let tp = clamp(target_pitch, -0.45, 0.45)
   let dt_c = max(0.0, dt)
@@ -523,8 +522,8 @@ fn human_saccade_step(id: int, target_yaw: num, target_pitch: num, dt: num) -> n
   return hm_eye_yaw[i]
 }
 
-fn human_eye_yaw(id: int) -> num { return hm_eye_yaw[clamp(id, 0, HUMAN_MAX - 1)] }
-fn human_eye_pitch(id: int) -> num { return hm_eye_pitch[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_eye_yaw(id: int) -> num { return hm_eye_yaw[clamp(id, 0, HUMAN_MAX)] }
+fn human_eye_pitch(id: int) -> num { return hm_eye_pitch[clamp(id, 0, HUMAN_MAX)] }
 
 // Normalized combined FACS action-unit energy (AU12 smile, AU4 brow, AU26 jaw, AU45 blink).
 fn human_facs_blend(au_smile: num, au_brow: num, au_jaw: num, au_blink: num) -> num {
@@ -533,7 +532,7 @@ fn human_facs_blend(au_smile: num, au_brow: num, au_jaw: num, au_blink: num) -> 
 
 // Discrete Cosserat/elastic-rod hair tip solver (bending stiffness + aerodynamic drag, bounded +-0.18 m).
 fn human_hair_step(id: int, wind_x: num, head_ax: num, dt: num) -> num {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let dt_c = max(0.0, dt)
   if dt_c <= 0.0 { return hm_hair_x[i] }
   let steps = max(1, int(dt_c / 0.01) + 1)
@@ -561,7 +560,7 @@ fn human_hair_step(id: int, wind_x: num, head_ax: num, dt: num) -> num {
 
 // Discrete textile cloth shell bend/stretch oscillator (bounded +-0.12 m).
 fn human_cloth_step(id: int, wind_x: num, body_ax: num, dt: num) -> num {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let dt_c = max(0.0, dt)
   if dt_c <= 0.0 { return hm_cloth_x[i] }
   let steps = max(1, int(dt_c / 0.01) + 1)
@@ -641,11 +640,11 @@ fn human_lod_level(dist_m: num, prev_lod: int) -> int {
 }
 
 // Native articulated humans. Supply actual displacement with live_move. Speeds are m/s.
-array hm_output: num[HUMAN_MAX * 16]
+array hm_output: num[(HUMAN_MAX + 1) * 16]
 
 // Optional root motor. Integrate the critically damped velocity over a fixed tick.
 fn human_travel(id: int, speed: num, urgency: num, dt: num) -> num {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let h = max(0.0, dt)
   let tau = mix(0.28, 0.105, clamp(urgency, 0.0, 1.0))
   let v = hm_speed[i]
@@ -655,11 +654,11 @@ fn human_travel(id: int, speed: num, urgency: num, dt: num) -> num {
   return 0.5 * (v + hm_speed[i]) * h
 }
 
-fn human_speed(id: int) -> num { return hm_speed[clamp(id, 0, HUMAN_MAX - 1)] }
+fn human_speed(id: int) -> num { return hm_speed[clamp(id, 0, HUMAN_MAX)] }
 
 // Once per simulation tick. Gaze angles are in radians, mood and bearing in -1..1.
 fn human_drive(id: int, dt: num, speed: num, accel: num, effort: num, gaze_yaw: num, gaze_pitch: num, mood: num, bearing: num, wind: num) {
-  let i = clamp(id, 0, HUMAN_MAX - 1)
+  let i = clamp(id, 0, HUMAN_MAX)
   let load = clamp(effort + abs(speed) * 0.085 + abs(accel) * 0.018, 0.0, 1.0)
   let act = human_activation_step(hm_effort[i], load, dt)
   hm_effort[i] = act

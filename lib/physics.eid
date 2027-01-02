@@ -89,6 +89,13 @@ fn no_room(bit: int) {
   if bit == 1 { log "There is no room for more than {JMAX} joints at once. The rest was not made. Ask for a larger capacity, or use fewer" }
   if bit == 2 { log "There is no room for more than {CMAX} contacts at once. Some things may pass through each other. Ask for a larger capacity, or let fewer things touch" }
   if bit == 4 { log "There is no room for waves on more than {WAVES} waters at once. The rest stays flat. Ask for a larger capacity" }
+  if bit == 8 { log "There is no room for more people made with human_create. The last ones share one spare body. Ask for a larger capacity" }
+  if bit == 16 { log "There is no room for more people in the crowd. The last ones share one spare place and stand still. Ask for a larger capacity" }
+  if bit == 32 { log "There is no room for more actors. The last ones share one spare place. Ask for a larger capacity" }
+  if bit == 64 { log "There is no room for more agents that find their way. The last ones share one spare place. Ask for a larger capacity" }
+  if bit == 128 { log "There is no room for more things that block the view. Agents see through the last ones. Ask for a larger capacity" }
+  if bit == 256 { log "There is no room for more boxes in 3D. Things pass through the last ones. Ask for a larger capacity" }
+  if bit == 512 { log "There is no room for more walkers in 3D. The last ones share one spare body. Ask for a larger capacity" }
 }
 
 fn wake_everything() { for i in 1..top_slot { let e = at_slot(i)  if e.asleep == 1 { e.asleep = 0  e.still = 0 } } }
