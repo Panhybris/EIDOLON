@@ -326,7 +326,7 @@ cf129f9ec001 test/notices.js
 c68ecf6760ac test/one-too-many.js
 c0c6f0f1e09e test/optimizer-cycle.js
 7c81af41cd34 test/panstudio-bones.js
-9b88187f778c test/panstudio-clothes.js
+f1c1b5a488e5 test/panstudio-clothes.js
 ffdecdbdf3d1 test/panstudio-films.js
 747889b64cfa test/panstudio-window.js
 f1c34eafb0cd test/panstudio.js
@@ -419,7 +419,7 @@ d30fded50afa tools/panstudio/page/brush.js
 7828e1f7e066 tools/panstudio/page/person.js
 19a80efeb071 tools/panstudio/page/photo.js
 0e21d97429f3 tools/panstudio/page/truth.js
-97be9c2e8ba7 tools/panstudio/page/view.js
+1b74a8898ad5 tools/panstudio/page/view.js
 a59e4c1c35ab tools/panstudio/server.js
 9e4bc2c04461 tools/panstudio/work.js
 43b76c5c19bc tools/people_lab/alive.js

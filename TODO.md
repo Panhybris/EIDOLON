@@ -382,7 +382,7 @@ Done when a coat folds and swings on a running body without passing through.
 - [x] **P6.13** A hoodie with hood, cuffs and band, and loose trousers gathered at the ankle, from patterns. Done 2027-01-02.
 - [ ] **P6.14** Drawstrings, a front pocket, and a hem that does not go into the waistband under it.
 - [x] **P6.15** The window of Panstudio shows clothes, bowls and other open shapes from inside too. Done 2027-01-02.
-- [ ] **P6.16** No shadow stripes on the lit inner side of an open bowl in the quick view of Panstudio.
+- [x] **P6.16** No shadow stripes on the lit inner side of an open bowl in the quick view of Panstudio. Done 2027-01-02.
 
 ### P7 Many different people
 

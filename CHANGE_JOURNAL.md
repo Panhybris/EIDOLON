@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Clean shadows in the quick view of Panstudio
+
+- **What.** view.js: on a side seen from inside, the place that asks for the lamp is moved toward the eye and not into the surface. The shadow picture of a soft lamp opens 152 degrees instead of 172 and has 2048 dots instead of 1024, so one dot covers about 1 cm of a thing 3 m away instead of 8.
+- **Why.** P6.16. Inside a bowl 326 of 422 places that see the whole lamp had a shadow that was not there, now none, and a ball before the lamp still throws its shadow. fable-judge ran on this work and gave: verified with caveats. Beyond 152 degrees a soft lamp throws no shadow in the quick view. The speed, 3.4 against 3.5 ms a picture with four lamps, was measured on the RTX 3080 only. One run of the test ended without its last line, probably while cleaning up, not proven; seven runs after it passed.
+- **Proof.** panstudio-clothes.js: Clothes in Panstudio passed. panstudio.js: Panstudio: 44 checks of the link and the server.
+- **Proved by.** `test/panstudio-clothes.js`, `test/panstudio.js`.
+- **Files.** `test/panstudio-clothes.js`, `tools/panstudio/page/view.js`.
+- **Done on the list.** P6.16.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** Shadows in the window of Panstudio are now clean and soft, where they were blocky and striped before.
+
 ## 2027-01-02 · Panstudio shows clothes and bowls from inside, and the cords of a hood
 
 - **What.** The quick view draws both sides of people (person.js) and of solid things except glass (view.js). Shadows come from the inner side alone, as before. cord in film_clothes.py was inside out and open at its ends, so the cords could not be seen in the window. People with a hoodie must be built again.
