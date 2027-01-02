@@ -12,7 +12,9 @@ const even=(p,t)=>{const g=new T.BufferGeometry();g.setAttribute('position',new 
 export class PersonSkin{
   constructor(model){
     const F=window.EidForm;this.figure=new F.Figure(model,{mirror:true});this.model=model;this.key='';this.group=new T.Group();this.group.matrixAutoUpdate=false;
-    this.parts=model.parts.map((q,i)=>{const [,colour,rough]=COAT.find(([r])=>r.test(q.name)),m=new T.Mesh(geometry(q.p.slice(),(q.n||even(q.p,q.t)).slice(),q.t),new T.MeshStandardMaterial({color:colour,roughness:rough}));m.castShadow=m.receiveShadow=true;m.frustumCulled=false;this.group.add(m);
+    // Cloth is a sheet. With its front alone, one looks through a sleeve or a hem from inside.
+    // Its shadow comes from the inner side alone, or the cloth would throw dark spots on itself.
+    this.parts=model.parts.map((q,i)=>{const [,colour,rough]=COAT.find(([r])=>r.test(q.name)),m=new T.Mesh(geometry(q.p.slice(),(q.n||even(q.p,q.t)).slice(),q.t),new T.MeshStandardMaterial({color:colour,roughness:rough,side:T.DoubleSide,shadowSide:T.BackSide}));m.castShadow=m.receiveShadow=true;m.frustumCulled=false;this.group.add(m);
       // The iris, so that one can see where somebody looks.
       const e=this.figure.eyes.find(e=>e.part===i);if(e){const c=new Float32Array(q.p.length),n=q.p.length/3;for(let k=0;k<n;k++){const x=q.p[3*k]-e.at[0],y=q.p[3*k+1]-e.at[1],z=q.p[3*k+2]-e.at[2],a=Math.hypot(x,y)/Math.hypot(x,y,z)*(z>0?1:9);c.set(a<.17?[.03,.03,.03]:a<.47?[.3,.36,.27]:[1,1,1],3*k);}m.geometry.setAttribute('color',new T.BufferAttribute(c,3));m.material.vertexColors=true;}
       return m;});

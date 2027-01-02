@@ -54,3 +54,6 @@ The third and the fourth number must stop growing.
 - 2027-01-01, owner: the prompt came late, because facts were checked for too long. Rule: show the first complete result early, then check and polish.
 - 2027-01-02, full lists: making room for more people opened a second hole, because a save with many people fitted into a small game and was cut. Rule: whoever lets a list grow also saves it large and loads it small.
 - 2027-01-02, holes: a meter found holes in the skin of both hands, and I had already named the trousers beside them as the cause. The picture showed a whole palm: the gap lay under the cuff, where it belongs. Rule: a hole in the numbers is only a fault when a picture shows it.
+- 2027-01-02, both sides: drawing both sides of cloth closed the holes and threw dark spots on everything lit, which a test without a lamp never showed. Rule: test a change of the surface under a lamp, and once from where nothing may change.
+- 2027-01-02, honesty: a record was about to say that fable-judge had verified the work before it had run. Rule: a skill is named in the record only after it ran on this very work.
+- 2027-01-02, shadows: after the repair no shadow was wrong, because there was none left in the picture. A ball before the lamp made the test honest. Rule: a test that something bad is gone also needs the good thing that must stay.
