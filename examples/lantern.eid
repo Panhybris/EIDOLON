@@ -1,0 +1,260 @@
+// A corner of an old harbour at night. An empty boat comes out of the darkness
+// under a bridge. Three lights only: the moon, one candle in the boat, and one
+// lamp on the quay that shines through fog. Everything here is code.
+
+// A number between 0 and 1 that is always the same for the same place.
+fn grain(i: num, j: num) -> num {
+  let n = sin(i*127.1+j*311.7)*43758.5453
+  return n-floor(n)
+}
+// Grey and brown stone, no two blocks alike.
+fn stone(i: num, j: num) needs { film } {
+  let t = 0.72+0.50*grain(i,j)
+  let warm = 0.94+0.12*grain(j,i+3)
+  studio_linear(0.200*t*warm, 0.188*t, 0.168*t/warm, 0.78, 0, 0, 0)
+  studio_surface("basalt")
+}
+fn block(x: num, y: num, z: num, w: num, h: num, d: num, i: num, j: num) needs { film } {
+  stone(i,j)
+  studio_box(x+0.012*(grain(i,j+9)-0.5), y, z+0.05*(grain(i+5,j)-0.5), w-0.018, h-0.018, d, 0.022)
+}
+// One part of the boat. It rides on all keys of the boat at its own place.
+fn ride(x: num, y: num, z: num, turn: num) needs { film } {
+  for k in 0..13 {
+    let t = 0.5*k
+    let u = t/6.0
+    let go = -5.9+5.4*u+0.6*u*u
+    let side = -0.55+0.95*u*u
+    // It turns a little to the right while it glides out.
+    let yaw = 0.14+0.32*u*u
+    studio_key(t, side+x*cos(yaw)+z*sin(yaw), 0.022*sin(t*1.9)+y, go-x*sin(yaw)+z*cos(yaw), 0, turn+yaw*57.29578, 0, 1)
+  }
+}
+fn half(s: num) -> num { return 0.60*sqrt(max(0.0,1-abs(s)^2.4)) }
+// Planks from stem to stern, each laid a little over the one below.
+fn hull() needs { film } {
+  for side in 0..2 {
+    let m = 2*side-1
+    for p in 0..6 {
+      studio_linear(0.17+0.05*grain(p,side),0.105+0.03*grain(p,side),0.062,0.5,0,0.12,0)
+      studio_surface("wood")
+      let a = p/6.0
+      let b = (p+1)/6.0+0.02
+      for i in 0..18 {
+        let s0 = (i-9)/9.0
+        let s1 = (i-8)/9.0
+        let w0 = half(s0)
+        let w1 = half(s1)
+        let up0 = 0.16*s0^4
+        let up1 = 0.16*s1^4
+        let low = 0.016*(1-a)
+        let xa0 = m*(w0*sqrt(a)+low)
+        let xa1 = m*(w1*sqrt(a)+low)
+        let xb0 = m*w0*sqrt(b)
+        let xb1 = m*w1*sqrt(b)
+        let ya = -0.16+0.48*a
+        let yb = -0.16+0.48*b
+        studio_facet(xa0,ya+up0,1.55*s0, xa1,ya+up1,1.55*s1, xb0,yb+up0,1.55*s0)
+        ride(0,0,0,0)
+        studio_facet(xa1,ya+up1,1.55*s1, xb1,yb+up1,1.55*s1, xb0,yb+up0,1.55*s0)
+        ride(0,0,0,0)
+      }
+    }
+  }
+}
+fn part(x: num, y: num, z: num, w: num, h: num, d: num) needs { film } {
+  studio_box(0,0,0,w,h,d,0.003)
+  ride(x,y,z,0)
+}
+
+film "Lantern" 6s at 24 size 1280x720 {
+  sky(#ffffff, 1.9, 0.07, 128, 6)
+  grade(1.16, 1.04, 0, 0.30, 0.10)
+  atmosphere(0.0015, 0.35)
+  curve("smooth")
+  lens(0, 0.75,1.02,6.9, -0.18,1.42,-2, 30,7.6,2.8)
+  lens(6, 0.48,0.98,6.45, -0.05,1.34,-2, 30,6.5,2.8)
+
+  // 1. The moon over the roofs.
+  night(21, 17, 0.44, 9000, 1.0)
+
+  // 2. The lamp on the quay, aimed at the water that the boat will reach.
+  spot(-3.72,3.22,0.35, 0.5,0.1,-0.15, 38,0.5, 125,112,90)
+  kelvin(3400)
+  lights("not","lamp")
+
+  // Fog lies on the water. Under the arch there is nothing at all.
+  fog(-0.6,1.35,-1.9, 14,4.6,8.6, 0.085, #dbe4ee)
+  darkness(-0.55,0.9,-5.5, 2.15, 0.9995)
+
+  // Calm water with long low waves.
+  paint(#06151b, 0.07)
+  surface("water")
+  wave(0.011,2.3,24,40)
+  wave(0.007,1.31,-38,15)
+  wave(0.0035,0.62,70,80)
+  wave(0.0018,0.33,-12,30)
+  wave(0.0010,0.19,48,10)
+  sea(0,0,-4, 34,34,300)
+  tide(3.5)
+
+  // The bridge. Long stones make the arch and close the vault behind it.
+  let cx = -0.55
+  let spring = 0.55
+  let r = 1.85
+  for i in 0..19 {
+    let a = 3.14159265*(i+0.5)/19
+    stone(i,77)
+    box(cx+(r+0.19)*cos(a), spring+(r+0.19)*sin(a), -4.9+0.03*(grain(i,4)-0.5), 0.40,0.318,2.45,0.02)
+    turn(0,0,a*57.29578)
+  }
+  for s in 0..2 { for j in 0..4 {
+    block(cx+(2*s-1)*(r+0.20), spring-0.17-0.34*j, -4.9, 0.42,0.34,2.45, s+30,j)
+  } }
+  // Rows of stones over and beside it. A stone that the arch cuts is left out,
+  // and a shorter one fills the gap.
+  for j in 0..13 {
+    let y = -0.62+0.34*j
+    let x = -11.2-0.3*grain(j,1)
+    for i in 0..36 {
+      let w = 0.46+0.42*grain(i,j)
+      let mid = x+0.5*w
+      let high = max(0.0,y-spring)
+      let near = if y < spring+r+0.42 then sqrt(max(0.0,(r+0.36)^2-high*high)) else 0.0
+      let from = x
+      let to = x+w
+      if x < 8 {
+        if to < cx-near or from > cx+near or near == 0 { block(mid,y,-3.98,w,0.34,0.5,i,j) }
+        else {
+          if from < cx-near-0.10 { block(0.5*(from+cx-near),y,-3.98,cx-near-from,0.34,0.5,i,j) }
+          if to > cx+near+0.10 { block(0.5*(to+cx+near),y,-3.98,to-cx-near,0.34,0.5,i,j) }
+        }
+      }
+      x += w
+    }
+  }
+  // Solid stone behind the face, and the top of the wall.
+  linear(0.05,0.05,0.05,0.9,0,0,0)
+  box(-6.95,1.4,-4.9, 8.6,4.1,1.5)
+  box(5.1,1.4,-4.9, 6.9,4.1,1.5)
+  box(-1.35,3.15,-4.9, 19.7,0.75,1.5)
+  for i in 0..17 { block(-10.7+1.12*i, 3.715, -3.98, 1.12,0.17,0.72, i,50) }
+
+  // The quay on the left: a wall along the water and big flat stones on top.
+  for j in 0..5 {
+    let z = -4.2-0.3*grain(j,8)
+    for i in 0..18 {
+      let w = 0.55+0.45*grain(i,j+20)
+      if z < 9 { block(-3.55,-0.55+0.33*j,z+0.5*w,0.5,0.33,w,i,j+20) }
+      z += w
+    }
+  }
+  for i in 0..12 { for k in 0..4 {
+    stone(i,k+60)
+    box(-3.62-0.98*k,1.20+0.012*grain(i,k),-3.5+1.02*i, 0.965,0.13,1.005, 0.02)
+  } }
+  linear(0.04,0.04,0.04,0.9,0,0,0)
+  box(-5.8,0.3,2, 4.1,1.6,13)
+  // An iron post to tie a ship to.
+  linear(0.035,0.037,0.040,0.42,0.3,0.2,0)
+  section(0.15,1.26)
+  section(0.13,1.34)
+  section(0.095,1.42)
+  section(0.095,1.62)
+  section(0.16,1.68)
+  section(0.165,1.74)
+  section(0.11,1.80)
+  section(0.01,1.82)
+  lathe(-3.62,0,2.35,64)
+  // The lamp post.
+  linear(0.030,0.032,0.034,0.45,0.4,0.15,0)
+  section(0.11,1.26)
+  section(0.10,1.40)
+  section(0.045,1.52)
+  section(0.036,3.35)
+  section(0.01,3.38)
+  lathe(-4.25,0,0.35,40)
+  tag("lamp")
+  box(-4.0,3.34,0.35, 0.56,0.035,0.035,0.006)
+  tag("lamp")
+  section(0.03,0.13)
+  section(0.07,0.11)
+  section(0.15,-0.04)
+  section(0.145,-0.045)
+  section(0.06,0.09)
+  lathe(-3.72,3.24,0.35,48)
+  tag("lamp")
+  paint(#ffe2b0, 0.4, emission:5)
+  ball(-3.72,3.255,0.35, 0.042)
+  tag("lamp")
+  unseen("shadow")
+
+  // Old piles on the right, black against the fog.
+  for i in 0..3 {
+    linear(0.060,0.047,0.036,0.85,0,0,0)
+    surface("wood")
+    let top = 1.62-0.26*i+0.1*grain(i,3)
+    section(0.145,-1)
+    section(0.135,top-0.05)
+    section(0.115,top)
+    section(0.01,top+0.012)
+    lathe(2.75+0.36*i,0,1.45-0.48*i,28)
+    turn(0,40*i,2.4-2*i)
+  }
+  for k in 0..3 {
+    linear(0.20,0.165,0.11,0.9,0,0,0)
+    ring(3.05,0.86+0.045*k,1.02, 0.42,0.022)
+    turn(88+2*k,18,4)
+  }
+
+  // Roofs of the town behind the bridge.
+  for i in 0..11 {
+    // Some are near and some far, some show a gable and some a long roof.
+    let w = 2.2+2.7*grain(i,40)
+    let z = -15-7*grain(i,42)
+    let h = 5.2+2.6*grain(i,41)-0.16*(z+15)
+    let x = -16+3.1*i+1.6*grain(i,46)
+    linear(0.020,0.022,0.026,0.9,0,0,0)
+    box(x,0.5*h,z, w,h,3)
+    if grain(i,44) > 0.4 {
+      box(x,h,z, 0.70*w,0.70*w,3.1)
+      turn(0,0,45)
+    } else {
+      box(x,h,z, 1.4*w,2.1,2.1)
+      turn(45,0,0)
+    }
+    if grain(i,43) > 0.3 {
+      box(x+0.28*w,h+0.35*w+0.3,z+0.4, 0.30,1.2,0.42)
+      box(x+0.28*w,h+0.35*w+0.95,z+0.4, 0.38,0.09,0.50)
+    }
+  }
+
+  // The boat.
+  hull()
+  linear(0.13,0.085,0.052,0.5,0,0.1,0)
+  surface("wood")
+  part(0,0.19,0.35,0.98,0.03,0.24)
+  part(0,0.19,-0.65,0.90,0.03,0.24)
+  part(0,0.10,1.50,0.05,0.72,0.07)
+  part(0,0.10,-1.52,0.05,0.62,0.07)
+  part(0.0,-0.02,0,0.70,0.02,2.0)
+  // Its lantern: an iron cage on a post, open to the air, and one candle.
+  linear(0.030,0.030,0.032,0.5,0.5,0,0)
+  part(0,0.52,1.12,0.03,0.70,0.03)
+  part(0,0.875,1.12,0.155,0.012,0.155)
+  for i in 0..4 {
+    let px = if i < 2 then -0.07 else 0.07
+    let pz = if i == 0 or i == 2 then -0.07 else 0.07
+    part(px,0.975,1.12+pz,0.007,0.20,0.007)
+  }
+  section(0.112,0.0)
+  section(0.118,0.006)
+  section(0.045,0.075)
+  section(0.020,0.082)
+  section(0.020,0.100)
+  section(0.001,0.104)
+  lathe(0,0,0,8)
+  ride(0,1.075,1.12,0)
+  candle(0,0.882,1.12, 1.7, 5)
+  ride(0,0.882,1.12,0)
+}

@@ -13,6 +13,7 @@ public sealed class Strands {
     public int count, per;
     public int[] part, tri;      // where each strand is rooted on a person
     public Vector2[] spot;
+    public bool late;            // hidden while its person moved
     public Sway sway;            // leading hairs that swing, when it moves on its own
     public Thing item;
     Buf points, index, info, staging, strip, stripIndex, stripStaging;
@@ -133,7 +134,7 @@ public sealed class Lid {
 }
 
 /// One person in a film: a rigged model, the clip it plays and what is added on top.
-public sealed class Actor {
+public sealed partial class Actor {
     public GltfAsset asset;
     public Thing[] parts;
     public string clip="";
@@ -177,6 +178,7 @@ public sealed class Actor {
         return b+.5f*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)));
     }
     public bool Update(Renderer r,float at) {
+        if(still) return Lie(r);
         if(at==last) return false;
         last=at;
         int nodes=asset.nodes.Count;
@@ -233,6 +235,7 @@ public sealed class Actor {
             dress??=new Dress(asset){fps=fps,pose=Under,place=place};
             cloth??=new V[dress.cloth.count];
             dress.At(at,cloth);
+            Follow();
             Matrix4x4.Invert(place(at),out var back);
             for(int k=0;k<asset.nets.Count;k++) {
                 int i=asset.nets[k].part;
@@ -384,7 +387,7 @@ public sealed class Actor {
             int i=h.part[s];var p=asset.parts[i];var m=p.mesh;int k=h.tri[s]*3;
             uint a=m.ix[k],b=m.ix[k+1],c=m.ix[k+2];
             V ra,rb,rc;
-            if(p.restPos!=null){ra=p.restPos[a];rb=p.restPos[b];rc=p.restPos[c];}
+            if((p.grown??p.restPos) is V[] skin){ra=skin[a];rb=skin[b];rc=skin[c];}
             else{ra=m.v[a].p/scale+asset.normOffset;rb=m.v[b].p/scale+asset.normOffset;rc=m.v[c].p/scale+asset.normOffset;}
             V na=shape[i][a].p,nb=shape[i][b].p,nc=shape[i][c].p;
             var before=Frame(ra,rb,rc,out V e1,out V e2);
@@ -403,7 +406,7 @@ public sealed class Actor {
 }
 
 /// Everyone in the film and all their hair, read from the end of a film packet.
-public sealed class Folk {
+public sealed partial class Folk {
     public readonly List<Actor> actors=[];
     public readonly List<Strands> hair=[];
     public readonly HashSet<Thing> things=[];
@@ -412,7 +415,7 @@ public sealed class Folk {
     /// Where an object of the film is at a whole frame.
     public Func<int,Thing,Matrix4x4> place;
     public const uint Tag=0x4B4C4F46;
-    public static Folk Read(BinaryReader rdr,Stream stream,List<Thing> objects,int frames) {
+    public static Folk Read(BinaryReader rdr,Stream stream,List<Thing> objects,int frames,Dictionary<int,int[]> shapes=null) {
         var folk=new Folk();
         static void Check(bool ok,string reason){if(!ok)throw new InvalidDataException("EID1: "+reason);}
         int Count(int min,int max){int n=rdr.ReadInt32();Check(n>=min&&n<=max,$"value {n} outside {min}..{max}");return n;}
@@ -436,6 +439,7 @@ public sealed class Folk {
             var look=Row(16);
             var a=new Actor{asset=GltfAsset.Load(file,height,body:true),clip=Text(),clipTime=Row(frames)};
             Check(a.asset.parts.Count==parts,$"{file} has {a.asset.parts.Count} parts, the film expects {parts}");
+            if(shapes?.TryGetValue(i,out var shaped)==true)a.Press(shaped,true);
             a.turns=new (string,float[])[Count(0,256)];
             for(int j=0;j<a.turns.Length;j++)a.turns[j]=(Text(),Row(3L*frames));
             a.shapes=new (string,float[])[Count(0,256)];
@@ -560,15 +564,17 @@ public sealed class Folk {
         bool recording=false;
         pose=Lap();
         foreach(var h in hair){
+            if(h.item.hidden&&h.item.g!=null){h.late=true;continue;}
             if(wearer.TryGetValue(h,out var a)){
-                if(h.sway!=null){
+                if(h.sway!=null&&!a.Still){
                     // The film's own ways, turned back into the person's.
                     var s=swing[h];if(moved.Contains(a))a.Brush(h.sway);h.sway.At(at,s);hang+=Lap();
                     int f=(int)at;var m=place(f,h.item);if(at>f)m=Matrix4x4.Lerp(m,place(f+1,h.item),at-f);
                     Matrix4x4.Invert(m,out var back);
                     for(int i=0;i<s.Length;i++)s[i]=V.TransformNormal(s[i],back);
                     a.Carry(h,s);a.Rise(h);
-                }else{if(!moved.Contains(a))continue;a.Carry(h);}
+                }else{if(!moved.Contains(a)&&!h.late)continue;a.Carry(h);}
+                h.late=false;
             }
             else if(h.item.g!=null)continue;
             carry+=Lap();

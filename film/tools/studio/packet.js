@@ -155,7 +155,7 @@ function write(file, scene, world, steps, review, afloat=[], wakeCtx=null) {
         const a = o.owner;
         if (!o.child) {
           if (a.rb||a.cell||a.line) {const now=moves[frame],p=now.get(a.line?a.line.find(c=>now.has(c)):a);a.matrix.compose(v.set(...p.at),q.copy(p.turn),unit);}
-          if (a.keys.length) a.matrix = pose(...sample(a.keys,time,scene.curve));
+          if (a.keys.length) a.matrix = pose(...require('./ground').carry(a,sample(a.keys,time,scene.curve)));
         }
         const local = typeof o.local==='function' ? o.local(a.matrix,time) : o.local;
         if(!o.child&&a.buoy)a.floatMatrix=floating.get(a)(a.matrix,time);
@@ -191,8 +191,11 @@ function write(file, scene, world, steps, review, afloat=[], wakeCtx=null) {
       send(etaFrames);
       for(const w of wetObjs){uint(w.idx);send(w.track);}
     }
+    if(scene.people?.some(p=>p.model.words))for(const part of require('./shape').pack(scene))send(part);
     for(const part of require('./folk').pack(scene))send(part);
-    const {fades=[],beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
+    for(const part of require('./ground').pack(scene))send(part);
+    const fades=require('./lights').levels(scene);
+    const {beams=[]}=scene,rough=water.find(o=>o.owner.water.chop!==undefined)?.owner.water;
     if(fades.length||beams.length||scene.mist||scene.rain||rough){
       uint(0x31455645,fades.length);
       for(const f of fades){
@@ -203,11 +206,12 @@ function write(file, scene, world, steps, review, afloat=[], wakeCtx=null) {
       for(const b of beams){uint(lights.indexOf(b.light));floats([b.heading,b.rate,b.pitch,b.width]);}
       floats([...(scene.mist??[-1,-1,-1]),scene.rain??0,rough?.chop??0,rough?.foam??0]);
     }
+    for(const part of require('./lights').pack(scene))send(part);
     // Optional, versioned trailer for shaped lights and layered finishes.
     // Motion offsets stay unchanged for readers of the base EID1 stream.
     if(scene.horizon||stocks.length||water.length||lights.some(l=>l.axes)||objects.some(o=>o.paint.finish)){
       uint(scene.horizon?0x34584645:stocks.length?0x33584645:water.length?0x32584645:0x31584645);
-      for(const light of lights)floats(light.axes||[0,0,0,0,0,0]);
+      for(const light of lights)floats(light.axes&&light.kind!=='spot'?light.axes:[0,0,0,0,0,0]);
       for(const {paint} of objects)floats([paint.finish||0,paint.baseIor||1.5,paint.coatIor||1.5]);
       if(water.length||stocks.length||scene.horizon){
         uint(water.length);

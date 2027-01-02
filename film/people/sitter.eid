@@ -1,0 +1,22 @@
+// A portrait for the photo engine to work on: examples/photo/portrait.jpg is made from it.
+// The model is built by: python tools/film_person.py film/people female film/people/sitter.glb --fine 1.1 --look film/people/sitter.json
+film "sitter" 1s at 24 fps size 1600x2000 {
+  sky(#20242a, exposure:1.25, bloom:0.02, spp:120, bounces:7)
+  lens(0, 0.50,1.50,2.60, 0.0,1.415,0.0, 105,2.53,4)
+  paint(#6a6f74, .95, 0, 0)
+  box(0,1.5,-2.2, 9,5,.1)
+  paint(#fff0de, .8, 0, 0, 22)
+  box(0,0,0, 1.3,1.5,.01)
+  key(0, -1.7,2.1,2.3, -18,143,0)
+  paint(#dfe8ff, .8, 0, 0, 1.6)
+  box(0,0,0, 2.0,2.2,.01)
+  key(0, 2.6,1.5,1.7, 0,-124,0)
+  paint(#e6edff, .8, 0, 0, 26)
+  box(0,0,0, .35,1.6,.01)
+  key(0, 1.5,2.0,-1.5, 0,-42,0)
+  actor("sitter.glb",0,0,0,1.7,-18)
+  look(0, 0.42,1.47,2.55)
+  skin(.28,.05,.25,.15,1)
+  eyes("#4f5a4a",3.4)
+  groom("swept",.3,.5,0)
+}

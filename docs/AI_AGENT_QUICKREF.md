@@ -73,3 +73,17 @@ on start {
 - `crowd_spawn(x, z, radius, max_spd) -> int`, `crowd_set_goal(id, gx, gz)`
 - `crowd_step(dt)` (O(N) 32x32 spatial hash separation + steering, up to 512 agents)
 - `crowd_x(id) -> num`, `crowd_z(id) -> num`, `crowd_yaw(id) -> num`
+
+## 6. Photographs and posters
+One picture, one statement for each edit, originals never touched. [All words](PHOTO.md), or `node tools/eid.js help photo`.
+
+```eid
+photo "Quick" {
+  open("portrait.jpg")
+  mask_ellipse("face", 740,540, 480,640, feather: 90)
+  exposure(0.4, mask: "face")
+  export("screen.jpg", width: 1080)
+}
+```
+
+Run `node tools/eid.js photo render FILE.eid`. Places are points of the opened picture, also after a crop. Every edit takes `mask`, `opacity`, `blend`, `on` and `name`.

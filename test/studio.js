@@ -45,7 +45,7 @@ async function test(){
   assert.ok(!variant.equals(v));
   const len=4*stats.frames*(9+stats.instances*12);
   assert.ok(variant.subarray(-len).equals(v.subarray(-len)),'material change moved actors');
-  for (const scene of ['terminator','sundown']) {
+  for (const scene of ['shock_front','sundown']) {
     const info=await bake(compile(path.join(root,'examples/'+scene+'.eid')),file);
     assert.ok(info.triangles>10000 && info.frames>=60);
   }

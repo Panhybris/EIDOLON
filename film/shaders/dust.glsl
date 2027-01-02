@@ -54,11 +54,14 @@ vec3 dustTurn(vec3 d,float g,vec2 xi){
 vec3 dustLit(vec3 p,vec3 on,float g,int j,vec2 xi){
   Lamp lamp=lamps[j];
   float inside=lamp.spare==2.?lamp.r:0.,power=1.;
-  if(inside>0.)lamp.c*=beamShare(lamps[j+24],normalize(p-lamp.p));
+  if(inside>0.)lamp.c*=beamShare(lamps[j+AXES],normalize(p-lamp.p));
+#ifdef LIGHTS
+  if(lamp.spare==4.)lamp.c*=coneShare(lamps[j+AXES],normalize(p-lamp.p));
+#endif
   if(peak(lamp.c)<=0.)return vec3(0);
   vec3 to=lamp.p-p;
   if(lamp.spare==1.){
-    Lamp edges=lamps[j+24];
+    Lamp edges=lamps[j+AXES];
     to+=edges.p*(xi.x-.5)+edges.c*(xi.y-.5);
     power=abs(dot(normalize(cross(edges.p,edges.c)),normalize(to)))*softEdge(xi-.5)/max(dot(to,to),.00001);
   }else{
@@ -68,5 +71,5 @@ vec3 dustLit(vec3 p,vec3 on,float g,int j,vec2 xi){
   }
   float far=length(to);vec3 l=to/far;
   if(!clearRay(p,l,far-inside))return vec3(0);
-  return lamp.c*(power*dustPhase(dot(-l,on),g));
+  return lamp.c*(power*dustPhase(dot(-l,on),g)LEFT);
 }

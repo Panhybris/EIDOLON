@@ -1,4 +1,4 @@
-// EIDOLON Playable 3D Vertical Slice: Citadel Sanctum
+// EIDOLON Playable 3D Vertical Slice: Old Fortress
 // Demonstrates g3d_ (swept capsule, moving platform, spring-arm camera, trauma shake, hit-stop),
 // nav_ (octile A*, BFS regions, 2-height LOS perception, hysteresis FSM), gp_ (combat abilities,
 // i-frames, inventory, BFS soft-lock check, screen stack), Vulkan RT, spatial audio & save/load.
@@ -33,7 +33,7 @@ let atk_flash: num = 0.0
 let hit_cd_p: num = 0.0
 let g_repath_t: num = 0.0
 let hud_cached_hp: num = -1.0
-let hud_msg: text = "FIND THE GOLDEN SANCTUM KEY"
+let hud_msg: text = "FIND THE GOLDEN KEY"
 let has_ckpt: int = 0
 let p_x_pub: num = 0.0
 let p_y_pub: num = 0.0
@@ -69,7 +69,7 @@ on start {
   gp_room_reset()
   gp_room_add(0, 0)       // Courtyard
   gp_room_add(1, 1)       // West Key Alcove (grants key bit 1)
-  gp_room_add(2, 0)       // Inner Sanctum
+  gp_room_add(2, 0)       // Inner hall
   gp_room_add(3, 0)       // Extraction Beacon
   gp_room_edge(0, 1, 0)
   gp_room_edge(1, 0, 0)
@@ -85,7 +85,7 @@ on start {
   gp_abil_def(ABIL_DASH, 0.65, 22.0, 0.0, 0.22, 0.10, 0.0, 0.0, 0.0)
 
   // Live Vulkan RT setup
-  live_begin(1280, 720, "EIDOLON — Citadel Sanctum", 1)
+  live_begin(1280, 720, "EIDOLON — Old Fortress", 1)
   live_sky(0.55, 0.42, 0.72, 1.45, 0.16, 1.25, "")
   live_ocean(-40.0, -1.0, 0.0, 0.0, 0.0, 0.0)
   audio_bus_volume("music", 0.35)
@@ -96,7 +96,7 @@ on start {
   live_material(1, "7d7567", 0.88, 0.0, 0.0, 0.0, "plaster", "", "")   // Courtyard stone floor
   live_material(2, "9e927f", 0.84, 0.0, 0.0, 0.0, "plaster", "", "")   // Ruins walls & pillars
   live_material(3, "d9a441", 0.26, 0.92, 0.2, 0.0, "gold", "", "")     // Golden key & gate trim
-  live_material(4, "1ee6cf", 0.18, 0.1, 0.4, 2.2, "", "", "")          // Sanctum extraction beacon
+  live_material(4, "1ee6cf", 0.18, 0.1, 0.4, 2.2, "", "", "")          // Way out
   live_material(5, "2b5f8c", 0.62, 0.05, 0.1, 0.0, "wool", "", "")     // Player tunic
   live_material(6, "8a2f2b", 0.68, 0.12, 0.0, 0.0, "wool", "", "")     // Guard armor
   live_material(7, "4a5058", 0.52, 0.45, 0.0, 0.0, "steel", "", "")    // Moving stone-iron bridge
@@ -113,7 +113,7 @@ on start {
   let _ww = add_wall(4, 2, -13.5, 1.9, 0.0, 0.45, 1.9, 15.5, LAYER_WALL)
   let _we = add_wall(5, 2,  13.5, 1.9, 0.0, 0.45, 1.9, 15.5, LAYER_WALL)
 
-  // Dividing sanctum wall at z = -5.0 with doorway opening x in [-2.0, 2.0]
+  // Dividing wall at z = -5.0 with doorway opening x in [-2.0, 2.0]
   let _swl = add_wall(6, 2, -7.75, 2.0, -5.0, 5.75, 2.0, 0.45, LAYER_WALL)
   let _swr = add_wall(7, 2,  7.75, 2.0, -5.0, 5.75, 2.0, 0.45, LAYER_WALL)
 
@@ -121,7 +121,7 @@ on start {
   let _p1 = add_wall(8, 2, -4.5, 1.7, 2.0, 0.85, 1.7, 0.85, LAYER_WALL)
   let _p2 = add_wall(9, 2,  4.5, 1.7, 2.0, 0.85, 1.7, 0.85, LAYER_WALL)
 
-  // Locked Sanctum Gate (blocks doorway until unlocked with Sanctum Key)
+  // Locked gate (blocks doorway until unlocked with the golden key)
   gate_box = g3d_add_box(0.0, 1.85, -5.0, 2.05, 1.85, 0.25, LAYER_DOOR, 1)
   gate_obs = nav_bake_box(0.0, 1.85, -5.0, 2.05, 1.85, 0.25, 0.2)
   live_mesh_preset(10, "box", 4.1, 3.7, 0.5)
@@ -134,12 +134,12 @@ on start {
   live_mesh_preset(11, "box", 3.8, 0.4, 3.8)
   live_instance(11, 11, 7, 8.8, 0.40, 4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 
-  // Golden Sanctum Key collectible at (-6.0, 0.85, 6.0)
+  // Golden key collectible at (-6.0, 0.85, 6.0)
   live_mesh_preset(12, "sphere", 0.36, 0.36, 0.36)
   live_instance(12, 12, 3, -6.0, 0.95, 6.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
   live_light(0, -6.0, 1.9, 6.0, 0.55, 1.0, 0.78, 0.25, 0.0, -1.0, 0.0, 0.0)
 
-  // Glowing Sanctum Extraction Beacon at (0.0, 1.0, -10.5)
+  // Glowing way out at (0.0, 1.0, -10.5)
   live_mesh_preset(13, "cylinder", 0.65, 2.0, 0.65)
   live_instance(13, 13, 4, 0.0, 1.0, -10.5, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
   live_light(1, 0.0, 2.6, -10.5, 0.75, 0.15, 1.0, 0.90, 0.0, -1.0, 0.0, 0.0)
@@ -208,7 +208,7 @@ always {
     live_hide(10, false)
     live_hide(12, false)
     gp_screen_push(1)
-    hud_msg = "FIND THE GOLDEN SANCTUM KEY"
+    hud_msg = "FIND THE GOLDEN KEY"
   }
 
   let scr = gp_screen_top()
@@ -320,13 +320,13 @@ always {
         gp_inv_add(ITEM_KEY, 1)
         live_hide(12, true)
         audio_play_3d(10, -6.0, 1.2, 6.0, 0.85, 0.02)
-        hud_msg = "SANCTUM KEY ACQUIRED — UNLOCK THE NORTH GATE"
+        hud_msg = "GOLDEN KEY FOUND — UNLOCK THE NORTH GATE"
       } else {
         live_move(12, -6.0, 0.95 + sin(sim_t * 2.8) * 0.12, 6.0, 0.0, sim_t * 90.0, 0.0, 1.0, 1.0, 1.0)
       }
     }
 
-    // Unlock Sanctum Gate when carrying key near doorway
+    // Unlock the gate when carrying key near doorway
     if gate_open == 0 and gp_inv_has(ITEM_KEY, 1) {
       let gd = sqrt(px * px + (pz + 5.0) * (pz + 5.0))
       if gd < 2.6 or (gd < 3.6 and interact) {
@@ -347,7 +347,7 @@ always {
         won = 1
         gp_screen_push(3)
         audio_play_3d(10, 0.0, 1.5, -10.5, 0.95, 0.0)
-        hud_msg = "CITADEL SANCTUM CLEARED — PRESS ENTER TO REPLAY"
+        hud_msg = "OLD FORTRESS CLEARED — PRESS ENTER TO REPLAY"
       }
     }
 
@@ -434,7 +434,7 @@ always {
     gp_hud_clear_dirty()
   }
   live_hud_rect(18.0, 18.0, 270.0, 82.0, "09111a", 0.78, 8.0)
-  live_hud_text("CITADEL SANCTUM", 30.0, 26.0, 13.0, "f8fafc", 0.95, 0)
+  live_hud_text("OLD FORTRESS", 30.0, 26.0, 13.0, "f8fafc", 0.95, 0)
   live_hud_bar(30.0, 50.0, 220.0, 10.0, gp_actor_hp(p_actor) / gp_actor_max_hp(p_actor), "ef4444", "1e293b")
   live_hud_bar(30.0, 66.0, 220.0, 8.0, gp_actor_stamina(p_actor) / gp_actor_max_stamina(p_actor), "38bdf8", "1e293b")
   live_hud_text("KEY {key_taken}/1   KO {kills}/3   FPS {live_fps():0}", 30.0, 80.0, 11.0, "72efdd", 0.92, 0)

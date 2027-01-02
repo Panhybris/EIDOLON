@@ -1,5 +1,6 @@
 // EIDOLON physics, written in EIDOLON.
-// Rigid bodies with a sub-stepped soft-contact solver (the approach of Box2D v3),
+// Rigid bodies with a sub-stepped soft-contact solver (the approach of Box2D v3,
+// copyright 2022 Erin Catto, MIT, see licenses/box2d.txt),
 // a uniform grid broad phase, warm starting, sleeping, joints and floating bodies.
 
 

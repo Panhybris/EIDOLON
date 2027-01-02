@@ -1,0 +1,109 @@
+// A mountain valley in the last hour of sun. Every form of it is one line: two chains of
+// mountains, rain that cut them for an age, a river that somebody drew with a brush.
+
+// A number between 0 and 1 that looks like chance and is always the same.
+fn chance(n: num) -> num {
+  let v = sin(n*127.1+311.7)*43758.5453
+  return v - floor(v)
+}
+// A fir of a given height: rings of branches, wide and dense below, thin at the top.
+fn fir(x: num, z: num, high: num, seed: num) {
+  let rings = 34
+  let wide = high*(0.15+0.05*chance(seed+1))
+  studio_section(0.016*high, 0)
+  studio_section(0.016*high, 0.06*high)
+  for i in 0..rings {
+    let u = i/rings
+    let y = high*(0.05+0.90*u+0.012*chance(seed+7*i+50))
+    let r = wide*(1-u)^0.8*(0.86+0.28*chance(seed+3*i+10))
+    studio_section(0.55*r, y+0.014*high)
+    studio_section(r, y)
+  }
+  studio_section(0, high)
+  studio_lathe(x, 0, z, 9)
+  studio_turn(4*(chance(seed+5)-0.5), 360*chance(seed+6), 4*(chance(seed+7)-0.5))
+  studio_stand(0.3)
+}
+// Flat ground above the water, where a tree can stand.
+fn mild(x: num, z: num) -> bool {
+  let y = studio_ground(x, z)
+  let a = studio_ground(x+4, z)-studio_ground(x-4, z)
+  let b = studio_ground(x, z+4)-studio_ground(x, z-4)
+  return y > -32.4 and sqrt(a*a+b*b) < 5.6
+}
+
+film "Valley" 8s at 24 size 1920x1080 {
+  day(12, 142, 0.16)
+  sky(#ffffff, 15, 0.05)
+  grade(1.18, 1.12, 0.06, 0.12, 0.02)
+
+  land(0,0,0, 1600,1600, 1024)
+  brush("raise", 450, 245, "-700 800 -560 420 -640 60 -470 -300 -520 -800")
+  brush("raise", 430, 225, "700 420 560 120 620 -180 480 -500 560 -800")
+  hill(60,-700, 520,290, 0.6)
+  rough(200, 520, 5, 0.4)
+  brush("dig", 130, 25, "40 800 -30 480 60 300 -40 120 30 -60 -20 -240")
+  erode(0.6, 3)
+  // The rain left a deep hollow in the middle of the valley. A river runs into it from the
+  // mountains and out of it past the hut, with pale gravel along both.
+  let river = "-20 -240 -8 -120 30 -60 90 0 128 50 132 100 110 160"
+  let lower = "252 468 216 484 210 516 244 540 290 548 306 578 286 612 292 650 330 690 350 800"
+  brush("dig", 14, 3, river)
+  brush("dig", 42, 2.6, lower)
+  brush("level", 15, 1, lower)
+  brush("dig", 15, 1.4, lower)
+  brush("sand", 17, 1, river)
+  brush("sand", 24, 1, lower)
+  brush("smooth", 30, 0.6, lower)
+  level(262,508, 10, ground(262,508)+0.3, 0.8)
+  cover("alps")
+  blades(900000, 0.4, 70)
+
+  paint(#122a2b, 0.04, clearcoat:0)
+  surface("water")
+  box(215,-34.5,480, 420,0.4,720)
+
+  // The hut stands on its own level place. Its walls stand by stand(), its gables take
+  // their height from ground().
+  let floor_y = ground(262,508)
+  paint(#4b3424, 0.8, clearcoat:0)
+  surface("wood")
+  box(262,1.25,508, 7.4,2.5,5)
+  stand(0.1)
+  for side in 0..2 {
+    let gx = 258.3+7.4*side
+    facet(gx,floor_y+2.38,505.5, gx,floor_y+2.38,510.5, gx,floor_y+4.1,508)
+  }
+  paint(#2d2b2a, 0.85, clearcoat:0)
+  surface("wood")
+  box(262,3.24,506.5, 8.6,0.16,3.8)
+  turn(-34.5,0,0)
+  stand()
+  box(262,3.24,509.5, 8.6,0.16,3.8)
+  turn(34.5,0,0)
+  stand()
+  paint(#6d6a64, 0.95, clearcoat:0)
+  surface("plaster")
+  box(264.4,3.9,507.2, 0.8,2.2,0.8)
+  stand()
+  paint(#22170f, 0.8, clearcoat:0)
+  box(261.2,1,510.52, 1,2,0.08)
+  stand()
+  paint(#ffad55, 0.6, clearcoat:0, emission:0.5)
+  box(263.9,1.45,510.52, 1.1,0.9,0.06)
+  stand()
+  box(259.4,1.45,510.52, 0.8,0.9,0.06)
+  stand()
+
+  paint(#101d0f, 0.95, clearcoat:0)
+  surface("plaster")
+  for i in 0..1300 {
+    let x = -200+640*chance(i)
+    let z = -60+680*chance(i+1900)
+    let far = (x-322)^2+(z-640)^2 > 105^2
+    if far and mild(x,z) and chance(floor(x/46)*17+floor(z/46)*3) > 0.52 { fir(x, z, 9+13*chance(i+3400), i*31) }
+  }
+
+  lens(0, 334,-21,654, 200,-21,330, 30,150,8)
+  lens(8, 322,-26,630, 200,-20,330, 30,130,8)
+}

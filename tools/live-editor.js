@@ -76,7 +76,7 @@ const EDITOR_HTML = `<!doctype html>
   #stats{position:absolute;top:12px;left:12px;background:#08111acc;border:1px solid #263547;border-radius:6px;padding:6px 10px;font-size:11px;color:#9fc6e2}
   #toast{position:absolute;bottom:14px;left:14px;background:#08111ae0;border:1px solid #3ec47c;border-radius:6px;padding:6px 10px;font-size:12px;color:#72efdd;display:none}
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.172.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.172.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
 </head><body>
 <div id="view"><div id="stats">Loading Three.js PBR Viewport...</div><div id="toast"></div></div>
 <aside id="side">
@@ -272,6 +272,12 @@ function start(filePath, rawArgs = [], E) {
     if (u === '/' || u === '/index.html') {
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
       return res.end(EDITOR_HTML);
+    }
+    if (/^\/three\/(build|examples\/jsm)\/[\w./-]+\.js$/.test(u) && !u.includes('..')) {
+      const part = path.join(__dirname, '../film/tools/studio/node_modules', u);
+      if (!fs.existsSync(part)) { res.writeHead(404); return res.end('three.js is not installed. Run: npm install --prefix film/tools/studio'); }
+      res.writeHead(200, { 'Content-Type': MIME['.js'] });
+      return res.end(fs.readFileSync(part));
     }
     if (u === '/scene') {
       try {

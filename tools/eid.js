@@ -16,7 +16,7 @@ const help = `EIDOLON
   make FILE.eid [--out FILE.mp4]  Render a 3D film or an edit
   still FILE.eid [FRAME]           Render one frame
   board FILE.eid                  Render a contact sheet
-  help film|edit|NAME              List short calls or look up a function
+  help film|edit|photo|NAME        List short calls or look up a function
   doctor [node]                    Check the pinned Node toolchain
   sample DIR                       Create and build a portable sample
   release FILE.eid NEW_DIR         Package Node output and a release inventory
@@ -45,8 +45,10 @@ const help = `EIDOLON
   run FILE.eid [--steps N] [--seed N]
   --wasm name=FILE.wasm           Bind an extern module for run or test (repeatable)
     [--read name=file] [--write name=new-file] [--stdin] [-- ARG...]
-  schema [studio|film|all]        Print typed library signatures as JSON
+  schema [studio|film|photo|all]  Print typed library signatures as JSON
   film [--help]                   Edit, check, inspect and render a timeline
+  photo [--help]                  Edit, inspect and export photographs and posters
+  panstudio [FOLDER|FILE.eid]      Open Panstudio: write code and see it, change it by hand
   studio [--help]                 Bake, inspect and render 3D films
   changes [about|add|check|prove|fix|page|--help]
                                   Remember every change, why it was made and how it was proven
@@ -118,9 +120,21 @@ function main() {
   // `prompt` is the older spelling of `brief`.
   if (cmd === 'brief' || cmd === 'prompt') return console.log(require('./brief')(E,...args));
   if (cmd === 'schema') return console.log(JSON.stringify(require('./schema')(E.standard,args[0])));
+  if (cmd === 'photo') return require('../film/tools/photo').main(args).catch(e => {
+    console.error('photo: ' + (e.line !== undefined && !e.plain ? E.show(e, e.text || '') : e.message));
+    process.exitCode = 1;
+  });
   if (cmd === 'film') return require('../film/tools/timeline').main(args);
+  // A folder or a film on its own opens the window. Everything else is a command for films.
+  if (cmd === 'panstudio' || cmd === 'studio' && args[0] && (/\.eid$/i.test(args[0]) || fs.existsSync(args[0]) && fs.statSync(args[0]).isDirectory()))
+    return require('./panstudio/server').main(args).catch(e => {
+      console.error('panstudio: ' + e.message);
+      process.exitCode = 1;
+    });
   if (cmd === 'studio') return require('../film/tools/studio').main(args).catch(e => {
-    console.error('studio: ' + e.message);
+    // What is wrong, and below it where, and what would be right.
+    const where = e.site?.line ?? e.line, more = [Number.isInteger(where) && where > 0 && !/line \d/i.test(e.message) && !e.lib && 'line ' + where % 1e6, e.hint].filter(Boolean).join('. ');
+    console.error('studio: ' + e.message + (more ? '\n  ' + more : ''));
     process.exitCode = 1;
   });
   if (cmd === 'gauntlet') return require('./gauntlet').main(args).catch(e => {
@@ -151,7 +165,7 @@ function main() {
     });
   }
   if (cmd === 'build-game') {
-    if (!args[0] || !args[1]) throw new Error('Usage: eid build-game FILE.eid OUT_DIR [--web|--native] [--exe] [--dev|--release]');
+    if (!args[0] || !args[1] || args[1].startsWith('--')) throw new Error('Usage: eid build-game FILE.eid OUT_DIR [--web|--native] [--exe] [--dev|--release]');
     return console.log(JSON.stringify(require('./build-game').buildGame(args[0], args[1], E, args.slice(2)), null, 2));
   }
   if (cmd === 'edit') {

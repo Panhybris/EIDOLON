@@ -1,0 +1,8 @@
+// Makes examples/photo/sea.jpg for the poster, from a frame of the film examples/tide.eid.
+//   node tools/eid.js photo render examples/photo/sea.eid
+photo "Sea" {
+  open("../tide.eid", frame: 60, samples: 288)
+  display("film")
+  exposure(0.25)
+  export("sea.jpg", width: 1400, quality: 86)
+}

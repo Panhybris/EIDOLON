@@ -12,7 +12,8 @@ const help=`node tools/eid.js film COMMAND EDIT.eid [--set key=value] [--seed N]
   frame --frame N --out F    Save a PNG or linear EXR
   board --count N --out F    Make a PNG contact sheet
   sequence --out DIR         Write PNG or EXR frames [--codec exr] [--start N --end N] [--resume]
-  render --out F             H.264 MP4, HEVC MP4 (--codec hevc), or ProRes MOV
+  render --out F             H.264 MP4, HEVC MP4 (--codec hevc), or FFV1 MKV without loss
+  render --out F.webm --wide 960   A quick small film to look at while working
 Frame numbers start at zero. Output files must be new.`;
 function main(args) {
   const cmd=args.shift();
@@ -29,11 +30,12 @@ function main(args) {
       const i=value.indexOf('=');
       if (i<1) throw Error('Use --set name=value');
       params.set(value.slice(0,i),value.slice(i+1));
-    } else if (['--seed','--font','--frame','--xy','--ref','--tolerance','--count','--codec','--out','--start','--end'].includes(key)) {
+    } else if (['--seed','--font','--frame','--xy','--ref','--tolerance','--count','--codec','--out','--start','--end','--text','--wide'].includes(key)) {
       options[key.slice(2)]=value;
     } else throw Error('Unknown option '+key);
   }
-  const p=read(file,params,Number(options.seed??1));
+  // The text may come from another file, such as one that an editor has not saved yet.
+  const p=read(file,params,Number(options.seed??1),options.text?{text:fs.readFileSync(options.text,'utf8')}:{});
   const print=data=>console.log(JSON.stringify(data,null,2));
   if (cmd==='plan'||cmd==='check'||options.strict) audit(p);
   if(options.strict && p.warnings.length) throw Error(p.warnings.join('\n'));
@@ -41,7 +43,10 @@ function main(args) {
   if(cmd==='check') return print({frames:p.frames,fps:p.fps,layers:p.layers.length,tracks:p.audio.length,warnings:p.warnings});
   const font=options.font && path.resolve(options.font);
   if(cmd==='sequence') return print(require('./sequence').sequence(p,options,font));
-  const opt={font};
+  // A smaller picture for looking, and 3D shots in few samples.
+  const wide=options.wide===undefined?undefined:Number(options.wide);
+  if(wide!==undefined&&(!Number.isInteger(wide)||wide<64||wide>8192)) throw Error('Use --wide 64 to 8192');
+  const opt={font,wide};
   if (cmd==='board') {
     opt.board=Number(options.count??Math.min(6,p.frames));
     if(!Number.isInteger(opt.board)||opt.board<2||opt.board>Math.min(64,p.frames)) throw Error('Use 2 to 64 tiles within the frame count');
@@ -84,12 +89,12 @@ function main(args) {
   opt.out=path.resolve(options.out);
   if(fs.existsSync(opt.out)) throw Error('Output already exists at '+opt.out);
   const ext=path.extname(opt.out).toLowerCase();
-  opt.codec=options.codec??({'.png':'png','.exr':'exr','.mp4':'h264','.mov':'prores'})[ext];
-  const valid=cmd==='render'?(ext==='.mov'?['prores']:ext==='.mp4'?['h264','hevc']:[]):
+  opt.codec=options.codec??({'.png':'png','.exr':'exr','.mp4':'h264','.mkv':'ffv1','.webm':'preview'})[ext];
+  const valid=cmd==='render'?(ext==='.mkv'?['ffv1']:ext==='.mp4'?['h264','hevc']:ext==='.webm'&&wide?['preview']:[]):
     ext==='.png'?['png']:cmd==='frame'&&ext==='.exr'?['exr']:[];
   if(!valid.includes(opt.codec)) throw Error('Invalid format or extension for '+cmd);
   const result=render(p,opt);
-  if(cmd==='render') {
+  if(cmd==='render'&&opt.codec!=='preview') {
     const metadata=probe(opt.out);
     const v=metadata.streams.find(s=>s.codec_type==='video');
     if(+v.nb_frames!==p.frames||v.width!==p.width||v.height!==p.height) throw Error('Exported layout or frame count differs from the timeline');

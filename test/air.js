@@ -77,6 +77,8 @@ assert(worst<.03,'the sky is off by '+worst);assert(total/seen<.02,'the sky is o
 // Colours a person knows: blue overhead, a yellow sun low down, then red.
 const noon=air.day(60,0,.1),low=air.day(4,0,.1);
 assert(noon.sun[2]/noon.sun[0]>.75);assert(low.sun[0]>1.8*low.sun[1]&&low.sun[1]>5*low.sun[2]);
+// The white of daylight is kept as numbers in air.js. They must be what the air gives.
+const kept=air.daylight();air.daylight(true).forEach((x,k)=>assert(Math.abs(x/kept[k]-1)<1e-12));
 // With --gpu: the face of the sun in raw light. It must have the true size and
 // send the camera exactly the sunlight that falls on a card, straight on,
 // through a pane of glass and off a mirror. Counted twice, it would double.

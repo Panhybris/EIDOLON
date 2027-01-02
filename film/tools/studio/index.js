@@ -27,7 +27,11 @@ const help = `eid studio check|inspect|probe|proof|bake|frame|board|plates|rende
   bake --out shot.eid3                 Write geometry and sampled motion
   frame --frame N --out still.png      Render one zero-based frame (.exr for HDR)
   plates --out NEW_FOLDER --linear     Include raw scene-linear RGBA32F beside PNGs
-  render --out movie.mp4               Render all frames using FFmpeg
+  render --out movie.mp4               Render all frames using FFmpeg, H.264 with 8 bits
+  render --out movie.mp4 --codec hevc  HEVC with 10 bits
+  render --out movie.mkv               FFV1 with 16 bits, without any loss, for cutting and grading
+  render --out NEW_FOLDER --codec png  One picture for each frame with 16 bits a colour
+  render --out NEW_FOLDER --codec exr  The open light of each frame as OpenEXR, before the print
   --start N --end N                    Select a range (exclusive end)
   --font PATH                          Set a lettering font
   --raw                                Disable denoising`;
@@ -68,8 +72,10 @@ async function main(args) {
       const i=val.indexOf('=');
       if (i<1) throw Error('Use --set name=value');
       params.set(val.slice(0,i),val.slice(i+1));
-    } else if (['--out','--font','--size','--picks','--review'].includes(k)) options[k.slice(2)]=val;
+    } else if (['--out','--font','--size','--picks','--review','--codec'].includes(k)) options[k.slice(2)]=val;
     else if (['--shutter','--haze','--wear','--contrast','--saturation','--warmth','--vignette','--grain','--starburst','--rotation','--detail'].includes(k) && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(val)) options[k.slice(2)]=Number(val);
+    // The text may come from another file, such as one that an editor has not saved yet.
+    else if(k==='--text') options.text=fs.readFileSync(val,'utf8');
     else if (['--frame','--fps','--spp','--start','--end','--samples','--cols'].includes(k) && /^\d+$/.test(val)) options[k.slice(2)]=Number(val);
     else throw Error('Invalid option or value '+k);
   }
@@ -87,15 +93,8 @@ async function main(args) {
   }
   if(options.review && (cmd!=='render'||!options.review.toLowerCase().endsWith('.html')))throw Error('Use --review FILE.html with render');
   if(options.foley && cmd!=='render')throw Error('Use --foley with render');
-  const grade=['contrast','saturation','warmth'].some(name=>options[name]!==undefined);
-  if(grade)options.contrast??=1.24;
-  const settings=[];
-  for(const [k,min,max] of [['wear',0,1],['grain',0,1],['vignette',0,1],['haze',0,1],['contrast',.6,1.8],['saturation',0,2],['warmth',-1,1],['starburst',0,3],['detail',0,2],['rotation',-360,360]]){
-    const v=options[k];
-    if(v===undefined)continue;
-    if(v<min || v>max || cmd==='bake')throw Error('Use --'+k+' between '+min+' and '+max+' at render time');
-    settings.push('--'+k,String(v));
-  }
+  const settings=require('./finish').settings(options);
+  if(cmd==='bake'&&settings.length)throw Error('Use '+settings[0]+' at render time');
   const shutter=options.shutter??0, samples=options.samples??(shutter?2:1);
   if (shutter<0 || shutter>360 || samples<1 || samples>32 || scene.spp%samples || (shutter>0)!==(samples>1))
     throw Error('Use a shutter from 0 to 360 degrees and 2 to 32 time samples dividing spp for an open shutter, 1 for a closed shutter');
@@ -109,10 +108,15 @@ async function main(args) {
   const picks=options.contacts?require('./review').contactPicks(scene,first,end):picksFor(first,end,options.picks);
   if (options.linear && cmd!=='plates') throw Error('Use --linear with plates or --out still.exr with frame');
   const hdr=cmd==='frame' && /\.exr$/i.test(options.out);
-  const ext={probe:options.out?'.json':undefined,proof:'.json',board:'.png',bake:'.eid3',frame:hdr?'.exr':'.png',render:'.mp4'}[cmd];
+  // A finished film goes into one file, or into a new folder with one picture for each frame.
+  const codec=cmd==='render'?options.codec??({'.mkv':'ffv1'}[path.extname(options.out??'').toLowerCase()]??'h264'):undefined,pictures=codec==='png'||codec==='exr';
+  if(options.codec&&cmd!=='render')throw Error('Use --codec with render');
+  if(codec&&!['h264','hevc','ffv1','png','exr'].includes(codec))throw Error('Use --codec h264, hevc, ffv1, png or exr');
+  if(options.review&&codec!=='h264')throw Error('Use --review with an H.264 film');
+  const ext={probe:options.out?'.json':undefined,proof:'.json',board:'.png',bake:'.eid3',frame:hdr?'.exr':'.png',render:pictures?undefined:codec==='ffv1'?'.mkv':'.mp4'}[cmd];
   const out=options.out && path.resolve(options.out);
   if (ext && (!out || path.extname(out).toLowerCase()!==ext)) throw Error('Choose --out ending in '+ext);
-  if (cmd==='plates' && (!out || fs.existsSync(out))) throw Error('Use --out with a new folder for plates');
+  if ((cmd==='plates'||pictures) && (!out || fs.existsSync(out))) throw Error('Use --out with a new folder for '+(pictures?'pictures':'plates'));
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'eid-studio-'));
   try {
     const packet=path.join(temp,'movie.eid3');
@@ -145,7 +149,7 @@ async function main(args) {
     const renderer=path.resolve(__dirname,'../../build/bin/eidolon-film'+(process.platform==='win32'?'.exe':''));
     const profileFile=path.join(temp,'timing.json');
     run(renderer,['packet','--in',packet,'--out',temp,'--start',String(first),'--end',String(end),
-      ...(cmd==='probe'?['--profile',profileFile]:[]),...settings,'--shutter',String(shutter),'--samples',String(samples),...(sparse?['--picks',picks.join(',')]:[]),...(options.raw?['--raw']:[]),...(hdr||options.linear?['--linear']:[])]);
+      ...(cmd==='probe'?['--profile',profileFile]:[]),...settings,'--shutter',String(shutter),'--samples',String(samples),...(sparse?['--picks',picks.join(',')]:[]),...(options.raw?['--raw']:[]),...(hdr||options.linear?['--linear']:[]),...(codec==='exr'?['--exr']:codec&&codec!=='h264'?['--deep']:[])]);
     if(cmd==='probe'){
       const data=JSON.parse(fs.readFileSync(profileFile,'utf8'));
       const result={...info,shutter,samples,...require('./review').profile(data,picks,end-first,temp)};
@@ -163,17 +167,22 @@ async function main(args) {
       }
       return;
     }
+    if(pictures){
+      fs.mkdirSync(out);
+      for(let f=first;f<end;f++){const name=String(f).padStart(6,'0')+'.'+codec;fs.copyFileSync(path.join(temp,name),path.join(out,name),fs.constants.COPYFILE_EXCL);}
+      return;
+    }
     if (cmd==='frame') fs.copyFileSync(path.join(temp,String(first).padStart(6,'0')+'.png'),out);
     else {
       const sound=path.join(temp,'effects.wav');
       if(scene.knocks?.length||scene.sounds?.length||scene.objects.some(o=>o.owner.water)) options.foley=true;
       if(options.foley) require('./foley')(sound,scene,first,end);
       run('ffmpeg',['-hide_banner','-v','error','-y','-framerate',String(scene.fps),'-start_number',String(first),'-i',path.join(temp,'%06d.png'),
-        ...(options.foley?['-i',sound,'-c:a','aac','-b:a','192k']:[]),
-        '-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-colorspace','bt709','-color_primaries','bt709',
-        '-color_trc','iec61966-2-1','-color_range','tv','-c:v','libx264','-preset','fast','-crf','15',
-        '-bsf:v','h264_metadata=colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1:video_full_range_flag=0',
-        '-movflags','+faststart',out]);
+        ...(options.foley?['-i',sound,...(codec==='ffv1'?['-c:a','pcm_s24le']:['-c:a','aac','-b:a','192k'])]:[]),
+        ...(codec==='ffv1'?['-vf','format=gbrp16le','-color_primaries','bt709','-color_trc','iec61966-2-1']:['-vf','scale=out_color_matrix=bt709:out_range=tv,format='+{h264:'yuv420p',hevc:'yuv420p10le'}[codec],'-colorspace','bt709','-color_primaries','bt709',
+        '-color_trc','iec61966-2-1','-color_range','tv']),...{h264:['-c:v','libx264','-preset','fast','-crf','15','-bsf:v','h264_metadata=colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1:video_full_range_flag=0'],
+          hevc:['-c:v','libx265','-preset','medium','-crf','14','-x265-params','log-level=error:colorprim=bt709:transfer=iec61966-2-1:colormatrix=bt709:range=limited','-tag:v','hvc1'],ffv1:['-c:v','ffv1','-level','3','-g','1','-slices','16','-slicecrc','1']}[codec],
+        ...(codec==='ffv1'?[]:['-movflags','+faststart']),out]);
       if(options.review)require('./player')(options.review,out,path.basename(file),scene,review,first,end);
     }
   } finally { fs.rmSync(temp,{recursive:true,force:true}); }

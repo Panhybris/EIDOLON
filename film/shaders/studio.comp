@@ -58,6 +58,16 @@ vec2 sequence(uint dim) {
   return vec2((float(i)+float(h&65535u)/65536.)/float(total),
               float(bitfieldReverse(i)^hash(h))*2.32830643654e-10);
 }
+// Films with fog, darkness, night or more than 24 lamps have a program of
+// their own. In all others these three words vanish and nothing changes.
+#ifdef LIGHTS
+#include "gloom.glsl"
+#else
+#define AXES 24
+#define LEFT
+#define VEILED
+#define SEES 127u
+#endif
 vec3 unpackN(uint e) {
   vec2 p=vec2(e&65535u,e>>16)/65535.*2.-1.;
   vec3 v=vec3(p.x,1.-abs(p.x)-abs(p.y),p.y);
@@ -69,6 +79,9 @@ struct Surface { vec3 p,n,g,diffuse,f0,emission,absorption,fibreAxis; float coat
   // A strand: middle of the fibre, its radius, pigment and two roughnesses.
   // Flesh: how deep light goes, 0 for anything that is not skin.
   bool strand; vec3 axis,pigment; float radius,h,roughAlong,roughAround,scales,flesh;
+#endif
+#ifdef LIGHTS
+  uint kin;
 #endif
 };
 // How a surface reflects: exact clear material, metal, or a colour already
@@ -599,15 +612,22 @@ bool splatHit(vec3 o,vec3 d,float near,float far,uint salt,out float at,out vec3
 #include "skin.glsl"
 #include "cloth.glsl"
 #endif
+#ifndef LIVE
+#include "land.glsl"
+#endif
 bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,out Surface s){
   rayQueryEXT q;
-  float maxDist = GAME ? 900. : 300.;
+  // A film with land sees as far as the land reaches (Land.cs).
+  float maxDist = GAME ? 900. : max(300., F.fogHeight);
   rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,NEAREST,d,maxDist);
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
   int i=rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
   int j=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)*3;
   Inst obj=inst[i];
+#ifdef LIGHTS
+  s.kin=kinOf(i);
+#endif
 #ifdef PEOPLE
   s.strand=false;s.flesh=0.;
   if(obj.kind==5){
@@ -693,7 +713,11 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
     s.f0=metalFace[metal];s.edge=metalEdge[metal];s.law=METAL;s.diffuse=vec3(0);
   }else if(obj.finish.w==17.){
     // Wet asphalt with spatially-varying mirror puddles (handled in livePath)
+#ifdef LIVE
     s.sheet=1.;
+#else
+    landSurface(obj,uint(j/3),a,b,c,uv,m,d,footprintDistance,s);
+#endif
   }else if(obj.finish.w>=21.)
     machinedMetal(obj,uint(i),a.p+(b.p-a.p)*uv.x+(c.p-a.p)*uv.y,m,d,footprintDistance,s);
   else if(obj.finish.w>=7.&&obj.finish.z==0.)
@@ -706,7 +730,7 @@ bool intersectMasked(vec3 o,vec3 d,int bounce,float footprintDistance,uint mask,
   return true;
 }
 bool intersect(vec3 o,vec3 d,int bounce,float footprintDistance,out Surface s){
-  return intersectMasked(o,d,bounce,footprintDistance,127u,s);
+  return intersectMasked(o,d,bounce,footprintDistance,SEES,s);
 }
 float dustHit(vec3 o,vec3 d,float far,uint seed);
 bool clearRay(vec3 p,vec3 l,float distance){
@@ -715,6 +739,10 @@ bool clearRay(vec3 p,vec3 l,float distance){
   while(rayQueryProceedEXT(q)){}
   if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)return false;
   if(F.dust!=uvec2(0)&&dustHit(p,l,distance,hash(pixel^hash(sampleID*8191u+floatBitsToUint(l.x+p.z)+floatBitsToUint(p.x))))>=0.)return false;
+#ifdef LIGHTS
+  left_=darkness(p,l,distance)*fogLeft(p,l,distance);
+  if(left_<1e-6)return false;
+#endif
   float at;vec3 colour;
   return F.nSplat==0||!splatHit(p,l,.0005,distance,floatBitsToUint(l.x+p.z),at,colour);
 }
@@ -753,7 +781,7 @@ vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,ve
   vec3 ray=reflect(-v,h);
   float nl=dot(ray,s.n);
   if(nl<=0.||dot(ray,s.g)<=0.)return vec3(0);
-  Lamp panel=lamps[index],axis=lamps[index+24];
+  Lamp panel=lamps[index],axis=lamps[index+AXES];
   vec3 normal=cross(axis.p,axis.c);
   float area=length(normal);
   normal/=area;
@@ -770,9 +798,15 @@ vec3 reflectedPanel(Surface s,vec3 v,vec3 origin,float nv,int index,bool coat,ve
   vec3 Fh=coat?vec3(fc):(1.-coatShare(s,nv))*reflectance(s,vh)*manyBounces(s.f0,bounceAt(nv,a));
   float spec=distribution(a*a,nh,nv,nl);
   vec2 st=vec2(dot(xy,axis.p)/dot(axis.p,axis.p),dot(xy,axis.c)/dot(axis.c,axis.c));
-  return panel.c*Fh*(softEdge(st)*weight(pdf,other)*spec*nl/(area*max(1e-9,pdf)));
+  return panel.c*Fh*(softEdge(st)*weight(pdf,other)*spec*nl LEFT/(area*max(1e-9,pdf)));
 }
 float beamShare(Lamp axis,vec3 l);
+#ifdef LIGHTS
+// Every lamp has its own row of random numbers for its mirrored panel.
+#define ROW(first,index) (first==256u?12000u+2u*uint(index):12001u+2u*uint(index))
+#else
+#define ROW(first,index) (first+uint(index))
+#endif
 // Far water still sparkles: a pixel holds a countable number of facets, and
 // only a few face the lamp at once. Draw that number at random with the right
 // average, so the total light is unchanged (after Yan et al., 2014, and
@@ -817,17 +851,24 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     light.c*=cTr;
   }
 #endif
+#ifdef LIGHTS
+  if(!falls(index,s.kin))return vec3(0);
+  if(light.spare==4.){
+    light.c*=coneShare(lamps[index+AXES],normalize(s.p-light.p));
+    if(peak(light.c)<=0.)return vec3(0);
+  }
+#endif
   vec3 delta=light.p-s.p;
   bool panel=light.spare==1.;
   // A turning lamp sits inside its glass. Stop the test ray just outside.
   float inside=light.spare==2.?light.r:0.;
   if(inside>0.){
-    light.c*=beamShare(lamps[index+24],normalize(s.p-light.p));
+    light.c*=beamShare(lamps[index+AXES],normalize(s.p-light.p));
     if(peak(light.c)<=0.)return vec3(0);
   }
   float projection=1.;
   if(panel){
-    Lamp edges=lamps[index+24];
+    Lamp edges=lamps[index+AXES];
     delta+=edges.p*(xi.x-.5)+edges.c*(xi.y-.5);
     projection=abs(dot(normalize(cross(edges.p,edges.c)),normalize(delta)));
   }
@@ -835,16 +876,20 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec3 l=delta*inversesqrt(d2);
   vec3 glint=vec3(0);
   float baseScale=1.,coatScale=1.;
+#ifdef LIGHTS
+  // A mirror shows the flame itself, so its lamp leaves no spot there.
+  if(light.spare==5.){if(s.alpha<.01)baseScale=0.;if(s.coatR<.01)coatScale=0.;}
+#endif
   float nl=dot(s.n,l);
   if(panel){
     float pLight=d2/max(1e-10,PI*sq(light.r)*projection);
     float nh=sat(dot(s.n,normalize(l+v)));
     if(s.alpha<.37){
-      glint+=reflectedPanel(s,v,origin,nv,index,false,sequence(256u+uint(index)));
+      glint+=reflectedPanel(s,v,origin,nv,index,false,sequence(ROW(256u,index)));
       baseScale=weight(pLight,reflectionDensity(s.alpha,nh,nv));
     }
     if(s.coat>0.){
-      glint+=reflectedPanel(s,v,origin,nv,index,true,sequence(288u+uint(index)));
+      glint+=reflectedPanel(s,v,origin,nv,index,true,sequence(ROW(288u,index)));
       coatScale=weight(pLight,reflectionDensity(s.coatR,nh,nv));
     }
   }
@@ -858,7 +903,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
     vec3 ray=(panel?s.p+delta:dest)-back;
     if(!clearRay(back,normalize(ray),length(ray)-inside))return glint;
     float power=projection*(panel?softEdge(xi-.5):1.)/(panel?d2:max(d2,sq(light.r)));
-    return glint+s.diffuse*(1.-s.f0)*light.c*(-nl*s.sheet*power/PI);
+    return glint+s.diffuse*(1.-s.f0)*light.c*(-nl*s.sheet*power/PI)LEFT;
   }
   // Integrate the specular lobe over the apparent source size instead of
   // drawing a sharp specular spike from a different point on every sample.
@@ -913,7 +958,7 @@ vec3 illuminate(Surface s,vec3 v,vec3 origin,float nv,int index,vec2 xi){
   vec3 ray=panel?s.p+delta-origin:dest-origin;
   if(!clearRay(origin,normalize(ray),length(ray)-inside))return glint;
   float emission=panel?softEdge(xi-.5):1.;
-  return glint+nl*value*light.c*projection*emission/(panel?d2:max(d2,sq(light.r)));
+  return glint+nl*value*light.c*projection*emission/(panel?d2:max(d2,sq(light.r)))LEFT;
 }
 // Aim one ray at a glowing object. A bounced ray can also find the same
 // light, so weigh both by how likely each was (Veach, 1995). Each lobe keeps
@@ -964,7 +1009,7 @@ vec3 glowing(Surface s,vec3 v,vec3 origin,float nv,vec2 back,vec3 kept,float coa
         *weight(chance,pick.coat*reflectionDensity(s.coatR,nh,nv));
   }
   if(peak(value)<=0.||!clearRay(origin,normalize(target-origin),length(target-origin)))return vec3(0);
-  return value*obj.surface.rgb*(obj.finish.z*nl/chance);
+  return value*obj.surface.rgb*(obj.finish.z*nl/chance)LEFT;
 }
 // Visible GGX normals, sampled in the local tangent frame.
 vec3 glossy(vec3 n,vec3 v,float alpha,vec2 u){
@@ -1338,6 +1383,10 @@ vec3 environment(vec3 d){
   if(L.prevUp.w < 0.5) return liveSky(d, true);
 #endif
   if(F.boxB.z<.5)return F.skyLow;
+#ifdef LIGHTS
+  // A night has its own ground: dark land under a dark sky.
+  if(F.lantern!=uvec2(0)&&NIGHT.own>0.&&d.y<-.03)return NIGHT.ground*F.skyLow;
+#endif
   float x=fract(.5+F.boxB.x+atan(d.x,-d.z)/TAU)*2048.-.5;
   float y=clamp(acos(clamp(d.y,0.,1.))*(1024./PI)-.5,0.,511.);
   int a=int(floor(x))&2047,b=(a+1)&2047,j=int(y)*2048,k=min(j+2048,511*2048);
@@ -1346,6 +1395,13 @@ vec3 environment(vec3 d){
   vec3 light=max(vec3(0.),mix(row0,row1,fract(y)))*F.boxB.y;
   // Under an open sea there is no floor, only dark water.
   vec3 floor_=F.boxB.z>1.5?light*.04:vec3(1.);
+#ifndef LIVE
+  // Beyond the edge of a land lies hazy ground, not a white wall.
+  if(F.people!=0)floor_=light*mix(.8,.45,sat(-3.*d.y));
+#endif
+#ifdef LIGHTS
+  if(F.lantern!=uvec2(0)&&NIGHT.own>0.)return F.skyLow*mix(NIGHT.ground,light,smoothstep(-.03,.0,d.y));
+#endif
   return F.skyLow*mix(floor_,light,smoothstep(-.075,.0,d.y));
 }
 #include "weather.glsl"
@@ -1356,6 +1412,9 @@ vec3 sunFace(vec3 o,vec3 d){
   for(int j=0;j<F.nLamps;j++){
     Lamp sun=lamps[j];
     if(sun.spare!=3.)continue;
+#ifdef LIGHTS
+    if(j==NIGHT.moon)continue;
+#endif
     vec3 to=sun.p-o;
     if(dot(to,d)<=0.)continue;
     vec3 off=cross(to,d);
@@ -1370,6 +1429,9 @@ vec3 sunFace(vec3 o,vec3 d){
 #endif
 #ifdef GLASS
 #include "photons.glsl"
+#endif
+#ifdef LIGHTS
+#include "lanterns.glsl"
 #endif
 #ifdef PEOPLE
 #include "people.glsl"
@@ -1400,16 +1462,27 @@ vec2 strandWay(vec3 along,vec3 d){
 // Chance falls alike in both, so the difference has hardly any grain. It goes around the
 // filter, which could not tell it from grain.
 vec3 fineShine=vec3(0);
+#ifdef LIGHTS
+int asked=0;
+#endif
 vec3 relief(Surface s,vec3 v,vec3 o,uint dim){
   Surface e=s;e.n=evenSkin;
   float ns=max(.0001,sat(dot(s.n,v))),ne=max(.0001,sat(dot(e.n,v)));
   float cs=coatShare(s,ns),ce=coatShare(e,ne);
   vec2 bs=bounceAt(ns,s.alpha),be=bounceAt(ne,e.alpha);
   vec3 ks=keptBy(s,ns,bs),ke=keptBy(e,ne,be),sum=vec3(0);
+#ifdef LIGHTS
+  // The lamps are those that path() has just chosen for this place.
+  for(int i=0;i<asked;i++){
+    vec2 xi=sequence(dim+uint(F.nLamps<=MANY?chosen[i]:i));
+    sum+=(illuminate(s,v,o,ns,chosen[i],xi)-illuminate(e,v,o,ne,chosen[i],xi))*odds[i];
+  }
+#else
   for(int j=0;j<F.nLamps;j++){
     vec2 xi=sequence(dim+uint(j));
     sum+=illuminate(s,v,o,ns,j,xi)-illuminate(e,v,o,ne,j,xi);
   }
+#endif
   if(F.nGlow>0)for(uint j=0u;j<2u;j++){
     vec2 xi=sequence(dim+32u+2u*j),at=sequence(dim+33u+2u*j);
     sum+=.5*(glowing(s,v,o,ns,bs,ks,cs,Chances(0.,0.,0.),true,xi,at)-glowing(e,v,o,ne,be,ke,ce,Chances(0.,0.,0.),true,xi,at));
@@ -1439,14 +1512,27 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
   // Light runs on between strands and through skin much longer than between
   // walls. Each such step allows one more, up to a limit.
   int most=F.bounces,fine=0;nearest=.00017;
+#ifdef LIGHTS
+  int misty=0;
+#endif
   bool leaving=false;Surface out_;
   walkSeed=hash(pixel^hash(sampleID*26699u+77u));
+#define MOST most
+#elif defined(LIGHTS)
+  int most=F.bounces,misty=0;
 #define MOST most
 #else
 #define MOST F.bounces
 #endif
+#ifdef LIGHTS
+  // straight: nothing but clear glass so far. sharp: nothing but that and mirrors.
+  bool straight=true,sharp=true;
+#endif
   for(int k=0;k<MOST;k++){
     Surface s;
+#ifdef LIGHTS
+    sees=straight?EYE_MASK:specular?MIRROR_MASK:ALL_MASK;
+#endif
 #ifdef PEOPLE
     // Light that wandered under the skin comes out here, in no new ray.
     bool solid=true,comesOut=leaving;leaving=false;
@@ -1454,6 +1540,50 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     else solid=intersect(o,d,k,specular?travel:-1.,s);
 #else
     bool solid=intersect(o,d,k,specular?travel:-1.,s);
+#endif
+#ifdef LIGHTS
+    sees=ALL_MASK;
+    float far_=solid?s.t:1e4;
+#ifdef PEOPLE
+    if(!comesOut)
+#endif
+    {
+      if(NIGHT.flames>0&&sharp&&medium<=1.){
+        vec3 fire=flameLight(o,d,far_);
+        if(peak(fire)>0.)Lr+=T*fire*darkness(o,d,far_);
+      }
+      uint at_=4u+uint(k)*40u;
+      if(NIGHT.fogs>0&&medium<=1.&&fogWay(o,d,far_,at_)){
+        // Fog sends lamp light along this way, and it stops a part of what
+        // comes from behind. That part starts anew from a drop inside it.
+        vec3 glow=T*fogGlow(o,d,k==0?4:1,at_);
+        Lr+=k==0?glow:calm(glow);
+        float stop=1.-exp(-deep[STEPS]),pick=sequence(at_+9003u).x;
+        if(k==0){
+          // Sparkles of water are kept sharp by the filter. Seen through fog they are grain.
+          veiled=stop>.02;
+          if(solid){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.diffuse+s.f0*(1.-s.alpha)),sqrt(s.alpha)+(s.water VEILED?2.:0.));}
+          else if(stop>.02){geo=vec4(-d,fogB);guide=vec4(1,1,1,1);hazeTo=300.;}
+        }
+        if(pick<stop){
+          float t=fogReach(-log(1.-pick));vec3 tint;
+          fogAt(o+d*t,tint);
+          T*=tint*darkness(o,d,t);
+          if(peak(T)<.002)break;
+          o+=d*t;travel+=t;
+          vec2 turn=sequence(at_+9004u);
+          d=dustTurn(d,sequence(at_+9005u).x<.82?.68:0.,turn);
+          specular=clear=straight=sharp=false;found=-1.;
+#ifdef GLASS
+          caught=false;
+#endif
+          // Light runs on between drops much longer than between walls.
+          if(misty++<24)most++;
+          continue;
+        }
+      }
+      if(NIGHT.darks>0)T*=darkness(o,d,far_);
+    }
 #endif
     if(F.nSplat>0){
       float at;vec3 colour;
@@ -1471,9 +1601,15 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         Cloud c=CBuf(F.dust).c;
         if(k==0&&solid){geo=vec4(s.n,s.t);guide=vec4(max(vec3(.06),s.diffuse+s.f0*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));}
         o+=d*at;T*=c.tint;travel+=at;
+#ifdef LIGHTS
+        straight=sharp=false;s.p=o;s.kin=0u;
+        for(int i=0,n=askLamps(s,-d,1.,false,k==0,dim);i<n;i++)
+          Lr+=T*dustLit(o,-d,c.lean,chosen[i],sequence(k==0?dim+uint(F.nLamps<=MANY?chosen[i]:i):dim+26u))*odds[i];
+#else
         ivec2 lit=lampsFor(k,dim);
         for(int j=lit.x;j<lit.y;j++)
           Lr+=T*dustLit(o,-d,c.lean,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
+#endif
         d=dustTurn(d,c.lean,sequence(dim+29u));
         specular=clear=false;found=-1.;
 #ifdef GLASS
@@ -1495,6 +1631,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
 #endif
     if(!solid){
       vec3 sky = Lr + T * environment(d);
+#ifdef LIGHTS
+      if(sharp&&NIGHT.own>0.){vec3 face;sky+=T*(moonSeen(d,face)?face:starLight(d)*F.skyLow);}
+#endif
 #ifdef GLASS
       if(clear&&!mirrored){
         vec3 add=T*sunFace(o,d);
@@ -1527,11 +1666,19 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
         if(s.strand)firstStrand=vec4(strandWay(s.fibreAxis,d),1.,s.t);
       }
       nearest=.00001;
+#ifdef LIGHTS
+      straight=sharp=false;
+      for(int i=0,n=askLamps(s,v,1.,false,k==0,dim);i<n;i++){
+        vec3 add=T*fineLit(s,f,chosen[i],sequence(k==0?dim+uint(F.nLamps<=MANY?chosen[i]:i):dim+26u))*odds[i];
+        Lr+=k==0?add:calm(add);
+      }
+#else
       ivec2 lit=lampsFor(k,dim);
       for(int j=lit.x;j<lit.y;j++){
         vec3 add=T*fineLit(s,f,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
         Lr+=k==0?add:calm(add);
       }
+#endif
       if(fine++<24)most++;
       if(F.nGlow>0){
         // Most of the grain starts where the eye meets hair, and where light
@@ -1570,8 +1717,10 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     vec3 kept=keptBy(s,nv,back);
     if(k==0){
       geo=vec4(s.n,s.t);
+      // A blade of grass looks anywhere. The ground below it says where the meadow looks.
+      if(s.broken.w<0.)geo.xyz=s.broken.xyz;
       // Roughness is in [0,1]. Tag water separately to preserve its slope guide.
-      guide=vec4(max(vec3(.06),s.diffuse+fr*(1.-s.alpha)),sqrt(s.alpha)+(s.water?2.:0.));
+      guide=vec4(max(vec3(.06),s.diffuse+fr*(1.-s.alpha)),sqrt(s.alpha)+(s.water VEILED?2.:0.));
 #ifdef GLASS
       // Clear glass counts as water in long exposures. What shines through it
       // is sharp, and the wide filter would smear it into dotted squares.
@@ -1587,6 +1736,11 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     }
     uint dim=4u+uint(k)*40u;
     o=s.p+s.g*.00032;
+#ifdef LIGHTS
+    // What a mirror shows is looked at as closely as what the eye sees itself.
+    bool first=k==0||k<3&&specular;
+    int picks=askLamps(s,v,nv,true,first,dim);
+#endif
 #ifdef PEOPLE
     // Only the shine of skin leaves where the light came in. The rest walks.
     vec3 body=s.diffuse;
@@ -1594,6 +1748,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     // Wet rims and nails mirror a lamp as a point. Two looks would miss it.
     // From farther away the lines are smaller than a pixel. There they are grain, not form.
     if(k==0&&s.flesh>0.&&s.coatR>.03){
+#ifdef LIGHTS
+      asked=picks;
+#endif
       float seen=1.-smoothstep(.00025,.0008,s.t*F.lens/float(F.W));
       if(seen>0.)fineShine=seen*relief(s,v,o,dim);
     }
@@ -1607,11 +1764,19 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
     }else
 #endif
     {
+#ifdef LIGHTS
+      if((s.kin&0x80000000u)!=0u)Lr+=T*s.diffuse*waxGlow(s.p);
+      for(int i=0;i<picks;i++){
+        vec3 add=T*illuminate(s,v,o,nv,chosen[i],sequence(first?dim+uint(F.nLamps<=MANY?chosen[i]:i):dim+26u))*odds[i];
+        Lr+=k==0?add:calm(add);
+      }
+#else
       ivec2 lit=lampsFor(k,dim);
       for(int j=lit.x;j<lit.y;j++){
         vec3 add=T*illuminate(s,v,o,nv,j,sequence(k==0?dim+uint(j):dim+26u))*(k==0?1.:float(F.nLamps));
         Lr+=k==0?add:calm(add);
       }
+#endif
     }
     float ws=max(.001,peak(kept))*(1.-coat);
     float wd=peak(body*(1.-kept))*(1.-coat);
@@ -1642,6 +1807,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       float rp=(nextMedium*nv-medium*ct)/(nextMedium*nv+medium*ct);
       if(ct2<=0.||sequence(dim+28u).x<.5*(rs*rs+rp*rp)){
         d=reflect(-v,s.n);
+#ifdef LIGHTS
+        straight=false;
+#endif
 #ifdef GLASS
         mirrored=medium<=1.;
 #endif
@@ -1668,6 +1836,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       continue;
     }
     clear=false;
+#ifdef LIGHTS
+    straight=false;
+#endif
     float u=sequence(dim+28u).x*sum;
     vec2 r=sequence(dim+29u);
     if(u<ws+coat){
@@ -1686,6 +1857,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       if(top) T*=s.coat*clearFresnel(vec3(s.coatF0),hv).x*mask*sum/coat;
       else T*=reflectance(s,hv)*manyBounces(s.f0,back)*mask*(1.-coat)*sum/ws;
       specular=alpha<.22;
+#ifdef LIGHTS
+      sharp=sharp&&alpha<.01;
+#endif
 #ifdef GLASS
       caught=!specular&&!top;
 #endif
@@ -1714,6 +1888,9 @@ vec3 path(vec3 o,vec3 d,out vec4 geo,out vec4 guide){
       }
       T*=s.diffuse*(1.-kept)*(1.-coat)*sum/wd;
       specular=false;
+#ifdef LIGHTS
+      sharp=false;
+#endif
 #ifdef GLASS
       caught=true;
 #endif
@@ -1730,15 +1907,26 @@ vec3 air(vec3 color,vec3 eye,vec3 ray,float distance) {
   float depth=min(distance,100.);
   float trans=exp(-F.fog*depth);
   vec3 scatter=F.fogCol*(1.-trans);
+#ifdef LIGHTS
+  if(NIGHT.darks>0)scatter*=darkness(eye,ray,-log(1.-sequence(7999u).x*(1.-trans))/max(1e-9,F.fog));
+#endif
   for(int j=0;j<F.nLamps;j++){
     Lamp lamp=lamps[j];
     if(lamp.spare==2.)continue;
+#ifdef LIGHTS
+    if(lamp.spare==4.)continue;
+#endif
     vec3 v=lamp.p-eye;
     float along=dot(ray,v);
     float h=sqrt(sq(lamp.r)+dot(v-ray*along,v-ray*along)+.0001);
     float sum=(atan((depth-along)/h)+atan(along/h))/h;
     float c=along*inversesqrt(dot(v,v)+.0001);
     float phase=.75/(4.*PI*pow(max(.25,1.25-c),1.5));
+#ifdef LIGHTS
+    // Behind a ball of darkness the haze is dark too. One place on the way,
+    // picked as the light falls on it, tells how much is left on average.
+    if(NIGHT.darks>0)lamp.c*=darkness(eye,ray,clamp(along+h*tan(mix(atan(-along/h),atan((depth-along)/h),sequence(7000u+uint(j)).x)),0.,depth));
+#endif
     scatter+=.27*lamp.c*F.fog*phase*sum*exp(-F.fog*clamp(along,0.,depth));
   }
   return color*trans+scatter+beamGlow(eye,ray,depth,330u);
@@ -1831,8 +2019,17 @@ void main(){
 #ifdef PEOPLE
     firstStrand=vec4(0);fineShine=vec3(0);
 #endif
+#ifdef LIGHTS
+    hazeTo=0.;veiled=false;
+#endif
     vec3 c=path(o,rd,g,al);
+    // Clouds and the sky already carry their own air.
+    if(F.people!=0&&dot(g.xyz,g.xyz)>0.&&al!=vec4(1))c=landAir(c,o,rd,g.w,intBitsToFloat(F.people));
+#ifdef LIGHTS
+    if(F.fog>0.)c=air(c,o,rd,max(g.w,hazeTo));
+#else
     if(F.fog>0.)c=air(c,o,rd,g.w);
+#endif
     if(F.rain>0.)c=rainfall(c,o,rd,g.w);
 #endif
     if(any(isnan(c))||any(isinf(c)))c=vec3(0);

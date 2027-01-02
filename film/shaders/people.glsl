@@ -16,13 +16,16 @@ bool lampFrom(vec3 p,int index,vec2 xi,out vec3 l,out vec3 to,out float gap,out 
 #endif
   vec3 delta=light.p-p;
   if(light.spare==1.){
-    Lamp edges=lamps[index+24];
+    Lamp edges=lamps[index+AXES];
     delta+=edges.p*(xi.x-.5)+edges.c*(xi.y-.5);
     float d2=max(dot(delta,delta),.00001);
     l=delta*inversesqrt(d2);to=p+delta;
     power=light.c*(abs(dot(normalize(cross(edges.p,edges.c)),l))*softEdge(xi-.5)/d2);
   }else{
-    if(light.spare==2.){gap=light.r;light.c*=beamShare(lamps[index+24],normalize(p-light.p));}
+    if(light.spare==2.){gap=light.r;light.c*=beamShare(lamps[index+AXES],normalize(p-light.p));}
+#ifdef LIGHTS
+    if(light.spare==4.)light.c*=coneShare(lamps[index+AXES],normalize(p-light.p));
+#endif
     float d2=max(dot(delta,delta),.00001),a=xi.y*TAU;
     l=delta*inversesqrt(d2);
     to=light.p+basis(l,vec3(cos(a),sin(a),0.))*(light.r*sqrt(xi.x));
@@ -58,7 +61,7 @@ vec3 fineLit(Surface s,Fibre f,int index,vec2 xi){
   if(!lampFrom(s.strand?s.axis:s.p,index,xi,l,to,gap,power))return vec3(0);
   vec3 share=fineShare(s,f,l,chance);
   if(peak(share*power)<1e-6)return vec3(0);
-  return openTo(fineStart(s,l),to,gap)?share*power:vec3(0);
+  return openTo(fineStart(s,l),to,gap)?share*power LEFT:vec3(0);
 }
 // Light from a glowing object, shared with the rays that bounce.
 vec3 fineGlow(Surface s,Fibre f,bool last,bool many,vec2 xi,vec2 spot){
@@ -97,5 +100,5 @@ vec3 fineGlow(Surface s,Fibre f,bool last,bool many,vec2 xi,vec2 spot){
     if(!last)share*=weight(chance,other);
   }
   if(peak(share)<1e-6||!openTo(fineStart(s,l),target,0.))return vec3(0);
-  return share*obj.surface.rgb*(obj.finish.z/chance);
+  return share*obj.surface.rgb*(obj.finish.z/chance)LEFT;
 }

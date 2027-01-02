@@ -8,7 +8,7 @@ for(const file of ['README.md',...fs.readdirSync(path.join(root,'docs'),{recursi
   for(const m of md.matchAll(/^(?:```|~~~)(?:eid|eidolon)\s*\r?\n([\s\S]*?)^(?:```|~~~)/gm)){
     const src=m[1],name=md.slice(0,m.index).match(/\*\*(\w+\.eid)\*\*\s*$/)?.[1];
     if(name)sources.set(name,src);
-    const film={studio:/^film |studio_/.test(src),params:new Map(),used:new Set(),controls:new Map(),edits:[]};
+    const film={studio:/^film |studio_/.test(src),params:new Map(),used:new Set(),controls:new Map(),edits:[],...(/^photo /m.test(src)&&{photo:{size:()=>[1600,2000]}})};
     const game=E.run(src,{tests:true,film,read:n=>sources.get(n)});
     try{
       for(const i of game.c.tests.keys())game.test(i);
@@ -22,6 +22,7 @@ for(const file of ['README.md',...fs.readdirSync(path.join(root,'docs'),{recursi
       }
       if(src.includes('film "Buoy"'))assert.ok(film.edits.some(e=>e.kind==='buoy'));
       if(src.includes('film "Pearl"'))assert.ok(film.edits.some(e=>e.kind==='ball'));
+      if(/^photo /m.test(src))assert.ok(film.edits.length>1&&film.edits.every(e=>e.photo));
       if(src.includes('edit "Opening"'))assert.ok(film.edits.some(e=>e.kind==='title'));
       if(src.includes('film_clip('))assert.ok(film.edits.some(e=>e.kind==='audio'));
       count++;

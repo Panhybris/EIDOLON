@@ -15,6 +15,8 @@ function finish(scene, options, cmd) {
   if(options.samples>1)options.shutter??=180;
   const chapel=scene.tracks.has('blade.tip');
   options.wear??=chapel?.89:.55;
+  // Over a land the haze of the day already fills the air, at its true distance.
+  if(scene.lands&&scene.haze!==undefined)options.haze??=0;
   options.haze??=chapel?.0043:scene.lights.length?.0008:0;
   options.contrast??=chapel?1.39:1.24;
   options.saturation??=chapel?.84:.96;
@@ -22,4 +24,17 @@ function finish(scene, options, cmd) {
   options.vignette??=chapel?.71:.29;
   options.grain??=.28;
 }
-module.exports=finish;
+// The same choices as words for the renderer, with their limits. The command line and the
+// open renderer of Panstudio both ask here, so that one picture cannot differ from the other.
+function settings(options){
+  const out=[];
+  if(['contrast','saturation','warmth'].some(name=>options[name]!==undefined))options.contrast??=1.24;
+  for(const [k,min,max] of [['wear',0,1],['grain',0,1],['vignette',0,1],['haze',0,1],['contrast',.6,1.8],['saturation',0,2],['warmth',-1,1],['starburst',0,3],['detail',0,2],['rotation',-360,360]]){
+    const v=options[k];
+    if(v===undefined)continue;
+    if(v<min || v>max)throw Error('Use --'+k+' between '+min+' and '+max+' at render time');
+    out.push('--'+k,String(v));
+  }
+  return out;
+}
+module.exports=Object.assign(finish,{settings});

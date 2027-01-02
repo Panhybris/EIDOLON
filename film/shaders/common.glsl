@@ -6,6 +6,9 @@
 struct Frame { vec3 cam; float time; vec3 right; float lens; vec3 up; float focus; vec3 fwd; float aperture; int W,H,spp,seed; vec3 keyDir; float keySoft; vec3 keyCol; float fog; vec3 skyLow; float fogHeight; vec3 skyHigh; int nLamps; float exposure,bloom,grain,vignette; int frame,people,set_,bounces; vec3 fogCol; float wet; vec3 boxA; float stainOn; vec3 boxB; float rain; float bend; float clay; uvec2 glowList,glowDensity; int nGlow,nSplat; uvec2 dust;
 #ifdef GLASS
   uvec2 shots,clouds;
+#ifdef LIGHTS
+  uvec2 lantern;
+#endif
 #endif
 };
 struct Inst { uvec2 vtx, idx, att; float tint; uint seed; int kind, who; vec4 surface, finish; };

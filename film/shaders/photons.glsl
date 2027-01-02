@@ -23,6 +23,12 @@ uint packPower(vec3 c){
   return u.x|u.y<<9|u.z<<18|uint(e)<<27;
 }
 #ifdef PHOTONS
+// Films with chosen lamps remember which lamp a ray came from.
+#ifdef LIGHTS
+#define LAMP(j) uint(j)
+#else
+#define LAMP(j) 0u
+#endif
 // How likely one lamp sends its ray along `d`, over all glass it can aim at.
 // Every target is a ball around the glass. Directions fill its cone evenly.
 float aimChance(Shots shots,vec3 from,float wider,vec3 d,int j){
@@ -65,7 +71,7 @@ void shoot(){
   vec3 o=lamp.p,T=lamp.c;float wider=lamp.r;
   vec3 facing=vec3(0);
   if(lamp.spare==1.){
-    Lamp edges=lamps[j+24];o+=edges.p*(spot.x-.5)+edges.c*(spot.y-.5);
+    Lamp edges=lamps[j+AXES];o+=edges.p*(spot.x-.5)+edges.c*(spot.y-.5);
     T*=softEdge(spot-.5);facing=normalize(cross(edges.p,edges.c));wider=0.;
   }
   vec3 to=target.xyz-o,d;float far=length(to),R=target.w+wider;
@@ -87,7 +93,10 @@ void shoot(){
   if(!(p>0.))return;
   if(lamp.spare==1.)T*=abs(dot(d,facing));
   else{
-    if(lamp.spare==2.){T*=beamShare(lamps[j+24],d);o+=d*lamp.r;}
+#ifdef LIGHTS
+    if(lamp.spare==4.)T*=coneShare(lamps[j+AXES],d);
+#endif
+    if(lamp.spare==2.){T*=beamShare(lamps[j+AXES],d);o+=d*lamp.r;}
     else{float a=TAU*spot.y;o+=basis(d,vec3(cos(a),sin(a),0.))*(lamp.r*sqrt(spot.x));}
   }
   T/=p*float(total);
@@ -100,6 +109,9 @@ void shoot(){
   for(int k=0;k<32;k++){
     Surface s;
     if(!intersect(o,d,1,-1.,s))return;
+#ifdef LIGHTS
+    T*=darkness(o,d,s.t)*(medium<=1.?fogLeft(o,d,s.t):1.);
+#endif
     if(F.dust!=uvec2(0)&&medium<=1.&&dustHit(o,d,s.t,hash(pixel^hash(index*32u+uint(k))))>=0.)return;
     if(medium>1.)T*=exp(-s.t*extinction);
     vec3 v=-d;
@@ -108,7 +120,7 @@ void shoot(){
       ivec3 q=ivec3(floor(s.p/shots.cell));uint b=bucket(q);
       HBuf heads=HBuf(shots.heads);
       uint next=atomicExchange(heads.v[2u*b],index+1u);atomicAdd(heads.v[2u*b+1u],1u);
-      QBuf(shots.photons).v[index]=Photon(s.p,packWay(s.g),packPower(T),packWay(v),next,0u);
+      QBuf(shots.photons).v[index]=Photon(s.p,packWay(s.g),packPower(T),packWay(v),next,LAMP(j));
       return;
     }
     float nv=max(.0001,sat(dot(s.n,v)));
@@ -146,6 +158,9 @@ vec3 landed(Surface s,vec3 v,float nv,float travel){
     // A crowded spot is judged by 48 of its rays, drawn by chance.
     for(;at!=0u&&seen<48u;seen++){
       Photon f=photons.v[at-1u];at=f.next;
+#ifdef LIGHTS
+      if(!falls(int(f.pad),s.kin))continue;
+#endif
       vec3 off=f.p-s.p;float d2=dot(off,off);
       if(d2>=r2||abs(dot(off,s.g))>.35*r||any(notEqual(ivec3(floor(f.p/shots.cell)),q)))continue;
       vec3 l=unpackN(f.way);float side=dot(unpackN(f.n),s.g),nl=dot(s.n,l);

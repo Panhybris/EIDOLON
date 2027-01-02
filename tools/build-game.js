@@ -45,6 +45,20 @@ function copyAssets(srcRoot, dstRoot) {
   return count;
 }
 
+// The notices of all foreign parts. Their licences ask that they go along with every copy,
+// so every kind of build gets them, and a build without them is refused.
+const NOTICES=['THIRD_PARTY_NOTICES.md','dependencies.json',...fs.readdirSync(path.join(__dirname,'../licenses')).sort().map(n=>'licenses/'+n)];
+function notices(out){
+  for(const name of NOTICES)if(!copyIfExists(path.join(__dirname,'..',name),path.join(out,name)))throw Error('Missing redistribution notice '+name);
+}
+// three.js from this computer. A game must not ask a foreign server for its parts: the server
+// would learn who plays, and without it the game would not start.
+const THREE=path.join(__dirname,'../film/tools/studio/node_modules/three');
+const THREE_FILES=['build/three.module.js','build/three.core.js','examples/jsm/loaders/GLTFLoader.js','examples/jsm/utils/BufferGeometryUtils.js'];
+function three(out){
+  for(const name of THREE_FILES)if(!copyIfExists(path.join(THREE,name),path.join(out,'three',name)))throw Error('three.js is not installed. Run: npm install --prefix film/tools/studio');
+}
+
 function buildLauncher(E, compiled, title) {
   const sources = ['standard', 'keep', 'hands', 'solid'].map(name =>
     fs.readFileSync(path.join(__dirname, '../src', name + '.js'), 'utf8'));
@@ -87,6 +101,7 @@ function buildLauncher(E, compiled, title) {
 function buildWebBundle(E, compiled, file, out, title) {
   const folder = path.dirname(file);
   fs.mkdirSync(out, { recursive: true });
+  three(out);notices(out);
   fs.writeFileSync(path.join(out,'memory.json'),JSON.stringify(compiled.memory,null,2));
   fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
   const { wasm, sourceFiles, stats, ...metadata } = compiled;
@@ -106,7 +121,7 @@ function buildWebBundle(E, compiled, file, out, title) {
   #hud{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
   #badge{position:fixed;right:12px;top:12px;color:#72efdd;background:#08111acc;border:1px solid #294058;padding:4px 9px;border-radius:6px;font:11px system-ui;z-index:5}
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.172.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.172.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
 </head><body>
 <canvas id="hud"></canvas><div id="badge">Three.js ACES PBR • Shared EIDOLON Wasm</div>
 <script src="eid-runtime.js"></script>
@@ -311,9 +326,6 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
       throw Error('Rebuild Film with dotnet build film/film.csproj -c Release for native games.');
     const entry=(c,header)=>require('./native-game')(E,c,header,title);
     aot = require('./native').link(E,compiled,path.join(out,'game.dll'),dev?'O0':'O3',entry,true);
-    for (const name of ['THIRD_PARTY_NOTICES.md','licenses/Apache-2.0.txt','licenses/native-runtime.txt','dependencies.json','docs/COMMERCIAL-REVIEW.md']) {
-      if (!copyIfExists(path.join(rootDir,name),path.join(out,name))) throw Error('Missing redistribution notice '+name);
-    }
   } else {
     fs.writeFileSync(path.join(out, 'game.wasm'), compiled.wasm);
     fs.writeFileSync(path.join(out, 'play.cjs'), buildLauncher(E, compiled, title));
@@ -337,6 +349,7 @@ function buildGame(filePath, outDir, E, extraArgs = []) {
   }
 
   const assetCount = copyAssets(folder, out);
+  notices(out);
   return {
     file, outDir: out, mode: native ? 'native-vulkan' : isExe ? 'desktop-vulkan-self-contained' : 'desktop-vulkan', aot,
     wasmBytes: compiled.wasm.length, engineFiles: engineCount, assetsCopied: assetCount,

@@ -12,7 +12,7 @@
 | A strict verdict from two fresh judges. This one costs a lot | `/jury FILE` |
 | A better prompt | `/gauntlet improve yourself` |
 
-It works while the window is open and the computer is awake, and it uses your limit while it works. The stop button only interrupts, because the next launch starts it again. So type `/gauntlet pause`. In another tool, paste: `Read gauntlet/PROMPT.md and go on. Work on: faces.`
+It works while the window is open and the computer is awake, and uses your limit. The stop button only interrupts, the next launch starts it again. So type `/gauntlet pause`. In another tool, paste: `Read gauntlet/PROMPT.md and go on. Work on: faces.`
 
 Everything below speaks to the agent.
 
@@ -125,16 +125,17 @@ This order wins where another list differs. A step is over when its gate is true
 
 | | Step | Gate |
 | --- | --- | --- |
-| 1 | Repair what got worse and join finished work: slow clouds (F3.5), live games that stall at the start (L4), the branch `smart-rays` | The same cloud picture in 44 s or less, and no stall in the first ten seconds of play |
-| 2 | Nothing passes through anything: the meter and the limits of section 9 (G7) | The meter runs over any film or game, and every known fault in `gauntlet/contact.js` is at 0 |
-| 3 | Flat and layered worlds on the screen, as games and films (D1 to D4) | The Room without a figure looks like a page from a lovely picture book, in 2D and in 2.5D |
-| 4 | People who walk, in 3D films and games: skin, eyes, face, hair, clothes (P1 to P6) | First the empty Room passes for a photograph. Then The Walk does, paused at any moment |
-| 5 | Film techniques in games: light, sky, sea, breaking, cloth (L1 to L6, G1 to G3) | The Shore and The Wall as games look like the films from three steps away, at p99 under 16.7 ms |
-| 6 | A character from a sheet (P10) | The best friend names the person in two seconds, in all three kinds of picture |
-| 7 | The living body and chemistry in every world (P9, H1) | The owner examines The Walk after a sprint and finds no medical mistake. The Kitchen boils at 100 °C |
-| 8 | Short words, good defaults and a guide (C1, Q1.8) | A beginner's ten lines make a picture you would hang on a wall, in each of the six worlds |
-| 9 | The low-level add-on, more memory, faster programs (C4, C2) | 8 GiB held, a wrong address stopped with a message, three fair tasks as fast as Blood or faster |
-| 10 | Sound that knows the room, big worlds, the editor, playing together (S1, S2, W1 to W3, T3, N1) | Eyes closed, you know which room you are in. Ten minutes of walking without a stall |
+| 1 | Panstudio (E1 to E56), then characters with it | A face shaped by hand in true light. Old films open |
+| 2 | Repair what got worse and join finished work: slow clouds (F3.5), live games that stall at the start (L4), the branch `smart-rays` | The same cloud picture in 44 s or less, and no stall in the first ten seconds of play |
+| 3 | Nothing passes through anything: the meter and the limits of section 9 (G7) | The meter runs over any film or game, and every known fault in `gauntlet/contact.js` is at 0 |
+| 4 | Flat and layered worlds on the screen, as games and films (D1 to D4) | The Room without a figure looks like a page from a lovely picture book, in 2D and in 2.5D |
+| 5 | People who walk, in 3D films and games: skin, eyes, face, hair, clothes (P1 to P6) | First the empty Room passes for a photograph. Then The Walk does, paused at any moment |
+| 6 | Film techniques in games: light, sky, sea, breaking, cloth (L1 to L6, G1 to G3) | The Shore and The Wall as games look like the films from three steps away, at p99 under 16.7 ms |
+| 7 | A character from a sheet (P10) | The best friend names the person in two seconds, in all three kinds of picture |
+| 8 | The living body and chemistry in every world (P9, H1) | The owner examines The Walk after a sprint and finds no medical mistake. The Kitchen boils at 100 °C |
+| 9 | Short words, good defaults and a guide (C1, Q1.8) | A beginner's ten lines make a picture you would hang on a wall, in each of the six worlds |
+| 10 | The low-level add-on, more memory, faster programs (C4, C2) | 8 GiB held, a wrong address stopped with a message, three fair tasks as fast as Blood or faster |
+| 11 | Sound that knows the room, big worlds, the editor, playing together (S1, S2, W1 to W3, T3, N1) | Eyes closed, you know which room you are in. Ten minutes of walking without a stall |
 
 Keep a dated picture, clip or number of every gate. The row of them is the only honest record of progress.
 

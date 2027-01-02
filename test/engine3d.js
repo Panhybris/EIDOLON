@@ -232,7 +232,7 @@ on start {
   holdKeys([], 2, [116]);
   ok(game.g('has_ckpt') === 1, 'Expected F5 checkpoint saved');
 
-  // Walk east back to x=0, then north through Sanctum Gate at (0, -5)
+  // Walk east back to x=0, then north through the gate at (0, -5)
   for (let s = 0; s < 140 && game.g('p_x_pub') < -0.25; s++) { holdKeys([68], 1); }
   for (let s = 0; s < 280 && game.g('gate_open') === 0; s++) {
     const keys = [87];

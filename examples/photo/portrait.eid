@@ -1,0 +1,44 @@
+// The whole job on a portrait: a brighter face, another colour for the jacket, a mark taken away,
+// and two versions, one for the screen and one for print. portrait.jpg itself is never changed.
+//   node tools/eid.js photo render examples/photo/portrait.eid
+//   node tools/eid.js photo frame examples/photo/portrait.eid --until open.1 --out before.png
+photo "Portrait" {
+  open("portrait.jpg")
+
+  // The mark on the cheek and the dust on the wall. The engine finds clean skin and clean wall beside them.
+  remove("607,622 611,627", 15, name: "mark")
+  remove("1322,404 1331,411 1338,424 1336,433", 9, name: "hair on the wall")
+  remove("1290,500", 9, name: "speck on the wall")
+
+  // The face: painted by hand, and only where the colour is skin. Hair and collar stay as they are.
+  mask_brush("face", "face.strokes")
+  mask_color("face", #b98a79, range: 4, soft: 3, light: 0, how: "intersect")
+  mask_feather("face", 14)
+  exposure(option("stops", 0.4), mask: "face", name: "face light")
+
+  // The jacket: its own yellow, and the warmer yellow where two folds light each other. The colour
+  // range looks at the dye and not at the brightness, so the shadows belong to it too.
+  mask_color("jacket", #c9a050, range: 3.6, soft: 1.6, light: 0, sample: 5)
+  mask_color("jacket", #7e5618, range: 3, soft: 2, light: 0, sample: 5)
+  mask_linear("jacket", 0,690, 0,760, how: "intersect")
+  mask_brush("jacket", "610,820 680,868 750,880 815,862", 30, 40, how: "subtract")  // yellow light under the chin
+  mask_brush("jacket", "420,700 425,800 400,900 395,1000 380,1100", 52, 30, how: "subtract")  // a lock of hair
+  // Along its outline the cloth catches the pale light from behind. There a brush allows a wider range.
+  mask_brush("edge", "1215,985 1262,992 1390,1085 1475,1260 1520,1500 1560,1750 1600,1990", 70, 60)
+  mask_brush("edge", "1127,915 1134,935", 15, 80)
+  mask_brush("edge", "1345,1140 1275,1290 1235,1500 1180,1700 1180,1990", 40, 60)
+  mask_brush("edge", "0,1340 70,1150 130,1070 260,1005", 60, 60)
+  mask_color("edge", #c9a050, range: 8.4, soft: 2, light: 0, how: "intersect")
+  mask_use("jacket", "edge")
+  mask_grow("jacket", 0.8)
+  mask_feather("jacket", 3)
+  recolor(#c9a050, #3a819c, mask: "jacket", name: "jacket colour")
+
+  // The whole picture.
+  tone(shadows: 12, highlights: -10)
+  contrast(8)
+  vignette(-14)
+
+  export("portrait-screen.jpg", width: 1080, profile: "srgb", sharpen: 35)
+  export("portrait-print.tif", profile: "a98-rgb", dpi: 300, sharpen: 60)
+}

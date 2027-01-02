@@ -72,7 +72,14 @@ public unsafe partial class Gpu {
         uint want = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; int type = -1; fixed (VkPhysicalDeviceMemoryProperties* m = &memProps) { var ty = &m->memoryTypes_0; for (int i = 0; i < m->memoryTypeCount && type < 0; i++) if ((rq.memoryTypeBits >> i & 1) != 0 && (ty[i].propertyFlags & want) == want) type = i; }
         var fl = new VkMemoryAllocateFlagsInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT }; var ai = new VkMemoryAllocateInfo { sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, pNext = &fl, allocationSize = rq.size, memoryTypeIndex = (uint)type };
         ulong mem; Ck(vkAllocateMemory(dev, &ai, null, &mem), $"reserve {size >> 20} MB"); b.mem = mem; Ck(vkBindBufferMemory(dev, h, mem, 0), "bind memory"); if (host) { void* p; Ck(vkMapMemory(dev, mem, 0, size, 0, &p), "map memory"); b.map = p; } else used += rq.size;
-        var bi = new VkBufferDeviceAddressInfo { sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, buffer = h }; b.addr = vkGetBufferDeviceAddress(dev, &bi); return b;
+        var bi = new VkBufferDeviceAddressInfo { sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, buffer = h }; b.addr = vkGetBufferDeviceAddress(dev, &bi); scene?.Add(b); return b;
+    }
+    // While a renderer stays open for one film after another, what belongs to a film is
+    // remembered here, and all of it is given back before the next one comes.
+    public List<Buf> scene; readonly List<ulong> sceneShapes = [];
+    public void Leave(params Buf[] keep) {
+        foreach (var h in sceneShapes) vkDestroyAccelerationStructureKHR(dev, h, null); sceneShapes.Clear();
+        if (scene == null) return; foreach (var b in scene) if (b != stage && !keep.Contains(b)) Free(b); scene.Clear();
     }
     public void Free(Buf b) { if (b == null || b.h == 0) return; vkDestroyBuffer(dev, b.h, null); vkFreeMemory(dev, b.mem, null); if (b.map == null) used -= b.size; b.h = 0; }
     public void Begin() { var bi = new VkCommandBufferBeginInfo { sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, flags = 1 }; Ck(vkBeginCommandBuffer(cmd, &bi), "begin"); }
@@ -103,7 +110,7 @@ public unsafe partial class Gpu {
 
     ulong MakeAS(uint type, ulong size, out Buf buf, out ulong addr) {
         buf = Make(size); var ci = new VkAccelerationStructureCreateInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR, buffer = buf.h, size = size, type = type }; ulong h; Ck(vkCreateAccelerationStructureKHR(dev, &ci, null, &h), "make a ray tracing structure");
-        var di = new VkAccelerationStructureDeviceAddressInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, accelerationStructure = h }; addr = vkGetAccelerationStructureDeviceAddressKHR(dev, &di); return h;
+        var di = new VkAccelerationStructureDeviceAddressInfoKHR { sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, accelerationStructure = h }; addr = vkGetAccelerationStructureDeviceAddressKHR(dev, &di); if (scene != null) sceneShapes.Add(h); return h;
     }
     ulong qpool;
     /// Builds the ray tracing structure of one mesh. Static meshes are compacted; moving ones are rebuilt in place every frame.

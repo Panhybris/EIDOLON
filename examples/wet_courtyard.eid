@@ -1,6 +1,6 @@
-// Showcase: Bodycam Courtyard with wet asphalt puddles, open-doorway warehouse interior GI, zero-clip camera & lens optics.
+// Showcase: a wet courtyard with wet asphalt puddles, open-doorway warehouse interior GI, zero-clip camera & lens optics.
 on start {
-  live_begin(1280, 720, "EIDOLON Bodycam Courtyard", 1)
+  live_begin(1280, 720, "EIDOLON Wet Courtyard", 1)
   live_sky(0.55, 0.34, 0.72, 1.35, 0.18, 1.30, "")
   live_ocean(-20.0, -1.0, 0.0, 0.0, 0.0, 0.0)
 
@@ -36,13 +36,13 @@ on start {
   // Warm interior bounce lamp near doorway
   live_light(0, 0.0, 2.8, -5.2, 6.0, 1.0, 0.86, 0.68, 0.0, -1.0, 0.0, 0.0)
 
-  // Zero-clip spring-arm camera + subtle Bodycam fisheye, vignette, chroma & grain
+  // Zero-clip spring-arm camera + subtle fisheye, vignette, chroma & grain
   live_camera_collide(0.0, 1.45, -1.0, 0.85, 1.52, 6.2, 0.25)
   live_camera(0.85, 1.52, 6.2, -0.2, 1.45, -4.8, 54.0, 0.0, 9.0)
   live_camera_lens(0.06, 0.36, 0.0028, 0.12)
 
   live_hud_rect(18.0, 18.0, 250.0, 62.0, "05080d", 0.72, 6.0)
-  live_hud_text("BODYCAM COURTYARD  [RT GI + PUDDLES]", 30.0, 28.0, 11.0, "f8fafc", 0.92, 0)
+  live_hud_text("WET COURTYARD  [RT GI + PUDDLES]", 30.0, 28.0, 11.0, "f8fafc", 0.92, 0)
   live_hud_text("LENS=FISHEYE  COLLIDE=ON  FPS {live_fps():0}", 30.0, 48.0, 11.0, "72efdd", 0.90, 0)
   live_frame()
 }

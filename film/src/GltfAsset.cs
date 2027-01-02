@@ -50,6 +50,7 @@ public sealed class PbrPart {
     public int nodeIndex = -1;
     public V[] restPos;
     public V[] restNorm;
+    public V[] grown;        // where the skin lay when its hair was grown, once a brush has moved it
     public int reach = 4;    // how many joints a point can follow: 4, or 8 in the people of EIDOLON
     public ushort[] joints0; // reach per vertex
     public float[] weights0; // reach per vertex
@@ -71,6 +72,7 @@ public sealed class Net {
     public Vector2[] flat;        // for each corner of a triangle, its place in the flat pattern
     public Fabric[] fabric;       // for each triangle
     public float[] hold, lift;
+    public V[] loaded;            // where the net lay when the film was read, once a brush has moved it
     public float[] bind, share;   // three points of the net, their shares and the height above it
     public V[] skin, outward;     // for a game: the place on the body under each point, and the way out of it
 }

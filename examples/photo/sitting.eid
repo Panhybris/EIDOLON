@@ -1,0 +1,24 @@
+// Makes examples/photo/portrait.jpg, the picture that portrait.eid works on, so that no photograph from
+// elsewhere is needed. A frame of film/people/sitter.eid is opened as light and printed. Then two
+// things that happen to real pictures are added by rule: a small mark on the cheek, and dust on the wall.
+//   python tools/film_person.py film/people female film/people/sitter.glb --fine 1.1 --look film/people/sitter.json
+//   node tools/eid.js photo render examples/photo/sitting.eid
+photo "Sitting" {
+  open("../../film/people/sitter.eid", samples: 480)
+  display("film")
+  exposure(-0.35)
+
+  group(blend: "multiply", opacity: 86, name: "mark")
+    ellipse(607,622, 17,13, #6b3a2c, turn: 20)
+    ellipse(612,628, 9,8, #5a2e22)
+    blur(1.6)
+  end_group()
+
+  group(opacity: 80, name: "dust")
+    line("1322,404 1331,411 1338,424 1336,433", 2.2, #c9ccd0)
+    ellipse(1290,500, 6,5, #c9ccd0)
+    blur(0.7)
+  end_group()
+
+  export("portrait.jpg", quality: 85)
+}

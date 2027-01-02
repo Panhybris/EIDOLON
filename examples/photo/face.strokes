@@ -1,0 +1,10 @@
+EIDOLON strokes 1
+# The light on the face, painted in four strokes. Each point is x,y,pressure in the opened picture.
+stroke radius:150 hardness:10 flow:90
+700,330,0.9 760,340,1 820,380,1 850,450,1 860,520,1 845,600,1 815,680,0.95 770,750,0.9
+stroke radius:150 hardness:10 flow:90
+640,420,0.95 620,490,1 610,560,1 620,640,1 650,710,0.95 700,770,0.9 750,800,0.8
+stroke radius:140 hardness:10 flow:80
+735,420,1 735,500,1 735,580,1 730,660,1
+stroke radius:90 hardness:10 flow:55
+710,870,0.8 735,920,0.9 750,970,0.7

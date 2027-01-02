@@ -135,17 +135,20 @@ function solve(height,haze,ground){
 }
 const rgb=L=>{const c=[0,0,0];for(let k=0;k<N;k++)for(let i=0;i<3;i++)c[i]+=band[k][i]*sunlight[k]*L[k];return c;};
 // A camera set to daylight: sun and sky together, sun at 60 degrees, are white.
-let white=null;
-function daylight(){
-  if(white)return white;
+// daylight() works it out. It is the same every time, so the answer is kept here.
+let white=[1.1140047288525545,1,1.0292276350675127];
+function daylight(anew){
+  if(white&&!anew)return white;
   const s=solve(60,.1,.1),c=rgb(s.floor.map(x=>x*PI/.1));
   return white=c.map(x=>c[1]/x);
 }
 // Upper half of a panorama in green, blue, red planes, and the sun's own light
 // on a surface that faces it. Sunlight above the air is one.
 function day(height,heading,haze){
-  const s=solve(height,haze,.08),w=daylight(),{DataUtils}=require('three'),out=new Uint16Array(W*H*3);
-  const EN=72,AN=48,grid=new Float64Array(EN*AN*3),L=new Float64Array(N);
+  const {DataUtils}=require('three'),out=new Uint16Array(W*H*3),EN=72,AN=48;
+  // The long part knows nothing of the compass. It is done once for each height of the sun.
+  const s=require('./kept').kept(__filename,['day',height,haze],()=>{
+  const s=solve(height,haze,.08),w=daylight(),grid=new Float64Array(EN*AN*3),L=new Float64Array(N);
   // Close samples near the horizon and near the sun, where the sky changes fast.
   const rise=i=>(PI/2)*(i/(EN-1))**2,turnAt=j=>PI*(j/(AN-1))**1.6;
   for(let i=0;i<EN;i++)for(let j=0;j<AN;j++){
@@ -155,6 +158,8 @@ function day(height,heading,haze){
     const c=rgb(L),halo=1+haze*3*dustPhase(turn);
     for(let k=0;k<3;k++)grid[(i*AN+j)*3+k]=Math.max(0,c[k]*w[k])/halo;
   }
+  return {grid,up:s.up,flat:s.flat,sun:rgb(s.sun).map((x,k)=>Math.max(0,x*w[k]))};
+  }),{grid}=s;
   const az=heading*PI/180,sx=Math.sin(az)*s.flat,sz=-Math.cos(az)*s.flat;
   for(let y=0;y<H;y++){
     const e=PI/2-(y+.5)*PI/(2*H),mu=Math.sin(e),c=Math.cos(e),a=Math.min(EN-1.001,Math.sqrt(e/(PI/2))*(EN-1)),i=a|0,f=a-i;
@@ -168,6 +173,6 @@ function day(height,heading,haze){
       out[o]=DataUtils.toHalfFloat(v(1));out[o+W*H]=DataUtils.toHalfFloat(v(2));out[o+2*W*H]=DataUtils.toHalfFloat(v(0));
     }
   }
-  return {data:Buffer.from(out.buffer),sun:rgb(s.sun).map((x,k)=>Math.max(0,x*w[k])),toward:[sx,s.up,sz]};
+  return {data:Buffer.from(out.buffer),sun:s.sun,toward:[sx,s.up,sz]};
 }
-module.exports={day,solve,rgb,airPhase,dustPhase,column,ozoneAt,EARTH:{R,TOP,AIR,HAZE,G,CLEAN}};
+module.exports={bands:band,day,solve,rgb,daylight,matter,airPhase,dustPhase,column,ozoneAt,EARTH:{R,TOP,AIR,HAZE,G,CLEAN}};

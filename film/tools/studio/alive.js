@@ -57,7 +57,7 @@ function live(p,{frames,fps,curve},number=0) {
   const who=p.objects[0].owner,e=who.matrix.elements;
   const standing=t=>{
     if(!who.keys?.length)return [e[12],e[13],e[14],Math.atan2(e[8],e[10])];
-    const k=sample(who.keys,t,curve);return [k[0],k[1],k[2],k[4]/DEG];
+    const k=require('./ground').carry(who,sample(who.keys,t,curve));return [k[0],k[1],k[2],k[4]/DEG];
   };
   // Where a place in the room is, seen from the eyes: to the side and down, in
   // degrees, and how far.

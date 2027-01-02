@@ -96,6 +96,50 @@ For a bigger reflection, increase the area light's width or height. To show curv
 
 Each of the specialized surface treatments replaces the previous one. The plain, wool, skin, steel and leather presets support the older wear controls. Keep the samples high when evaluating bright reflections and defocus. A higher number of pixels alone does not remove noise. Use `--raw` when you want to inspect noise before coverage reconstruction and denoising. Display mapping and bloom still apply. For linear values use the [plate workflow](ECLIPSE.md#linear-output).
 
+## Light and darkness
+
+A whole scene with a moon, a candle, a lamp in fog and a place where no light comes out:
+
+```eid
+film "Courtyard" 4s at 24 size 1280x720 {
+  night(24, 20, phase:0.42)
+  lens(0, 2.4,1.5,5, 0,0.8,0, 32,5.4,4)
+  paint(#8a8378, 0.7)
+  box(0,-0.05,0, 14,0.1,14)
+  box(-1.2,0.6,-1, 1,1.2,1)
+  tag("crate")
+  spot(-3,3.4,1, 0.6,0,0, widthDeg:36, soft:0.5)
+  kelvin(3200)
+  lights("not","crate")
+  fog(0,1.2,0, 8,2.6,6, 0.12)
+  candle(0.8,0,1.6)
+  darkness(2.4,0.9,-1.6, 1.3, 0.999)
+}
+```
+
+| Call within a film | Meaning |
+|---|---|
+| `spot(-3,3,1, 0,0,0, 40,0.4, 30,27,22)` | A spotlight that aims at a point. `widthDeg` is the whole opening of the cone. `soft` is 0 for a hard edge and 1 for one that fades from the middle. The light is measured as in `lamp`. The last value is the size of the lens, which softens shadows |
+| `kelvin(2700)` | Gives the light before it the colour of a glowing body and keeps its brightness. 1900 is a candle, 2700 a bulb, 5600 daylight, 10000 a blue sky. White is daylight |
+| `flicker(0.35,2,7)` | The light or glowing object before it lives like a flame. Amount from 0 to 1, flickers a second up to 2.4, and a number that picks the pattern. It never flashes more than three times a second |
+| `candle(0.8,0,1.6, 1, 7)` | A candle of 10 cm on that spot, with a flame and its flickering light. `key` after it carries the candle with its light. `fade`, `flicker` and `lights` after it act on the light |
+| `day(-6,20)` | Twilight. The sun may stand down to 18 degrees under the horizon. -4 to -8 is the blue hour. From -5 on the first stars come out |
+| `night(24,20, 0.42, 8000, 1)` | A clear night: how high the moon stands and where, its phase (0 new, 0.25 half, 0.5 full, 0.75 half again), how many stars, and the strength. A moon under the horizon leaves starlight only |
+| `flag(0,2,0, 0,3,1, 1,0.7)` | A black board that faces a target and takes light away. The camera and mirrors do not show it |
+| `unseen("camera")` | The thing before it is not seen by the camera. It keeps its shadow and its mirror image. `unseen("shadow")` leaves only the shadow |
+| `darkness(2.4,0.9,-1.6, 1.3, 0.98)` | A ball of darkness. Light on its way through dies, for the camera and for every lamp. Of light that goes straight through the middle the amount 0.98 takes 98 parts of 100. The border is soft. Use several at once |
+| `fog(0,1.2,0, 8,2.6,6, 0.12, #dfe6ee)` | A bank of fog in one place: middle, width, height, depth, density for each metre, colour. It catches lamp light, so a beam shows in it. Black fog swallows light |
+| `tag("crate")` then `lights("not","crate")` | `tag` gives the thing before it a name. `lights` after a light says that it falls on everything but that, or with `"only"` on nothing else. Several things may share a name, and a light may have several names |
+
+- `fade(2,0)` after `darkness` or `fog` changes how thick it is over time.
+- With a night or a twilight the sky has its own colours. The colour in `sky()` is not used. Its exposure, bloom and samples are.
+- The full moon is about 400 000 times weaker than the sun. So the camera opens up in the dark: strength 1 is always a picture that a photographer would take. To make it darker use a lower strength or exposure. `day(-7,16)` and `night(11,27)` together give a moon in the twilight.
+- A film may have up to 1024 lights. With more than 24, each ray picks the lamps that matter most at its place, by power, distance and direction.
+- A glowing object cannot be given to chosen things only, and `lights` changes light that comes straight from the lamp. Light that bounces off a wall still reaches everything.
+- The disc of the moon and a candle flame are shown as bright as a film can hold. True ones would be white holes.
+
+See [Lantern](../examples/lantern.eid), a boat that comes out of the dark, and [Blue hour](../examples/blue_hour.eid).
+
 ### Teach EIDOLON a surface
 
 Use an evenly lit, front-facing photo of one surface you own or can use. Crop out shadows, writing, borders and other objects. Supply a non-interlaced 8-bit PNG at least 1024 pixels wide and tall. For wood with vertical grain add `--turn` so it runs along local X. The physical width belongs to the entire image. A separate matching roughness map is optional.
@@ -145,7 +189,7 @@ Each wave takes amplitude, wavelength, heading in degrees and phase in degrees. 
 | Function | What it does |
 | --- | --- |
 | `studio_horizon("storm", turn, strength)` or `"clearing"` | `storm` is thick cloud, brightest overhead. `clearing` is a night sky with clouds |
-| `studio_day(sunHeight, heading, haze, strength)` | A clear sky and its sun, worked out from air, ozone and haze. The camera sees the sun's disc. Sun height from 1 to 90 degrees. Haze 0.05 is very clear, 0.3 is milky |
+| `studio_day(sunHeight, heading, haze, strength)` | A clear sky and its sun, worked out from air, ozone and haze. The camera sees the sun's disc. Sun height from -18 to 90 degrees. Under 1 degree it is [twilight](#light-and-darkness). Haze 0.05 is very clear, 0.3 is milky |
 | `studio_clouds(cover, base, wind, heading, seed)` | Fair-weather clouds with volume, after `studio_day`. Cover from 0.02 to 0.95. Base in metres, wind in metres per second. They throw shadows. [See them](../examples/fair_weather.eid) |
 | `studio_rain(amount)` | Rain from 0 to 1, with rings on the water |
 | `studio_chop(sharpness, foam)` | Pointed waves and white crests, after `studio_tide` |
@@ -170,6 +214,49 @@ Lamps in the live view cast real shadows by default. The method is called SiHTIR
 ### Detail around the subject
 
 `studio_detail(1)` strengthens local contrast and edges where the picture is in focus. Use 0 to 2. It changes brightness only, never colour, and leaves strong edges free of halos. The default is 0.
+
+### Land
+
+`land` makes a ground, and each line after it changes the ground once more, in the order of the text. Three or four lines are enough for a landscape.
+
+```eid
+film "Hills" 4s at 24 {
+  day(18, 60, 0.12)
+  sky(#ffffff, 8, 0.05)
+  land(0,0,0, 60,60)
+  hill(-8,-10, 22,13)
+  rough(7, 22)
+  erode(0.5)
+  cover("alps")
+  brush("dig", 2.5, 0.8, "-20 24 -4 16 6 20 24 12")
+  paint(#6d4a30, 0.7)
+  surface("wood")
+  box(12,1,14, 3,2,2)
+  stand(0.1)
+  lens(0, 2,ground(2,28)+3,28, 0,ground(0,0)+2,0, 30,30,8)
+}
+```
+
+| Word | What it does |
+| --- | --- |
+| `land(x, y, z, width, depth, divisions)` | A level ground at height y. The cells are square. `divisions` counts them along the longer side, up to 1024, normally 256 |
+| `hill(x, z, radius, height, shape)` | A hill, or a hollow if the height is below 0. Shape -1 is flat on top, 0 round, 1 pointed |
+| `ridge(x1, z1, x2, z2, width, height, shape)` | A straight chain, or with a height below 0 a ditch. For one that bends, use a brush |
+| `level(x, z, radius, height, soft)` | A level place for a house. Its height is the one that `ground` tells. `soft` is how far the edge runs out, as a part of the radius |
+| `rough(height, size, seed, sharp)` | Natural unevenness. Height and size of the largest forms in metres. `sharp` goes from 0, rolling, to 1, sharp crests |
+| `terrace(step, sharp)` | Level steps, as in a rice field or a quarry |
+| `erode(amount, seed)` | Rain. Streams cut valleys that branch, steep slopes slide, and earth settles below. 0 to 1, always the same from the same seed |
+| `brush(kind, radius, strength, points)` | One stroke by hand along the points "x z x z". `raise`, `dig` and `rough` take metres. `smooth` and `level` take 0 to 1, and `level` keeps the height where the stroke begins. `grass`, `soil`, `rock`, `sand` and `snow` paint what lies there, and a strength below 0 takes it away |
+| `cover(kind, snowLine, greenLine, layers, stones)` | What lies on the land: `alps`, `meadow`, `desert`, `beach`, `moon` or `snow`. Snow lies above the snow line, grass grows below the green line, on a beach above it. Both are heights in the world, and 0 lets the land decide. A beach takes y = 0 for the sea. Layers in the rock and loose stones go from 0 to 1 |
+| `blades(count, height, reach)` | Real blades of grass where grass lies, within `reach` metres of the camera. They stand still |
+| `ground(x, z)` | A number for formulas: the height of the land so far. Put a camera or a wall on it |
+| `stand(sink)` | The object just before it stands on the finished land. Its y and the y of all its keys count from the ground below it, so it goes along when you change the land later |
+
+Without `cover`, a land takes the paint before it, like any other object. A land does not move. Up to 8 lands fit in one film, and where two overlap, `ground` tells the higher one.
+
+A body from `studio_body` lands on the slope and rolls down. A wall from `masonry` stands on a level footing of stone that goes down to the lowest ground below it, and with `stand()` its lowest row lies on the highest ground below it. The grass does not bend under a body. [valley.eid](../examples/valley.eid) is a whole mountain valley, and [hillside.eid](../examples/hillside.eid) shows rolling balls and a wall.
+
+In the picture the air takes its share of distant mountains from the haze of `day`. Water, clouds, fur and lamps work together with land. A land of 1024 divisions with `erode` takes about five seconds to make. Strokes after it take milliseconds.
 
 ### Water that pushes
 

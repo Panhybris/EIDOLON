@@ -294,6 +294,7 @@ const studio = {
   nave:'int', fencer:'text num num text text', clash:'text text int int',
   fur:'int num num num num int', pigment:'num num',
   actor:'text num num num num num', act:'text num num', joint:'text num num num num', face:'text num num', skin:'num num num num num', eyes:'text num', look:'num num num num num', alive:'num', breeze:'num num num', groom:'text num num num num num int',
+  form:'text num', sculpt:'text',
   begin:'int int int int', sky:'text num num int int', lamp:'num num num num num num num',
   camera:'num num num num num num num num num num', lens:'num num num num num num num num num num num',
   paint:'text num num num num',
@@ -303,14 +304,24 @@ const studio = {
   key:'num num num num num num num num', lettering:'text text num num num num',
   globe:'num num num num int', meteor:'num num num num int', stars:'num int int',
   fracture:'num num num num int num num int',
-  plasma:'num num num num num int', ring:'num num num num num', bike:'num num num num text text', boulevard:'int int'
+  plasma:'num num num num num int', ring:'num num num num num', bike:'num num num num text text', boulevard:'int int',
+  land:'num num num num num int', hill:'num num num num num', ridge:'num num num num num num num', level:'num num num num num', rough:'num num int num',
+  terrace:'num num', erode:'num int', brush:'text num num text', cover:'text num num num num', blades:'int num num', stand:'num',
+  // Light and darkness: film/tools/studio/lights.js
+  spot:'num num num num num num num num num num num num', kelvin:'num', flicker:'num num int', candle:'num num num num int', night:'num num num int num',
+  flag:'num num num num num num num num', unseen:'text', darkness:'num num num num num', fog:'num num num num num num num text', tag:'text', lights:'text text'
 };
 for (const [kind, args] of Object.entries(studio)) {
   define('studio_' + kind, args, 'void', (h,...values) => {
     if (!h.film?.studio) throw Error('Run this program with eid studio');
-    h.film.edits.push({kind, values, line:h.line});
+    h.film.edits.push({kind, values, line:h.line, ...(h.site&&{site:h.site})});
   }, 'film');
 }
+// The land made so far answers while the film is still being written.
+define('studio_ground','num num','num',(h,x,z)=>{
+  if(!h.film?.studio)throw Error('Run this program with eid studio');
+  return (h.film.ground??=E.groundOf(h.film.edits))(x,z);
+},'film');
 const edits = {
   begin:'int int int num', disc:'text num num int int int num', card:'text num num int int int int',
   clip:'text num num num int int int int', title:'text num num int int int text',
@@ -322,7 +333,7 @@ for (const [kind, args] of Object.entries(edits)) {
   define('film_' + kind, args, 'void', (h,...values) => {
     if (h.film?.studio) throw Error('Use studio operations for 3D and eid film for timeline edits');
     if (!h.film) throw Error('Run this program with eid film');
-    h.film.edits.push({kind, values, line:h.line});
+    h.film.edits.push({kind, values, line:h.line, ...(h.site&&{site:h.site})});
   }, 'film');
 }
 for (const t of ['num','text']) define('film_' + t,'text ' + t,t,(h,k,v)=>{
@@ -360,6 +371,7 @@ const shot={
   cloth:'x y z width height nx nz density stiffness bend windX windZ pin',soft:'x y z radius detail density youngs poisson damping',
   wake:'spanMetres resolution depthMetres damping',fur:'strands length widthMillimetres lean mess seed',pigment:'melanin red',
   actor:'file x y z height headingDeg',act:'clip startSeconds speed',joint:'name second pitchDeg yawDeg rollDeg',face:'shape second weight',skin:'melanin blood oil freckles depth',eyes:'irisHex pupilMillimetres',look:'second x y z hurry',alive:'amount',breeze:'metresPerSecond headingDeg gusts',groom:'cut melanin red beardMillimetres length mess seed',
+  form:'name amount',sculpt:'file',
   chop:'sharpness foam',afloat:'clearance',splat:'file x y z rotateX rotateY rotateZ scale',crag:'x y z radius seed',bolt:'x y z x2 y2 z2 width seed',
   sound:'kind second length hertz gain pan',
   glass:'indexOfRefraction tintDistance',dispersion:'abbeNumber',iridescence:'nanometres indexOfRefraction',
@@ -378,7 +390,12 @@ const shot={
   lettering:'text hex centerX centerY width height',globe:common+' seed',meteor:common+' seed',
   stars:'radius count seed',fracture:common+' seed impactSeconds ejectSpeed plates',
   plasma:common+' width seed',ring:common+' tubeRadius',bike:'x y z leanDegrees paintHex trimHex',
-  boulevard:'count seed'
+  boulevard:'count seed',
+  land:'x y z width depth divisions',hill:'x z radius height shape',ridge:'x1 z1 x2 z2 width height shape',
+  level:'x z radius height soft',rough:'height size seed sharp',terrace:'step sharp',erode:'amount seed',
+  brush:'kind radius strength points',cover:'kind snowLine greenLine layers stones',blades:'count height reach',stand:'sink',
+  spot:'x y z targetX targetY targetZ widthDeg soft red green blue radius',kelvin:'degrees',flicker:'amount speed seed',candle:'x y z strength seed',night:'moonHeightDeg headingDeg phase stars strength',
+  flag:'x y z targetX targetY targetZ width height',unseen:'how',darkness:common+' amount',fog:'x y z width height depth density hex',tag:'name',lights:'how name'
 };
 const timeline={
   begin:'width height fps durationSeconds',scene:clip,clip,
@@ -389,6 +406,7 @@ const timeline={
   text:'name defaultText',num:'name defaultNumber'
 };
 const trailing = {
+  studio_spot:[40,.4,30,27,22,.05],studio_kelvin:[2700],studio_flicker:[.35,2,7],studio_candle:[1,7],studio_night:[35,-30,.45,8000,1],studio_flag:[1,.7],studio_unseen:['camera'],studio_darkness:[1,.98],studio_fog:[.35,'dfe6ee'],
   studio_tide:[20,9.81],studio_buoy:[.075],studio_float:[1],studio_spray:[1,0,0],studio_masonry:['brick'],
   studio_fur:[.06,.4,.25,42],studio_pigment:[0],studio_actor:[0,0,0,1.75,0],studio_act:[0,1],studio_joint:[0,0,0],studio_skin:[0,.35,0,1],studio_eyes:[3.4],studio_look:[1],studio_alive:[1],studio_breeze:[0,.6],studio_groom:[.6,.1,0,1,1,7],
   studio_fade:[''],studio_beam:[0,0,5],studio_chop:[1,.5],studio_afloat:[0],studio_sound:[0,1,0],
@@ -402,6 +420,8 @@ const trailing = {
   studio_glaze:[1.46,1.49],studio_stars:[60,3000,42],studio_meteor:[42],
   studio_globe:[42],studio_boulevard:[12,42],studio_guard:[.05,100],
   studio_grade:[1,1,0,0,0],studio_atmosphere:[0,0],studio_starburst:[1,12],studio_track:[0,0,0],
+  studio_land:[60,60,256],studio_hill:[0],studio_ridge:[0],studio_level:[.5],studio_rough:[12,1,.3],
+  studio_terrace:[.7],studio_erode:[.5,1],studio_cover:[0,0,.5,.5],studio_blades:[300000,.3,40],studio_stand:[0],
   film_audio:[0,1],film_disc:[0],film_title:[48,'ffffff'],film_master:[-18,-1.5],
   film_fade:[0],film_shutter:[180,6]
 };
@@ -419,6 +439,69 @@ for(const [kind,catalog] of [['studio',shot],['film',timeline]]){
       E.filmWords.film[word]=E.filmWords.edit[word]=info;
     }else E.filmWords[kind==='studio'?'film':'edit'][name]=info;
   }
+}
+// A word that gives a number, for formulas: box(3, ground(3,4)+0.25, 4, 1,0.5,1).
+api.studio_ground.labels=['x','z'];
+E.filmWords.film.ground={full:'studio_ground',fields:['x','z'],defaults:[],required:2,value:true};
+// A photo program records edits of one picture, each one statement. Only the photo engine opens
+// files. Every edit ends with the same five: where (mask), how much (opacity), how it is laid
+// over what was there (blend), whether it counts (on), and a name that stays when it is moved.
+// name: [types, names of the arguments, usual values from the end]. EDIT marks an edit.
+{
+  const EDIT=[['text','num','text','bool','text'],['mask','opacity','blend','on','name'],['',100,'normal',true,'']];
+  const MASK=[['text','bool'],['how','invert'],['add',false]];
+  const list={
+    open:['text text int int','file profile frame samples',['auto',0,64]],
+    canvas:['num num text','width height hex',['none']],
+    crop:['num num num num num text','x y width height turn flip',[0,0,0,0,0,'none']],
+    size:['num num','width height',[0]],
+    display:['text num','curve contrast',['auto',0]],
+    exposure:['num','stops',[],EDIT],white:['num num','kelvin tint',[0],EDIT],contrast:['num num','amount pivot',[18],EDIT],
+    curve:['text text','points channel',['all'],EDIT],levels:['num num num num num text','black white gamma low high channel',[0,100,1,0,100,'all'],EDIT],
+    tone:['num num num num','highlights shadows whites blacks',[0,0,0,0],EDIT],
+    saturation:['num','amount',[],EDIT],vibrance:['num','amount',[],EDIT],
+    hsl:['text num num num num','hex hue saturation lightness width',[0,0,0,60],EDIT],recolor:['text text','fromHex toHex',[],EDIT],
+    monochrome:['num num num','red green blue',[26,68,6],EDIT],
+    sharpen:['num num num','amount radius threshold',[1,0],EDIT],blur:['num','radius',[],EDIT],
+    grain:['num num num int','amount size color seed',[1.5,0,1],EDIT],vignette:['num num num num','amount size softness roundness',[35,60,0],EDIT],
+    layer:['text num num num num num text','file x y width height turn profile',[0,0,0,0,0,'auto'],EDIT],
+    fill:['text','hex',[],EDIT],gradient:['text text num num num num text','fromHex toHex x1 y1 x2 y2 shape',['linear'],EDIT],
+    rect:['num num num num text num num','x y width height hex round turn',[0,0],EDIT],ellipse:['num num num num text num','centerX centerY width height hex turn',[0],EDIT],
+    polygon:['text text','points hex',[],EDIT],line:['text num text','points width hex',[],EDIT],
+    text:['text num num num text text text num num num','text x y size hex font align tracking leading turn',['000000','','left',0,1.2,0],EDIT],
+    group:['','',[],EDIT],end_group:['','',[]],
+    heal:['text num num num num','stroke radius fromX fromY hardness',[60],EDIT],clone:['text num num num num','stroke radius fromX fromY hardness',[60],EDIT],
+    remove:['text num num','stroke radius hardness',[60],EDIT],patch:['text num num','stroke radius hardness',[60],EDIT],
+    mask_rect:['text num num num num num num num','mask x y width height round turn feather',[0,0,0],MASK],
+    mask_ellipse:['text num num num num num num','mask centerX centerY width height turn feather',[0,0],MASK],
+    mask_linear:['text num num num num','mask x1 y1 x2 y2',[],MASK],mask_radial:['text num num num num','mask centerX centerY radius inner',[0],MASK],
+    mask_brush:['text text num num num','mask stroke radius hardness flow',[40,50,100],MASK],
+    mask_color:['text text num num num num','mask hex range soft light sample',[4,3,10,0],MASK],mask_light:['text num num num num','mask from to soft sample',[10,0],MASK],
+    mask_use:['text text','mask other',[],MASK],
+    mask_feather:['text num','mask radius',[]],mask_grow:['text num','mask radius',[]],mask_invert:['text','mask',[]],
+    export:['text num num int text num num text num text num','file width height depth profile quality sharpen metadata dpi backgroundHex dither',[0,0,0,'auto',92,0,'basic',0,'ffffff',1]],
+  };
+  const words=E.filmWords.photo=Object.create(null);
+  define('photo_begin','text','void',(h,title)=>{
+    if(!h.film?.photo)throw Error('This is a photo. Run it with eid photo');
+    h.film.edits.push({photo:true,kind:'begin',values:[title],line:h.line});
+  },'film');
+  api.photo_begin.labels=['title'];
+  for(const [name,[types,labels,usual,extra]] of Object.entries(list)){
+    const own=types?types.split(' '):[],fields=(labels?labels.split(' '):[]).concat(extra?extra[1]:[]),defaults=usual.concat(extra?extra[2]:[]);
+    define('photo_'+name,own.concat(extra?extra[0]:[]).join(' '),'void',(h,...values)=>{
+      if(!h.film?.photo)throw Error('This is a photo. Run it with eid photo');
+      h.film.edits.push({photo:true,kind:name,values,line:h.line,...(h.site&&{site:h.site})});
+    },'film');
+    api['photo_'+name].labels=fields;
+    words[name]={full:'photo_'+name,fields,defaults,required:fields.length-defaults.length};
+  }
+  // The size of a picture in its own folder, so that places can be written as a part of it.
+  for(const [i,side] of ['width','height'].entries()){
+    define('photo_'+side,'text','int',(h,file)=>{if(!h.film?.photo)throw Error('This is a photo. Run it with eid photo');return h.film.photo.size(file)[i];},'film');
+    api['photo_'+side].labels=['file'];words[side+'_of']={full:'photo_'+side,fields:['file'],defaults:[],required:1};
+  }
+  words.option=E.filmWords.film.option;words.word=E.filmWords.film.word;
 }
 // Live native desktop 3D Vulkan engine, PBR asset pipeline, XInput gamepad, and 48 kHz audio bus APIs.
 // When running under `eid play` or a standalone desktop build, `host.live` handles these directly;
@@ -658,10 +741,12 @@ E.standardEnv = (game, opt) => {
   for (const name of game.c.standard) {
     const { run, params, result } = api[name];
     env['std_' + name] = (line,...values) => {
+      const site=line>=E.CALL_SITE?game.c.callSites[line-E.CALL_SITE]:null;
+      if(site)line=site.line;
       try {
         if(game.presenting && name==='write_text')throw Error('Cannot write files during presentation');
         const args = values.map((v,i) => params[i] === 'text' ? E.textAt(game,v) : v);
-        host.line = E.where?.(game.c,line) || line;
+        host.line = E.where?.(game.c,line) || line;host.site=site;
         game.observe?.(name,line,args);
         const value = run(host,...args);
         return result === 'text' ? E.storeText(game,value) : value;

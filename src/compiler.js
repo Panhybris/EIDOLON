@@ -125,6 +125,7 @@ E.compileKernel = (src, entries, options = {}) => {
   if (entries.includes('memory')) throw Error('The kernel reserves the export name "memory"');
   return E.compile(src, {}, { ...options, kernel:entries.slice(), tests:false, shared:false });
 };
+E.CALL_SITE = 2 ** 30;
 E.compile = function (src, libs = E.LIBS, options = {}) {
   const t = performance.now(), cache = options.cache ?? defaultCache;
   if (options.seed !== undefined && (!Number.isInteger(options.seed) || options.seed < -2147483648 || options.seed > 4294967295 || options.seed === 0)) throw new Error('The seed must be a nonzero 32-bit integer');
@@ -154,7 +155,7 @@ E.compile = function (src, libs = E.LIBS, options = {}) {
   const sources = files.map(f => f.src).join('\n');
   const used = Object.entries(libs).filter(([n]) => opt.checkLibraries || !E.ONCALL[n] || sources.includes(E.ONCALL[n]));
   const key = [E.PPM, !!opt.checkLibraries, opt.trace?.field, JSON.stringify(opt.schedule), JSON.stringify(opt.saveSchema), edition, !!opt.tests, opt.optimize !== false, simd, !!opt.nativeLoops, opt.grouping !== false,
-    opt.neighborhoods !== false, !!opt.loopReport, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
+    opt.neighborhoods !== false, !!opt.loopReport, !!opt.callSites, JSON.stringify(opt.kernel), opt.seed, opt.room, !!opt.shared, Module.prototype.build,
     ...files.flatMap(f => [f.name, f.base, f.src]), null, ...used.flat()];
   if (last && last.key.length === key.length && key.every((v, i) => v === last.key[i])) {
     reuse.image = true;
@@ -249,6 +250,10 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   }
   const foreign = new Map(), libraryFns = new Map(), tests = [];
   const fileNo = new Map(files.map((f, i) => [f.name, i])), lineOf = x => x.line + (fileNo.get(x.file) || 0) * 1e6;
+  // An editor wants the exact place of a call, not only its line. Only then a call
+  // hands the host the number of its place, from CALL_SITE on, in place of its line.
+  const callSites = opt.callSites ? [] : undefined;
+  const placeOf = x => callSites ? E.CALL_SITE + callSites.push({ name:x.f, line:lineOf(x), file:x.file || '', s:x.s - (files[fileNo.get(x.file) || 0]?.base || 0) }) - 1 : lineOf(x);
   const user = files.flatMap(f => f.ast), ast = [];
   for (const [n, s] of libs) for (const d of parsed(s, n, undefined, 0, opt)) ast.push(d);
   const libCount = ast.length; ast.push(...user);
@@ -1262,7 +1267,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         return conv(value,params[i],a,n);
       });
       order(args);
-      const code = [setup,O.i32(lineOf(x)), ready(args), O.call(standard.get(n))];
+      const code = [setup,O.i32(placeOf(x)), ready(args), O.call(standard.get(n))];
       if (result === 'void') return { t: 'void', pre: code, parts: [] };
       if (storage(result) === 'text') F.wild = true; // the host asks for room with text_room
       const c = cell(result);
@@ -1296,7 +1301,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
         return ex(a,like?.t||'num',like?.dim?.unit||like?.d?.u);
       }); if (!F.lib) { if (LIKE[n] > 1) { const d = x.args.slice(0, LIKE[n]).map(dim), w = d.find(q => q?.hard); if (w) d.forEach((q, i) => { same(w, q, x, `"${n}" mixes`); as[i] = resize(as[i], ratio(q, w)); }); } turning(n, x); } if (ARITY[n] && as.length !== ARITY[n] || (!as.length && n !== 'random' && n !== 'call_texts')) die(`"${n}" needs ${ARITY[n] || 1} value${(ARITY[n] || 1) > 1 ? 's' : ''}, but got ${as.length}`, x); order(as); return B[n](as, x); }
     const f = (F.lib && libraryFns.get(n)) || fns.get(n); if (!F.lib && f?.d.lib) turning(n, x);
-    if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = near(n, l); const hint = n === 'acos' ? 'Use atan2(sqrt(max(0.0, 1.0 - c * c)), c) instead of acos(c)' : nn ? `Did you mean ${nn}(...)?` : undefined; die(`There is no function called "${n}"`, x, hint); }
+    if (!f || (f.d.lib && !F.lib && n.startsWith('_'))) { const l = [...fns.keys(), ...Object.keys(api)].concat(Object.keys(B), F.kind ? [...F.kind.fns.keys()] : []); const nn = (x.film && near(n, Object.keys(x.film))) || near(n, l); const hint = n === 'acos' ? 'Use atan2(sqrt(max(0.0, 1.0 - c * c)), c) instead of acos(c)' : nn ? `Did you mean ${nn}(...)?` : undefined; die(`There is no function called "${n}"`, x, hint); }
     return invoke(f, x, null);
   }
   // keep left-to-right evaluation when later arguments have setup code
@@ -2615,7 +2620,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
     saveSchema: opt.saveSchema && structuredClone(opt.saveSchema),
     ...(nativeLoops && { nativeLoops }),
     hostServices:[...hostServices], memory,
-    traceSites:opt.trace?traceSites:undefined,streams:Object.keys(streams), stages, edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
+    callSites, traceSites:opt.trace?traceSites:undefined,streams:Object.keys(streams), stages, edition: opt.edition, standard: [...standard.keys()], tests: tests.map(t => t.n), contracts, warnings, sourceFiles: contracts.length || standard.size ? Object.fromEntries(files.map(f => [f.name || '', f.src])) : {},
     effects, stateEffects, blood: [...foreign.values()].filter(({d}) => d.k === 'blood').map(({d}) => d.n),
     externals: [...foreign.values()].filter(({d}) => d.k === 'external').map(({d}) =>
       ({ provider:d.provider, symbol:d.symbol, name:d.n, parameters:d.ps.map(p=>p.ty), result:d.ret || null })),

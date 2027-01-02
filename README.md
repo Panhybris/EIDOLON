@@ -9,6 +9,14 @@ Write films and native desktop 3D games as code. EIDOLON compiles typed `.eid` f
 
 A stone moon moves between the lens and a miniature sun. Two brass bands turn in opposite directions. A blue glass planet passes below the eclipse as the camera reveals the base of the instrument. The model, materials, movement and eight ticks of the clock are described in [one editable file](examples/eclipse.eid).
 
+## Panstudio, the window
+
+Code on one side, the true picture on the other, and both are one project: pull a lamp, and its number in the code changes while the film renderer draws the new light. [What it can do, and what not yet](docs/PANSTUDIO.md).
+
+```sh
+node tools/eid.js panstudio my-film.eid
+```
+
 ## Building and upgrading a project
 
 Run `node tools/eid.js sample my-market` with the [pinned Node version](toolchain.lock.json) to create and build a small working project. Try `node my-market/dist/app.cjs` to see its balance.

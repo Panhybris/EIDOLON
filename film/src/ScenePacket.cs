@@ -316,7 +316,7 @@ public static class ScenePacket {
             *Matrix4x4.CreateTranslation(V.Lerp(pa,pb,u));
     }
 
-    public static void Run(Func<string,string,string> opt, Func<string,bool> has) {
+    public static void Run(Func<string,string,string> opt, Func<string,bool> has, Room room=null) {
         var clock = Stopwatch.StartNew();
         using var stream = File.OpenRead(opt("in",""));
         using var rdr = new BinaryReader(stream);
@@ -336,7 +336,7 @@ public static class ScenePacket {
         V Vec() => new(F(),F(),F());
         Check(rdr.ReadUInt32()==0x31444945, "bad header");
         int w=Count(2,8192), h=Count(2,8192), fps=Count(1,240), frames=Count(1,1000000);
-        int nm=Count(1,8192), no=Count(1,100000), nl=Count(0,24), packetSpp=Count(1,4096), depth=Count(1,32);
+        int nm=Count(1,8192), no=Count(1,100000), nl=Count(0,Renderer.LAMPS), packetSpp=Count(1,4096), depth=Count(1,32);
         var env=Vec();
         float exposure=F(), bloom=F();
         var moment = new Moment();
@@ -379,6 +379,8 @@ public static class ScenePacket {
         var beams=new List<(int light,float heading,float rate,float pitch,float width)>();
         V mist=new(-1);float rain=0,chop=0,foam=0;
         Dust dust=null;Heaps heaps=null;Folk folk=null;
+        Land land=null;
+        Lanterns lanterns=null;
         float rotation=0,gain=0;
         var bindings=new List<(Thing item,int slot)>();
         if(stream.Length!=motionEnd){
@@ -458,8 +460,14 @@ public static class ScenePacket {
                 }
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
+            Dictionary<int,int[]> shapes=null;
+            if(tag==Folk.ShapeTag){shapes=Folk.ReadShapes(rdr,stream);tag=stream.Position<stream.Length?rdr.ReadUInt32():0;Check(tag==Folk.Tag,"shapes without people");}
             if(tag==Folk.Tag){
-                folk=Folk.Read(rdr,stream,objects,frames);
+                folk=Folk.Read(rdr,stream,objects,frames,shapes);
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
+            if(tag==Land.Tag){
+                land=Land.Read(rdr,stream,objects);
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
             if(tag==0x31455645){
@@ -477,6 +485,10 @@ public static class ScenePacket {
                 Check(rain>=0&&rain<=1&&chop>=0&&chop<=2&&foam>=0&&foam<=1,"invalid weather");
                 tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
             }
+            if(tag==Lanterns.Tag){
+                lanterns=Lanterns.Read(rdr,stream,objects,nl,frames);
+                tag=stream.Position<stream.Length?rdr.ReadUInt32():0;
+            }
             if(tag!=0){
             Check(tag is 0x31584645 or 0x32584645 or 0x33584645 or 0x34584645,"unknown surface trailer");
             for(int i=0;i<nl;i++){
@@ -487,7 +499,7 @@ public static class ScenePacket {
             }
             foreach(var o in objects){
                 float finish=F(),glass=F(),coat=F();
-                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16 || finish>=21 && finish<=23) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
+                Check((((finish>=0 && finish<=4 || finish>=7 && finish<=16 || finish==17 && land?.Holds(o)==true || finish>=21 && finish<=23) && finish==MathF.Floor(finish))||(finish>=5 && finish<=6)) &&
                       glass>=1 && glass<=3 && (finish==13?coat>=.001f&&coat<=100:finish==14?coat>=0&&coat<=2000:coat>=1&&coat<=3),"invalid layered surface");
                 // The general surface trailer describes the placeholder that was
                 // present while building the scene. The actor has its own skin,
@@ -553,6 +565,8 @@ public static class ScenePacket {
             Check(stream.Position==stream.Length,"unexpected surface data");
             stream.Position=start;
         }
+        Check(nl<=24||lanterns!=null,"more than 24 lamps need their own block");
+        lanterns?.Lamps(moment);
         int first=int.Parse(opt("start","0")), last=int.Parse(opt("end",frames.ToString()));
         int spp=int.Parse(opt("spp",packetSpp.ToString()));
         Check(spp>=1 && spp<=4096 && first>=0 && first<last && last<=frames,"invalid frame range or samples");
@@ -564,7 +578,8 @@ public static class ScenePacket {
         if(shutter==0)samples=1;
         var dir = opt("out","film/out/frames");
         Directory.CreateDirectory(dir);
-        var r = new Renderer() { things=objects, denoise=!has("raw") };
+        var r = room?.Renderer() ?? new Renderer();
+        r.things=objects;r.denoise=!has("raw");r.deep=has("deep");
         r.F = new FrameData { seed=137, set=3, keyDir=V.UnitY, skyLow=env, skyHigh=env,
             exposure=exposure, bloom=bloom, bounces=depth, fogHeight=4 };
         r.F.vignette=float.Parse(opt("vignette","0"));
@@ -609,6 +624,7 @@ public static class ScenePacket {
                 o.seed|=0x80000000u;
             }
         }
+        land?.Upload(r);
         if(mist.X>=0)r.F.fogCol=mist;
         Action<float> weather=null;
         if(fadeTracks.Count+beams.Count>0||rain>0){
@@ -694,6 +710,11 @@ public static class ScenePacket {
             heaps.Upload(r);
             r.UpdateWater=t=>{before?.Invoke(t);heaps.At(t);};
         }
+        if(lanterns!=null){
+            var before=r.UpdateWater;
+            lanterns.Upload(r);
+            r.UpdateWater=t=>{before?.Invoke(t);lanterns.Update(r,moment,t*fps);};
+        }
         if(deforms.Count>0){
             var before=r.UpdateWater;
             var list=deforms.Values.ToArray();
@@ -714,6 +735,7 @@ public static class ScenePacket {
             };
             r.UpdateWater=t=>{before?.Invoke(t);folk.Update(r,Math.Clamp(t*fps,0,frames-1));};
             if(has("clothes")){foreach(int f in selected)foreach(var a in folk.actors)Console.WriteLine("clothes "+a.Clothes(r,f));return;}
+            if(has("stretch")){foreach(int f in selected)foreach(var a in folk.actors)Console.WriteLine("stretch "+a.Stretch(r,f));return;}
             if(has("hair")){Console.WriteLine("hair "+folk.Measure(selected,opt("hair",""),r));return;}
         }
         var cache=new Dictionary<int,(Shot shot,Matrix4x4[] poses)>();
@@ -731,7 +753,7 @@ public static class ScenePacket {
         }
         // A locked exposure can reuse the final image only if every shutter
         // sample is identical. Preserve animated grain and skip sparse probes.
-        bool canHold=seas.Count==0 && folk==null && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
+        bool canHold=seas.Count==0 && folk==null && deforms.Count==0 && wakeData.field==null && dust==null && heaps==null && lanterns==null && weather==null && r.F.grain==0 && !has("profile") && !has("picks");
         Shot[] lastViews=null;
         Moment[] lastMoments=null;
         byte[] lastPixels=null;
@@ -745,21 +767,16 @@ public static class ScenePacket {
             }
             return true;
         }
-        double draw=0;
-        var samplesMs=has("profile") ? new List<double>() : null;
-        double prepareSeconds=clock.Elapsed.TotalSeconds;
-        double lastFrame=prepareSeconds;
-        // Bound the queue by memory as well as by core count. Only the main thread touches Vulkan.
-        int slots=Math.Clamp(48_000_000/(w*h*12),1,Math.Min(3,Environment.ProcessorCount));
-        var writers=new Queue<Task>();
-        try {
-        foreach(int f in selected) {
-            if(cache.Count>0) foreach(var past in cache.Keys.ToArray()) if(Math.Abs(past-f)>1) cache.Remove(past);
+        // A picture is the mean of several moments while the shutter is open. own: a point of
+        // view that is not the film's, for somebody who looks around in an editor.
+        (Shot[] views,Moment[] times) Open(int f,Shot? own=null) {
+            (Shot,Matrix4x4[]) Same(int k){var (c,p)=At(k);return (own is Shot o?o:c,p);}
             var (cam,now)=At(f);
+            if(own is Shot free)cam=free;
             var views=new Shot[samples];
             var times=new Moment[samples];
-            var prev=samples>1 && f>0?At(f-1):(cam,now);
-            var next=samples>1 && f<frames-1?At(f+1):(cam,now);
+            var prev=samples>1 && f>0?Same(f-1):(cam,now);
+            var next=samples>1 && f<frames-1?Same(f+1):(cam,now);
             for(int i=0;i<samples;i++){
                 float delta=((i+.5f)/samples-.5f)*shutter, u=MathF.Abs(delta);
                 var (other,poses)=delta<0?prev:next;
@@ -775,6 +792,74 @@ public static class ScenePacket {
                 }
                 times[i]=new Moment { time=(f+delta)/fps, lights=moment.lights, transforms=world };
             }
+            return (views,times);
+        }
+        if(room!=null){
+            // The renderer stays open beside an editor and draws one picture for each line that asks.
+            // What somebody holds in the hand there is drawn as the hand has it, before the film is
+            // built anew: things elsewhere, other colours, lamps, sky and exposure.
+            room.Loaded(no,frames);
+            var lumps=new Dictionary<Thing,Lump>();var lampsInHand=new Dictionary<int,Light>();float[] air=null;var weatherOfFilm=r.UpdateWater;
+            r.UpdateWater=t=>{
+                weatherOfFilm?.Invoke(t);
+                foreach(var (i,l) in lampsInHand)moment.lights[i]=l;
+                if(air!=null){r.F.skyLow=r.F.skyHigh=new V(air[0],air[1],air[2]);r.F.exposure=air[3];r.F.bloom=air[4];}
+            };
+            while(room.Listen() is string line){
+                int id=-1;
+                var lampsBefore=moment.lights.ToArray();var coatsBefore=new List<(Thing o,Vector4 surface,Vector4 finish)>();
+                var airBefore=(r.F.skyLow,r.F.skyHigh,r.F.exposure,r.F.bloom);
+                try {
+                    using var asked=System.Text.Json.JsonDocument.Parse(line);var q=asked.RootElement;
+                    int Whole(string name,int least,int most)=>Math.Clamp(q.GetProperty(name).GetInt32(),least,most);
+                    IEnumerable<float[]> Rows(string name,int length,int most){
+                        if(!q.TryGetProperty(name,out var list)||list.ValueKind!=System.Text.Json.JsonValueKind.Array)yield break;
+                        foreach(var item in list.EnumerateArray()){
+                            var n=item.EnumerateArray().Select(x=>x.GetSingle()).ToArray();
+                            Check(n.Length==length&&n.All(float.IsFinite)&&n[0]>=0&&n[0]<most,"invalid "+name);yield return n;
+                        }
+                    }
+                    id=q.GetProperty("id").GetInt32();int f=Whole("frame",0,frames-1);
+                    w=Whole("width",16,8192)/2*2;h=Whole("height",16,8192)/2*2;samples=Whole("samples",1,32);spp=Math.Max(samples,Whole("spp",1,4096)/samples*samples);shutter=samples>1?Math.Clamp(q.GetProperty("shutter").GetSingle(),0,360)/360:0;
+                    cache.Clear();Shot? own=null;
+                    foreach(var n in Rows("eye",10,1))own=new Shot(new V(n[1],n[2],n[3]),new V(n[4],n[5],n[6]),360/MathF.PI*MathF.Atan(MathF.Tan(n[7]*MathF.PI/360)*w/h)){focus=n[8],aperture=n[9]};
+                    foreach(var n in Rows("light",14,moment.lights.Count)){int i=(int)n[0];lampsInHand[i]=moment.lights[i] with {p=new(n[1],n[2],n[3]),r=n[4],c=new(n[5],n[6],n[7]),across=new(n[8],n[9],n[10]),vertical=new(n[11],n[12],n[13])};}
+                    foreach(var n in Rows("paint",8,no)){var o=objects[(int)n[0]];coatsBefore.Add((o,o.surface,o.finish));o.surface=new(n[1],n[2],n[3],n[4]);o.finish=new(n[5],n[6],n[7],o.finish.W);}
+                    foreach(var n in Rows("air",6,1))air=n[1..];
+                    // What a brush has pressed stays pressed until another film is read.
+                    foreach(var rows in Rows("clay",5,no).GroupBy(n=>(int)n[0])){var o=objects[rows.Key];if(folk?.Press(o,[..rows])==true)continue;Check(!seas.ContainsKey(o)&&!deforms.ContainsKey(o)&&folk?.things.Contains(o)!=true&&o.splats==null,"this thing cannot be pressed");if(!lumps.TryGetValue(o,out var lump))lumps[o]=lump=new Lump(r,o);lump.Press(r,[..rows]);}
+                    if(q.TryGetProperty("mould",out var moulds))foreach(var one in moulds.EnumerateArray()){Check(folk!=null,"this film has no people");folk.Press(one[0].GetInt32(),one[1].GetString());}
+                    folk?.Show(q.TryGetProperty("rest",out var still)&&still.GetInt32()!=0,q.TryGetProperty("hair",out var hairy)&&hairy.GetInt32()==0);
+                    var (views,times)=Open(f,own);
+                    var moved=Rows("move",13,no).Select(n=>((int)n[0],new Matrix4x4(n[1],n[2],n[3],0,n[4],n[5],n[6],0,n[7],n[8],n[9],0,n[10],n[11],n[12],1))).ToArray();
+                    if(moved.Length>0){
+                        var copies=new Dictionary<Matrix4x4[],Matrix4x4[]>();
+                        foreach(var each in times){
+                            if(!copies.TryGetValue(each.transforms,out var all)){all=(Matrix4x4[])each.transforms.Clone();foreach(var (j,m) in moved)all[j]=m;copies[each.transforms]=all;}
+                            each.transforms=all;
+                        }
+                    }
+                    if(r.Draw(times,views,w,h,spp,r.F.grain==0?0:f) is byte[] drawn)room.Say(id,w,h,drawn);else room.Old(id);
+                } catch(Exception e) when(e is InvalidDataException or KeyNotFoundException or InvalidOperationException or FormatException or System.Text.Json.JsonException) {
+                    room.Fail(id,e.Message);
+                }
+                lampsInHand.Clear();air=null;for(int i=0;i<lampsBefore.Length;i++)moment.lights[i]=lampsBefore[i];
+                foreach(var (o,surface,finish) in Enumerable.Reverse(coatsBefore)){o.surface=surface;o.finish=finish;}
+                (r.F.skyLow,r.F.skyHigh,r.F.exposure,r.F.bloom)=airBefore;
+            }
+            return;
+        }
+        double draw=0;
+        var samplesMs=has("profile") ? new List<double>() : null;
+        double prepareSeconds=clock.Elapsed.TotalSeconds;
+        double lastFrame=prepareSeconds;
+        // Bound the queue by memory as well as by core count. Only the main thread touches Vulkan.
+        int slots=Math.Clamp(48_000_000/(w*h*12),1,Math.Min(3,Environment.ProcessorCount));
+        var writers=new Queue<Task>();
+        try {
+        foreach(int f in selected) {
+            if(cache.Count>0) foreach(var past in cache.Keys.ToArray()) if(Math.Abs(past-f)>1) cache.Remove(past);
+            var (views,times)=Open(f);
             double t = clock.Elapsed.TotalSeconds;
             bool reuse=canHold && Identical(views,times);
             var rgba = reuse ? lastPixels : r.Draw(times,views,w,h,spp,r.F.grain==0?0:f);
@@ -783,7 +868,10 @@ public static class ScenePacket {
             draw += clock.Elapsed.TotalSeconds - t;
             string dest=Path.Combine(dir,$"{f:D6}");
             if (writers.Count>=slots) writers.Dequeue().GetAwaiter().GetResult();
-            writers.Enqueue(Task.Run(()=>Renderer.Png(dest+".png",rgba,w,h,fast:true)));
+            // Masters: 16 bits for each colour, or the open light itself as OpenEXR.
+            if(has("exr")){var light=r.Radiance(spp);writers.Enqueue(Task.Run(()=>Renderer.Exr(dest+".exr",light,w,h)));}
+            else if(r.deep)writers.Enqueue(Task.Run(()=>Renderer.Png16(dest+".png",rgba,w,h)));
+            else writers.Enqueue(Task.Run(()=>Renderer.Png(dest+".png",rgba,w,h,fast:true)));
             if(samplesMs!=null) {
                 double elapsed=clock.Elapsed.TotalSeconds;
                 samplesMs.Add(1000*(elapsed-lastFrame));

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Panstudio</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="studio" content="{{KEY}}">
+<link rel="stylesheet" href="/page/panstudio.css">
+<script type="importmap" nonce="{{NONCE}}">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script src="/src/units.js" defer></script><script src="/src/parser.js" defer></script><script src="/src/verify.js" defer></script><script src="/src/standard.js" defer></script><script src="/place.js" defer></script><script src="/land.js" defer></script><script src="/sculpt.js" defer></script><script src="/form.js" defer></script><script src="/link.js" defer></script>
+<script type="module" src="/page/main.js"></script></head>
+<body>
+<header id="bar"><b class="mark">PANSTUDIO</b><nav id="menus" aria-label="Menu"></nav><span class="room"></span><span id="making" hidden></span><span id="state" role="status"></span><button id="save" class="quiet" title="Save (Ctrl+S)">Save</button></header>
+<div id="notice" hidden></div>
+<main id="desk">
+ <section id="left" aria-label="Scene"><div class="head"><h2>Scene</h2><select id="file" aria-label="File"></select></div><div id="things" role="tree" tabindex="0" aria-label="Everything in the scene"></div></section>
+ <div class="split" data-for="left"></div>
+ <section id="code" aria-label="Code"><div id="find" hidden><input id="findtext" aria-label="Find" placeholder="Find"><span id="findcount"></span><button id="findnext" class="quiet">Next</button><button id="findclose" class="quiet" aria-label="Close search">Close</button></div><div id="paper"><div id="gutter" aria-hidden="true"></div><div id="sheet"><pre id="ink" aria-hidden="true"></pre><textarea id="text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Source code"></textarea></div></div><div id="chip" hidden></div><div id="hint" hidden></div><ul id="offer" role="listbox" hidden></ul><div id="trouble" role="alert" hidden></div></section>
+ <div class="split" data-for="code"></div>
+ <section id="stage" aria-label="Picture"><div id="view"><canvas id="gl"></canvas><div id="frame" hidden></div><div id="cut" hidden><img id="look" alt="Picture of the film at this moment" hidden><video id="reel" hidden playsinline></video><div id="layers"></div></div><div id="photo" hidden></div><img id="still" alt="True picture from the film renderer" hidden><div id="wipe" hidden></div><div id="tools" role="toolbar" aria-label="Picture"></div><div id="brushes" role="toolbar" aria-label="Brush" hidden></div><div id="sides" role="toolbar" aria-label="View"></div><div id="sheetbox" hidden></div><div id="fine" role="status" hidden></div><div id="say"></div></div></section>
+ <div class="split" data-for="props"></div>
+ <section id="props" aria-label="Properties"><div class="head"><h2 id="what">Film</h2></div><div id="fields"></div></section>
+ <div class="split flat" data-for="time"></div>
+ <section id="time" aria-label="Time"><div id="play" role="toolbar" aria-label="Play"></div><div id="rows"></div></section>
+</main>
+<dialog id="ask"></dialog>
+</body></html>

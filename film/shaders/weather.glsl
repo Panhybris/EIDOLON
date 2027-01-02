@@ -123,7 +123,10 @@ vec3 rainfall(vec3 c,vec3 o,vec3 d,float distance){
       Lamp lamp=lamps[j];
       if(lamp.spare==1.)continue;
       vec3 away=p-lamp.p;float d2=max(dot(away,away),sq(lamp.r));vec3 l=away*inversesqrt(d2);
-      float share=lamp.spare==2.?beamShare(lamps[j+24],l):1.;
+      float share=lamp.spare==2.?beamShare(lamps[j+AXES],l):1.;
+#ifdef LIGHTS
+      if(lamp.spare==4.)share=coneShare(lamps[j+AXES],l);
+#endif
       if(share<=0.)continue;
       float gg=.72,phase=(1.-gg*gg)/(4.*PI*pow(1.+gg*gg+2.*gg*dot(l,d),1.5));
       light+=lamp.c*(share*phase/d2);
@@ -139,21 +142,35 @@ vec3 beamGlow(vec3 eye,vec3 ray,float depth,uint dim){
   vec3 sum=vec3(0);
   for(int j=0;j<F.nLamps;j++){
     Lamp lamp=lamps[j];
+#ifdef LIGHTS
+    if(lamp.spare!=2.&&lamp.spare!=4.)continue;
+#else
     if(lamp.spare!=2.)continue;
+#endif
     vec3 v=lamp.p-eye;
     float along=dot(ray,v),h=sqrt(max(.0004,dot(v,v)-along*along));
+#ifdef LIGHTS
+    float from=0.,to=depth;
+    if(lamp.spare==4.&&!inCone(lamp,lamps[j+AXES],eye,ray,from,to))continue;
+    float a=atan(from-along,h),b=atan(to-along,h);
+#else
     float a=atan(-along,h),b=atan(depth-along,h);
+#endif
     for(int i=0;i<4;i++){
       float u=(float(i)+sequence(dim+uint(j)).x)*.25,angle=mix(a,b,u);
       float s=h*tan(angle),t=along+s,d2=h*h+s*s;
       vec3 p=eye+ray*t,l=(p-lamp.p)*inversesqrt(d2);
+#ifdef LIGHTS
+      float share=lamp.spare==4.?coneShare(lamps[j+AXES],l)*darkness(eye,ray,t)*fogLeft(eye,ray,t):beamShare(lamps[j+AXES],l)*darkness(eye,ray,t)*fogLeft(eye,ray,t);
+#else
       float share=beamShare(lamps[j+24],l);
+#endif
       if(share<=0.||d2<sq(lamp.r))continue;
       if(!clearRay(p,-l,sqrt(d2)-lamp.r))continue;
       // Mist drops throw most light forward and a little everywhere.
       float mu=-dot(l,ray),gg=.68;
       float phase=.82*(1.-gg*gg)/(4.*PI*pow(1.+gg*gg-2.*gg*mu,1.5))+.18/(4.*PI);
-      sum+=lamp.c*(share*phase*F.fog*exp(-F.fog*(t+sqrt(d2)))*(b-a)/h*.25);
+      sum+=lamp.c*(share*phase*F.fog*exp(-F.fog*(t+sqrt(d2)))*(b-a)/h*.25 LEFT);
     }
   }
   return sum;

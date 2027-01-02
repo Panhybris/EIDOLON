@@ -139,7 +139,7 @@ If you sell a product made with EIDOLON:
 
 - Do not put FFmpeg inside it. Many FFmpeg builds use GPL parts such as x264. Making a video with it and selling the video is allowed by its licence. H.264 also has a patent pool with its own terms for some paid uses.
 - Lettering uses Arial Bold on Windows unless you pass another font. Choose a font under the SIL Open Font License if the letter shapes ship inside a product.
-- Keep this file and `licenses/` with it. MIT and Apache-2.0 ask for their notices to travel along. Exported web games load three.js 0.172.0, also under the MIT licence above.
+- Keep this file and `licenses/` with it. MIT and Apache-2.0 ask for their notices to travel along. Exported web games carry the four files of three.js 0.180.0 that they need, and its text in [licenses/three.txt](licenses/three.txt). Desktop games start with a small program of .NET, MIT, in [licenses/dotnet.txt](licenses/dotnet.txt).
 
 ## Left out on purpose
 
@@ -176,9 +176,16 @@ The [ambientCG CC0 terms](https://docs.ambientcg.com/license/) apply to the foll
 
 The working method in [gauntlet/PROMPT.md](gauntlet/PROMPT.md) and the craft rules in [gauntlet/CRAFT.md](gauntlet/CRAFT.md) use ideas and starting values from public skills for AI agents. They are written in our own words. No code and no text was copied. The list with versions and licences (MIT and Apache-2.0) is at the end of [gauntlet/CRAFT.md](gauntlet/CRAFT.md#where-this-comes-from). The limits for flashes, contrast and letter size are cited from the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) of the W3C.
 
+## Code that follows other programs
+
+Parts of our code were written after the source of these programs, step by step. Their licences allow that and the sale of it. They ask for their notice, which stands in `licenses/` and travels with every game that is built.
+
+- Light in hair: the functions in `film/shaders/hair.glsl` follow `src/materials/hair.cpp` of [pbrt-v3](https://github.com/mmp/pbrt-v3), BSD 2-Clause, copyright 1998-2015 Matt Pharr, Greg Humphreys and Wenzel Jakob. Text: [licenses/pbrt-v3.txt](licenses/pbrt-v3.txt).
+- Rigid bodies in games: `lib/physics.eid` follows the solver of [Box2D](https://github.com/erincatto/box2d), version 3, MIT, copyright 2022 Erin Catto. Text: [licenses/box2d.txt](licenses/box2d.txt).
+
 ## Published methods
 
-These are formulas implemented from papers. No code was copied.
+These are formulas implemented from papers. No code was copied, except where the next part says so.
 
 - Colour matching curves: Wyman, Sloan and Shirley, *Simple Analytic Approximations to the CIE XYZ Color Matching Functions*, JCGT 2(2), 2013.
 - Reflectance at grazing angles: Kutz, Hasan and Edmondson, *Novel aspects of the Adobe Standard Material*, 2021.
@@ -192,12 +199,15 @@ These are formulas implemented from papers. No code was copied.
 - SiHTIR: Williams, *Casting Curved Shadows on Curved Surfaces*, 1978, for looking from the lamp; Chebyshev's inequality, 1867; Kahn and Marshall, *Methods of Reducing Sample Size in Monte Carlo Computations*, 1953, for adding the difference.
 - The sun's darker edge: Eddington's linear law, I = 0.4 + 0.6 cos, from *The Internal Constitution of the Stars*, 1926. Formula only.
 - Clear sky: sunlight, Rayleigh and ozone cross sections from Table 7-4 of *Atmospheric Ozone 1985*, NASA and WMO. Check formula: Bodhaine and others, *On Rayleigh Optical Depth Calculations*, 1999. Method: Chandrasekhar, *Radiative Transfer*, 1950.
+- Twilight, moon and stars: density of the air from the *US Standard Atmosphere*, 1976, a work of the United States government. Brightness of the phases of the moon: Allen, *Astrophysical Quantities*, 1973. Shading of its face: the law of Lommel and Seeliger, 1887. The places of its dark plains are common knowledge. Its craters, the stars and the Milky Way are made by rule. Twilight is checked against Janiczek and DeYoung, *Computer Programs for Sun and Moon Illuminance*, US Naval Observatory Circular 171, 1987.
+- Many lamps, and light from glowing bodies: Shirley, Wang and Zimmerman, *Monte Carlo Techniques for Direct Lighting Calculations*, 1996. Planck's law. The colours are checked against Wyman, Sloan and Shirley, *Simple Analytic Approximations to the CIE XYZ Color Matching Functions*, 2013.
 - Brightness of an overcast sky: Moon and Spencer, *Illumination from a Non-uniform Sky*, 1942, the CIE overcast sky.
 - Small waves in groups: Longuet-Higgins, *Statistical Properties of Wave Groups in a Random Sea State*, 1984. Slopes of a windy sea: Cox and Munk, 1954.
 - Foam: Worley, *A Cellular Texture Basis Function*, 1996.
 - Detail around the subject: Kuffler, 1953, for centre against surround in the eye; Tomasi and Manduchi, *Bilateral Filtering*, 1998.
 - Particle liquid: Monaghan, *Simulating Free Surface Flows with SPH*, 1994; Wendland, 1995; Morris, Fox and Zhu, 1997; Molteni and Colagrossi, 2009; Adami, Hu and Adams, 2012; Fourtakas and others, 2019.
 - Drops: Schiller and Naumann, 1933; O'Rourke and Amsden, 1987; Liu, Mather and Reitz, 1993; Mundo, Sommerfeld and Tropea, 1995. Checked against Gunn and Kinzer, 1949.
+- Land: Perlin, *Improving Noise*, 2002; Musgrave, Kolb and Mace, *The Synthesis and Rendering of Eroded Fractal Terrains*, 1989; Musgrave, 1994, for unevenness that is calm in low places; Braun and Willett, *A very efficient O(n), implicit and parallel method to solve the stream power equation*, 2013; Barnes, Lehman and Mulla, *Priority-Flood*, 2014; Douglas and Peucker, 1973; Catmull and Rom, 1974; Worley, 1996; Hanika, *Hacking the Shadow Terminator*, 2021. Our own code. No patent on these methods is known to us.
 - Floating: Archimedes; Lamb, *Hydrodynamics*, 1932.
 - Breaking: Kawai, 1978; Hertz, 1882; Hestenes and Stiefel, 1952. Strengths are typical handbook values.
 - Dust: Stokes, 1851; Stam, *Stable Fluids*, 1999 (US patent 6,266,071, listed as expired); Woodcock and others, 1965; Henyey and Greenstein, 1941; Kubelka and Munk, 1931; van de Hulst, 1980.

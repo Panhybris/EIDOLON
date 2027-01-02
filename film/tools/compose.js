@@ -7,7 +7,10 @@ const num=n=>String(+n.toFixed(9));
 const encoder={
   h264:['-c:v','libx264','-preset','medium','-crf','16','-pix_fmt','yuv420p','-movflags','+faststart'],
   hevc:['-c:v','libx265','-crf','18','-pix_fmt','yuv420p','-tag:v','hvc1','-movflags','+faststart'],
-  prores:['-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le'],
+  // A free format without any loss, for cutting and grading elsewhere.
+  ffv1:['-c:v','ffv1','-level','3','-pix_fmt','yuv422p10le','-g','1','-slices','16','-slicecrc','1'],
+  // A quick film to look at while working. VP8 and Opus are free of licence fees.
+  preview:['-c:v','libvpx','-deadline','realtime','-cpu-used','8','-b:v','4M','-crf','18','-pix_fmt','yuv420p'],
   png:['-c:v','png','-pix_fmt','rgb24','-frames:v','1','-update','1'],
   exr:['-c:v','exr','-pix_fmt','gbrpf32le','-frames:v','1','-update','1']
 };
@@ -75,7 +78,8 @@ function disc(size,stroke) {
 }
 function render(p,options) {
   const {fps,width,height,frames}=p;
-  const {codec,out,frame,board,font,range}=options;
+  // wide: a smaller picture for looking, with 3D shots in few samples. The film itself stays as it is.
+  const {codec,out,frame,board,font,range,wide}=options;
   const still=frame!==undefined || board!==undefined || !!range;
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'eid-edit-'));
   const ff=(args,verbose=false)=>command('ffmpeg',['-hide_banner','-nostdin','-n','-v',verbose?'info':'error',...args],tmp);
@@ -109,13 +113,14 @@ function render(p,options) {
         if (a.scene) {
           // Render each distinct 3D take once to lossless numbered plates.
           const pick=seek?a.offset*fps+frame-a.first:null;
-          const id=JSON.stringify([a.file,a.scene,pick]);
+          const id=JSON.stringify([a.file,a.scene,pick,wide&&[w,h]]);
           let folder=plates.get(id);
           if(!folder) {
             folder=path.join(tmp,'shot'+plates.size);
             plates.set(id,folder);
             command(process.execPath,[path.join(__dirname,'../../tools/eid.js'),'studio','plates',a.file,
               '--out',folder,'--shutter',String(a.scene.shutter),'--samples',String(a.scene.samples),
+              ...(wide?['--size',Math.round(Math.min(wide,w)/2)*2+'x'+Math.round(Math.min(wide,w)*h/w/2)*2,'--spp',String(4*a.scene.samples)]:[]),
               ...(seek?['--picks',String(pick)]:[]),
               ...a.scene.controls.flatMap(([k,v])=>['--set',k+'='+v])]);
           }
@@ -184,6 +189,7 @@ function render(p,options) {
       finish.push("select='"+ids.map(i=>'eq(n,'+i+')').join('+')+"'",'scale=320:-2',
         'tile='+cols+'x'+Math.ceil(board/cols)+':nb_frames='+board+':padding=2:color=black');
     }
+    if(wide&&wide<width) finish.push('scale='+Math.round(wide/2)*2+':-2:flags=bicubic');
     if(range) finish.push('trim=start_frame='+range[0]+':end_frame='+range[1]);
     if(codec==='exr') finish.push('format=gbrpf32le','zscale=transferin=iec61966-2-1:transfer=linear');
     finish.push('setpts=PTS-STARTPTS');
@@ -197,7 +203,7 @@ function render(p,options) {
       inputs.push('-i','mix.wav');
     }
     const args=[...inputs,'-filter_complex_threads','1','-/filter_complex','graph.txt','-map','[picture]'];
-    if(audio) args.push('-map',sources+':a:0','-c:a',codec==='prores'?'pcm_s24le':'aac','-ar','48000');
+    if(audio) args.push('-map',sources+':a:0','-c:a',codec==='ffv1'?'pcm_s24le':codec==='preview'?'libopus':'aac','-ar','48000');
     if(!still) args.push('-t',duration);
     const encoding=range ? [...encoder[codec].slice(0,4),'-start_number',String(range[0])] : encoder[codec];
     ff([...args,...encoding,out]);

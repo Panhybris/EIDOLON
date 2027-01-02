@@ -23,6 +23,7 @@ if (string.Equals(Path.GetFileName(Environment.ProcessPath),"Play.exe",StringCom
 if(args.Length==0) throw new ArgumentException("Expected packet, motion or live");
 switch(args[0]){
     case "packet": ScenePacket.Run(Opt,Has); break;
+    case "room": Room.Run(); break;
     case "live": LiveHost.Run(Opt,Has); break;
     case "motion": MotionFilm.Run(Opt); break;
     case "drape": Dress.Drape(Opt); break;

@@ -603,4 +603,7 @@ void main(){ ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=size(mode<2||mode==6||mod
       c+=F.bloom*glass(uv);
       c*=1.-.24*pow(length((uv-.5)*vec2(1.35,1.)),2.0);
     } else c=mix(c,bi(1,uv),.06*F.bloom);
-  } float r=length((uv-.5)*vec2(1.,float(F.H)/float(F.W))); c*=1.-.8*F.vignette*pow(r*1.35,3.); c=printSDR(c*F.exposure); uint k=hash(uint(id)+uint(F.frame)*9176U); float gr=(float(k&0xffffU)+float(k>>16))/65535.-1.; c+=gr*(.003+.010*F.grain); uvec3 q=uvec3(clamp(c,0.,1.)*255.+.5); outp[id]=q.x|q.y<<8|q.z<<16|255U<<24; }
+  } float r=length((uv-.5)*vec2(1.,float(F.H)/float(F.W))); c*=1.-.8*F.vignette*pow(r*1.35,3.); c=printSDR(c*F.exposure); uint k=hash(uint(id)+uint(F.frame)*9176U); float gr=(float(k&0xffffU)+float(k>>16))/65535.-1.; c+=gr*(.003+.010*F.grain); 
+  // For masters with more than 8 bits: the same picture in 16 bits for each colour.
+  if(step_==1){ outp[2*id]=packUnorm2x16(clamp(c.rg,0.,1.)); outp[2*id+1]=packUnorm2x16(vec2(clamp(c.b,0.,1.),1.)); return; }
+  uvec3 q=uvec3(clamp(c,0.,1.)*255.+.5); outp[id]=q.x|q.y<<8|q.z<<16|255U<<24; }

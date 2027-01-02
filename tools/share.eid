@@ -1,0 +1,39 @@
+// How much of EIDOLON is written in EIDOLON. It counts the lines of every program in the repository.
+//   git ls-files "*.eid" "*.js" "*.cs" "*.glsl" "*.comp" "*.py" | xargs wc -l | node tools/eid.js run tools/share.eid --stdin
+// The test at the end knows the answer for a list that was counted by hand.
+fn lines_of(list: text, ending: text) -> int needs {} {
+  let sum = 0
+  for i in 0..line_count(list) {
+    let row = trim(line_at(list, i))
+    if not ends_with(row, ending) { continue }
+    let first = part_at(row, " ", 0)
+    if is_number(first) { sum += floor(parse_number(first)) }
+  }
+  return sum
+}
+fn percent(part: num, whole: num) -> num needs {} {
+  if whole <= 0 { return 0 }
+  return 100 * part / whole
+}
+fn share(list: text) -> num needs {} {
+  let own = lines_of(list, ".eid")
+  let other = lines_of(list, ".js") + lines_of(list, ".cs") + lines_of(list, ".glsl") + lines_of(list, ".comp") + lines_of(list, ".py")
+  return percent(own, own + other)
+}
+on start {
+  let list = read_stdin()
+  let own = lines_of(list, ".eid")
+  let script = lines_of(list, ".js")
+  let sharp = lines_of(list, ".cs")
+  let card = lines_of(list, ".glsl") + lines_of(list, ".comp")
+  let python = lines_of(list, ".py")
+  log "EIDOLON {own} lines, JavaScript {script}, C# {sharp}, programs of the graphics card {card}, Python {python}"
+  log "Share of EIDOLON: {share(list):1} percent"
+}
+test "lists counted by hand" {
+  assert lines_of("  30 lib/a.eid", ".eid") == 30
+  assert lines_of("  50 src/b.js", ".eid") == 0
+  assert lines_of("  100 total", ".js") == 0
+  assert percent(30, 120) == 25
+  assert percent(1, 0) == 0
+}

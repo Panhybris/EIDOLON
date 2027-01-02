@@ -3,6 +3,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const E = require('../../src/node');
+const {position} = require('./place');
 
 function command(bin, args, cwd) {
   const r = spawnSync(bin,args,{cwd,windowsHide:true,maxBuffer:64*1024*1024});
@@ -38,34 +39,30 @@ function follow(p,game,film) {
     }
   }
 }
-function position(layer,t) {
-  let prev = {t:0,x:layer.x,y:layer.y};
-  for (const q of layer.keys) {
-    if (t <= q.t) {
-      const u = Math.max(0,(t-prev.t)/(q.t-prev.t));
-      const f = q.smooth ? u*u*(3-2*u) : u;
-      return [prev.x+(q.x-prev.x)*f,prev.y+(q.y-prev.y)*f];
-    }
-    prev = q;
-  }
-  return [prev.x,prev.y];
-}
-function read(file, params = new Map(), seed = 1) {
+// options: text instead of the file's own, callSites for an editor, and stores that remember
+// what was asked of media files and of 3D shots, so that the next look at the same edit is quick.
+function read(file, params = new Map(), seed = 1, options = {}) {
   const folder = path.dirname(path.resolve(file));
   const film = { edits:[], params, used:new Set(), controls:new Map() };
-  const game = E.run(fs.readFileSync(file,'utf8'), { folder, film, seed });
+  const game = E.run(options.text ?? fs.readFileSync(file,'utf8'), { folder, film, seed, callSites:options.callSites, cache:options.cache });
   try {
-    const p = resolve(film,params,folder,file);
+    const p = resolve(film,params,folder,file,options);
     p.controls=Array.from(film.controls.values(),c=>({...c,value:c.type==='num'?Number(params.get(c.name)??c.default):params.get(c.name)??c.default}));
     follow(p,game,film);
     return p;
   } finally { game.game.team?.stop(); }
 }
-function resolve(film,params,folder,file) {
+function resolve(film,params,folder,file,options={}) {
   for (const k of params.keys()) if (!film.used.has(k)) throw Error('Unknown film parameter "' + k + '"');
-  const p = {layers:[],audio:[],warnings:[]}, media = new Map();
+  const p = {layers:[],audio:[],warnings:[]}, media = options.media ?? new Map(), shots = options.shots ?? new Map();
+  const stamp = f => { const s = fs.statSync(f); return f+'|'+s.size+'|'+s.mtimeMs; };
+  // Where a layer comes from in the code, and what was said about it afterwards. Not part of the plan.
+  const from = a => Object.defineProperties(a,{declaration:{value:edit},changes:{value:[]}});
   let current, edit;
-  const fail = s => { throw Error((edit?.line || file) + ' — ' + s); };
+  const fail = s => {
+    const e = edit?.declaration ?? edit;
+    throw Object.assign(Error((e?.line || file) + ' — ' + s),{site:e?.site,plain:s});
+  };
   const range = (n,l,h,k) => { if (!Number.isFinite(n) || n<l || n>h) fail(k+' must be within '+l+'..'+h); };
   const color = c => {
     if (!/^#?[\da-fA-F]{6}$/.test(c)) fail('Write a six-digit RGB colour');
@@ -77,8 +74,9 @@ function resolve(film,params,folder,file) {
     return f;
   };
   const track = (f,kind,need) => {
-    if (!media.has(f)) media.set(f,probe(f));
-    const data = media.get(f);
+    const id = stamp(f);
+    if (!media.has(id)) media.set(id,probe(f));
+    const data = media.get(id);
     const s = data.streams.find(s=>s.codec_type===kind);
     if (!s) fail('No '+kind+' stream in '+f);
     const d = Number(s.duration ?? data.format.duration);
@@ -103,6 +101,7 @@ function resolve(film,params,folder,file) {
       const frames=Math.round(fps*duration);
       if (Math.abs(frames-fps*duration)>1e-6) fail('Duration must cover whole frames');
       Object.assign(p,{width,height,fps,duration,frames});
+      Object.defineProperty(p,'declaration',{value:edit});
     } else if (!p.width) fail('Start with film_begin');
     else if (['clip','disc','card','title'].includes(kind)) {
       const [value,at,d,...args]=v;
@@ -129,24 +128,25 @@ function resolve(film,params,folder,file) {
           }
         } else current.color=color(value);
       }
-      p.layers.push(current);
+      p.layers.push(from(current));
     } else if (kind==='audio') {
       const [bus,name,at,d,offset,gain]=v;
       if (!['voice','bed','effect'].includes(bus)) fail('Expected voice, bed or effect');
       range(offset,0,1e8,'Source offset'); range(gain,0,16,'Gain'); interval(at,d);
       const f=asset(name);
       track(f,'audio',offset+d);
-      p.audio.push({file:f,bus,at,d,offset,gain,line});
+      p.audio.push(from({file:f,bus,at,d,offset,gain,line}));
       current=null;
     } else if (kind==='master') {
       range(v[0],-40,-10,'LUFS'); range(v[1],-9,0,'True peak');
-      p.master={lufs:v[0],peak:v[1]};
+      p.master=from({lufs:v[0],peak:v[1]});
     } else if (kind==='grade') {
       p.lut=asset(v[0]);
       if (!/\.cube$/i.test(p.lut)) fail('A grade needs a .cube LUT');
     } else {
       if (!current) fail('Put film_'+kind+' after a visual layer');
       const a=current;
+      a.changes.push(edit);
       if (kind==='control'||kind==='param') {
         if (!a.scene) fail('Put film_'+kind+' after film_scene');
         if (!v[0] || v[0].includes('=') || a.scene.controls.some(c=>c[0]===v[0])) fail('Invalid or duplicate control '+v[0]);
@@ -176,18 +176,23 @@ function resolve(film,params,folder,file) {
         if (a.follow!==undefined) fail('Use either keyframes or entity tracking');
         const [t,x,y]=kind==='key'?v:[a.d,...v];
         if (t <= (a.keys.at(-1)?.t ?? 0) || t>a.d || a.keys.length>=128) fail('Use up to 128 increasing local key times inside the layer');
-        a.keys.push({t,x,y,smooth:kind==='move'});
+        a.keys.push(Object.defineProperty({t,x,y,smooth:kind==='move'},'declaration',{value:edit}));
       }
     }
   }
-  if (!p.layers.length) fail('Add at least one visual layer');
+  if (!p.layers.length && !options.draft) fail('Add at least one visual layer');
   if (p.master && !p.audio.length) fail('Mastering needs an audio track');
   for (const a of p.layers) {
     edit=a;
     if (a.file) {
       a.take=a.d*(a.start+a.end)/2;
       if(a.scene) {
-        const scene=require('./studio/build').compile(a.file,new Map(a.scene.controls));
+        const id=stamp(a.file)+JSON.stringify(a.scene.controls);
+        if (!shots.has(id)) {
+          const {fps,frames,spp,controls,guards,focus}=require('./studio/build').compile(a.file,new Map(a.scene.controls));
+          shots.set(id,{fps,frames,spp,controls,guards,focus});
+        }
+        const scene=shots.get(id);
         if (a.offset+a.take>scene.frames/scene.fps+.00001) fail('3D shot too short for this edit');
         if (scene.spp%a.scene.samples) fail('Time samples must divide the sample budget');
         Object.assign(a.scene,{fps:scene.fps,frames:scene.frames,spp:scene.spp,parameters:scene.controls,

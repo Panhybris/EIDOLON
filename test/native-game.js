@@ -104,9 +104,9 @@ const route='0:65:down,0:83:down,1:83:up,1:87:down,51:87:up,65:65:up,65:116:tap,
   '67:68:down,118:68:up,118:87:down,272:65:down,282:87:up,282:65:up,282:120:tap';
 const trip=play(['--trace','--bench','284','--script',route]).trim().split(/\r?\n/).map(x=>JSON.parse(x));
 const hud=t=>trip[t].commands.filter(c=>c[0]==='hud_text').map(c=>c[1]).join(' ');
-assert.match(hud(64),/SANCTUM KEY ACQUIRED/);
+assert.match(hud(64),/GOLDEN KEY FOUND/);
 assert.ok(trip.some((_,i)=>hud(i).includes('GATE OPEN')));
-assert.match(hud(281),/SANCTUM CLEARED/);
+assert.match(hud(281),/FORTRESS CLEARED/);
 assert.equal(trip[283].loads,1);
 assert.match(hud(283),/KEY 1\/1.*CHECKPOINT SAVED/);
 const metrics=JSON.parse(play(['--logic-bench','90']));

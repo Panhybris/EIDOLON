@@ -1,8 +1,9 @@
 // Hair, fur and thread. One fibre is a clear cylinder with pigment inside.
 // Light glances off its scales, passes through it, or turns back inside it
 // (Marschner et al., 2003). No light is lost on the way (d'Eon et al., 2011),
-// and the two roughness controls follow Chiang et al., 2016. Written from the
-// papers.
+// and the two roughness controls follow Chiang et al., 2016. Several functions
+// follow src/materials/hair.cpp of pbrt-v3, copyright 1998-2015 Matt Pharr, Greg
+// Humphreys and Wenzel Jakob. Its licence stands in licenses/pbrt-v3.txt.
 const int STRAND_PATHS=3;
 const float KERATIN=1.55;
 struct Fibre {

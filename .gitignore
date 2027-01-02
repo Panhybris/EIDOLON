@@ -24,6 +24,11 @@ tools/bin/
 !media/eclipse.jpg
 !media/watch.jpg
 !media/people.jpg
+!media/photo.jpg
+!media/poster.jpg
+!examples/photo/portrait.jpg
+!examples/photo/sea.jpg
+/examples/photo/*.tif
 # Built by tools/film_person.py and tools/live_person.py
 film/people/*.glb
 # Machine-local settings

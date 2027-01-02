@@ -1,0 +1,46 @@
+// An original poster, drawn in code: one picture, three colours, and letters of a font that the computer has.
+//   node tools/eid.js photo render examples/photo/poster.eid
+photo "Night swim" {
+  canvas(1200, 1800, #f2e9d8)
+
+  // The night is a window with a round top. The picture keeps its light and takes the ink of the poster.
+  mask_rect("window", 90, 560, 1020, 760)
+  mask_ellipse("window", 600, 560, 1020, 900)
+  group(mask: "window", name: "night")
+    fill(#0f2a44)
+    mask_linear("dusk", 0, 340, 0, 640)
+    layer("sea.jpg", -395, 330, width: 1990, mask: "dusk")
+    remove("753,455", 30)  // the lamp of the film would be a second moon
+    saturation(-35)
+    contrast(14)
+    gradient(#0f2a44, #000000, 600, 180, 600, 620, blend: "screen", opacity: 45)
+    // The moon, and its glow on the sky.
+    ellipse(842, 372, 420, 420, #d8472b, opacity: 26, blend: "screen")
+    blur(0.6)
+    ellipse(842, 372, 190, 190, #f2e9d8)
+  end_group()
+
+  // Water, drawn. Each line swings a little later than the one above it.
+  for row in 0..8 {
+    let p = ""
+    for i in 0..41 {
+      let x = 90 + i * 25.5
+      let y = 1352 + row * 15.5 + 7 * sin(i * 0.52 + row * 0.9) * (1 - row * 0.06)
+      p = "{p} {x:1},{y:1}"
+    }
+    line(p, 7.2 - row * 0.68, if row == 3 then "d8472b" else "0f2a44")
+  }
+
+  text("Night", 78, 1648, 196, #0f2a44, tracking: -38)
+  text("swim", 1118, 1648, 196, #d8472b, align: "right", tracking: -38)
+
+  rect(90, 1708, 1020, 3, #0f2a44)
+  text("Open water, lanterns and a warm towel", 90, 1748, 25, #0f2a44, tracking: 6)
+  text("21 August, from 22:00 at the old harbour", 1110, 1748, 25, #0f2a44, align: "right", tracking: 6)
+
+  // Paper: ink never lies quite even on it.
+  grain(16, size: 1.8)
+
+  export("poster-screen.png", width: 800)
+  export("poster-print.tif", profile: "display-p3", dpi: 300)
+}

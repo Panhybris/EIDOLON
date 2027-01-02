@@ -1,0 +1,25 @@
+// A hill after rain. Balls are let go above the slope, land on it and roll down. The wall
+// stands on a level footing that goes down to the ground.
+film "Hillside" 4s at 24 size 1280x720 {
+  day(26, 205, 0.1)
+  sky(#ffffff, 8, 0.05)
+  land(0,0,0, 40,40)
+  hill(-6,-4, 15,7)
+  rough(1.2, 9)
+  erode(0.4)
+  brush("dig", 1.6, 0.5, "-16 14 -8 11 -2 14 6 13 18 16")
+  brush("sand", 1.5, 1, "-16 14 -8 11 -2 14 6 13 18 16")
+  cover("meadow")
+  blades(260000, 0.24, 30)
+  paint(#b4532f, 0.5)
+  for i in 0..6 {
+    ball(-3+1.1*i, 1.2, -3+1.1*i, 0.45)
+    stand()
+    body(700)
+  }
+  paint(#9a5a44, 0.85, clearcoat:0)
+  masonry(6.6,0,9, 4.2,1.2,0.3, 0.6,0.3)
+  stand()
+  lens(0, 9,ground(9,18)+2.4,18, 1.5,ground(2,4)+1,4, 30,14,8)
+  lens(4, 7.5,ground(7.5,18)+1.9,18, 2.5,ground(2,4)+1,4, 30,14,8)
+}

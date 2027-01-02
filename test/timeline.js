@@ -57,14 +57,16 @@ try {
   near(get(ramp,60,'green')(80,40),[0,255,0],6);
   assert.throws(()=>make(bg+'film_clip("source.mkv",0,3,0,0,0,160,96)'),/ends at/);
   console.log('ok continuous speed ramp, LUT, source length validation');
-  for(const [codec,ext] of [['hevc','mp4'],['prores','mov'],['exr','exr']]) {
+  for(const [codec,ext] of [['hevc','mp4'],['ffv1','mkv'],['exr','exr']]) {
     const out=file(codec+'.'+ext);
     render(ramp,{out,codec,frame:codec==='exr'?35:undefined});
     const v=probe(out).streams[0];
     assert.equal(v.codec_name,codec);
-    if(codec!=='exr') assert.equal(+v.nb_frames,96);
+    // An MKV file does not say how many pictures it has, so they are counted.
+    if(codec==='ffv1') assert.equal(+require('node:child_process').execFileSync('ffprobe',['-v','error','-count_packets','-select_streams','v:0','-show_entries','stream=nb_read_packets','-of','csv=p=0',out]).toString().trim().replace(',',''),96);
+    else if(codec!=='exr') assert.equal(+v.nb_frames,96);
   }
-  console.log('ok HEVC, ProRes and EXR');
+  console.log('ok HEVC, FFV1 and EXR');
   ff('-f','lavfi','-i','anoisesrc=color=pink:seed=9:d=4:r=48000:amplitude=0.16','signal.wav');
   const mixed=make(bg+`film_audio("bed","signal.wav",0,4,0,0.8)
     film_audio("voice","signal.wav",1,1.5,0,1.5)

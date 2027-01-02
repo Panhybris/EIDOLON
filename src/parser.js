@@ -224,7 +224,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     for(let i=0;i<fields.length;i++)if(!values[i]){
       if(i<required)fail(t.v+' needs '+fields[i],t,t.v+'('+fields.join(', ')+')');
       const v=defaults[i-required];
-      values[i]=typeof v==='string'?N('str',t,{v}):N('num',t,{v,isInt:Number.isInteger(v)});
+      values[i]=typeof v==='string'?N('str',t,{v}):typeof v==='boolean'?N('bool',t,{v}):N('num',t,{v,isInt:Number.isInteger(v)});
     }
     return N('call',t,{f:full,args:values});
   }
@@ -243,7 +243,12 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
       if (t.v === 'spawn') return spawn(t);
       if (t.v === 'match') return matchExpr(t);
       if (words && words[t.v] && is('(')) return filmCall(t,words[t.v]);
-      if (is('(') && !peek().sp) return N('call', t, { f: t.v, args: args() });
+      if (is('(') && !peek().sp) {
+        const c = N('call', t, { f: t.v, args: args() });
+        // A misspelt film word is compared with the film words first.
+        if (words) Object.defineProperty(c, 'film', { value: words });
+        return c;
+      }
       if (!noBrace && is('{') && (is('}', 1) || (peek(1).t === 'id' && peek(2).t === 'op' && peek(2).v === ':'))) {
         next(); const sd = depth; depth = 0; nls(); const fields = [];
         while (!is('}')) {
@@ -565,6 +570,16 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     if(title)out.push(N('game',t,{title,o:[]}));
     out.push(N('on',t,{ev:'start',b:[N('do',t,{v:init}),...body]}));
   }
+  // photo "Name" { ... }: one picture and its edits. It has no length, so nothing stands before the brace.
+  function photoBlock(t){
+    next();
+    const title=peek().t==='str'?next().v:'';
+    words=E.filmWords.photo;
+    const body=block();
+    words=null;
+    if(title)out.push(N('game',t,{title,o:[]}));
+    out.push(N('on',t,{ev:'start',b:[N('do',t,{v:N('call',t,{f:'photo_begin',args:[N('str',t,{v:title})]})}),...body]}));
+  }
   const out = []; nls();
   while (peek().t !== 'eof') {
     const t = peek(); if (t.t !== 'id') fail(`Expected a declaration, but found ${desc(t)}`, t);
@@ -572,6 +587,7 @@ function parse(src, lib, file, base = 0, legacyWarnings) {
     if (!decl) { next(); need('='); out.push(N('global', t, { n: t.v, v: expr() })); endStmt(); nls(); continue; }
     if (t.v === 'use' && peek(1).t === 'str') { next(); out.push(N('use', t, { n: next().v })); }
     else if (t.v === 'film'||t.v === 'edit') filmBlock(t);
+    else if (t.v === 'photo' && (peek(1).t === 'str' || is('{',1))) photoBlock(t);
     else if (t.v === 'test' && peek(1).t === 'str') { next(); out.push(N('test', t, { n: next().v, b: block() })); }
     else if (t.v === 'extern' && is('fn', 2)) {
       next(); const provider = ident('a module name'); need('fn');

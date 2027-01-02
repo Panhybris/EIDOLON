@@ -20,7 +20,9 @@ function key(track,values) {
 }
 function compile(file,params=new Map(),options={}) {
   const film={studio:true,edits:[],params,used:new Set(),controls:new Map()};
-  const game=E.run(fs.readFileSync(file,'utf8'),{folder:path.dirname(path.resolve(file)),film,seed:1});
+  const earth=require('./ground'),lands=new earth.Lands(film.edits);film.ground=(x,z)=>lands.ask(x,z);
+  // An editor gives the text it holds, asks for exact places, and may look at half a film.
+  const game=E.run(options.text??fs.readFileSync(file,'utf8'),{folder:path.dirname(path.resolve(file)),film,seed:1,callSites:options.callSites,cache:options.cache,read:options.read});
   game.game.team?.stop();
   for (const k of params.keys()) if (!film.used.has(k)) throw Error('Unknown control '+k);
   const scene={sky:color('171a27'),exposure:1,bloom:0,spp:8,bounces:3,cameras:[],lights:[],objects:[],tracks:new Map(),guards:[],focus:[],curve:"linear"};
@@ -43,12 +45,29 @@ function compile(file,params=new Map(),options={}) {
     lit={kind:1,object:scene.objects.at(-parts.length)};
   }
   const last=()=>{ if (!current) throw Error('Create an object first'); return current; };
-  for (const {kind,values:v,line} of film.edits) {
-    declaration={kind,line,values:v};
+  // Statements that change the object before them, such as its keys, are remembered with it.
+  const OWN=new Set(['turn','key','body','velocity','spin','track','float','afloat','act','joint','face','skin','eyes','look','alive','groom','buoy','stand','unseen','tag','form','sculpt']);
+  // And statements that change the light before them are remembered with that light.
+  const GLOW=new Set(['kelvin','flicker','beam','lights']),
+  note=(before,coat)=>{
+    if(lit?.light&&(GLOW.has(declaration.kind)||declaration.kind==='fade'&&!declaration.values[2])){if(!lit.light.changes)Object.defineProperty(lit.light,'changes',{value:[]});lit.light.changes.push(declaration);}
+    if(current&&current===before&&OWN.has(declaration.kind))(current.changes??=[]).push(declaration);
+    // What shapes a land belongs to that land, whatever object was made in between.
+    if(earth.STEPS.has(declaration.kind)||declaration.kind==='blades')(lands.list.at(-1).object.owner.changes??=[]).push(declaration);
+    // A finish such as wood lies on the colour that was mixed before it.
+    if(paint!==coat)Object.defineProperties(paint,{declaration:{value:['paint','linear'].includes(declaration.kind)?declaration:coat.declaration,configurable:true},finishFrom:{value:['paint','linear'].includes(declaration.kind)?undefined:declaration,configurable:true}});
+  };
+  // What shapes a person comes before the hair that grows on them, wherever it stands in the text.
+  const order=film.edits.some(e=>e.kind==='form'||e.kind==='sculpt')?require('./shape').early(film.edits):film.edits;
+  for (const edit of order) {
+    const {kind,values:v,line,site}=edit;
+    const before=current,coat=paint;
+    declaration={kind,line,values:v,...(site&&{site})};
     try {
       if (v.some(n=>typeof n==='number'&&!Number.isFinite(n))) throw Error('Non-finite argument');
       if (kind!=='begin' && !scene.width) throw Error('Start with studio_begin');
       const [x,y,z,a,b,c,d]=v;
+      if(current?.land&&['turn','key','body','stand','float','buoy','fur'].includes(kind))throw Error('A land stays where it is. Shape it with hill, ridge, brush and the other words for land');
       switch(kind) {
         case 'begin':
           if (scene.width) throw Error('Duplicate studio_begin');
@@ -67,15 +86,36 @@ function compile(file,params=new Map(),options={}) {
           scene.horizon={data:require('./horizon').load(x,path.dirname(path.resolve(file))),rotation:y/360,gain:z};break;
         case 'day':{
           // The sun is a lamp far away with the sun's true size in the sky.
-          range(x,1,90,'Sun height');range(y,-360,360,'Heading');range(z,0,.6,'Haze');range(a,.0001,1000,'Strength');
-          if(scene.lights.length>=24)throw Error('Use up to 24 lights');
-          const sky=require('./air').day(x,y,z),far=4000;
+          range(x,-18,90,'Sun height');range(y,-360,360,'Heading');range(z,0,.6,'Haze');range(a,.0001,1000,'Strength');
+          if(x<1){lit=require('./lights').dusk(v,scene);break;}
+          if(scene.lights.length>=1024)throw Error('Use up to 1024 lights');
+          const sky=require('./heavens').day(x,y,z),far=4000;
           scene.horizon={data:sky.data,rotation:0,gain:a};scene.haze=z;
           scene.lights.push([...sky.toward.map(n=>n*far),far*Math.tan(.2666*Math.PI/180),...sky.sun.map(n=>n*a*far*far)]);
           // Marks the lamp as the sun, so that the camera sees its disc.
           scene.lights.at(-1).axes=[0,0,0,0,0,-1];
           lit={kind:0,light:scene.lights.at(-1)};break;
         }
+        case 'land':{
+          const one=lands.read(edit);
+          // The drawn body is made after the last statement, when the land is complete.
+          add(pose(x,y,z),[{mesh:null}]);one.object=scene.objects.at(-1);current.land=one;break;
+        }
+        case 'hill':case 'ridge':case 'level':case 'rough':case 'terrace':case 'erode':case 'brush':case 'cover':lands.read(edit);break;
+        case 'blades':{
+          const one=lands.list.at(-1);
+          if(!one||one.blades)throw Error('Use blades once, after a land');
+          range(x,1,2000000,'Count');range(y,.01,5,'Height');range(z,1,1000,'Reach');
+          one.blades={count:x,height:y,reach:z,from:declaration};break;
+        }
+        case 'stand':
+          range(x,-1000,1000,'Sink');
+          if(!lands.list.length)throw Error('Use stand after a land');
+          if(last().stand||current.buoy||current.deform||current.water)throw Error('Use stand once, on an object that keeps its shape');
+          current.stand={sink:x,from:declaration};if(current.cell)current.cell.wall.stand=current.stand;break;
+        // Light and darkness that came later live in a file of their own.
+        case 'spot':case 'kelvin':case 'flicker':case 'candle':case 'night':case 'flag':case 'unseen':case 'darkness':case 'fog':case 'tag':case 'lights':
+          lit=require('./lights').word(kind,v,{scene,lit,last,add,declaration,color})??lit;break;
         case 'section':profile.point(x,y);break;
         case 'arc':profile.arc(...v);break;
         case 'lathe':add(pose(x,y,z),[{mesh:profile.turn(a)}]);break;
@@ -104,7 +144,7 @@ function compile(file,params=new Map(),options={}) {
           if(!water||last().body||current.ocean||current.buoy)throw Error('Use buoy on an unbound object after a sea with tide');
           current.buoy={water,length:x,beam:y,response:z};break;
         case 'area':
-          if(scene.lights.length>=24)throw Error('Use up to 24 lights');
+          if(scene.lights.length>=1024)throw Error('Use up to 1024 lights');
           scene.lights.push(turning.panel(...v));lit={kind:0,light:scene.lights.at(-1)};break;
         case 'linear':
           for(const n of v.slice(0,6))range(n,0,1,'Linear surface');
@@ -150,6 +190,7 @@ function compile(file,params=new Map(),options={}) {
           range(x,0,scene.frames/scene.fps,'Time');range(y,0,1e4,'Level');
           const wide={sky:2,rain:3,exposure:4}[z];
           if(z&&!wide)throw Error('Fade the latest light or object, or "sky", "rain" or "exposure"');
+          if(!z&&lit?.kind===6)range(y,0,100,'Level of fog or darkness');
           if(!z&&(!lit||lit.kind===1&&!(lit.object.paint[6]>0)))throw Error('Fade needs a light or a glowing object');
           const target=z?{kind:wide}:lit;
           scene.fades??=[];
@@ -228,24 +269,46 @@ function compile(file,params=new Map(),options={}) {
           if(x!=='none'&&!grow.cuts.includes(x))throw Error('Unknown haircut '+x+'. Try none, '+grow.cuts.join(', '));
           range(y,0,1,'Melanin');range(z,0,1,'Red');range(a,0,60,'Beard in millimetres');range(b,.2,3,'Length');range(c,0,3,'Mess');
           who.groomed=true;
+          if((who.forms||who.strokes)&&!options.bald)require('./shape').finish(who);
           // Shaved hair still shows under the skin.
           who.look[6]=x==='none'&&!a?0:Math.min(1,.15+.85*y)*(a>0?1:.45);
+          // An editor that shows no hair leaves out the growing, which takes seconds. The number of things stays the same.
+          const grown=f=>options.bald?{count:0,per:2,points:new Float32Array(0)}:f();
           const wear=(strands,dark,red,look)=>{
             if(strands)scene.objects.push({owner:current,child:true,person:who,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),strands:{...strands,pigment:grow.pigment(Math.min(1,dark),red),...look}});
           };
           if(x!=='none'){
-            wear(grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7}),y,z);
+            wear(grown(()=>grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7})),y,z);
             // Dyed hair: a person's description may name the colour that the whole head of hair has.
             const dyed=who.model.extras?.look?.hair?.colour;
             if(dyed)scene.objects[scene.objects.length-1].strands.pigment=require('./strands').colored(dyed);
           }
           // A person's own description may give the brows another colour than the hair.
           const own=who.model.extras?.look?.brows||{};
-          wear(grow.brows(who.model,{thick:own.thick||1}),own.melanin??y*1.1+.06,own.red??z);
-          wear(grow.lashes(who.model,who.model.extras?.look?.lashes||{}),Math.max(.8,y),0);
-          if(a>0)wear(grow.beard(who.model,{millimetres:a}),y*.95+.05,Math.min(1,z+.12));
-          wear(grow.down(who.model),.10,.05,{along:.25,around:.35});
+          wear(grown(()=>grow.brows(who.model,{thick:own.thick||1})),own.melanin??y*1.1+.06,own.red??z);
+          wear(grown(()=>grow.lashes(who.model,who.model.extras?.look?.lashes||{})),Math.max(.8,y),0);
+          if(a>0)wear(grown(()=>grow.beard(who.model,{millimetres:a})),y*.95+.05,Math.min(1,z+.12));
+          wear(grown(()=>grow.down(who.model)),.10,.05,{along:.25,around:.35});
           break;
+        }
+        case 'form':{
+          // One proportion of the latest person. Bone, fat and muscle move as they do in people.
+          const who=last().person;
+          if(!who)throw Error('Use form after studio_actor');
+          const {known,amount}=require('./form'),name=known(x);amount(name,y);
+          if(!who.model.parts.some(p=>p.attributes._REGION0!==undefined))throw Error('This model does not know its own face. Build it with tools/film_person.py');
+          (who.forms??={})[name]=y;break;
+        }
+        case 'sculpt':{
+          // Strokes of the hand, from a file beside the film, on the latest person or solid thing.
+          const shape=require('./shape'),o=last(),list=shape.strokes(x,path.dirname(path.resolve(file)));
+          if(o.person){if(o.person.strokes)throw Error('Use sculpt once for each person');o.person.strokes=list;break;}
+          const on=scene.objects.filter(q=>q.owner===o&&!q.strands);
+          if(on.length!==1||!on[0].mesh.attributes?.position||on[0].mesh.splats||o.water||o.deform||o.cell)throw Error('Use sculpt after a person or one solid thing, such as a ball, a box or a lathe');
+          if(o.body||o.buoy)throw Error('Use sculpt on a thing that does not fall or float');
+          if(o.sculpted)throw Error('Use sculpt once for each thing');
+          if(scene.objects.some(q=>q.owner===o&&q.strands))throw Error('Use sculpt before fur, so that it grows on the new shape');
+          o.sculpted=true;o.shape=null;Object.defineProperty(o,'unshaped',{value:on[0].mesh});on[0].mesh=shape.solid(on[0].mesh,list);break;
         }
         case 'pigment':
           range(x,0,1,'Melanin');range(y,0,1,'Red');
@@ -316,7 +379,7 @@ function compile(file,params=new Map(),options={}) {
           scene.atmosphere={haze:x,wear:y};break;
         case 'lamp':
           range(a,0,1e4,'Light radius');
-          if (scene.lights.length>=24 || Math.min(b,c,d)<0) throw Error('Use up to 24 nonnegative lights');
+          if (scene.lights.length>=1024 || Math.min(b,c,d)<0) throw Error('Use up to 1024 nonnegative lights');
           scene.lights.push(v);lit={kind:0,light:v}; break;
         case 'knock':
           range(x,0,scene.frames/scene.fps,'Time');range(b,20,6000,'Contact frequency');
@@ -474,8 +537,12 @@ function compile(file,params=new Map(),options={}) {
           add(kind==='bike'?pose(x,y,z,0,0,a):pose(0,0,0),require('./street')[kind](...v));break;
         default: throw Error('Unexpected operation '+kind);
       }
-    } catch (e) { throw Error(file+':'+line+' studio_'+kind+' — '+e.message); }
+      if(options.callSites){note(before,coat);if(scene.lights.length>(scene.lightFrom?.length??0))(scene.lightFrom??=[])[scene.lights.length-1]=declaration;if(kind==='camera'||kind==='lens')(scene.cameraFrom??=[]).push(declaration);}
+    } catch (e) { throw Object.assign(Error(file+':'+line+' studio_'+kind+' — '+e.message),{site,plain:e.message,code:e.code,path:e.path}); }
   }
+  try{earth.finish(scene,lands,T,pose);}catch(e){const on=e.edit;throw on?Object.assign(Error(file+':'+on.line+' studio_'+on.kind+' — '+e.message),{site:on.site,plain:e.message}):e;}
+  require('./lights').settle(scene);
+  if(!options.bald)for(const who of scene.people??[])if(who.forms||who.strokes)require('./shape').finish(who);
   if(profile.points.length)throw Error('Finish the profile with studio_lathe');
   if(cutter.loops.size)throw Error('Finish the outline with studio_plate');
   if(waves.length)throw Error('Finish the wave components with studio_sea');
@@ -512,7 +579,7 @@ function compile(file,params=new Map(),options={}) {
     if(!resolved)throw Error('Declare studio_track first for '+name.name);
     for(const entry of [...scene.focus,...scene.guards]) if(entry.track===name)entry.track=resolved;
   }
-  if (!scene.width || !scene.objects.length || !scene.cameras.length) throw Error('A film requires dimensions, a camera and geometry');
+  if (!options.draft&&(!scene.width || !scene.objects.length || !scene.cameras.length)) throw Error('A film requires dimensions, a camera and geometry');
   if (scene.objects.length>100000 || scene.frames*scene.objects.length>100000000) throw Error('Animation exceeds packet limits');
   if (options.spp!=null) {
     range(options.spp,1,4096,'Samples');
@@ -562,6 +629,7 @@ async function bake(scene,output,review) {
       }
     }
     const R=world&&require('@dimforge/rapier3d-compat');
+    if(world)require('./ground').solid(R,world,scene);
     for(const w of walls)w.standing=new (require('./breaking').Standing)(R,world,w);
     return write(output,scene,world,steps,review,afloat,wakeCtx);
   } finally { world?.free(); }
@@ -573,7 +641,7 @@ function inspect(scene,index,seconds) {
   const a=part.owner;
   if(a.body||a.buoy||a.cell||a.line||a.deform||a.water||!a.declaration)
     throw Error('This object needs a simulated or procedural pose. Inspect static or keyed geometry.');
-  const base=a.keys.length?pose(...require('./packet').sample(a.keys,seconds,scene.curve)):a.matrix.clone();
+  const base=a.keys.length?pose(...require('./ground').carry(a,require('./packet').sample(a.keys,seconds,scene.curve))):a.matrix.clone();
   const local=typeof part.local==='function'?part.local(base,seconds):part.local;
   return {index,seconds,declaration:a.declaration,keys:a.keySources||[],matrix:(local?base.multiply(local):base).elements,paint:[...part.paint]};
 }

@@ -1,5 +1,5 @@
 // A quiet ocean planet, a near-camera flyby and an advancing fiery shock front.
-game "Terminator" { size 960 x 540 }
+game "Shock Front" { size 960 x 540 }
 on start {
   studio_begin(960, 540, 30, 90)
   studio_sky("030714", 1.12, 0.17, 8, 3)
