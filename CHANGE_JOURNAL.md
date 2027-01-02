@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Flat games: ropes, contacts and waves make room
+
+- **What.** The lists of joints, contacts and waves in flat games no longer drop what does not fit. The world grows and repeats the moment, as it did for objects, and does so again until it fits. Where it cannot grow (65,000 objects, a memory limit, a native program) it says so once and goes on. One step may now make more than four times the objects there was room for. Rewinding copies only the joints and waves in use, and a save with more joints than fit is refused.
+- **Why.** Box G7.18: of 1,100 ropes only 1,024 existed, and 76 weights fell without a message. Skills: test-driven-development wrote the failing test first; blast-radius found that the table of joints had 4,099 places and would have hung the game; fable-judge ran every claim again against the old code, movement of 1,000 ropes and 1,000 balls is equal to the last bit, and the speed is within the noise.
+- **Proof.** full-lists.js: Full lists: 17 cases, each list makes room or says so. wide.js: Wide things: 12 cases, nothing falls through and nothing is counted twice. resources.js: application and kernel reports, capacity checks, replay lifetime and save bounds passed. save-schema.js: Legacy balance, stable IDs, typed record migration, failure and reload passed. gauntlet-prompt.js: Gauntlet prompt: 31 limits hold and the guard bites in 47 of 47 tries, 16 subjects, 8 stations, 11 contact rows, 106 links, 6799 words.
+- **Proved by.** `test/full-lists.js`, `test/wide.js`, `test/resources.js`, `test/save-schema.js`, `test/gauntlet-prompt.js`.
+- **What failed first.** Four times as many joints and one wave for eight objects in every world: 3 MB more for each game, and programs with a limit of 14 MB no longer started.
+- **Not good enough yet.** G7.19: in the libraries for people, crowds, gameplay and paths, one too many still takes the place of the last one.
+- **Files.** `lib/core.eid`, `lib/physics.eid`, `lib/science.eid`, `src/compiler.js`, `src/keep.js`.
+- **New files.** `test/full-lists.js`.
+- **Done on the list.** G7.18.
+- **Undo.** Revert the commit.
+- **By.** Claude Opus 5.6.
+- **For the owner.** You can hang thousands of ropes in a flat game now and none is forgotten, and if something really does not fit, EIDOLON tells you.
+
 ## 2027-01-02 · Creatures in one smooth skin, joints with limits, and a brush for what follows a bone
 
 - **What.** melt joins the shapes of a creature that have one colour into one skin and fills the creases, worked out in melt.eid. The shares of the bones flow along that skin. limit says how far a joint turns; people have the limits of a body in the hand of Panstudio, knees and elbows bend one way only. follow lets the skin along a stroke follow a bone more or less, and Panstudio paints it in orange and blue. While bones are placed, the body stands where it was made.
