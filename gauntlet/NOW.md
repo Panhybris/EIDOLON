@@ -19,16 +19,13 @@ Kind: repair, 1 of 2
 Skills: `blender-sculpting`, `compare-screenshots`, `blender-hair-grooming`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
-1. Outline first: front and side of head and body against the sheet, at the same height and baseline. Change proportions with `form`, then the shape with strokes in a `.sculpt` file, as Panstudio writes them. Say the differences in millimetres.
-2. Then eyes and brows, hair with real volume, clothes. Each against the sheet, side by side, before the next.
-3. Write down each step, so that the next character is almost instant.
+1. Outline first: front and side of head and body against the sheet, at the same height and baseline. Change proportions with `form`, then the shape with strokes in a `.sculpt` file, as Panstudio writes them. Say the differences in millimetres. Then eyes and brows, hair with real volume, clothes. Each against the sheet, side by side, before the next.
+2. Write down each step, so that the next character is almost instant.
 
 **Then, in this order:**
 - The same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).
-- Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12).
-- People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.18, lists that run full without a word in `lib/physics.eid`. P6.9, the shirt under the arms.
-- After each round say the share of `tools/share.eid`. It should grow.
+- Panstudio: longer chains for tails, layers of animation, a walk that makes itself (E15.4, E16.8, E18.12). People with different builds and ages, box P7.2. P3.11, hair after a nod. G7.18, lists that run full without a word in `lib/physics.eid`. P6.9, the shirt under the arms. After each round say the share of `tools/share.eid`. It should grow.
 
 ## The owner said
 
