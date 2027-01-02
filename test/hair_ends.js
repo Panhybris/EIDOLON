@@ -33,4 +33,21 @@ const lock=ends(h.lead.points,3,h.lead.count),hair=ends(h.points,4,h.count);
 console.log(`Ends turn away from straight down: locks by ${lock.toFixed(0)} degrees, hairs by ${hair.toFixed(0)}`);
 assert(lock>25,'The locks themselves do not turn out');
 assert(hair>.85*lock,'The hairs lose the turn that their lock makes at its end');
+// At the side of her head "away from the head" points at whoever looks from there, and that turn is not
+// seen. So the ends turn along the head there, most of them back and some forward. Three seeds count,
+// because a single one can be lucky.
+const seen=[];
+for(const seed of [7,8,9]) {
+  const q=seed===7?h:groom.head(her,{cut:'drawn',length:1,mess:1,seed});let back=0,ahead=0,all=0;
+  for(let i=0;i<q.count;i+=3) {
+    const e=4*(i*per+per-1),b=4*(i*per+per-4),p=q.points,x=Math.abs(p[e]-mx),z=p[e+2]-mz;
+    if(x<.075||p[e+1]-my>-.01||z>.01||z<-.07)continue;
+    const a=Math.atan2(-(p[e+2]-p[b+2]),-(p[e+1]-p[b+1]))*180/Math.PI;all++;if(a>40)back++;if(a<-25)ahead++;
+  }
+  assert(all>300,'Too little hair hangs beside her to judge it');seen.push([100*back/all,100*ahead/all]);
+}
+const [toBack,toFront]=[0,1].map(c=>seen.reduce((a,v)=>a+v[c],0)/seen.length);
+console.log(`Seen from the side: ${toBack.toFixed(0)}% of the ends turn back by 40 degrees and more, ${toFront.toFixed(0)}% turn forward`);
+assert(toBack>20,'Seen from the side the ends hang straight: they turn only toward the one who looks');
+assert(toFront>5,'Every end turns the same way');
 console.log('Hair ends passed.');
