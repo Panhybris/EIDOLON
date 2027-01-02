@@ -5,8 +5,8 @@ The next launch reads this first and goes on exactly here. Newest facts only, ne
 Paused: no
 Round: 19
 Subject: A character from a sheet (P10), realistic in 3D
-Sign of life: 2027-01-02 19:37 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
-Doing now: nothing. Everything is free. The next piece of her is the cut of her clothes
+Sign of life: 2027-01-02 20:27 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
+Doing now: the cut of her clothes (`film_clothes.py`, `film_shoes.py`), her hands, and the lock that breaks over her collar, in branch `claude/panstudio`. Free: everything else, the language above all
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
 Skills used: `compare-screenshots` measured sheet and ours in the same way, and showed that the aim was wrong: her hair behind the ear does not lean more, it falls in arcs. `blender-hair-grooming` asked which hair is seen: 77 of 100 grow at the crown. `fable-judge` tried seeds I had not tuned on, and the first version failed there
 Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal). 2 hold, 2 broken, 23 not looked at. Hold: each picture counts where it can see, ends make the cut. Broken: the neck under the ear is bare, drawn locks lie on the ear
