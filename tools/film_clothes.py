@@ -65,7 +65,7 @@ class Garment:
         a=p[t[:,1]]-p[t[:,0]]; b=p[t[:,2]]-p[t[:,0]]; turned=(a[:,0]*b[:,1]-a[:,1]*b[:,0])<0; t[turned]=t[turned][:,[0,2,1]]
         at,out=place(p); n=np.cross(at[t[:,1]]-at[t[:,0]],at[t[:,2]]-at[t[:,0]])
         if (n*out[t].mean(1)).sum()<0: t=t[:,[0,2,1]]
-        s.flat.append(p/100); s.at.append(at); s.tri.append(t+base); s.start.append(base+len(p)); s.hold.append(np.full(len(p),float(hold))); s.fabrics.append((len(t),fabric or s.fabric)); s.names.append(name)
+        s.flat.append(p/100); s.at.append(at); s.tri.append(t+base); s.start.append(base+len(p)); s.hold.append(hold(p) if callable(hold) else np.full(len(p),float(hold))); s.fabrics.append((len(t),fabric or s.fabric)); s.names.append(name)
         # How far every point is from a free edge and from a seam.
         d=np.full((len(p),2),9.); 
         for label,q in edges: k=0 if label.lstrip('-') in free else 1; d[:,k]=np.minimum(d[:,k],away(p,q)/100)
@@ -297,24 +297,28 @@ def torso(top,z0,rows,deep=.125,wide=.165):
             return q+unit(n)*off,n
         return place
     return around
-def collar(g,neck,ring,out_,stand,leaf,tips,flare,free,soft,up_=0.):
+# How strongly the canvas in the points of a collar holds them while the coat hangs.
+CANVAS=.30
+def collar(g,neck,ring,out_,stand,leaf,tips,flare,free,soft,up_=0.,points=0.):
     """A collar: a stand around the neck, and a leaf that folds over it on a soft line.
     neck: labels and lengths of the neckline from the left front over the back to the right
     front. ring, out_: that line in space, and the way out of the neck there. up_ above 0 turns
     the collar up: the leaf goes on from the stand, close to the neck at the back, and its points turn
-    out to the sides. Canvas inside a collar holds that shape, so here the cloth keeps to it."""
+    out to the sides. Canvas inside a collar holds that shape, so here the cloth keeps to it.
+    points above 0 folds the collar at the back and opens the fold toward the front, so that
+    only its two points stand out. 1 is wide open. Two numbers are her left and her right point."""
     S=sum(l for _,l in neck); cut=np.r_[0,np.cumsum([l for _,l in neck])]; way=lambda s:(np.stack([np.interp(s,np.linspace(0,S,len(ring)),ring[:,c]) for c in range(3)],1),unit(np.stack([np.interp(s,np.linspace(0,S,len(ring)),out_[:,c]) for c in range(3)],1)))
     up=np.array([0,1.,0]); ends=('standL','standR')
     def one(p): q,o=way(np.clip(p[:,0],0,S)); return q+up*(p[:,1:]/100*.97)-o*(p[:,1:]/100*.10),o
-    keep=dict(hold=.30*up_) if up_ else {}
-    g.piece('stand',[(n,line((a,0),(b,0))) for (n,_),a,b in zip(neck,cut[:-1],cut[1:])]+[(ends[1],line((S,0),(S,stand))),('-fold',line((S,stand),(0,stand))),(ends[0],line((0,stand),(0,0)))],one,free=free+ends,**dict(keep,hold=.12*up_) if up_ else {})
+    points=np.broadcast_to(points,2).astype(float); opened=lambda s:np.where(s<S/2,*points)[:,None]*smooth(.42,.15,np.minimum(s,S-s)/S)[:,None]; firm=lambda p:CANVAS*smooth(0,.35,opened(p[:,0])[:,0]/max(points.max(),1e-9))
+    keep=dict(hold=.30*up_) if up_ else dict(hold=firm) if points.any() else {}
+    g.piece('stand',[(n,line((a,0),(b,0))) for (n,_),a,b in zip(neck,cut[:-1],cut[1:])]+[(ends[1],line((S,0),(S,stand))),('-fold',line((S,stand),(0,stand))),(ends[0],line((0,stand),(0,0)))],one,free=free+ends,**dict(keep,hold=.12*up_) if up_ else dict(hold=lambda p:firm(p)*p[:,1]/stand) if points.any() else {})
     gap=.8
     def two(p): q,o=way(np.clip(p[:,0],0,S)); a=p[:,1:]/gap*math.pi; return q+up*(stand/100*.97+.004*np.sin(a))+o*(-stand/100*.10+.005*(1-np.cos(a))),unit(up+o*.2)
     if up_:
         # A collar that is worn up keeps its stand: the cloth there is as stiff as its lining.
         hard=dict(g.fabric,bend=up_*8e-4); g.fabric_stand=hard
         def two(p): q,o=way(np.clip(p[:,0],0,S)); h=(stand+p[:,1:])/100; return q+up*(h*.97)+o*(-stand/100*.10+p[:,1:]/100*.15),o
-    g.piece('strip',[('fold',line((0,0),(S,0))),('foldR',line((S,0),(S,gap))),('-crease',line((S,gap),(0,gap))),('foldL',line((0,gap),(0,0)))],two,fabric=hard if up_ else dict(g.fabric,bend=1e-9),free=free+('foldL','foldR'),**keep)
     e=flare/2; rim=through([(S+e+tips[0],tips[1]),(S*.80+e*.6,leaf+.3),(S/2,leaf),(S*.20-e*.6,leaf+.3),(-e-tips[0],tips[1])],30)
     def three(p):
         s=np.clip((p[:,0]-S/2)/(1+flare/S*p[:,1]/leaf)+S/2,-tips[0],S+tips[0]); q,o=way(np.clip(s,0,S)); ahead=np.maximum(0,np.maximum(-s,s-S)); h=p[:,1:]/100
@@ -324,6 +328,15 @@ def collar(g,neck,ring,out_,stand,leaf,tips,flare,free,soft,up_=0.):
             s=np.clip((p[:,0]-S/2)/(1+flare/S*p[:,1]/leaf)+S/2,-tips[0],S+tips[0]); q,o=way(np.clip(s,0,S)); ahead=np.maximum(0,np.maximum(-s,s-S)); h=p[:,1:]/100; end=smooth(.36,.05,np.minimum(s,S-s)/S)[:,None]; side=np.sign(q[:,:1]); to=unit(o*(1-end)+end*np.c_[side*.84,0*side,.0*side+.42])
             return q+up*((stand+gap)/100*.97+h*(.92-.54*end))+o*(1-end)*(-stand/100*.10)+to*(h*(.22+.72*end)+.004*end)+to*ahead[:,None]/100*.5,to
         soft=hard
+    elif points.any():
+        # Where the fold is open, the strip bends less and the leaf goes on out of the strip's end.
+        side=lambda q,o,t:unit(o*(1-t)+t*np.c_[np.sign(q[:,:1])*.86,0*q[:,:1],0*q[:,:1]+.34]); bent=lambda p,t:p/gap*math.pi*(1-.62*t)
+        def two(p): s=np.clip(p[:,0],0,S); q,o=way(s); t=opened(s); o=side(q,o,t); a=bent(p[:,1:],t); return q+up*(stand/100*.97+.004*np.sin(a))+o*(-stand/100*.10*(1-t)+.005*(1-np.cos(a))),unit(up+o*.2)
+        def three(p):
+            s=np.clip((p[:,0]-S/2)/(1+flare/S*p[:,1]/leaf)+S/2,-tips[0],S+tips[0]); q,o=way(np.clip(s,0,S)); ahead=np.maximum(0,np.maximum(-s,s-S)); t=opened(np.clip(s,0,S)); o=side(q,o,t); h=p[:,1:]/100; a=bent(gap,t)
+            to=unit((1-t)*(o*.42-up*.90)+t*(o*.93+up*.36)); root=q+up*(stand/100*.97+t*.004*np.sin(a))+o*(-stand/100*.10*(1-t)+(1-t)*.012+t*.005*(1-np.cos(a)))
+            return root+to*h+(np.array([0,0,1.])*(1-t)+o*t*.6)*ahead[:,None]/100,up*(to*o).sum(1,keepdims=True)-o*to[:,1:2]
+    g.piece('strip',[('fold',line((0,0),(S,0))),('foldR',line((S,0),(S,gap))),('-crease',line((S,gap),(0,gap))),('foldL',line((0,gap),(0,0)))],two,fabric=hard if up_ else dict(g.fabric,bend=1e-9),free=free+('foldL','foldR'),**keep)
     g.piece('leaf',[('crease',line((0,0),(S,0))),('leafR',line((S,0),(S+e+tips[0],tips[1]))),('leafrim',rim),('leafL',line((-e-tips[0],tips[1]),(0,0)))],three,fabric=soft,free=free+('leafL','leafR','leafrim'),**keep)
 def rounded(place,q,mid):
     """A line of the pattern in space, and the way out of the neck along it."""
@@ -370,8 +383,8 @@ def coat(at,m,size=1.,**look):
         # Both sides are cut from one pattern. On the right it is turned over.
         g.piece('strip',edge if k>0 else flip(edge),strip,fabric=dict(g.fabric,bend=1e-9),free=free+('stripend'+s,'striptop'+s)); g.piece('lapel'+s,leaf if k>0 else flip(leaf),lapel,fabric=soft,free=free+('rim'+s,'peak'+s))
     a,b=front[4][1],rear[3][1]; c=np.array([0,0,z0-.004]); P=[rounded(face,a[::-1],c),rounded(around(True),b,c),rounded(around(True),b[::-1]*[-1,1],c),rounded(face,a*[-1,1],c)]; n_=(long(a),long(b)); r,o=(np.concatenate([x[i] for x in P]) for i in (0,1)); t=np.r_[0,np.cumsum(np.linalg.norm(np.diff(r,axis=0),axis=1))]; t,i=np.unique(t,return_index=True); s=np.linspace(0,t[-1],80); r,o=(np.stack([np.interp(s,t,v[i,k]) for k in range(3)],1) for v in (r,o))
-    collar(g,[('-neckFL',n_[0]),('neckBL',n_[1]),('-neckBR',n_[1]),('neckFR',n_[0])],r,o,m['stand'],m['leaf'],m['tips'],m['flare'],free,soft,m.get('up',0))
-    l=m['sleevelength']; w=m['wrist']; g.extra=[patch(where[s],(0,-l+6.2),w*.97,4.6) for s in 'LR']+[patch(k,(x*(xe+11.5),-m['hipy']+1.),3.4,15,x*-14) for k,x in ((0,1),(1,-1))]; g.buttons=[(where[s],(x*w*.17,-l+6.2)) for s,x in (('L',1),('R',1))]; g.canvas=m.get('up',0); return g.sew().skin()
+    collar(g,[('-neckFL',n_[0]),('neckBL',n_[1]),('-neckBR',n_[1]),('neckFR',n_[0])],r,o,m['stand'],m['leaf'],m['tips'],m['flare'],free,soft,m.get('up',0),m.get('points',0))
+    l=m['sleevelength']; w=m['wrist']; g.extra=[patch(where[s],(0,-l+6.2),w*.97,4.6) for s in 'LR']+[patch(k,(x*(xe+11.5),-m['hipy']+1.),3.4,15,x*-14) for k,x in ((0,1),(1,-1))]; g.buttons=[(where[s],(x*w*.17,-l+6.2)) for s,x in (('L',1),('R',1))]; g.canvas=m.get('up',0) or np.any(m.get('points',0)); g.firm=not m.get('up',0); return g.sew().skin()
 def strap(at,m,size=1.,**look):
     """A leather strap across the chest, from one shoulder to the other hip: a closed loop
     that presses on what is under it. trunk: places of the bare body, over: how thick the
@@ -396,8 +409,12 @@ def layers(garments,placed,belt=None,body=None):
     from scipy.spatial import cKDTree
     by={g.name:g for g in garments}; coat=by.get('Coat'); strap=by.get('Strap')
     if coat is not None and getattr(coat,'canvas',0):
-        ids=lambda k:np.unique(coat.point[coat.start[k]:coat.start[k+1]]); parts=[k for k,n in enumerate(coat.names) if n in ('stand','strip','leaf')]; rest=np.unique(np.concatenate([ids(k) for k in range(len(coat.names)) if k not in parts])); mine=np.unique(np.concatenate([ids(k) for k in parts])); seam=np.intersect1d(mine,rest); free=np.setdiff1d(mine,rest); was=placed['Coat']
-        d,i=cKDTree(was[seam]).query(was[free],12); w=1/np.maximum(.01,d)**2; w/=w.sum(1,keepdims=True); coat.x[free]=was[free]+((coat.x[seam]-was[seam])[i]*w[...,None]).sum(1); coat.collar=free
+        ids=lambda k:np.unique(coat.point[coat.start[k]:coat.start[k+1]]); parts=[k for k,n in enumerate(coat.names) if n in ('stand','strip','leaf')]; rest=np.unique(np.concatenate([ids(k) for k in range(len(coat.names)) if k not in parts])); mine=np.unique(np.concatenate([ids(k) for k in parts])); seam=np.intersect1d(mine,rest); free=np.setdiff1d(mine,rest); k=np.clip(coat.held[free]/CANVAS,0,1)[:,None] if coat.firm else np.ones((len(free),1))
+        # The strap runs under what stands out, and lies on what is folded. It has to know that too
+        # when the cloth was settled before and already has its shape.
+        coat.collar=free[k[:,0]>.05]
+        if placed is not None:
+            was=placed['Coat']; d,i=cKDTree(was[seam]).query(was[free],12); w=1/np.maximum(.01,d)**2; w/=w.sum(1,keepdims=True); shape=was[free]+((coat.x[seam]-was[seam])[i]*w[...,None]).sum(1); coat.x[free]=coat.x[free]*(1-k)+shape*k
     if coat is not None and belt is not None:
         # belt: its outer line around her, and how high it is.
         path,high,half=belt; mid=path.mean(0); turn=lambda v:np.arctan2(v[:,0]-mid[0],v[:,2]-mid[2]); far=lambda v:np.hypot(v[:,0]-mid[0],v[:,2]-mid[2]); o=np.argsort(turn(path)); least=np.interp(turn(coat.x),turn(path)[o],far(path)[o],period=2*math.pi)+.0052; r=far(coat.x); need=np.maximum(0,least-r)*smooth(half+.055,half+.012,np.abs(coat.x[:,1]-high)); coat.x=coat.x+unit((coat.x-mid)*[1,0,1])*need[:,None]
