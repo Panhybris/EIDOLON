@@ -441,8 +441,14 @@ function path(g,R,F,E,bodies,at,up,k,per,into,to) {
       // The last few centimetres turn out of the lock's own line, most of them away from the head.
       // How far is a matter of length, not of share: a long lock does not turn sooner than a short one.
       const curl=pass?Math.min(1.25,Math.max(0,k.flick))*smooth(.052,.006,(end-j)*bit):0;
-      if(curl){const keep=1-.62*Math.min(1,curl);wx=wx*keep+curl*(.80*o.nx);wy=wy*keep+curl*(.80*o.ny+.12);wz=wz*keep+curl*(.80*o.nz);}
-      const side=pass?k.side*Math.sin(k.beat*t+k.turn)*smooth(.05,.3,t)+k.hook*smooth(.66,1,t):0,cx=o.ny*wz-o.nz*wy,cy=o.nz*wx-o.nx*wz,cz=o.nx*wy-o.ny*wx,off=clamp((want-o.r)*90,-.9,s<.03?2.2:.9)*(1-Math.min(1,curl));
+      // At the sides of the head "away from it" points at whoever looks at her from there, and the turn
+      // is not seen. So there it goes along the head: beside the neck forward, behind it most ends back.
+      if(curl){
+        const keep=1-.62*Math.min(1,curl),b=(k.along>0?k.along*(1-2*smooth(-.50,-.20,o.nz)):k.along)*smooth(.30,.70,Math.abs(o.nx)),n=.80*(1-.75*Math.abs(b)),c=1.8*b*Math.sign(o.nx),l=Math.hypot(wx,wy,wz)||1,ax=(o.ny*wz-o.nz*wy)/l,ay=(o.nz*wx-o.nx*wz)/l,az=(o.nx*wy-o.ny*wx)/l;
+        wx=wx*keep+curl*(n*o.nx+c*ax);wy=wy*keep+curl*(n*o.ny+.12+c*ay);wz=wz*keep+curl*(n*o.nz+c*az);
+      }
+      // Once past the ear nothing holds a lock, and it sways more.
+      const sway=k.along?1+2.5*smooth(.01,-.05,y-my):1,side=pass?k.side*sway*Math.sin(k.beat*t+k.turn)*smooth(.05,.3,t)+k.hook*smooth(.66,1,t):0,cx=o.ny*wz-o.nz*wy,cy=o.nz*wx-o.nx*wz,cz=o.nx*wy-o.ny*wx,off=clamp((want-o.r)*90,-.9,s<.03?2.2:.9)*(1-Math.min(1,curl));
       wx+=side*cx+off*o.nx;wy+=side*cy+off*o.ny+(pass?.35*Math.max(0,k.flick)*smooth(.78,1,t):0);wz+=side*cz+off*o.nz;
       // Around the ear, never over it.
       for(const e of E)if(e.side*(x-g.mid[0])>.045) {
@@ -480,7 +486,8 @@ function drawn(model,g,c,{length,mess,seed}) {
   // Families first: what the locks of one family have in common.
   const family=[];
   for(let i=0;i<c.families;i++) {
-    const r=pick(i,c.families,rnd);R.find(...r.at,o);const front=smooth(.42,.62,o.nz),temple=o.nz>.12&&o.nz<.74&&Math.abs(o.nx)>.5&&r.at[1]-g.mid[1]<.062,near=Math.hypot(r.at[0]-F.whorl[0],r.at[1]-F.whorl[1],r.at[2]-F.whorl[2]),layer=clamp(mix(1.02,.50,smooth(.015,.115,near))-mix(.62,.34,smooth(.015,.115,near))*rnd()**1.3+.06*rnd(),.14,1),k={at:r.at,layer,front,up:temple?(rnd()<.40?.30*rnd():.35+.60*rnd()):mix(rnd()<.42?.10*rnd():(rnd()**.9*(.30+.60*layer)),.60*rnd()**1.5,front),flick:mix(.15+1.05*rnd()**1.2*(.4+.6*layer),-.05+.18*rnd(),front)*(temple?.35:1)*mess,hook:(rnd()-.5)*mix(1.5,.7,front)*mess,side:(.10+.24*rnd())*mess,beat:5+5*rnd(),turn:6.283*rnd(),long_:rnd()};
+    const r=pick(i,c.families,rnd);R.find(...r.at,o);const front=smooth(.42,.62,o.nz),temple=o.nz>.12&&o.nz<.74&&Math.abs(o.nx)>.5&&r.at[1]-g.mid[1]<.062,near=Math.hypot(r.at[0]-F.whorl[0],r.at[1]-F.whorl[1],r.at[2]-F.whorl[2]),layer=clamp(mix(1.02,.50,smooth(.015,.115,near))-mix(.62,.34,smooth(.015,.115,near))*rnd()**1.3+.06*rnd(),.14,1),k={at:r.at,layer,front,up:temple?(rnd()<.40?.30*rnd():.35+.60*rnd()):mix(rnd()<.15?.10*rnd():(rnd()**.9*(.30+.60*layer)),.60*rnd()**1.5,front),flick:mix(.15+1.05*rnd()**1.2*(.4+.6*layer),-.05+.18*rnd(),front)*(temple?.35:1)*mess,hook:(rnd()-.5)*mix(1.5,.7,front)*mess,side:(.10+.24*rnd())*mess,beat:5+5*rnd(),turn:6.283*rnd(),long_:rnd()};
+    k.along=front>.5||temple?0:((k.turn*3.77)%1<.25?-1:1)*(.55+.45*((k.beat*5.13)%1));
     if(!front&&Math.abs(o.nx)>.42)k.hook=Math.sign(o.nx)*(Math.abs(k.hook)*.9-.06);
     // Behind the ear locks part like a fan: back, down, and forward over the neck. Their mean
     // would hang straight, so a family there follows one drawn lock.

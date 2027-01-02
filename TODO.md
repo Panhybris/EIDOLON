@@ -333,6 +333,7 @@ Done when one head under 2 ms in a game.
 - [x] **P3.9** Long hair lies on the shirt as it hangs, also when she turns and nods. Done 2027-01-01.
 - [ ] **P3.10** Hair longer than 60 cm lies on hips and trousers. Today the body that it feels ends at the waist, and 17 of 100 hairs of 80 cm sink in.
 - [ ] **P3.11** After a nod the hair falls back from the shoulders instead of standing out to the sides.
+- [ ] **P3.14** Locks drawn over a picture go around the ear, not across it.
 
 ### P4 Skin and eyes
 
