@@ -249,6 +249,13 @@ function compile(file,params=new Map(),options={}) {
           if(x<0||looks.length&&looks.at(-1).second>=x)throw Error('Looks need increasing times starting at or after 0');
           looks.push({second:x,x:y,y:z,z:a,hurry:b});break;
         }
+        case 'plant':{
+          // A foot or a hand that stays where it stands, from one moment to another.
+          const who=last().person;if(!who)throw Error('Use plant after actor');
+          if(!who.model.joints.includes(x))throw Error(`This model has no joint "${x}". It has ${who.model.joints.join(', ')}`);
+          range(y,0,1e5,'The beginning');range(z,0,1e5,'The end');if(z<=y)throw Error('plant needs an end after its beginning');
+          const own=(who.plants??=[]).filter(q=>q.name===x);if(own.some(q=>y<q.until&&z>q.from))throw Error(x+' is planted twice at the same time');who.plants.push({name:x,from:y,until:z});break;
+        }
         case 'act':case 'joint':case 'face':case 'skin':case 'eyes':{
           const who=last().person;
           if(!who)throw Error('Use '+kind+' after studio_actor');

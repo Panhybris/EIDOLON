@@ -1,0 +1,282 @@
+// A skeleton under the hand, written in EIDOLON. Panstudio fills the lists below with the bones of a
+// figure, calls these functions while somebody pulls a bone, and reads the angles that come out.
+//
+// Each bone stands in the space of the bone it hangs on: place, rest turn (x, y, z, w) and size.
+// Its own turn comes on top, in degrees: nod (x), swing (y), roll (z), in the order swing, nod, roll.
+// That is the same order in which the film renderer turns a joint, so both show the same pose.
+const BONES = 512
+array up: int[BONES]                 // the bone it hangs on, or -1
+array put_at: num[BONES * 3]         // place in the space of that bone
+array rest: num[BONES * 4]           // turn before anybody touched it
+array size: num[BONES]
+array turn: num[BONES * 3]           // what the code says, in degrees
+array row: int[BONES]                // the bones in an order in which each comes after the one it hangs on
+array seen: int[BONES]
+array wq: num[BONES * 4]             // turn, place and size in the world, as pose() leaves them
+array wp: num[BONES * 3]
+array ws: num[BONES]
+array still: num[BONES * 4]          // the turns in the world of the pose without own turns
+array root: num[8]                   // the figure itself: turn, place, size
+array twin: int[BONES]               // the same bone on the other side, or itself
+array q: num[4]                      // the answer of the last calculation with turns
+array v: num[3]                      // the answer of the last calculation with places
+array save_q: num[4]
+
+const PI = 3.141592653589793
+fn rsin(a: num) -> num {
+  let x = a - floor(a / (2 * PI) + 0.5) * 2 * PI
+  if x > PI / 2 { x = PI - x }
+  if x < 0 - PI / 2 { x = 0 - PI - x }
+  let s = x * x
+  return x * (1 + s * (-0.16666666666666666 + s * (0.008333333333333333 + s * (-0.0001984126984126984 + s * (0.0000027557319223985893 + s * (-0.000000025052108385441718 + s * (0.00000000016059043836821613 - s * 0.0000000000007647163731819816)))))))
+}
+fn rcos(a: num) -> num { return rsin(a + PI / 2) }
+
+// ---- turns. Each leaves its answer in q.
+fn mul(ax: num, ay: num, az: num, aw: num, bx: num, by: num, bz: num, bw: num) {
+  q[0] = aw * bx + ax * bw + ay * bz - az * by
+  q[1] = aw * by - ax * bz + ay * bw + az * bx
+  q[2] = aw * bz + ax * by - ay * bx + az * bw
+  q[3] = aw * bw - ax * bx - ay * by - az * bz
+}
+fn unit() {
+  let l = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+  if l < 0.000000001 { q[0] = 0  q[1] = 0  q[2] = 0  q[3] = 1  return }
+  q[0] /= l  q[1] /= l  q[2] /= l  q[3] /= l
+}
+fn of_degrees(nod: num, swing: num, roll: num) {
+  let h = PI / 360
+  let sx = rsin(nod * h)
+  let cx = rcos(nod * h)
+  let sy = rsin(swing * h)
+  let cy = rcos(swing * h)
+  let sz = rsin(roll * h)
+  let cz = rcos(roll * h)
+  q[0] = cy * sx * cz + sy * cx * sz
+  q[1] = sy * cx * cz - cy * sx * sz
+  q[2] = cy * cx * sz - sy * sx * cz
+  q[3] = cy * cx * cz + sy * sx * sz
+}
+// The degrees of bone i from the turn in q. Of two ways to write one turn it takes the one that is
+// nearer to what stood there, so that a curve between two keys does not go the long way round.
+fn near_to(a: num, old: num) -> num { return a + floor((old - a) / 360 + 0.5) * 360 }
+fn to_degrees(i: int) {
+  let x = q[0]
+  let y = q[1]
+  let z = q[2]
+  let w = q[3]
+  let d = 180 / PI
+  let s = 2 * (x * w - y * z)
+  // How level the bone lies decides how exact swing and roll can be told apart.
+  let cr = 2 * (x * y + z * w)
+  let cc = 1 - 2 * (x * x + z * z)
+  let level = sqrt(cr * cr + cc * cc)
+  let nod = atan2(s, level) * d
+  let swing = 0.0
+  let roll = 0.0
+  if level > 0.000000001 {
+    swing = atan2(2 * (x * z + y * w), 1 - 2 * (x * x + y * y)) * d
+    roll = atan2(cr, cc) * d
+  } else { swing = atan2(0 - 2 * (x * z - y * w), 1 - 2 * (y * y + z * z)) * d }
+  let a0 = near_to(nod, turn[i * 3])
+  let a1 = near_to(swing, turn[i * 3 + 1])
+  let a2 = near_to(roll, turn[i * 3 + 2])
+  let b0 = near_to(180 - nod, turn[i * 3])
+  let b1 = near_to(swing + 180, turn[i * 3 + 1])
+  let b2 = near_to(roll + 180, turn[i * 3 + 2])
+  let far_a = abs(a0 - turn[i * 3]) + abs(a1 - turn[i * 3 + 1]) + abs(a2 - turn[i * 3 + 2])
+  let far_b = abs(b0 - turn[i * 3]) + abs(b1 - turn[i * 3 + 1]) + abs(b2 - turn[i * 3 + 2])
+  if far_b < far_a - 0.000001 { a0 = b0  a1 = b1  a2 = b2 }
+  turn[i * 3] = a0
+  turn[i * 3 + 1] = a1
+  turn[i * 3 + 2] = a2
+}
+// The place x, y, z turned by the turn a. The answer stands in v.
+fn carry(ax: num, ay: num, az: num, aw: num, x: num, y: num, z: num) {
+  let tx = 2 * (ay * z - az * y)
+  let ty = 2 * (az * x - ax * z)
+  let tz = 2 * (ax * y - ay * x)
+  v[0] = x + aw * tx + ay * tz - az * ty
+  v[1] = y + aw * ty + az * tx - ax * tz
+  v[2] = z + aw * tz + ax * ty - ay * tx
+}
+
+// ---- the whole figure
+// Puts the bones in order. Gives how many it could place. Fewer than n means that bones hang on each other in a ring.
+fn order(n: int) -> int {
+  let done = 0
+  for i in 0..n { seen[i] = 0 }
+  let more = true
+  while more {
+    more = false
+    for i in 0..n {
+      if seen[i] == 1 { continue }
+      let p = up[i]
+      if p >= 0 { if seen[p] == 0 { continue } }
+      seen[i] = 1
+      row[done] = i
+      done += 1
+      more = true
+    }
+  }
+  return done
+}
+// One bone in the world, from the bone above it and its own turn.
+fn settle(i: int, own: bool) {
+  let p = up[i]
+  let px = if p < 0 then root[0] else wq[p * 4]
+  let py = if p < 0 then root[1] else wq[p * 4 + 1]
+  let pz = if p < 0 then root[2] else wq[p * 4 + 2]
+  let pw = if p < 0 then root[3] else wq[p * 4 + 3]
+  let k = if p < 0 then root[7] else ws[p]
+  carry(px, py, pz, pw, put_at[i * 3] * k, put_at[i * 3 + 1] * k, put_at[i * 3 + 2] * k)
+  wp[i * 3] = v[0] + (if p < 0 then root[4] else wp[p * 3])
+  wp[i * 3 + 1] = v[1] + (if p < 0 then root[5] else wp[p * 3 + 1])
+  wp[i * 3 + 2] = v[2] + (if p < 0 then root[6] else wp[p * 3 + 2])
+  ws[i] = k * size[i]
+  mul(px, py, pz, pw, rest[i * 4], rest[i * 4 + 1], rest[i * 4 + 2], rest[i * 4 + 3])
+  if own {
+    let ax = q[0]
+    let ay = q[1]
+    let az = q[2]
+    let aw = q[3]
+    of_degrees(turn[i * 3], turn[i * 3 + 1], turn[i * 3 + 2])
+    mul(ax, ay, az, aw, q[0], q[1], q[2], q[3])
+  }
+  unit()
+  for k4 in 0..4 { wq[i * 4 + k4] = q[k4] }
+}
+fn pose(n: int) { for r in 0..n { settle(row[r], true) } }
+// The same without own turns, kept for the mirror. Call it once after the lists are filled.
+fn remember(n: int) {
+  for r in 0..n { settle(row[r], false) }
+  for i in 0..n * 4 { still[i] = wq[i] }
+  pose(n)
+}
+// Bone i shall stand in the world as the turn x, y, z, w says. Its degrees follow from that.
+fn face(i: int, x: num, y: num, z: num, w: num) {
+  let p = up[i]
+  let px = if p < 0 then root[0] else wq[p * 4]
+  let py = if p < 0 then root[1] else wq[p * 4 + 1]
+  let pz = if p < 0 then root[2] else wq[p * 4 + 2]
+  let pw = if p < 0 then root[3] else wq[p * 4 + 3]
+  mul(0 - px, 0 - py, 0 - pz, pw, x, y, z, w)
+  mul(0 - rest[i * 4], 0 - rest[i * 4 + 1], 0 - rest[i * 4 + 2], rest[i * 4 + 3], q[0], q[1], q[2], q[3])
+  unit()
+  to_degrees(i)
+}
+// A turn by an angle around an axis of length 1, laid over the turn of bone i in the world.
+fn spin(i: int, x: num, y: num, z: num, angle: num) {
+  let s = rsin(angle / 2)
+  mul(x * s, y * s, z * s, rcos(angle / 2), wq[i * 4], wq[i * 4 + 1], wq[i * 4 + 2], wq[i * 4 + 3])
+  unit()
+  face(i, q[0], q[1], q[2], q[3])
+}
+
+// ---- pulling a hand or a foot
+// a is the upper bone, b the lower one, e the end that shall come to x, y, z. hx, hy, hz says around
+// which axis this elbow or knee bends by nature, for a limb that is almost straight. keep: the end
+// goes on facing the same way, as a foot on the floor does.
+fn reach(n: int, a: int, b: int, e: int, x: num, y: num, z: num, hx: num, hy: num, hz: num, keep: bool) -> num {
+  for k in 0..4 { save_q[k] = wq[e * 4 + k] }
+  let ax = wp[b * 3] - wp[a * 3]
+  let ay = wp[b * 3 + 1] - wp[a * 3 + 1]
+  let az = wp[b * 3 + 2] - wp[a * 3 + 2]
+  let bx = wp[e * 3] - wp[b * 3]
+  let by = wp[e * 3 + 1] - wp[b * 3 + 1]
+  let bz = wp[e * 3 + 2] - wp[b * 3 + 2]
+  let la = sqrt(ax * ax + ay * ay + az * az)
+  let lb = sqrt(bx * bx + by * by + bz * bz)
+  if la < 0.000001 or lb < 0.000001 { return 0 - 1 }
+  let tx = x - wp[a * 3]
+  let ty = y - wp[a * 3 + 1]
+  let tz = z - wp[a * 3 + 2]
+  let want = sqrt(tx * tx + ty * ty + tz * tz)
+  if want < 0.000001 { return 0 - 1 }
+  // Never quite straight and never folded through itself.
+  let d = clamp(want, abs(la - lb) + 0.02 * min(la, lb), (la + lb) * 0.9995)
+  let m = la * lb
+  let cx = (ay * bz - az * by) / m
+  let cy = (az * bx - ax * bz) / m
+  let cz = (ax * by - ay * bx) / m
+  // Close to straight, the nature of the joint decides. Well bent, the bend that is there decides.
+  let gx = cx + hx * 0.04
+  let gy = cy + hy * 0.04
+  let gz = cz + hz * 0.04
+  // The axis of the bend stands square on the upper bone.
+  let ux = ax / la
+  let uy = ay / la
+  let uz = az / la
+  let lean = gx * ux + gy * uy + gz * uz
+  gx -= lean * ux
+  gy -= lean * uy
+  gz -= lean * uz
+  let g = sqrt(gx * gx + gy * gy + gz * gz)
+  if g < 0.000001 { return 0 - 1 }
+  gx /= g
+  gy /= g
+  gz /= g
+  // How far the lower bone must turn away from the upper one, for the end to be as far off as the goal.
+  let inner = clamp((la * la + lb * lb - d * d) / (2 * m), -1, 1)
+  let along = 0 - inner
+  let aside = sqrt(max(0, 1 - inner * inner))
+  let wx = ux * along + (gy * uz - gz * uy) * aside
+  let wy = uy * along + (gz * ux - gx * uz) * aside
+  let wz = uz * along + (gx * uy - gy * ux) * aside
+  // The lower bone goes there by the shortest way.
+  let rx = (by * wz - bz * wy) / lb
+  let ry = (bz * wx - bx * wz) / lb
+  let rz = (bx * wy - by * wx) / lb
+  let r = sqrt(rx * rx + ry * ry + rz * rz)
+  let open = atan2(r, (bx * wx + by * wy + bz * wz) / lb)
+  if r > 0.0000001 { spin(b, rx / r, ry / r, rz / r, open) } else { if open > 1 { spin(b, gx, gy, gz, open) } }
+  pose(n)
+  // Then the whole limb swings until its end lies on the line to the goal, by the shortest way.
+  let ex = wp[e * 3] - wp[a * 3]
+  let ey = wp[e * 3 + 1] - wp[a * 3 + 1]
+  let ez = wp[e * 3 + 2] - wp[a * 3 + 2]
+  let sx = ey * tz - ez * ty
+  let sy = ez * tx - ex * tz
+  let sz = ex * ty - ey * tx
+  let s = sqrt(sx * sx + sy * sy + sz * sz)
+  let angle = atan2(s, ex * tx + ey * ty + ez * tz)
+  if s > 0.0000001 { spin(a, sx / s, sy / s, sz / s, angle) } else { if angle > 1 { spin(a, gx, gy, gz, angle) } }
+  pose(n)
+  if keep {
+    face(e, save_q[0], save_q[1], save_q[2], save_q[3])
+    pose(n)
+  }
+  let ox = wp[e * 3] - x
+  let oy = wp[e * 3 + 1] - y
+  let oz = wp[e * 3 + 2] - z
+  return sqrt(ox * ox + oy * oy + oz * oz)
+}
+// The elbow or the knee goes around the line from shoulder to hand. The hand stays where it is.
+fn swivel(n: int, a: int, e: int, angle: num, keep: bool) {
+  for k in 0..4 { save_q[k] = wq[e * 4 + k] }
+  let x = wp[e * 3] - wp[a * 3]
+  let y = wp[e * 3 + 1] - wp[a * 3 + 1]
+  let z = wp[e * 3 + 2] - wp[a * 3 + 2]
+  let l = sqrt(x * x + y * y + z * z)
+  if l < 0.000001 { return }
+  spin(a, x / l, y / l, z / l, angle)
+  pose(n)
+  if keep { face(e, save_q[0], save_q[1], save_q[2], save_q[3])  pose(n) }
+}
+
+// ---- the other side
+// Bone i gets the mirrored pose of bone j, seen in the figure: what is left becomes right.
+// From the top of the figure downwards, for each bone that shall change.
+fn mirror(n: int, i: int, j: int) {
+  // How j is turned away from rest, seen from the figure.
+  mul(wq[j * 4], wq[j * 4 + 1], wq[j * 4 + 2], wq[j * 4 + 3], 0 - still[j * 4], 0 - still[j * 4 + 1], 0 - still[j * 4 + 2], still[j * 4 + 3])
+  mul(0 - root[0], 0 - root[1], 0 - root[2], root[3], q[0], q[1], q[2], q[3])
+  mul(q[0], q[1], q[2], q[3], root[0], root[1], root[2], root[3])
+  // Mirrored at the middle of the body, and back into the world.
+  mul(root[0], root[1], root[2], root[3], q[0], 0 - q[1], 0 - q[2], q[3])
+  mul(q[0], q[1], q[2], q[3], 0 - root[0], 0 - root[1], 0 - root[2], root[3])
+  mul(q[0], q[1], q[2], q[3], still[i * 4], still[i * 4 + 1], still[i * 4 + 2], still[i * 4 + 3])
+  unit()
+  face(i, q[0], q[1], q[2], q[3])
+  pose(n)
+}

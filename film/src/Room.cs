@@ -15,7 +15,9 @@ namespace EidolonFilm;
 ///   "paint":[[object, r,g,b, rough, metal, coat, glow], ...]   "air":[[0, r,g,b, exposure, bloom]]
 ///   "clay":[[object, point, x,y,z], ...]   points that a brush moved, for people in the places of the model at rest
 ///   "mould":[[person, "words"]]   the same and more for a whole person, as EidForm.text(figure.pack(...)) writes it
-/// "rest":1 shows people as the model rests, "hair":0 without hair. Clay and mould stay until the next film is read.
+/// "bend":[[person, "joint", nod, swing, roll], ...]   degrees on top of what the film says, for this picture
+/// {"id":3,"frame":0,"bones":person} is answered with text: where each bone of that person stands.
+/// "rest":1 shows people as the model rests, "hair":0 without hair, "stiff":1 with clothes that go along with the skin, so that nobody waits for cloth. Clay and mould stay until the next film is read.
 public sealed class Room {
     readonly Stream answer=Console.OpenStandardOutput();
     Renderer renderer;

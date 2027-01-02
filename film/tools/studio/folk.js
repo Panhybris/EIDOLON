@@ -9,7 +9,7 @@ function text(s) {
 function pack(scene) {
   const {objects,frames,fps}=scene,people=scene.people??[],hair=objects.filter(o=>o.strands);
   if(!people.length&&!hair.length)return [];
-  const {sample}=require('./packet');
+  const {sample,turned}=require('./packet');
   // A clip runs evenly, whatever curve the camera follows.
   const line=keys=>Float32Array.from({length:frames},(_,f)=>keys.length?sample(keys,f/fps)[0]:0);
   const parts=[words(0x4B4C4F46,1,fps),new Float32Array([...(scene.breeze??[0,0,0,0])]),words(people.length)];
@@ -18,14 +18,16 @@ function pack(scene) {
     // Turns always start and end softly, whatever curve the camera follows.
     const own=require('./alive').live(p,scene,number),both=(keys,map,name,width,join)=>{
       const out=new Float32Array(frames*width),add=map?.get(name);
-      for(let f=0;f<frames;f++)if(keys?.length)out.set(sample(keys,f/fps,'smooth'),f*width);
+      for(let f=0;f<frames;f++)if(keys?.length)out.set(width===3?turned(keys,f/fps):sample(keys,f/fps,'smooth'),f*width);
       if(add)for(let i=0;i<out.length;i++)out[i]=join(out[i],add[i]);
       return out;
     },names=(a,b)=>[...new Set([...a.keys(),...b?.keys()??[]])];
     const turns=names(p.turns,own?.turns),shapes=names(p.shapes,own?.shapes);
     parts.push(text(p.file),new Float32Array([p.height]),words(objects.indexOf(p.objects[0]),p.objects.length),new Float32Array(p.look),
-      text(p.clip),line(p.clipKeys),words(turns.length));
-    for(const joint of turns)parts.push(text(joint),both(p.turns.get(joint),own?.turns,joint,3,(a,b)=>a+b));
+      text(p.clip),line(p.clipKeys));
+    const tracks=new Map(turns.map(joint=>[joint,both(p.turns.get(joint),own?.turns,joint,3,(a,b)=>a+b)]));
+    if(p.plants?.length)require('./plant').plant(p,tracks,scene);
+    parts.push(words(tracks.size));for(const [joint,d] of tracks)parts.push(text(joint),d);
     parts.push(words(shapes.length));
     for(const shape of shapes)parts.push(text(shape),both(p.shapes.get(shape),own?.shapes,shape,1,(a,b)=>1-(1-a)*(1-b)));
   }

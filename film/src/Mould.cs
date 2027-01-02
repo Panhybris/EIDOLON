@@ -258,8 +258,14 @@ public sealed partial class Folk {
         }
         return all;
     }
+    /// The bones of one person at a moment, as text, and bones that an editor holds: person, joint, three degrees.
+    public string Bones(int who,float at)=>(uint)who<(uint)actors.Count?actors[who].Bones(at):throw new InvalidDataException("There is no such person");
+    public void Hold(List<(int who,string joint,V degrees)> bones){
+        foreach(var b in bones)if((uint)b.who>=(uint)actors.Count)throw new InvalidDataException("bend names a person that is not there");
+        for(int i=0;i<actors.Count;i++)actors[i].Hold([..bones.Where(b=>b.who==i).Select(b=>(b.joint,b.degrees))]);
+    }
     /// Shows everyone as the models rest, and hair or none.
-    public void Show(bool rest,bool bare){foreach(var a in actors)a.Still=rest;foreach(var h in hair)if(wearer.ContainsKey(h))h.item.hidden=bare;}
+    public void Show(bool rest,bool bare,bool stiff=false){foreach(var a in actors){a.Still=rest;a.Stiff=stiff;}foreach(var h in hair)if(wearer.ContainsKey(h))h.item.hidden=bare;}
     /// Loose points from an open window: for a garment the points of its net, for all else its own.
     public bool Press(Thing thing,List<float[]> rows) {
         var a=actors.Find(k=>Array.IndexOf(k.parts,thing)>=0);if(a==null)return false;int i=Array.IndexOf(a.parts,thing);var net=a.asset.nets.Find(k=>k.part==i);var w=new List<int>();

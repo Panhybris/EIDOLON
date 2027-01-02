@@ -12,7 +12,7 @@ export class Truth{
   // The same for solid things: single points, the newest place of each.
   knead(object,r){let m=this.kneaded.get(object);if(!m)this.kneaded.set(object,m=new Map());for(let k=0;k<r.count;k++)m.set(r.index[k],[r.p[3*k],r.p[3*k+1],r.p[3*k+2]]);this.presses++;}
   // The film that the renderer holds now, and the scene that it was made from.
-  take(film,data,rows,width){this.film=film;this.data=data;this.rows=rows;this.width=width;this.hand=null;this.pressed=[];this.kneaded.clear();this.forget();this.why='';this.view.need();}
+  take(film,data,rows,width){this.film=film;this.data=data;this.rows=rows;this.width=width;this.hand=null;this.view.bend=null;this.pressed=[];this.kneaded.clear();this.forget();this.why='';this.view.need();}
   // A picture that is still on its way belongs to the film before.
   forget(){this.key='';this.shown=null;this.turn++;this.busy=null;}
   drop(){this.film=null;this.hand=null;this.forget();this.view.truth=null;this.view.need();}
@@ -32,6 +32,8 @@ export class Truth{
     if(this.rows&&v.meshes.length===now.objects.length&&(now!==was||v.moving||this.hand)&&(!now.heavy||v.moving||this.hand)){const only=now.heavy||v.moving?v.chosen:null,at=frame*this.width+9,move=[];
       for(let i=0;i<v.meshes.length;i++){const q=v.meshes[i];if(only!==null&&q.userData.owner!==only)continue;const e=q.matrix.elements,r=[e[0],e[1],e[2],e[4],e[5],e[6],e[8],e[9],e[10],e[12],e[13],e[14]],b=this.rows.subarray(at+i*12,at+i*12+12);if(!near(r,[...b]))move.push([i,...r]);}
       if(move.length)out.move=move;}
+    // Bones that are in the hand, or were a moment ago, in degrees on top of what the renderer's film says.
+    if(v.bend)out.bend=v.bend;
     if(v.lamp)out.light=[...(out.light||[]).filter(l=>l[0]!==v.lamp[0]),v.lamp];
     // One light alone: all others are dark for as long as somebody looks at it.
     if(v.solo)now.lights.forEach((l,i)=>{if((i===v.solo.i)!==!!v.solo.without)return;out.light=(out.light||[]).filter(q=>q[0]!==i);out.light.push([i,...l.v.slice(0,4),0,0,0,...(l.axes||[0,0,0,0,0,0])]);});
@@ -44,7 +46,7 @@ export class Truth{
     const film=v.cam===v.film,eye=v.eye(frame),held=this.changes(frame,eye);
     // Something new came into the scene. The last true picture stays for a moment, because the renderer mostly has the new film before the eye sees the change.
     if(!held){this.lost??=now;if(v.truth&&now-this.lost>650){v.truth=null;v.need();}this.key='';return;}this.lost=null;
-    if(v.rest){held.rest=1;held.hair=v.hairy?1:0;}const key=JSON.stringify([this.film.film,frame,held,v.w,v.h,film,this.presses]);
+    if(v.bones?.on)held.stiff=1;if(v.rest){held.rest=1;held.hair=v.hairy?1:0;}const key=JSON.stringify([this.film.film,frame,held,v.w,v.h,film,this.presses]);
     if(key!==this.key){this.before=this.rest;this.key=key;this.rest=now;this.level=0;}
     // Old pictures stay for a moment while the next one is on its way, so that nothing flickers.
     const fresh=this.shown&&(this.shown.key===key||this.shown.film===film&&now-this.shown.at<Math.max(220,2.5*(this.took||80)));if(!fresh&&v.truth){v.truth=null;v.need();}

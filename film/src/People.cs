@@ -1,3 +1,4 @@
+using System.Globalization;
 // People and hair for films. A person is loaded once, posed anew for every
 // instant the shutter is open, and lit by the same light as everything else.
 using System.Numerics;
@@ -194,7 +195,7 @@ public sealed partial class Actor {
                 shape[i]=new Vtx[m.nv];
                 Array.Copy(m.v,shape[i],m.nv);
             } else if(!p.skinned) continue;
-            if(p.skinned&&(asset.under==null||!asset.nets.Exists(n=>n.part==i))) {
+            if(p.skinned&&(asset.under==null||stiff||held!=null||!asset.nets.Exists(n=>n.part==i))) {
                 if(!skinPoses.TryGetValue(p.skinIndex,out var joints)) {
                     joints=skinPoses[p.skinIndex]=new Matrix4x4[asset.skins[p.skinIndex].joints.Length];
                     asset.Resolve(p.skinIndex,joints,local,world,st,sr,ss);
@@ -231,7 +232,7 @@ public sealed partial class Actor {
             staging[i]??=r.g.Make(16UL*(ulong)m.nv,true);
             shape[i].AsSpan(0,m.nv).CopyTo(staging[i].Span<Vtx>());
         }
-        if(asset.nets.Count>0&&asset.under!=null) {
+        if(asset.nets.Count>0&&asset.under!=null&&held==null&&!stiff) {
             dress??=new Dress(asset){fps=fps,pose=Under,place=place};
             cloth??=new V[dress.cloth.count];
             dress.At(at,cloth);
@@ -279,8 +280,39 @@ public sealed partial class Actor {
             int j=asset.nodes.FindIndex(n=>n.name.Equals(joint,StringComparison.OrdinalIgnoreCase));
             if(j<0) throw new InvalidDataException("No joint named "+joint);
             const float rad=MathF.PI/180;
-            turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll(Along(degrees,3,1,at)*rad,Along(degrees,3,0,at)*rad,Along(degrees,3,2,at)*rad));
+            V more=held!=null&&held.TryGetValue(j,out var by)?by:V.Zero;
+            turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll((Along(degrees,3,1,at)+more.Y)*rad,(Along(degrees,3,0,at)+more.X)*rad,(Along(degrees,3,2,at)+more.Z)*rad));
         }
+        if(held==null) return;
+        foreach(var (j,by) in held) if(!turns.Any(k=>asset.nodes[j].name.Equals(k.joint,StringComparison.OrdinalIgnoreCase))){
+            const float rad=MathF.PI/180;turn[j]=Q.Normalize(turn[j]*Q.CreateFromYawPitchRoll(by.Y*rad,by.X*rad,by.Z*rad));
+        }
+    }
+    /// Bones that an editor holds in its hand: degrees on top of what the film says. Meanwhile the clothes
+    /// go along with the skin, because their fall is worked out only when the film is read again.
+    Dictionary<int,V> held;
+    /// Clothes go along with the skin in the whole film. Somebody who poses a body does not want to wait for cloth.
+    public bool Stiff{get=>stiff;set{if(stiff==value)return;stiff=value;last=float.NaN;lids=null;}}
+    bool stiff;
+    public void Hold(List<(string joint,V degrees)> bones) {
+        if(held==null&&(bones==null||bones.Count==0)) return;
+        held=bones==null||bones.Count==0?null:bones.ToDictionary(k=>{
+            int j=asset.nodes.FindIndex(n=>n.name.Equals(k.joint,StringComparison.OrdinalIgnoreCase));
+            return j>=0?j:throw new InvalidDataException("No joint named "+k.joint);},k=>k.degrees);
+        last=float.NaN;lids=null;
+    }
+    /// Where every bone stands at a moment, for an editor: its place, rest turn and size on the bone above it, and its degrees.
+    public string Bones(float at) {
+        int n=asset.nodes.Count;var t=new V[n];var s=new V[n];var q=new Q[n];
+        asset.Sample(clip,Along(clipTime,1,0,at),true,t,q,s,asset.parts.Select(part=>(float[])part.morphWeights?.Clone()).ToArray());
+        var own=Matrix4x4.CreateTranslation(-asset.normOffset)*Matrix4x4.CreateScale(asset.normScale)*place(at);
+        if(!Matrix4x4.Decompose(own,out V size,out Q way,out V stand)) throw new InvalidDataException("This person stands in a place that has no clear turn");
+        var joints=asset.skins.SelectMany(k=>k.joints).ToHashSet();
+        string N(float x)=>x.ToString("R",CultureInfo.InvariantCulture);
+        string Three(V v)=>$"[{N(v.X)},{N(v.Y)},{N(v.Z)}]";string Four(Q v)=>$"[{N(v.X)},{N(v.Y)},{N(v.Z)},{N(v.W)}]";
+        return "{\"root\":{\"t\":"+Three(stand)+",\"q\":"+Four(way)+",\"s\":"+N(size.X)+"},\"bones\":["+string.Join(",",Enumerable.Range(0,n).Select(i=>{
+            var d=turns.FirstOrDefault(k=>asset.nodes[i].name.Equals(k.joint,StringComparison.OrdinalIgnoreCase)).degrees;V now=d==null?V.Zero:new(Along(d,3,0,at),Along(d,3,1,at),Along(d,3,2,at));
+            return "{\"name\":"+System.Text.Json.JsonSerializer.Serialize(asset.nodes[i].name)+",\"up\":"+asset.nodes[i].parent+",\"t\":"+Three(t[i])+",\"q\":"+Four(q[i])+",\"s\":"+N(s[i].X)+",\"turn\":"+Three(now)+",\"joint\":"+(joints.Contains(i)?"true":"false")+"}";}))+"]}";
     }
     /// Lets the leading hairs feel the clothes as they hang at the moment last drawn.
     int[] weave;

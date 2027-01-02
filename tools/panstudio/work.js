@@ -4,7 +4,7 @@
 // the server may end it at any moment.
 const {parentPort,workerData}=require('node:worker_threads'),path=require('node:path'),fs=require('node:fs'),os=require('node:os');
 const crypto=require('node:crypto');
-const E=require('../../src/node'),B=require('../../film/tools/studio/build'),{sample,pose}=require('../../film/tools/studio/packet');
+const E=require('../../src/node'),B=require('../../film/tools/studio/build'),{sample,turned,pose}=require('../../film/tools/studio/packet');
 const finish=require('../../film/tools/studio/finish'),L=require('./link')(E),Cut=require('../../film/tools/edit'),{render}=require('../../film/tools/compose');
 const media=new Map(),shots=new Map();
 const sent=new Set(workerData?.have||[]);let cache=E.createCompileCache(),last=null;
@@ -116,6 +116,8 @@ parentPort.on('message',async m=>{
     const {given}=require('../../film/tools/studio/shape');given.clear();for(const [k,v] of Object.entries(m.beside||{}))given.set(path.resolve(m.root,k),v);
     if(m.job==='forget'){sent.clear();return parentPort.postMessage({id:m.id,result:{}});}
     if(m.job==='length'){const how=L.style(m.text);if(how?.set!=='film')throw Error('This file is no 3D shot');const c=B.compile(m.file,new Map(),{text:m.text,cache,draft:true});return parentPort.postMessage({id:m.id,result:{long:c.frames/c.fps,width:c.width,height:c.height,shot:true}});}
+    // What the lines of the film say about a person's bones: at one moment for all, and for one bone over the whole film.
+    if(m.job==='turns'){const who=last?.people?.[m.person];if(!who)return parentPort.postMessage({id:m.id,result:{now:{}}});const now={};for(const [n,k] of who.turns)now[n]=turned(k,m.time);const k=m.joint&&who.turns.get(m.joint);return parentPort.postMessage({id:m.id,result:{now,...(k&&{track:Array.from({length:last.frames},(_,f)=>turned(k,f/last.fps).map(v=>Math.round(v*100)/100))})}});}
     if(m.job==='places')return parentPort.postMessage({id:m.id,result:{places:last?places(last,m.time):null,camera:last?.cameras.length?sample(last.cameras,m.time,last.curve):null}});
     const r=m.job==='motion'?await motion(m):m.job==='picture'?picture(m):film(m),move=[...(r.meshes||[]).flatMap(q=>[q.v.buffer,q.t.buffer]),...(r.rows?[r.rows.buffer]:[])];
     parentPort.postMessage({id:m.id,...r},move);

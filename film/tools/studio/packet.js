@@ -26,6 +26,28 @@ function sample(keys, time, curve='linear') {
   return a.slice(1).map((x,j)=>x+(b[j+1]-x)*t*t*(3-2*t)+
     t*(1-t)*(b[0]-a[0])*((1-t)*slope(i-1,j+1)-t*slope(i,j+1)));
 }
+// The turns of a joint between its keys. Small turns, and turns around one axis, go as they always
+// went: each angle by itself. A large turn around several axes at once goes the shortest way, as
+// one turn, because its three angles taken one by one would twist the limb on the way.
+const spin=d=>new Quaternion().setFromEuler(new Euler(d[0]*rad,d[1]*rad,d[2]*rad,'YXZ'));
+const log=q=>{const s=q.w<0?-1:1,l=Math.hypot(q.x,q.y,q.z),k=l<1e-9?2*s:2*Math.atan2(l,q.w*s)/l*s;return new Vector3(q.x*k,q.y*k,q.z*k);};
+const exp=v=>{const a=v.length();return a<1e-9?new Quaternion(v.x/2,v.y/2,v.z/2,1).normalize():new Quaternion().setFromAxisAngle(v.clone().divideScalar(a),a);};
+const wide=(a,b)=>[1,2,3].filter(k=>Math.abs(b[k]-a[k])>30).length>1;
+function turned(keys,time) {
+  const plain=sample(keys,time,'smooth');
+  let i=keys.findIndex(k=>k[0]>=time);
+  if(i<1 || !wide(keys[i-1],keys[i])) return plain;
+  const a=keys[i-1],b=keys[i],far=b[0]-a[0],t=(time-a[0])/far;
+  const way=(k)=>k>0&&k<keys.length?log(spin(keys[k-1].slice(1)).invert().multiply(spin(keys[k].slice(1)))).divideScalar(keys[k][0]-keys[k-1][0]):null;
+  // How fast it turns at a key, seen from the key. It rests where the turn changes its sense.
+  const speed=k=>{const l=way(k),r=way(k+1);if(!l||!r)return new Vector3();const q=log(new Quaternion());for(const c of ['x','y','z'])q[c]=l[c]*r[c]>0?2*l[c]*r[c]/(l[c]+r[c]):0;return q;};
+  const from=spin(a.slice(1)),d=log(from.clone().invert().multiply(spin(b.slice(1)))),end=speed(i).applyQuaternion(exp(d));
+  const q=from.multiply(exp(d.clone().multiplyScalar(t*t*(3-2*t)).addScaledVector(speed(i-1),t*(1-t)*far*(1-t)).addScaledVector(end,-t*(1-t)*far*t)));
+  // Back to three angles, of both ways to write them the one nearer to what stood there.
+  const e=new Euler().setFromQuaternion(q,'YXZ'),near=(v,o)=>v+Math.round((o-v)/360)*360,x=e.x/rad,y=e.y/rad,z=e.z/rad;
+  const one=[x,y,z].map((v,k)=>near(v,plain[k])),two=[180-x,y+180,z+180].map((v,k)=>near(v,plain[k])),off=w=>w.reduce((n,v,k)=>n+Math.abs(v-plain[k]),0);
+  return off(two)<off(one)-1e-6?two:one;
+}
 function pose(x,y,z,rx=0,ry=0,rz=0,scale=1) {
   const q = new Quaternion().setFromEuler(new Euler(rx*rad,ry*rad,rz*rad,'YXZ'));
   return new Matrix4().compose(new Vector3(x,y,z),q,new Vector3().setScalar(scale));
@@ -239,4 +261,4 @@ function write(file, scene, world, steps, review, afloat=[], wakeCtx=null) {
   return {width,height,fps,frames,spp,bounces,meshes:meshes.size,triangles,instances:objects.length,
     bodies:objects.filter(o=>!o.child && o.owner.rb?.isDynamic()).length,lights:lights.length};
 }
-module.exports = { sample, pose, write };
+module.exports = {turned, sample, pose, write };

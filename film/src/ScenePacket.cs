@@ -820,6 +820,10 @@ public static class ScenePacket {
                         }
                     }
                     id=q.GetProperty("id").GetInt32();int f=Whole("frame",0,frames-1);
+                    if(q.TryGetProperty("bones",out var whose)){Check(folk!=null,"this film has no people");room.Say(id,0,0,System.Text.Encoding.UTF8.GetBytes(folk.Bones(whose.GetInt32(),f)));continue;}
+                    var bends=new List<(int,string,V)>();
+                    if(q.TryGetProperty("bend",out var bent))foreach(var one in bent.EnumerateArray()){var by=new V(one[2].GetSingle(),one[3].GetSingle(),one[4].GetSingle());Check(float.IsFinite(by.X+by.Y+by.Z),"invalid bend");bends.Add((one[0].GetInt32(),one[1].GetString(),by));}
+                    folk?.Hold(bends);
                     w=Whole("width",16,8192)/2*2;h=Whole("height",16,8192)/2*2;samples=Whole("samples",1,32);spp=Math.Max(samples,Whole("spp",1,4096)/samples*samples);shutter=samples>1?Math.Clamp(q.GetProperty("shutter").GetSingle(),0,360)/360:0;
                     cache.Clear();Shot? own=null;
                     foreach(var n in Rows("eye",10,1))own=new Shot(new V(n[1],n[2],n[3]),new V(n[4],n[5],n[6]),360/MathF.PI*MathF.Atan(MathF.Tan(n[7]*MathF.PI/360)*w/h)){focus=n[8],aperture=n[9]};
@@ -829,7 +833,7 @@ public static class ScenePacket {
                     // What a brush has pressed stays pressed until another film is read.
                     foreach(var rows in Rows("clay",5,no).GroupBy(n=>(int)n[0])){var o=objects[rows.Key];if(folk?.Press(o,[..rows])==true)continue;Check(!seas.ContainsKey(o)&&!deforms.ContainsKey(o)&&folk?.things.Contains(o)!=true&&o.splats==null,"this thing cannot be pressed");if(!lumps.TryGetValue(o,out var lump))lumps[o]=lump=new Lump(r,o);lump.Press(r,[..rows]);}
                     if(q.TryGetProperty("mould",out var moulds))foreach(var one in moulds.EnumerateArray()){Check(folk!=null,"this film has no people");folk.Press(one[0].GetInt32(),one[1].GetString());}
-                    folk?.Show(q.TryGetProperty("rest",out var still)&&still.GetInt32()!=0,q.TryGetProperty("hair",out var hairy)&&hairy.GetInt32()==0);
+                    folk?.Show(q.TryGetProperty("rest",out var still)&&still.GetInt32()!=0,q.TryGetProperty("hair",out var hairy)&&hairy.GetInt32()==0,q.TryGetProperty("stiff",out var stiff)&&stiff.GetInt32()!=0);
                     var (views,times)=Open(f,own);
                     var moved=Rows("move",13,no).Select(n=>((int)n[0],new Matrix4x4(n[1],n[2],n[3],0,n[4],n[5],n[6],0,n[7],n[8],n[9],0,n[10],n[11],n[12],1))).ToArray();
                     if(moved.Length>0){

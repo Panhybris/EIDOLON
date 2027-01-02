@@ -100,6 +100,10 @@ function open(target,{port=8140}={}){
     'POST keep':async q=>{const {path:f,text,beside}=await body(q,64e6);inside(f);if(!fs.existsSync(safe)){fs.mkdirSync(safe,{recursive:true});fs.writeFileSync(path.join(safe,'.gitignore'),'*\n');}fs.writeFileSync(path.join(safe,hash(f)+'.json'),JSON.stringify({text,beside,when:Date.now()}));return {};},
     'POST build':async q=>{const {path:f,text,time,beside}=await body(q,64e6),n=++builds;if(isPhoto(text))try{return {n,...(await dark.ask({job:'photo',file:inside(f),text},60000)).result};}catch(e){if(e.trouble)return {n,trouble:e.trouble};throw e;}
       try{const r=await view.ask({job:'film',file:inside(f),text,time,root,beside});return {n,...r.result,...(r.result.places&&{places:Buffer.from(r.result.places.buffer,r.result.places.byteOffset,r.result.places.byteLength).toString('base64')})};}catch(e){if(e.trouble)return {n,trouble:e.trouble};throw e;}},
+    // The skeleton: the program that works it out, where the renderer has the bones, and what the code says about them.
+    'GET rig':async()=>{const k=require('../../film/tools/studio/rig').kernel();return {wasm:Buffer.from(k.wasm).toString('base64'),lists:k.lists};},
+    'POST bones':async q=>{const {film,frame,person}=await body(q),r=await room.look(film,{frame:frame|0,bones:person|0});return r?JSON.parse(r.data.toString('utf8')):{old:true};},
+    'POST turns':async q=>{const {person,time,joint}=await body(q);return (await view.ask({job:'turns',person:person|0,time:+time||0,joint:typeof joint==='string'?joint:null})).result;},
     'POST places':async q=>{const {time}=await body(q),r=await view.ask({job:'places',time});return {camera:r.result.camera,places:r.result.places&&Buffer.from(r.result.places.buffer,r.result.places.byteOffset,r.result.places.byteLength).toString('base64')};},
     // Only the newest text counts. What is still being worked out for an older one is ended.
     'POST motion':async(q,u,s)=>{const {path:f,text,beside}=await body(q,64e6);if(move.wait.size)move.stop();const film=++films,out=path.join(packets,film+'.eid3');try{const r=await move.ask({job:'motion',file:inside(f),text,root,out,beside},900000),{live,...head}=r.result;
@@ -109,7 +113,7 @@ function open(target,{port=8140}={}){
       const t=Buffer.from(JSON.stringify(head)),fill=Buffer.alloc((4-t.length%4)%4,32),n=Buffer.alloc(4);n.writeUInt32LE(t.length+fill.length);
       s.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store'});s.write(n);s.write(t);s.write(fill);s.end(r.rows?Buffer.from(r.rows.buffer):undefined);return null;}catch(e){fs.rmSync(out,{force:true});if(e.trouble)return {trouble:e.trouble};if(e.stopped)return {stopped:true};throw e;}},
     // One true picture of the film that the renderer holds, from its camera or from any place.
-    'POST look':async(q,u,s)=>{const {film,frame,width,height,spp,samples,shutter,...held}=await body(q,64e6),hand={};for(const k of ['rest','hair'])if(Number.isInteger(held[k]))hand[k]=held[k];for(const k of ['eye','move','light','paint','air','clay','mould'])if(Array.isArray(held[k])&&held[k].length)hand[k]=held[k];
+    'POST look':async(q,u,s)=>{const {film,frame,width,height,spp,samples,shutter,...held}=await body(q,64e6),hand={};for(const k of ['rest','hair','stiff'])if(Number.isInteger(held[k]))hand[k]=held[k];for(const k of ['eye','move','light','paint','air','clay','mould'])if(Array.isArray(held[k])&&held[k].length)hand[k]=held[k];if(Array.isArray(held.bend)&&held.bend.length)hand.bend=held.bend.filter(b=>Array.isArray(b)&&b.length===5&&typeof b[1]==='string');
       const t0=performance.now(),r=await room.look(film,{frame:frame|0,width:width|0,height:height|0,spp:spp|0,samples:samples|0,shutter:+shutter||0,...hand});if(!r)return {old:true};
       s.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store','X-Size':r.width+'x'+r.height,'X-Took':(performance.now()-t0).toFixed(1),'X-Card':encodeURIComponent(room.card||'')});s.end(r.data);return null;},
     'POST picture':async(q,u,s)=>{const {path:f,text,frame,wide}=await body(q),r=await move.ask({job:'picture',file:inside(f),text,frame,wide:Math.max(64,Math.min(3840,wide|0))},60000).catch(e=>{if(e.trouble)return {trouble:e.trouble};if(e.stopped)return {stopped:true};throw e;});if(!r.rows)return r;s.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store'});s.end(Buffer.from(r.rows.buffer));return null;},
@@ -153,11 +157,11 @@ function open(target,{port=8140}={}){
       if(q.headers.origin&&q.headers.origin!=='http://'+host)throw Object.assign(Error('Only from Panstudio'),{status:403});
       const p=decodeURIComponent(u.pathname);
       if(p==='/'){if(u.searchParams.get('key')!==token)throw Object.assign(Error('Open Panstudio with the address that it printed'),{status:403});
-        s.writeHead(200,{'Content-Type':TYPES['.html'],'Content-Security-Policy':"default-src 'none'; script-src 'self' 'nonce-"+token.slice(0,16)+"'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; worker-src 'self'",'Referrer-Policy':'no-referrer','Cache-Control':'no-store'});return s.end(fs.readFileSync(path.join(__dirname,'page/index.html'),'utf8').replaceAll('{{KEY}}',token).replaceAll('{{NONCE}}',token.slice(0,16)));}
+        s.writeHead(200,{'Content-Type':TYPES['.html'],'Content-Security-Policy':"default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'nonce-"+token.slice(0,16)+"'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; worker-src 'self'",'Referrer-Policy':'no-referrer','Cache-Control':'no-store'});return s.end(fs.readFileSync(path.join(__dirname,'page/index.html'),'utf8').replaceAll('{{KEY}}',token).replaceAll('{{NONCE}}',token.slice(0,16)));}
       if(p.startsWith('/page/')&&/^\/page\/[\w.-]+$/.test(p))return give(s,path.join(__dirname,p));
       if(p==='/link.js')return give(s,path.join(__dirname,'link.js'));
       if(p==='/place.js')return give(s,path.join(ROOT,'film/tools/place.js'));
-      if(p==='/sculpt.js'||p==='/form.js')return give(s,path.join(ROOT,'film/tools/studio',p));
+      if(p==='/sculpt.js'||p==='/form.js'||p==='/rig.js')return give(s,path.join(ROOT,'film/tools/studio',p));
       if(p==='/land.js')return give(s,path.join(ROOT,'film/tools/studio/land.js'));
       if(/^\/src\/(units|parser|verify|standard)\.js$/.test(p))return give(s,path.join(ROOT,p));
       if(/^\/three\/(build|examples\/jsm)\/[\w./-]+\.js$/.test(p)&&!p.includes('..'))return give(s,path.join(THREE,p.slice(7)));
