@@ -333,7 +333,8 @@ fn weld_pair(a: int, b: int, strength) -> bool {
   hull(b)
   if a > b { let t = a  a = b  b = t }
   collide(a, b, 1.5)
-  if m_n < 2 or j_n >= JMAX { return false }
+  if m_n < 2 { return false }
+  if j_n >= JMAX { no_room(1)  return false }
   let ea = at_slot(a)
   let eb = at_slot(b)
   let j = j_n

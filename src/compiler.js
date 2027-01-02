@@ -336,7 +336,7 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
 
   // Number.isInteger cannot tell the literal 3.0 from 3. Keep the type
   // through named constants and narrow every integer intermediate.
-  const integerConstants = new Set(['MAX','KINDS','HASH','SPECIES','REACTIONS','CHEM','HEAT']);
+  const integerConstants = new Set(['MAX','KINDS','HASH','ROOM_JOINTS','ROOM_WAVES','SPECIES','REACTIONS','CHEM','HEAT']);
   function integerTree(x) {
     if (x.k==='num') return x.isInt;
     if (x.k==='id') return integerConstants.has(x.n);
@@ -387,6 +387,8 @@ function compile(files, libs, opt) { const src = files.map(f => f.src).join('\n'
   const addProp = (n, t, base, extra) => { const p = { n, t, base, addr: alloc(elSize(t) * MAX), ...extra }; props.set(n, p); layoutSig.push(n + t); return p; };
 
   { let h = 1024; while (h < consts.get('MAX') * 8) h *= 2; consts.set('HASH', h); }
+  // Small in a world of normal size, where memory is counted. A world that has grown has plenty.
+  consts.set('ROOM_JOINTS', 1024 + (MAX >> 2) + Math.max(0, MAX - 4096) * 4); consts.set('ROOM_WAVES', 8 + (MAX >> 6));
   const limits = new Map();
   for (const [name, id, max] of [['instances','IMAX',1000000], ['particles','PMAX',1000000],
     ['fibers','FIBERS',65535], ['component_rows','COMPONENT_ROWS',65000], ['memory','bytes',0x7fffffff]]) {

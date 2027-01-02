@@ -8,7 +8,7 @@ const SZ = { num: 8, int: 4, bool: 4, text: 4, entity: 4, f32: 4, byte: 1, vec: 
 for(const [name,base] of Object.entries(E.nominal||{})) SZ[name]=SZ[base];
 const sizeOf = E.storageSize = t => t.startsWith('enum:') ? 4 : SZ[t];
 // what belongs to the moment and the machine, not to the game: the keys held now, the size of the window, sounds under way
-const NOW = new Set('keys screen_w screen_h pixel_mode dt base_dt mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released snd_n want_restart full_said str_heap heap_p str_n str_to root_p inst_n light_n poly_n hud_at free_n top_slot ent_n dead_n dead_i klist klist_n free_list dead_q mat_def ps_def rx_def rx_sub sp_def clip_def clip_frames'.split(' ')); // the last ones are written in the game's own text, so the newest text wins
+const NOW = new Set('keys screen_w screen_h pixel_mode dt base_dt mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released snd_n want_restart full_said room_said str_heap heap_p str_n str_to root_p inst_n light_n poly_n hud_at free_n top_slot ent_n dead_n dead_i klist klist_n free_list dead_q mat_def ps_def rx_def rx_sub sp_def clip_def clip_frames'.split(' ')); // the last ones are written in the game's own text, so the newest text wins
 const CACHE = /^(k_key|k_touch|k_id|k_jn|k_jt|c_\w+|half)$/; // last step's contacts: only a head start for the next step, and only valid at the same size
 const i32 = (G, n) => new Int32Array(G.mem.buffer, G.c.globals[n].a, 1), arr = (G, n) => new Int32Array(G.mem.buffer, G.c.arrays[n].a, G.c.arrays[n].n);
 const hash = b => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; };
@@ -185,7 +185,7 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   if([...new Set(H.texts)].reduce((n,s)=>n+bytesOf(G,s).length+8,0)>c.arrays.str_heap.n)return {why:'its texts need more room than this game has'};
   // Check live counts before mutating the destination, including when a
   // smaller budget is selected for hot reload. Trimmed integer tails are zero.
-  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
+  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['j_n',c.arrays.j_a?.n??0],['wv_n',c.arrays.wv_ent?.n??0],['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
     const d = H.dir.g[name];
     if (!d || !d.n) continue;
     const bytes = new Uint8Array(4);
@@ -237,10 +237,11 @@ const USED = G => { // for each big table: which parts of it hold something. The
   for (const n of ['k_key', 'k_touch']) put(n, u => [[0, u.hits], [CM, u.hits]]); for (const n of ['k_id', 'k_jn', 'k_jt']) put(n, u => [[0, u.hits * 2], [CM * 2, u.hits * 2]]); for (const n in c.arrays) if (/^c_/.test(n) && c.arrays[n].n === CM) put(n, u => [[0, u.hits]]);
   for (const n of ['poly_x', 'poly_y']) put(n, u => [[0, u.top * 8]]); put('amt', u => [[0, u.top * Math.max(1, c.species.length)]]); put('fib_frame', u => [[0, u.waits * 256]]);
   for (const n of ['x','y','vx','vy','t','life','rot','rnd','id','to','tint']) put('p_'+n, u => [[0, u.dust]]);
+  for (const n in c.arrays) { if (/^[jw]_/.test(n) && c.arrays[n].lib) put(n, u => [[0, u.joints]]); if (/^wv_[hv]$/.test(n)) put(n, u => [[0, u.waters * 128]]); }
   put('klist', u => c.kinds.map(k => [k.id * c.max, u.top])); put('free_list', u => [[0, u.top]]); put('dead_q', u => [[0, u.top]]);
   const out = []; let at = c.stateStart; for (const [a, [z, f, w]] of [...r].sort((x, y) => x[0] - y[0])) { if (a < c.stateStart) continue; if (a > at) out.push([at, a - at, null, 1]); out.push([a, z, f, w]); at = a + z; } if (at < c.stateEnd) out.push([at, c.stateEnd - at, null, 1]); return out;
 };
-const counts = G => { const v = n => G.c.globals[n] ? i32(G, n)[0] : 0; return { top: v('top_slot'), hits: G.hits = Math.max(G.hits || 0, v('c_count'), v('c_old')), waits: v('fib_hi'), dust: v('p_n') }; };
+const counts = G => { const v = n => G.c.globals[n] ? i32(G, n)[0] : 0; return { top: v('top_slot'), hits: G.hits = Math.max(G.hits || 0, v('c_count'), v('c_old')), waits: v('fib_hi'), dust: v('p_n'), joints: v('j_n'), waters: v('wv_n') }; };
 // An escaping public snapshot owns its contents. Only the keeper supplies
 // an arena, after its previous six-input replay window has expired.
 E.shot = (G, arena) => {
@@ -290,12 +291,15 @@ E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) 
   const asked = []; let since = [], last = null; const inputs = 'mouse_x mouse_y mouse_sx mouse_sy mouse_down mouse_pressed mouse_released'.split(' ');
   const firstOf = G => { const B = new Uint8Array(G.mem.buffer), o = {}; for (const [n, d] of Object.entries(G.c.globals)) if (d.t !== 'text' && !d.lib || n.startsWith('world_')) o[n] = B.slice(d.a, d.a + sizeOf(d.t)); return o; };
   const grow = (G, bytes) => { const N = H.make(Math.min(65000, G.c.max * 4)); N.x.init(); const r = E.unpack(N, bytes); if (r.why) throw new Error('The world could not be made bigger: ' + r.why); arr(N, 'keys').set(arr(G, 'keys')); for (const n of [...inputs, 'screen_w', 'screen_h', 'pixel_mode']) { const a = G.c.globals[n], b = N.c.globals[n]; new Uint8Array(N.mem.buffer, b.a, sizeOf(b.t)).set(new Uint8Array(G.mem.buffer, a.a, sizeOf(a.t))); } N.first = G.first; N.quiet = false; H.swap(N); last = null; since = []; return N; };
+  // Does this world need more room? G.stuck: it cannot be made bigger, so a full list only says so and the game goes on
+  const said = (G, n) => G.c.globals[n] ? i32(G, n)[0] : 0, needs = G => G.c.max < 65000 && (said(G, 'full_said') || said(G, 'room_said') && !G.stuck);
+  const bigger = (G, must, make) => { try { return make(); } catch (e) { if (must) throw e; G.stuck = true; return G; } };
   const told = G => { const h = G.hold; G.hold = null; for (const t of h || []) H.say(t); };
   const arena = {stats:{allocations:0,reuses:0,capacityBytes:0}}, pool = [];
   const K = {
     ask: (what, name) => { if (H.game()?.presenting) throw Error('Cannot '+what+' during presentation'); if (H.game()?.quiet) return; asked.push([what, name]); }, has: name => { try { return !E.peek(H.store.get(H.game().c.title, name)).why; } catch { return false; } },
     begin(G) { // the first moment. If the start alone makes more objects than fit, it starts again with more room
-      G.hold = []; G.x.init(); while (i32(G, 'full_said')[0] && G.c.max < 65000) { asked.length = 0; G = H.make(Math.min(65000, G.c.max * 4)); G.hold = []; G.x.init(); } told(G); G.first = firstOf(G); last = null; since = []; return G; },
+      G.hold = []; G.x.init(); while (needs(G)) { const N = bigger(G, said(G, 'full_said'), () => H.make(Math.min(65000, G.c.max * 4))); if (N === G) break; asked.length = 0; G = N; G.hold = []; G.x.init(); } told(G); G.first = firstOf(G); last = null; since = []; return G; },
     step(G) {
       if (!last || since.length >= 6) { last = E.shot(G,arena); since.length = 0; }
       const c = G.c, keys = arr(G,'keys');
@@ -303,9 +307,18 @@ E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) 
       slot[0].set(keys);
       inputs.forEach((n,i)=>slot[1][i].set(new Uint8Array(G.mem.buffer,c.globals[n].a,slot[1][i].length)));
       since.push(slot);
-      const before = asked.length; G.hold = []; G.x.step(); G.hits = Math.max(G.hits || 0, c.globals.c_count ? i32(G, 'c_count')[0] : 0); const full = i32(G, 'full_said')[0] && c.max < 65000; if (!full) told(G);
-      if (full) { // no room: go back a moment, make the world bigger, and do the moment again
-        G.hold = null; asked.length = before; const redo = since; E.unshot(G, last); i32(G, 'full_said')[0] = 0; G = grow(G, E.pack(G, G.first)); try { for (const [j, [k, m]] of redo.entries()) { G.quiet = j < redo.length - 1;  arr(G, 'keys').set(k); inputs.forEach((n, i) => new Uint8Array(G.mem.buffer, G.c.globals[n].a, m[i].length).set(m[i])); G.x.step(); if (i32(G, 'full_said')[0] && G.c.max < 65000) { E.shot(G); throw new Error('one moment made more objects than four times the room there was'); } } } finally { G.quiet = false; } last = null; since = []; }
+      const before = asked.length; G.hold = []; G.x.step(); G.hits = Math.max(G.hits || 0, c.globals.c_count ? i32(G, 'c_count')[0] : 0); const full = needs(G); if (!full) told(G);
+      if (full) { // no room: go back a moment, make the world bigger, and do the moment again, until it fits
+        const redo = since; let must = said(G, 'full_said'), done = false; G.hold = null; E.unshot(G, last); i32(G, 'full_said')[0] = 0;
+        const then = E.pack(G, G.first);
+        for (;;) {
+          const N = bigger(G, must, () => grow(G, then)); if (N === G && done) break;
+          G = N; asked.length = before; done = true;
+          try { for (const [j, [k, m]] of redo.entries()) { G.quiet = j < redo.length - 1; G.hold = G.quiet ? null : []; arr(G, 'keys').set(k); inputs.forEach((n, i) => new Uint8Array(G.mem.buffer, G.c.globals[n].a, m[i].length).set(m[i])); G.x.step(); } } finally { G.quiet = false; }
+          if (!needs(G)) break; must = said(G, 'full_said');
+        }
+        told(G); last = null; since = [];
+      }
       else if (i32(G, 'ent_n')[0] > c.max * .75 && c.max < 65000) G = grow(G, E.pack(G, G.first));
       while (asked.length) { const [what, name] = asked.shift(); if (what === 'save') { try { H.store.put(G.c.title, name, E.pack(G, G.first)); } catch (e) { H.say(`"${name}" could not be saved: ${e.message}`); } } else { let b = null; try { b = H.store.get(G.c.title, name); } catch { } if (!b) { H.say(`There is no save called "${name}"`); continue; } const p = E.peek(b); if (p.why) { H.say(`The save "${name}" cannot be used: ${p.why}. The game goes on as it was`); continue; } let N = G; if (p.head.top > G.c.max || p.head.sig !== G.c.sig) { N = H.make(Math.min(65000, Math.max(G.c.max, p.head.max))); N.x.init(); N.first = firstOf(N); } const k = arr(G, 'keys').slice(), r = E.unpack(N, b); if (r.why) { H.say(`The save "${name}" cannot be used: ${r.why}. The game goes on as it was`); continue; } arr(N, 'keys').set(k); if (N !== G) { N.first ||= G.first; H.swap(N); G = N; } last = null; since = []; const w = E.fits(r); if (w) H.say(w); } }
       return G;

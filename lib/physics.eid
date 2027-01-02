@@ -62,7 +62,8 @@ let cell: num = 32
 let c_old: int = 0
 let half: int = 0
 
-const JMAX = 1024
+const JMAX = ROOM_JOINTS
+const JHASH = JMAX * 2 + 2051   // always more places than joints, or a search would never end
 array j_type: int[JMAX]
 array j_a: entity[JMAX]
 array j_b: entity[JMAX]
@@ -73,14 +74,22 @@ array j_by: num[JMAX]
 array j_len: num[JMAX]
 array j_ix: num[JMAX]
 array j_iy: num[JMAX]
-array tmp_jhash: int[4099]
+array tmp_jhash: int[JHASH]
 let j_n: int = 0
 
-const WAVES = 8
+const WAVES = ROOM_WAVES
 array wv_h: num[WAVES * 128]
 array wv_v: num[WAVES * 128]
 array wv_ent: int[WAVES]
 let wv_n: int = 0
+
+fn no_room(bit: int) {
+  if (room_said & bit) != 0 { return }
+  room_said = room_said | bit
+  if bit == 1 { log "There is no room for more than {JMAX} joints at once. The rest was not made. Ask for a larger capacity, or use fewer" }
+  if bit == 2 { log "There is no room for more than {CMAX} contacts at once. Some things may pass through each other. Ask for a larger capacity, or let fewer things touch" }
+  if bit == 4 { log "There is no room for waves on more than {WAVES} waters at once. The rest stays flat. Ask for a larger capacity" }
+}
 
 fn wake_everything() { for i in 1..top_slot { let e = at_slot(i)  if e.asleep == 1 { e.asleep = 0  e.still = 0 } } }
 fn wake(e: entity) { e.asleep = 0  e.still = 0 }
@@ -113,7 +122,7 @@ fn body_setup(i: int) {
   if e.water == 1 {
     let n = -1
     for k in 0..wv_n { if wv_ent[k] == i { n = k } }
-    if n < 0 and wv_n < WAVES { wv_ent[wv_n] = i  wv_n += 1 }
+    if n < 0 { if wv_n < WAVES { wv_ent[wv_n] = i  wv_n += 1 } else { no_room(4) } }
   }
 }
 fn hull(i: int) {
@@ -385,8 +394,8 @@ fn collide(a: int, b: int, margin) {
 
 fn joined(key: int) -> bool {
   if j_n == 0 { return false }
-  let h = (imul(key, 40503) >> 4) % 4099
-  while tmp_jhash[h] != 0 { if tmp_jhash[h] == key { return true }  h += 1  if h >= 4099 { h = 0 } }
+  let h = (imul(key, 40503) >> 4) % JHASH
+  while tmp_jhash[h] != 0 { if tmp_jhash[h] == key { return true }  h += 1  if h >= JHASH { h = 0 } }
   return false
 }
 fn cell_hash(cx: int, cy: int) -> int { return (xor(imul(cx, 73856093), imul(cy, 19349663)) >> 3) & (CELLS - 1) }
@@ -409,12 +418,13 @@ fn try_pair(p: int, q: int) {
   if speed > 4 or ea.bullet + eb.bullet > 0 { margin = max(margin, speed) }
   if ea.sensor + eb.sensor > 0 { margin = 0 }
   collide(a, b, margin)
-  if m_n == 0 or c_count >= CMAX { return }
+  if m_n == 0 { return }
   if ea.oneway + eb.oneway > 0 {
     let up = if ea.oneway == 1 then m_ny else -m_ny
     let mover = if ea.oneway == 1 then eb else ea
     if up > -0.7 or mover.vy < -1 or m_s0 < -4 { return }
   }
+  if c_count >= CMAX { no_room(2)  return }
   let c = c_count
   c_count += 1
   c_a[c] = a
@@ -487,13 +497,13 @@ fn broad_phase() {
   let from = CMAX - half
   for i in 0..c_old { let h = (imul(k_key[from + i], 40503) >> 4) & (HASH - 1)  while tmp_hash[h] != 0 { h += 1  if h >= HASH { h = 0 } }  tmp_hash[h] = i + 1 }
   if j_n > 0 {
-    for i in 0..4099 { tmp_jhash[i] = 0 }
+    wipe(addr(tmp_jhash), JHASH * 4)
     for i in 0..j_n {
       let a = slot_of(j_a[i])
       let b = slot_of(j_b[i])
       let key = min(a, b) | (max(a, b) << 16)
-      let h = (imul(key, 40503) >> 4) % 4099
-      while tmp_jhash[h] != 0 { h += 1  if h >= 4099 { h = 0 } }
+      let h = (imul(key, 40503) >> 4) % JHASH
+      while tmp_jhash[h] != 0 and tmp_jhash[h] != key { h += 1  if h >= JHASH { h = 0 } }
       tmp_jhash[h] = key
     }
   }
@@ -579,7 +589,7 @@ fn broad_phase() {
 
 // ------------------------------------------------ joints
 fn joint_add(t: int, a: entity, b: entity, pa: vec, pb: vec, len) {
-  if j_n >= JMAX { return }
+  if j_n >= JMAX { no_room(1)  return }
   let j = j_n
   j_n += 1
   j_type[j] = t
