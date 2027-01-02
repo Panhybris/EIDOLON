@@ -104,7 +104,7 @@ void skinSurface(Inst obj,Vtx a,Vtx b,Vtx c,uvec3 i,vec2 uv,mat3 m,vec3 d,int bo
     melanin+=there*.55*(1.-smoothstep(.12,.26,spot.x+.06*(tone[4]+tone[2]-.5)))*(.4+z.flush+z.oily);
   }
   vec3 loss=skinLoss(melanin,blood)+z.socket*vec3(.08,.12,.05);
-  loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2),z.lips);
+  loss=mix(loss,vec3(.70,1.52,1.58)+obj.surface.x*vec3(.55,.5,.45)+.25*patches*vec3(.05,.28,.2)+max(0.,z.flush-.5)*vec3(.30,2.1,1.55),z.lips);
   loss=mix(loss,vec3(.42,1.25,1.15),.8*z.wet);
   if(z.beard*obj.tint>.02){
     // Shaved hair shows through as a grey shadow, and close up as dark points.

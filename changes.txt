@@ -78,7 +78,7 @@ b2b41b0d881a film/shaders/people.glsl
 948a48f0570f film/shaders/photons.glsl
 94745caa1a74 film/shaders/post.comp
 bedb7d79db7f film/shaders/sihtir.glsl
-354b1f487e47 film/shaders/skin.glsl
+79d9d306d032 film/shaders/skin.glsl
 538997c45b5f film/shaders/studio.comp
 26169f97378f film/shaders/weather.glsl
 8aa3e9844065 film/src/Audio.cs
@@ -100,6 +100,8 @@ bb56607bbb71 film/src/LiveMeshes.cs
 d80c69edbb0c film/src/NativeBounds.cs
 725eb1f19141 film/src/NativeGame.cs
 ef9f3db470e1 film/src/People.cs
+cdb5cec4a0c0 film/src/NativeGame.cs
+27f6ed89e093 film/src/People.cs
 0dd072a4578f film/src/Program.cs
 ff0f2d3c3a9f film/src/Render.cs
 6e121257ce60 film/src/ScenePacket.cs
@@ -113,7 +115,7 @@ ca9e97622e1d film/tools/studio/air.js
 65a2b28b53a4 film/tools/studio/alive.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-097947b8523d film/tools/studio/build.js
+7baa142a97b8 film/tools/studio/build.js
 78dee8327e7d film/tools/studio/clouds.js
 e27e7ca2a17c film/tools/studio/drops.js
 5e00f2d84e1d film/tools/studio/dust.js
@@ -128,7 +130,7 @@ cd26a4259170 film/tools/studio/folk.js
 6e44477fd559 film/tools/studio/forces.js
 8b17e0994fca film/tools/studio/fracture.js
 a1265e68cd5b film/tools/studio/glb.js
-1dbb99981d0f film/tools/studio/groom.js
+43fd9b83acc1 film/tools/studio/groom.js
 260fe0f63cc4 film/tools/studio/horizon.js
 da0d286f31e8 film/tools/studio/impact.js
 8f359915e70b film/tools/studio/index.js
@@ -236,6 +238,7 @@ f842aa565698 test/human_bio.js
 248171617354 test/kernel.js
 2a9d88959932 test/live_character_gi.js
 2bff51545813 test/live_tools.js
+1dd819d98d60 test/look.js
 91c3dd686974 test/loop-codegen.js
 ff8857efd96a test/materials.js
 1fdf0bf11996 test/motion.js
@@ -294,12 +297,13 @@ ccf35e689bb2 tools/eid.js
 c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
-5f29a8fe8420 tools/film_clothes.py
-894cf455c88a tools/film_person.py
+5275f8e60941 tools/film_clothes.py
+8b0751db7ebb tools/film_person.py
 0d968ececa33 tools/film_pose.py
 6aa9bd1d5ac6 tools/film_shoes.py
 dcb10e8e613c tools/film_veins.py
 a34db47b4c83 tools/finish_motion.js
+9e0899b9861c tools/fit_face.py
 236770269424 tools/gauntlet.js
 41d2de8ddc45 tools/live-editor.js
 a77a6fd6707b tools/live-shared.js

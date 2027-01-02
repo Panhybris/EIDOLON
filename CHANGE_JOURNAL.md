@@ -24,6 +24,55 @@ Newest first. Each entry says what changed, why, the proof, how to undo it, and 
 - **Undo.** Revert the commit.
 - **By.** Claude.
 - **For the owner.** Names, scores and sentences that are put together from several pieces now show correctly in games and films.
+## 2027-01-01 · Call the anime and cartoon plugin toon-studio
+
+- **What.** The owner chose the name toon-studio for the plugin with the 18 anime and cartoon skills. It was called anime-cartoon-skills for a few minutes and was never uploaded under that name. docs/SKILLS.md now says toon-studio. The skills inside are unchanged.
+- **Why.** The owner picked this name herself. Agents read docs/SKILLS.md to know where the skills are.
+- **By.** Claude.
+- **For the owner.** The skills page now uses the name you chose, toon-studio.
+
+## 2027-01-01 · Say that the anime and cartoon skills are their own plugin
+
+- **What.** The 18 anime and cartoon skills are now their own plugin, anime-cartoon-skills 1.0.0, beside handpicked-skills 2.0.0 with its 95. The owner asked for a different name. A separate plugin means nothing is uploaded twice and no skill appears two times. The drawing skill for Blender carries a copy of the one helper file it took from its sister skill, so it works in the new plugin alone. docs/SKILLS.md names both plugins.
+- **Why.** The owner asked to name the new plugin differently. Agents read docs/SKILLS.md to know where the skills are, so it must name both plugins.
+- **By.** Claude.
+- **For the owner.** The skills page now says your skills are in two plugins: the 95 you had, and the 18 new anime and cartoon ones under the new name.
+
+## 2027-01-01 · Correct the count of scanner false alarms
+
+- **What.** Correction to the record before this one: of the scanner's 11 flags on the new skills, 9 were false alarms (the word curl as a variable or in a comment, a pattern match, a model set to reading mode) and 2 are real: the installer in 2d-character-sketch that downloads Rhubarb Lip Sync from its GitHub release page. That download was already known, is named in docs/SKILLS.md under rule 3, and runs only after the owner's yes.
+- **Why.** The record said all 11 flags were false alarms. Two are a real download, so the record must say so.
+- **By.** Claude.
+- **For the owner.** I corrected one sentence in the record: two of the scanner's warnings were about a real download, which needs your yes first.
+
+## 2027-01-01 · Name the 18 anime and cartoon skills in the skills rule
+
+- **What.** The owner's plugin handpicked-skills is now version 2.1.0 with 113 skills: the 95 before, and 18 for anime and cartoon looks and motion. docs/SKILLS.md names all 113 by task and adds three cautions: never copy a named studio's characters or frames, ask before every download a skill wants, and keep flashing under three a second. Skills used: skill-scanner on the 18 new skills (11 flags, all false alarms, such as the word curl in a comment), fable-judge on the packed file (113 headers valid, the 95 old skills unchanged byte for byte, two dead links found and fixed).
+- **Why.** The owner asked for every useful anime and cartoon skill. 46 were read, 16 passed the licence and safety check after repairs, and 2 were written fresh to fill gaps nobody covered: anime face shadows and cartoon timing. Agents must know which skill fits which task.
+- **By.** Claude.
+- **For the owner.** The list of your checked skills now names the 18 new anime and cartoon ones, so every agent knows to use them.
+
+## 2027-01-01 · Always use the owner's checked skills that fit the task
+
+- **What.** Every agent looks at the skills it has before each task and uses every one that fits. AGENTS.md says so, and docs/SKILLS.md names the 95 skills of the owner's plugin handpicked-skills 2.0.0 by task, which of them need her yes first, and what must never be copied from them into EIDOLON. No skill file is in the repository.
+- **Why.** The owner asked that the skills are always used and that this is remembered. Agents do not remember between sessions, so the rule is in the file every agent reads first. The skills are other people's work and stay out of the product.
+- **By.** Claude.
+- **For the owner.** Every agent that works on EIDOLON is now told to use your checked skills whenever one fits, and to ask you before the ones that take hours.
+## 2027-01-02 · People from a description, and a face from marks on a picture
+
+- **What.** film_person.py --look reads a small file: clothes, bare feet, face, brows, lashes, lips, eye size, hair colour, bracelet. film_clothes.py sews a hoodie with hood, cuffs and band, and loose trousers gathered at the ankle. tools/fit_face.py finds the turn of a head from marks on one picture and pulls the base face there. New haircut swept. The clothes meter leaves out skin that stands free beside a hood. Skills: blender-sculpting (outline first), blender-clothing, fable-judge.
+- **Why.** The owner wants people made from pictures. Until now there were two people, in the same shirt, jeans and shoes.
+- **Proof.** On a phantom head, turned by -28, 0 and 20 degrees, it found -27, 0 and 20, and the marks to 0.2 mm. An invented person: 0 points of skin through the clothes below the neck. The old woman is the same to the last bit. Picture: gauntlet/pictures/2027-01-01-another-person.jpg. look.js: Look passed. cloth_knots.js: Cloth knots passed. hair.js: Hair passed.
+- **Proved by.** `test/look.js`, `test/cloth_knots.js`, `test/hair.js`.
+- **What failed first.** Pulling the face all the way onto the marks of one drawing gave sagging eyes and a fold in the lips. Dyed red hair cannot be made from the two natural pigments.
+- **Not good enough yet.** From one picture a face is only roughly alike, back and sides are guessed. The band of a hoodie goes into the waistband under it at 90 to 160 places, out of sight. Hair lies thin over a hood. No drawstrings, no pocket.
+- **Files.** `film/shaders/skin.glsl`, `film/src/People.cs`, `film/tools/studio/build.js`, `film/tools/studio/groom.js`, `tools/film_clothes.py`, `tools/film_person.py`.
+- **New files.** `test/look.js`, `tools/fit_face.py`.
+- **Done on the list.** P6.13, P10.12.
+- **Begun on the list.** P10.13.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** A small text file now makes a new person, with other clothes, hair, face and bare feet. A face can be fitted to marks on a picture.
 
 ## 2027-01-01 · No white dots on skin that is far away
 

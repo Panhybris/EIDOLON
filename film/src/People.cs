@@ -315,7 +315,10 @@ public sealed class Actor {
             foreach(var q in shape[i]) {
                 if(!skin.Near(q.p,out V at,out V n,out _)) continue;
                 V off=q.p-at;float l=off.Length(),d=V.Dot(off,n);
-                if(d>.0005f&&l<skin.Margin&&d>.9f*l&&(asset.parts[i].name=="Skin"||Sleeve(at))){dress.cloth.body.Near(V.Transform(q.p,place(last)),out V on,out V up,out _);found.Add((q.p,d,i,V.Dot(V.Transform(q.p,place(last))-on,up)));}
+                if(d>.0005f&&l<skin.Margin&&d>.9f*l&&(asset.parts[i].name=="Skin"||Sleeve(at))){dress.cloth.body.Near(V.Transform(q.p,place(last)),out V on,out V up,out _);
+                    // The inner side of a hood stands beside the bare neck. It covers nothing there.
+                    if(V.Dot(V.TransformNormal(n,place(last)),up)<=0) continue;
+                    found.Add((q.p,d,i,V.Dot(V.Transform(q.p,place(last))-on,up)));}
             }
         }
         string where=string.Join(" ",found.GroupBy(k=>(k.part,MathF.Round(k.at.X*10)*10,MathF.Round(k.at.Y*10)*10,MathF.Round(k.at.Z*10)*10)).OrderByDescending(g=>g.Count()).Take(8).Select(g=>FormattableString.Invariant($"p{g.Key.Item1}({g.Key.Item2} {g.Key.Item3} {g.Key.Item4}):{g.Count()} off {g.Max(k=>k.off)*1000:0.0} felt {g.Average(k=>k.felt)*1000:0.0}")));

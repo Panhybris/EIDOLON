@@ -150,6 +150,8 @@ Deep figures:
 - Where a C header and its documentation differ, the header is right.
 
 ## Character from a sheet
+- **One picture bends a face too much.** It says nothing about depth, and a drawing exaggerates. Pulls of more than about 3 mm made sagging eyes and folds in the lips. Keep them small, move each eye as a whole with its ball, and measure the edge of the cheek apart. `tools/fit_face.py` finds a known phantom to 1 degree and 0.2 mm, `test/look.js`.
+- **People are known first by hair, brows, clothes and colours,** and only then by the shape of the face. Get those right first.
 
 - The best sheet shows front, three quarter, side and back in one size, the arms about 30 degrees away from the body, even light from the front, and nothing before the face.
 - Follow one mark that exists on one side only, such as a mole or a parting, all the way round. It finds a mirrored picture.

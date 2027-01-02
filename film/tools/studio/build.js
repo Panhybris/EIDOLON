@@ -233,9 +233,16 @@ function compile(file,params=new Map(),options={}) {
           const wear=(strands,dark,red,look)=>{
             if(strands)scene.objects.push({owner:current,child:true,person:who,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),strands:{...strands,pigment:grow.pigment(Math.min(1,dark),red),...look}});
           };
-          if(x!=='none')wear(grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7}),y,z);
-          wear(grow.brows(who.model),y*1.1+.06,z);
-          wear(grow.lashes(who.model),Math.max(.8,y),0);
+          if(x!=='none'){
+            wear(grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7}),y,z);
+            // Dyed hair: a person's description may name the colour that the whole head of hair has.
+            const dyed=who.model.extras?.look?.hair?.colour;
+            if(dyed)scene.objects[scene.objects.length-1].strands.pigment=require('./strands').colored(dyed);
+          }
+          // A person's own description may give the brows another colour than the hair.
+          const own=who.model.extras?.look?.brows||{};
+          wear(grow.brows(who.model,{thick:own.thick||1}),own.melanin??y*1.1+.06,own.red??z);
+          wear(grow.lashes(who.model,who.model.extras?.look?.lashes||{}),Math.max(.8,y),0);
           if(a>0)wear(grow.beard(who.model,{millimetres:a}),y*.95+.05,Math.min(1,z+.12));
           wear(grow.down(who.model),.10,.05,{along:.25,around:.35});
           break;

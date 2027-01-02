@@ -1,0 +1,14 @@
+{
+ "clothes": {
+  "joggers": {"colour": [0.05, 0.075, 0.06, 0.9], "weave": 1, "thick": 0.0011, "fabric": {"weight": 0.28, "warp": 420, "weft": 320, "shear": 75, "bend": 2.4e-5, "rub": 0.42, "lift": 0.0019}},
+  "hoodie": {"colour": [0.62, 0.40, 0.10, 0.9], "weave": 1}
+ },
+ "feet": "bare",
+ "open_neck": true,
+ "flush": 1.3,
+ "eye_size": 1.05,
+ "brows": {"wide": 0.9, "melanin": 0.7, "red": 0.2, "thick": 1.3},
+ "lashes": {"long": 1.1, "thick": 1.3},
+ "hair": {"colour": [0.10, 0.05, 0.025]},
+ "bracelet": {"sides": ["R"], "below": 0.045}
+}
