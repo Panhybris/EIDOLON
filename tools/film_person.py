@@ -598,7 +598,7 @@ def cavities(p,n,q,M,kinds):
         for s in np.arange(1.4,15.,.7):
             if not len(left): break
             hit=tree.query(mm[box[left]]+n[box[left]]*.4+d*s,distance_upper_bound=.55)[0]<.55; shut[left[hit]]+=c[left[hit]]; left=left[~hit]
-    mark=np.zeros(len(p)); mark[box]=smooth(.40,.60,shut/np.maximum(seen,1e-6))
+    mark=np.zeros(len(p)); mark[box]=.62*smooth(.40,.68,shut/np.maximum(seen,1e-6))
     # Even over about a millimetre.
     many=np.maximum(1,np.bincount(q.ravel(),minlength=len(p)))
     for _ in range(4): mark=.4*mark+.6*np.bincount(q.ravel(),np.repeat(mark[q].mean(1),4),len(p))/many
@@ -607,9 +607,9 @@ def nostrils(p,q,kinds,size,soft):
     """Smaller openings with a round rim. The base head has them wide and with a hard double edge.
     size: against the usual one. soft: how far the rim is rounded, 0 to 1."""
     from scipy.spatial import cKDTree
-    v=p*1000; mark=kinds[:,4]*(kinds[:,7]>.02); box=(np.abs(v[:,0])<24)&(np.abs(v[:,2]-v[mark>.5][:,2].mean())<16)&(v[:,1]<v[mark>.5][:,1].max()+12); far=np.full(len(v),99.)
+    v=p*1000; mark=kinds[:,4]*(kinds[:,7]>.02); box=(np.abs(v[:,0])<24)&(np.abs(v[:,2]-v[mark>.3][:,2].mean())<16)&(v[:,1]<v[mark>.3][:,1].max()+12); far=np.full(len(v),99.)
     for side in (1,-1):
-        rim=box&(mark>.25)&(mark<.8)&(v[:,0]*side>1)
+        rim=box&(mark>.16)&(mark<.5)&(v[:,0]*side>1)
         if rim.sum()<8: continue
         c=v[rim].mean(0); by=np.where(box&(v[:,0]*side>.0))[0]; e=v[by]-c; r=np.linalg.norm(e,axis=1); v[by]-=e*((1-size)*np.exp(-(r/6.5)**2)*smooth(0,2.5,v[by,0]*side))[:,None]; far[by]=np.minimum(far[by],cKDTree(v[rim]).query(v[by])[0])
     pull=(.75*soft*np.exp(-(far/3.3)**2))[:,None]; count=np.maximum(1,np.bincount(q.ravel(),minlength=len(v)))[:,None]; near=np.isin(q,np.where(far<10)[0]).any(1); f=q[near]; some=np.unique(f); n_=np.bincount(f.ravel(),minlength=len(v))

@@ -87,7 +87,7 @@ fc26644550f5 film/shaders/common.glsl
 36973722d28b film/shaders/dust.glsl
 11c75110e30c film/shaders/energy.glsl
 5cbd1e82e146 film/shaders/gloom.glsl
-2d403b9bcaef film/shaders/hair.glsl
+cb148c1e372c film/shaders/hair.glsl
 06ed0bec95b7 film/shaders/lamps.glsl
 225b2969c072 film/shaders/land.glsl
 0265b6d6ff43 film/shaders/lanterns.glsl
@@ -157,7 +157,7 @@ fabe6adb1d55 film/tools/studio/air.js
 48b582278548 film/tools/studio/alive.js
 cf9cd46fc949 film/tools/studio/armour.js
 1fbcc3ed745f film/tools/studio/breaking.js
-9e0172b4eb8b film/tools/studio/build.js
+4f3ca19bc176 film/tools/studio/build.js
 61407f53a059 film/tools/studio/candle.js
 78dee8327e7d film/tools/studio/clouds.js
 bc30de7b8f98 film/tools/studio/creature.js
@@ -169,7 +169,7 @@ b1a09ecd6278 film/tools/studio/finish.js
 b248fcfc603c film/tools/studio/floating.js
 77f4587a5345 film/tools/studio/fluid.js
 232d2d2a85cf film/tools/studio/foley.js
-0bb442baa375 film/tools/studio/folk.js
+75772fc1726a film/tools/studio/folk.js
 6e75f4be22cb film/tools/studio/footfalls.js
 6e44477fd559 film/tools/studio/forces.js
 06cdbe89ec22 film/tools/studio/form.js
@@ -299,6 +299,7 @@ bfcf34a032e5 test/grouping.js
 6af0a1be48a6 test/hair.js
 4785402dff18 test/hair_cloth.js
 e3d8038aa5bb test/hair_ends.js
+309a4346a3ce test/hair_tone.js
 a1728b4be982 test/hair_views.js
 f842aa565698 test/human_bio.js
 0c7f192dc647 test/improvements.js
@@ -374,7 +375,7 @@ dd724be45e18 test/workloads.js
 6a35503779e1 tools/audit-dependencies.js
 e41a2018d18c tools/bake_characters.py
 ae7baf5ca363 tools/bake_human_cc0.py
-cd8dd1342f45 tools/beside.py
+b6212845ac1e tools/beside.py
 c4fdc91f1ce1 tools/brief.js
 2cb612988261 tools/build-game.js
 66614bdaec72 tools/build-studio.js
@@ -392,7 +393,7 @@ a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
 39783f9b65f8 tools/film_clothes.py
 17d324a0f73a tools/film_fittings.py
-f39ea91608fc tools/film_person.py
+a3d35c4864fd tools/film_person.py
 f03977574c92 tools/film_pose.py
 af9467f84186 tools/film_shape.py
 c82bfebfd086 tools/film_shoes.py

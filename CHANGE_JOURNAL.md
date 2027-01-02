@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, the proof, how to undo it, and one plain sentence for the owner.
 
+## 2027-01-02 · Hair with tones, nostrils of the right size, a throat without a bulge
+
+- **What.** Hair: wisps of one person differ in tone, tips can be lighter, the shine can be sharper, each told in the person's own file under hair. Old hair stays the same to 1 of 255. Nostrils: size and softness of the rim, and their inside is found by how little light reaches it, not by position. The comparing camera has the whole bright sky of a cloudy day. Posture of her neck 3 degrees instead of 9.
+- **Why.** Beside her sheet the hair was black without brown, the nostrils a third too large with a hard edge, and from the side she had an Adam's apple. That came from a correction of posture that was too strong.
+- **Proof.** hair_tone.js: Hair tone: old hair unchanged, 192 mixtures of wisps, tips and shine come apart again, a cool brown can be named. eyes.js: Eyes: 5250 dark moist points and no hair on them, corners closed to 12.2 mm beside the pupil, lash tips 69% as far apart, lower lid 0.35 mm lower, face sharp to 0.04 mm.
+- **Proved by.** `test/hair_tone.js`, `test/eyes.js`.
+- **Not good enough yet.** The ends of her hair are still thin and pale on one side.
+- **Files.** `film/shaders/hair.glsl`, `film/tools/studio/build.js`, `film/tools/studio/folk.js`, `tools/beside.py`, `tools/film_person.py`.
+- **New files.** `test/hair_tone.js`.
+- **Undo.** Revert the commit.
+- **By.** Claude.
+- **For the owner.** Her hair has its brown and its depth, her nose is right, and the Adam's apple is gone.
+
 ## 2027-01-02 · Lists that grow, and finished games that grow as well
 
 - **What.** list names: text with add, count, remove, clear, names[i] and for n in names, also for structs and enums (src/lists.js turns them into arrays with a count, lib/core.eid asks for more room). Finished Node, web and desktop games carry up to three larger sizes of themselves (tools/sizes.js). Writing a whole struct past the end of an array no longer overwrites the next array. tools/share.eid uses lists and names the largest programs that are not EIDOLON yet.

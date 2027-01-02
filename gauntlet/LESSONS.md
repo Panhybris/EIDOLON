@@ -16,6 +16,8 @@ The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-02, too many lanes: three rows of tests beside another launch on one graphics card, and four healthy tests ran out of time. Rule: two rows at most when somebody else draws too, and a test that failed under load is run again alone before anybody calls it broken or well.
+- 2027-01-02, a cure that was too strong: the neck was turned back against a hunchback, and the same turn made an Adam's apple that nobody saw from the front for a day. Rule: a correction of posture is looked at from the side and from behind, and it stops where the picture stops.
 - 2027-01-02, two hands in one folder: I kept her old state in `before18`, and another launch had its own copy there already. Mine replaced it. Rule: look into a folder before writing to it, and give each piece of work its own.
 - 2027-01-02, a mark used twice: nostrils and lash lines got the mark of the scalp, because the light had a use for it. The hair tool read the same mark, and 1,656 hairs grew out of her nose and lids. No number of mine looked there, the whole picture showed it. Rule: before a mark gets a second meaning, find everybody who reads it. And look at the whole person after work on a detail.
 - 2027-01-02, a blurred judge: for a day we repaired skin that was called too smooth, while the camera that compared it was focused 75 mm behind the face. Rule: before a picture is judged, show that the tool is sharp on the place in question.
