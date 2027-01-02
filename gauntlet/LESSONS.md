@@ -9,15 +9,18 @@ What the rounds taught, so that nobody pays for the same mistake twice. One line
 | Rounds done | 12 |
 | Rounds that raised a lowest line | 0 |
 | Faults the owner found before we did | 3 |
-| Claims we had to take back | 4 |
+| Claims we had to take back | 5 |
 | Rounds on the prompt itself | 3 |
 
 The third and the fourth number must stop growing.
 
 ## Lessons
 
+- 2027-01-02, two hands in one folder: I kept her old state in `before18`, and another launch had its own copy there already. Mine replaced it. Rule: look into a folder before writing to it, and give each piece of work its own.
 - 2027-01-02, a mark used twice: nostrils and lash lines got the mark of the scalp, because the light had a use for it. The hair tool read the same mark, and 1,656 hairs grew out of her nose and lids. No number of mine looked there, the whole picture showed it. Rule: before a mark gets a second meaning, find everybody who reads it. And look at the whole person after work on a detail.
 - 2027-01-02, a blurred judge: for a day we repaired skin that was called too smooth, while the camera that compared it was focused 75 mm behind the face. Rule: before a picture is judged, show that the tool is sharp on the place in question.
+- 2027-01-02, pushed too early: one of four tests failed, and my command pushed all the same, because nothing tied the push to the tests. The fault was an old `film/people/example.glb` on this computer, not the code. Rule: join tests and push so that one failure stops the push. After a change of the tools for people, build the people again as [PEOPLE.md](../docs/PEOPLE.md) says before a test judges them.
+- 2027-01-02, unseen side: I wrote that the crown was closed, after looking from the front and both sides. From behind it was bare, by my own change, and it was on GitHub already. A first meter even said that old and new were alike, because it counted hair in places five times as wide as the gap. Rule: after a change of hair draw the back too, and try a meter on the fault that the eye sees before you believe it.
 - 2027-01-02, one view: the hair was better from the side, and I nearly kept it. From the front it had lost half of its volume, and no meter of mine looked there. Rule: a change made for one view is measured in every view of the sheet before it is called better.
 - 2027-01-02, filter: detail of the surface was brought back after the noise filter. Good on skin seen close, bad on jeans, whose threads are thinner than a point of the picture. Rule: hold a new filter against the unfiltered picture of 1,500 rays, on every kind of surface and from near and far.
 - 2027-01-02, limits: the new test was green, and the repair still broke programs with a memory limit. Only the other 90 tests showed it, and the first two runs of those had tested nothing, for want of a path and of modules. Rule: after a change in the core run every test, and count how many really ran.

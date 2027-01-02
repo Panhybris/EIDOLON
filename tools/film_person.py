@@ -461,8 +461,6 @@ def order(garments,placed,look,body):
     import film_clothes as C, film_fittings as T
     by={g.name:g for g in garments}; belt=None
     if 'belt' in look.get('wears',{}) and 'Jeans' in by: path,out=T.waistline(by['Jeans']); wide=look['wears']['belt'].get('wide',.036); belt=(path+out*.0015,float(path[:,1].mean()),wide/2)
-    if placed is None:
-        if 'Coat' in by: by['Coat'].canvas=0
     C.layers(garments,placed,belt,body)
 EARS=(4,5)
 def fittings(look,garments,d,joints,skin,w):

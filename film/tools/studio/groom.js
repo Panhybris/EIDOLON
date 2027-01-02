@@ -406,9 +406,9 @@ function current(g,L,R,E,seen=L.seen) {
     // Away from the whorl and down, where no lock was drawn.
     const from=unit([p[0]-whorl[0],p[1]-whorl[1],p[2]-whorl[2]]),sum=blend(.05,from,.05*smooth(.09,.02,p[1]-my),[0,-1,0]);
     // No camera looks at the crown from above. So a picture is weighed against the best view of the place.
-    const best=seen?Math.max(.05,...L.views.map(v=>dot(n,v))):1;
-    for(const q of parts){const d=((q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2),w=q[6]*(seen?.06+.94*smooth(.15,.65,dot(n,q[7])/best):1)*(Math.exp(-d/.00034)+.05*Math.exp(-d/.0018));sum[0]+=w*q[3];sum[1]+=w*q[4];sum[2]+=w*q[5];}
-    const f=flat(sum,n),back=(seen?smooth(-.74,-.97,n[2]):smooth(-.42,-.86,n[2]))*smooth(.9,.55,n[1]),side=unit([n[2],0,-n[0]]),s=dot(f,side);
+    const high=smooth(.50,.80,n[1]),best=seen?Math.max(.05,...L.views.map(v=>dot(n,v))):1;
+    for(const q of parts){const d=((q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2),w=q[6]*(seen?mix(.06+.94*smooth(.15,.65,dot(n,q[7])/best),1,high):1)*(Math.exp(-d/.00034)+.05*Math.exp(-d/.0018));sum[0]+=w*q[3];sum[1]+=w*q[4];sum[2]+=w*q[5];}
+    const f=flat(sum,n),back=(seen?mix(smooth(-.74,-.97,n[2]),smooth(-.42,-.86,n[2]),high):smooth(-.42,-.86,n[2]))*smooth(.9,.55,n[1]),side=unit([n[2],0,-n[0]]),s=dot(f,side);
     // The locks drawn on the two sides do not meet at the back of the head: there it falls down.
     for(let c=0;c<3;c++)f[c]-=.85*back*s*side[c];f[1]-=.25*back;const q=flat(f,n);for(let c=0;c<3;c++)way[c][i]=q[c];
   }

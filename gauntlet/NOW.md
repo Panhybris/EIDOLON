@@ -6,22 +6,21 @@ Paused: no
 Round: 18
 Subject: A character from a sheet (P10), realistic in 3D
 Sign of life: 2027-01-02 18:16 UTC, the computer with the RTX 3080, branch `claude/panstudio`, the chat with the owner
-Doing now: nothing on the face. The collar and the hair belong to the launch on `claude/woman-real`
+Doing now: nothing. The next launch may begin
 Best version so far: the one in this branch. Build renderer and window tools again after a pull with `node tools/build-studio.js`. The first film with people after that waits about 40 seconds, once
 Skills used: `compare-screenshots` found the blurred camera, a dark hole at the corner of the eye, a skin-coloured band between the lips; `fable-judge` ran the new test on the old code, where it fails twice, and every claim again
 Craft used: [Character from a sheet](CRAFT.md#character-from-a-sheet). 3 hold, 0 broken, 4 not looked at. Hold: same camera, same light, small pulls. New: eyes, and fine things over traced colours
-Still wrong: behind her ears the hair still hangs too steeply, 19 degrees, no better than before; two thin locks cross her left ear and earring; beside her jaw the hair fills 42 and 52% where the sheet has 55 and 64; the points of the collar lie down; the back has no waves; her hair is too dark, without brown shine, and leaves the cheeks bare; the rims of her nostrils are too sharp; her throat has a small kink under the chin
+Still wrong: behind her ears the hair still hangs too steeply, 20 degrees; two thin locks cross her left ear and earring; over the collar on her right the hair stands out flat to the side; her hair is too dark, without brown shine, and leaves the cheeks bare; the strap still goes through the coat in 281 places, 134 before the new collar, and the chain through the shirt at the nape, out of sight; the rims of her nostrils are too sharp; her throat has a small kink under the chin
 
 ## Next action
 
-The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file. Her model of before this round lies in `before17`.
-Kind: repair, 1 of 2
-Skills: `blender-clothing`, `blender-hair-grooming`, `fable-judge`
+The invented woman again, from her sheet in `private/`, only on this computer. Her name stays out of every public file. `real.json` holds her new collar and her new face and needs the tools of `main`. Her state with the collar and the old face lies in `before19`.
+Kind: repair, 2 of 2
+Skills: `blender-hair-grooming`, `compare-screenshots`, `fable-judge`
 Craft: [Character from a sheet](CRAFT.md#character-from-a-sheet), [Hair, skin, cloth and metal](CRAFT.md#hair-skin-cloth-and-metal)
 
-The face is done for now: merge `main` first, `real.json` holds its values and needs the new tools. Her state of before lies in `before18`.
-1. The collar: folded at the back, its two front points up. `up` in `tools/film_clothes.py` knows only the whole collar.
-2. Hair behind the ears. Above them it runs back now, 31 to 34 degrees on her left instead of 26 to 27. Behind them the drawn locks themselves lean only 27 degrees, so more must be drawn there, with their turned ends, before the code is changed again. The old aim of 40 also counted the turned ends. Meters beside her files, in `r16`: `sweep.js`, `beside.js`, `mass.py`, `stray.js`.
+1. Hair behind the ears. Above them it runs back now, 31 to 34 degrees on her left instead of 26 to 27. Behind them the drawn locks themselves lean only 27 degrees, so more must be drawn there, with their turned ends, before the code is changed again. The old aim of 40 also counted the turned ends. Meters beside her files, in `r16`: `sweep.js`, `beside.js`, `mass.py`, `stray.js`, and in `r18` `bare.py` for the crown in a picture from behind.
+2. The hair over the collar on her right, which the collar pushes out flat.
 **Then, in this order:**
 - Her nostrils and the throat under the chin, then her skin from the side (P4.13). Then the same woman drawn in 2D. Then a gothic woman, a sailor, a monster from melted shapes (`creature`, `melt`), and real variety.
 - The language learns what large work needs: lists that grow, maps, functions as values, more than 256 KB of text, a line break inside a text. One test first, and `test/conformance.js` keeps its answers. Then tools of the user in `.eid` for Panstudio (E35).

@@ -176,6 +176,7 @@ b248fcfc603c film/tools/studio/floating.js
 8b17e0994fca film/tools/studio/fracture.js
 382625fb4b93 film/tools/studio/glb.js
 1ea3260e163f film/tools/studio/groom.js
+cf2154e86287 film/tools/studio/groom.js
 6fd45693420a film/tools/studio/ground.js
 565b11bb2a8f film/tools/studio/heavens.js
 260fe0f63cc4 film/tools/studio/horizon.js
@@ -266,6 +267,7 @@ c49b08801342 test/cinema.js
 52c7d0de0a51 test/closed_ends.js
 4ca8bbc35612 test/cloth_knots.js
 a71fe952c358 test/clouds.js
+09245ace0403 test/collar.js
 6bcdb41e6580 test/comparisons.js
 1a43e28d11c7 test/components.js
 fa3fd500398d test/conformance.js
@@ -386,9 +388,10 @@ e5e33b257640 tools/easy.js
 c7979b966b33 tools/extract_actor.py
 a696f49f1c59 tools/film_actor.py
 57ddc770c263 tools/film_body.py
-09357158985d tools/film_clothes.py
+39783f9b65f8 tools/film_clothes.py
 17d324a0f73a tools/film_fittings.py
 bd1e07d7aaf2 tools/film_person.py
+6842a8a635a7 tools/film_person.py
 f03977574c92 tools/film_pose.py
 af9467f84186 tools/film_shape.py
 c82bfebfd086 tools/film_shoes.py
