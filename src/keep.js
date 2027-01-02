@@ -187,7 +187,7 @@ E.unpack = function (G, r) { // puts a copy into a game that has just been start
   if([...new Set(H.texts)].reduce((n,s)=>n+bytesOf(G,s).length+8,0)>c.arrays.str_heap.n)return {why:'its texts need more room than this game has'};
   // Check live counts before mutating the destination, including when a
   // smaller budget is selected for hot reload. Trimmed integer tails are zero.
-  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['j_n',c.arrays.j_a?.n??0],['wv_n',c.arrays.wv_ent?.n??0],...COUNTED.map(([n,of,spare])=>[n,(c.arrays[of]?.n??spare)-spare]),['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
+  for (const [name,capacity] of [['_sparse_top',(c.arrays._sparse_owner?.n??1)-1],['p_n',c.arrays.p_x.n],['j_n',c.arrays.j_a?.n??0],['wv_n',c.arrays.wv_ent?.n??0],...COUNTED.map(([n,of,spare])=>[n,(c.arrays[of]?.n??spare)-spare]),...(c.lists||[]).map(([n,of])=>[n,c.arrays[of].n]),['fib_hi',c.arrays.fib_fn.n-1],['fib_hint',c.arrays.fib_fn.n-1]]) {
     const d = H.dir.g[name];
     if (!d || !d.n) continue;
     const bytes = new Uint8Array(4);
@@ -326,6 +326,12 @@ E.keeper = function (H) { // H: { game(), make(room), swap(G), store, say(text) 
       return G;
     },
   }; return K;
+};
+// A finished game has no compiler. It brings larger copies of itself and takes the smallest that is large enough.
+E.sizes = (c, larger) => room => {
+  if (!room || room <= c.max) return c;
+  const k = larger.find(k => k.max >= room); if (!k) throw Error('This finished game has no larger size');
+  return k.get ? k.get() : k;
 };
 E.memoryStore = () => { const m = new Map(); return { put: (t, n, b) => m.set(t + '\n' + n, b.slice()), get: (t, n) => m.get(t + '\n' + n) || null, names: t => [...m.keys()].filter(k => k.startsWith(t + '\n')).map(k => k.slice(t.length + 1)) }; };
 })(globalThis.EID ??= {});
