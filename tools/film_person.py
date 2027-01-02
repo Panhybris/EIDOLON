@@ -586,19 +586,37 @@ def fold(d,n,edges,look):
         v[by]+=n[by]*((-np.exp(-((up-h)/.75)**2)+.35*np.exp(-((up-h+1.5)/.9)**2))*on*deep/1000)[:,None]
     return v
 def cavities(p,n,q,M,kinds):
-    """The inside of the nostrils: skin with the tip of the nose before it and a wing beside it.
+    """The inside of the nostrils: skin from which hardly any way leads out into the open.
     Little light comes in there, and it is red and moist. Marked as scalp and wet together."""
     from scipy.spatial import cKDTree
-    mm=p*1000; w=M['wing']; box=np.where((np.abs(mm[:,0])<24)&(np.abs(mm[:,2]-w[2])<13)&(mm[:,1]<w[1]+14))[0]
+    mm=p*1000; w=M['wing']; near=np.where((np.abs(mm[:,0])<26)&(np.abs(mm[:,2]-w[2])<17)&(mm[:,1]<w[1]+22))[0]; box=near[(np.abs(mm[near,0])<15)&(np.abs(mm[near,2]-w[2])<12)&(mm[near,1]<w[1]+14)]
     if not len(box): return kinds
-    v=mm[box]; flat=cKDTree(v[:,[0,2]]); aside=cKDTree(v[:,[1,2]]); inside_=np.zeros(len(box))
-    for i,(a,b) in enumerate(zip(flat.query_ball_point(v[:,[0,2]],.7),aside.query_ball_point(v[:,[1,2]],.7))):
-        front=(v[a,1]<v[i,1]-1.6).any(); k=np.sign(v[i,0]) or 1; wing=(v[b,0]*k>abs(v[i,0])+1.2).any(); inside_[i]=front and wing and 3.2<abs(v[i,0])<12.8
-    mark=np.zeros(len(p)); mark[box]=inside_
-    # Soft at the rim, over about a millimetre.
-    for _ in range(3):
-        s=mark[q].mean(1); m=np.bincount(q.ravel(),np.repeat(s,4),len(p))/np.maximum(1,np.bincount(q.ravel(),minlength=len(p))); mark=.5*mark+.5*m
-    mark=smooth(.25,.85,mark); kinds=kinds.copy(); kinds[:,4]=np.maximum(kinds[:,4],mark); kinds[:,7]=np.maximum(kinds[:,7],.45*mark); return kinds
+    tree=cKDTree(mm[near]); k=np.arange(36)+.5; up=1-2*k/36; r=np.sqrt(1-up*up); a=k*2.39996; ways=np.stack([r*np.cos(a),r*np.sin(a),up],1); shut=np.zeros(len(box)); seen=np.zeros(len(box))
+    for d in ways:
+        # Steps of 0.7 mm along one way, until skin is in it.
+        c=n[box]@d; go=np.where(c>.15)[0]; seen[go]+=c[go]; left=go
+        for s in np.arange(1.4,15.,.7):
+            if not len(left): break
+            hit=tree.query(mm[box[left]]+n[box[left]]*.4+d*s,distance_upper_bound=.55)[0]<.55; shut[left[hit]]+=c[left[hit]]; left=left[~hit]
+    mark=np.zeros(len(p)); mark[box]=smooth(.40,.60,shut/np.maximum(seen,1e-6))
+    # Even over about a millimetre.
+    many=np.maximum(1,np.bincount(q.ravel(),minlength=len(p)))
+    for _ in range(4): mark=.4*mark+.6*np.bincount(q.ravel(),np.repeat(mark[q].mean(1),4),len(p))/many
+    kinds=kinds.copy(); kinds[:,4]=np.maximum(kinds[:,4],mark); kinds[:,7]=np.maximum(kinds[:,7],.45*mark); return kinds
+def nostrils(p,q,kinds,size,soft):
+    """Smaller openings with a round rim. The base head has them wide and with a hard double edge.
+    size: against the usual one. soft: how far the rim is rounded, 0 to 1."""
+    from scipy.spatial import cKDTree
+    v=p*1000; mark=kinds[:,4]*(kinds[:,7]>.02); box=(np.abs(v[:,0])<24)&(np.abs(v[:,2]-v[mark>.5][:,2].mean())<16)&(v[:,1]<v[mark>.5][:,1].max()+12); far=np.full(len(v),99.)
+    for side in (1,-1):
+        rim=box&(mark>.25)&(mark<.8)&(v[:,0]*side>1)
+        if rim.sum()<8: continue
+        c=v[rim].mean(0); by=np.where(box&(v[:,0]*side>.0))[0]; e=v[by]-c; r=np.linalg.norm(e,axis=1); v[by]-=e*((1-size)*np.exp(-(r/6.5)**2)*smooth(0,2.5,v[by,0]*side))[:,None]; far[by]=np.minimum(far[by],cKDTree(v[rim]).query(v[by])[0])
+    pull=(.75*soft*np.exp(-(far/3.3)**2))[:,None]; count=np.maximum(1,np.bincount(q.ravel(),minlength=len(v)))[:,None]; near=np.isin(q,np.where(far<10)[0]).any(1); f=q[near]; some=np.unique(f); n_=np.bincount(f.ravel(),minlength=len(v))
+    for _ in range(18):
+        # Each point goes toward the middle of the small faces around it.
+        m=v[f].mean(1); s=np.stack([np.bincount(f.ravel(),np.repeat(m[:,c],4),len(v)) for c in range(3)],1)[some]/n_[some,None]; whole=(n_[some]==count[some,0])[:,None]; v[some]+=(s-v[some])*pull[some]*whole
+    return v/1000
 def unit_(v): return v/np.maximum(1e-12,np.linalg.norm(v))
 def unit_rows(v): return v/np.maximum(1e-12,np.linalg.norm(v,axis=1,keepdims=True))
 
@@ -644,6 +662,7 @@ def person(source,sex,out,whole=True,size=.8,renderer=None,drape=None,look={}):
         wide=grow(p); shapes={k:grow(p+v)-wide for k,v in shapes.items()}; edges={s:[(grow(e),way) for e,way in edges[s]] for s in 'LR'}; p=d['p3']=wide; d['p2']=grow(d['p2']); n=normals(p,q)
     if look.get('fold'): d['p3']=fold(d,n,edges,look['fold']); p=d['p3']; n=normals(p,q)
     if look.get('warp') and not look.get('stylise'): kinds=cavities(p,n,q,dict(M,wing=tuple(np.array(look.get('places',{}).get('wing_L',M['wing'])))),kinds)
+    if look.get('nostrils') and look.get('warp') and not look.get('stylise'): d['p3']=nostrils(p,q,kinds,float(look['nostrils'].get('size',1)),float(look['nostrils'].get('soft',.6))); p=d['p3']; n=normals(p,q)
     if look.get('lash_line'):
         # Where the lashes stand close, the rim of the upper lid is dark between their roots.
         for s,k in eyes: by=np.where((np.linalg.norm(p-d['eye'+s],axis=1)<.020)&(p[:,1]<d['eye'+s][1]-.004))[0]; t_,up_=near_eye(p[by],edges[s][0][0],k,d['eye'+s]); low=edges[s][1][0]*1000; x_=low[:,0]*k; o_=np.argsort(x_); under=p[by,2]*1000-np.interp(p[by,0]*1000*k,x_[o_],low[o_,2]); on_=float(look['lash_line'])*smooth(-.1,.9,under-np.abs(up_))*smooth(.95,.40,up_)*smooth(.06,.22,t_)*smooth(1.08,1.,t_); kinds=kinds.copy(); kinds[by,4]=np.maximum(kinds[by,4],on_); kinds[by,7]=np.maximum(kinds[by,7],.45*on_); rim_=look.get('lower_rim',.3)*smooth(.9,.1,np.abs(under))*smooth(1.,2.,up_*-1); kinds[by,4]=np.maximum(kinds[by,4],rim_*(kinds[by,7]>.1))

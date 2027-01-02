@@ -30,13 +30,15 @@ def film(glb,view,size,hair,eyes,skin,span,standing,lift,T,camera=False,light='l
     def lamp(p,power,colour,wide,high): t=np.array(gl(C0))-np.array(p); return f'  paint({colour}, .8, 0, 0, {power})\n  box(0,0,0, {wide},{high},.01)\n  key(0, {p[0]:.4f},{p[1]:.4f},{p[2]:.4f}, {math.degrees(-math.asin(t[1]/np.linalg.norm(t))):.2f},{math.degrees(math.atan2(t[0],t[2])):.2f},0)\n'
     lamps=[lamp(key,26,'#fdfbff',1.15,1.15),lamp(fill,2.6,'#e9eeff',2.4,2.4),lamp(rim,13,'#ffeedd',.8,1.8),lamp(warm,11,'#ffe2c8',.7,1.6)]
     # "day": a bright overcast sky before and above her, as in pictures taken outside. Nothing throws a hard shadow.
-    if light=='day': lamps=[lamp(L(2.1,1.7,-.45),3.2,'#fbfaff',3.4,2.2),lamp(L(1.7,.15,2.0),2.8,'#f4f5ff',2.2,2.6),lamp(L(1.7,.15,-2.0),2.7,'#fff8f0',2.2,2.6),lamp(L(-1.9,1.1,1.7),5.,'#ffeedd',1.2,2.0),lamp(L(-2.5,.7,-1.7),8.,'#ffe2c8',1.0,2.0)]
+    # Most of it comes from the whole sky, which hair needs to show its brown. The rest is from one side and behind.
+    sky_='sky(#b9bdc6, exposure:.60, bloom:0.01, spp:96, bounces:8)'
+    if light=='day': sky_='sky(#c3c6ce, exposure:1.15, bloom:0.01, spp:96, bounces:8)'; lamps=[lamp(L(2.1,1.7,-.45),.95,'#fbfaff',3.4,2.2),lamp(L(1.7,.15,2.0),.62,'#f4f5ff',2.2,2.6),lamp(L(1.7,.15,-2.0),1.05,'#fff8f0',2.2,2.6),lamp(L(-1.9,1.1,1.7),.5,'#ffeedd',1.2,2.0),lamp(L(-2.5,.7,-1.7),4.2,'#ffe2c8',1.0,2.0)]
     # The head may lean when the person stands. The picture is turned by as much.
     a_,c_=np.array(gl(at)),np.array(gl(C0)); f=(c_-a_)/np.linalg.norm(c_-a_); side=np.cross(f,[0,1.,0]); side/=np.linalg.norm(side); top=np.array(gl(C0+R.T@np.array([0,0,.1])))-c_; lean=math.degrees(math.atan2(top@side,top@np.cross(side,f)))
     # Where the eyes have to turn to look at the camera.
     e=-R[1]; gaze=''.join(f'  joint("Eye_{k}",0, {math.degrees(-math.asin(e[2])):.2f},{math.degrees(math.atan2(e[0],-e[1])):.2f},0)\n' for k in 'LR') if camera else ''
     return lean,f'''film "beside" 1s at 24 fps size {w}x{h} {{
-  sky(#b9bdc6, exposure:.60, bloom:0.01, spp:96, bounces:8)
+  {sky_}
   grade(1.34,1.02,0,0,0)
   lens(0, {','.join('%.5f'%v for v in gl(at))}, {','.join('%.5f'%v for v in gl(C0))}, {focal:.3f},{far-.075:.3f},{min(128,max(16,focal*.6)):.0f})
 {''.join(lamps)}  actor("{os.path.basename(glb)}",0,0,0,{standing:.5f},0)

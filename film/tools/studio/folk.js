@@ -35,7 +35,7 @@ function pack(scene) {
   parts.push(words(hair.length));
   for(const o of hair) {
     const h=o.strands,person=o.person?people.indexOf(o.person):-1;
-    parts.push(words(objects.indexOf(o),person,h.count,h.per),new Float32Array([h.along??.3,h.around??.3,h.scales??2,h.vary??.25,...h.pigment,0]),h.points);
+    parts.push(words(objects.indexOf(o),person,h.count,h.per),new Float32Array([h.along??.3,h.around??.3,(h.scales??2)+16*(h.wisp??0),(h.vary??.25)+4*Math.round(64*(h.tips??0)),...h.pigment,0]),h.points);
     if(person>=0){
       const lead=h.lead;
       parts.push(h.part,h.tri,h.spot,words(lead?.count??0));

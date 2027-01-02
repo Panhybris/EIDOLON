@@ -330,9 +330,13 @@ function compile(file,params=new Map(),options={}) {
             if(strands)scene.objects.push({owner:current,child:true,person:who,paint,mesh:geometry('speck',()=>new T.BoxGeometry(.001,.001,.001)),strands:{...strands,pigment:grow.pigment(Math.min(1,dark),red),...look}});
           };
           if(x!=='none'){
-            wear(grown(()=>grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7})),y,z);
+            // How the hair shines and how unlike its wisps are belongs to the person, like its colour.
+            const own=who.model.extras?.look?.hair||{},look={};
+            for(const [k,least,most] of [['along',.05,1],['around',.05,1],['vary',0,2],['tips',0,.9]])if(own[k]!==undefined){range(own[k],least,most,'Hair, '+k);look[k]=own[k];}
+            if(look.vary!==undefined||look.tips)look.wisp=12;
+            wear(grown(()=>grow.head(who.model,{cut:x,length:b,mess:c,seed:v[6]||7})),y,z,look);
             // Dyed hair: a person's description may name the colour that the whole head of hair has.
-            const dyed=who.model.extras?.look?.hair?.colour;
+            const dyed=own.colour;
             if(dyed)scene.objects[scene.objects.length-1].strands.pigment=require('./strands').colored(dyed);
           }
           // A person's own description may give the brows another colour than the hair.

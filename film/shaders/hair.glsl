@@ -135,10 +135,17 @@ void strandSurface(Inst obj,int part,vec3 d,mat4x3 world,inout Surface s){
   vec3 v=-d,facing=normalize(v-s.fibreAxis*dot(v,s.fibreAxis));
   s.h=-dot(out_,cross(s.fibreAxis,facing))/max(1e-9,s.radius);
   s.g=s.n=dot(out_,out_)>1e-18&&(obj.seed&0x08000000u)==0u?normalize(out_):facing;
-  // Each strand has a little more or less pigment than the next.
-  float own=r01((info&0x3fffffu)*2654435761u+obj.seed);
-  s.pigment=obj.surface.rgb*exp((own*2.-1.)*obj.tint);
-  s.roughAlong=obj.surface.a;s.roughAround=obj.finish.x;s.scales=obj.finish.y;
+  // Each strand has a little more or less pigment than the next. Hairs that lie together in a
+  // wisp share a tone, and sun and washing take pigment from the older end of a hair. How many
+  // hairs make a wisp and how much lighter the tips are come along in the same two numbers.
+  uint hair=info&0x3fffffu,wisp=uint(obj.finish.y*.0625);
+  float own=r01(hair*2654435761u+obj.seed),pale=floor(obj.tint*.25),vary=obj.tint-4.*pale;
+  s.pigment=obj.surface.rgb*exp((own*2.-1.)*vary);
+  if(wisp>0u){
+    float tone=r01(hash(hair/wisp+obj.seed)),wide=r01(hash(hair/(wisp*7u)+obj.seed+77u));
+    s.pigment*=exp((1.3*(tone*2.-1.)+.8*(wide*2.-1.))*vary)*(1.-pale/64.*smoothstep(.15,1.,float((info>>22)&255u)/255.));
+  }
+  s.roughAlong=obj.surface.a;s.roughAround=obj.finish.x;s.scales=obj.finish.y-16.*float(wisp);
   s.diffuse=vec3(0);s.f0=vec3(.046);s.alpha=.1;s.coat=0.;s.coatR=.01;s.coatF0=.04;s.law=CLEAR;s.edge=vec3(1);
   s.abbe=0.;s.sheet=0.;s.fabric=0.;s.skin=0.;s.emission=vec3(0);s.aimed=0.;s.broken=vec4(0);s.facet=vec3(0);
   s.water=false;s.eta=0.;s.absorption=vec3(0);
